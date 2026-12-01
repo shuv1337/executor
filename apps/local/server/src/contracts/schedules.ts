@@ -20,7 +20,6 @@ import {
 const app = { app: AppId };
 const copy = { ...app, name: Schema.NonEmptyString, copy: ScheduleId };
 const prefix = "/dashboard/api";
-<<<<<<< HEAD
 /** How a by-name route picks between the app schedule and the local copy; agents read it. */
 const scopeRule =
   'scope "app" is the app declaration\'s one schedule, which runs without a caller with the app\'s linked accounts; scope "user" is your own copy of a user declaration. Without scope, the schedule saved under the name decides; with none saved, the app\'s declaration; otherwise user. When both the app schedule and your copy are saved under the name, the call fails with ScheduleScopeRequired: retry with scope.';
@@ -32,8 +31,6 @@ const scopeRule =
  * copy, or with `scope: "app"` on the app schedule, and without a scope resolve it by name; routes
  * by copy act on one copy.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const DashboardSchedules = HttpApiGroup.make("schedules")
   .add(
     HttpApiEndpoint.get("list", `${prefix}/apps/:app/schedules`, {

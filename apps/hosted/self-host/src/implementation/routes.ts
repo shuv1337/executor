@@ -106,12 +106,9 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
       yield* Config.NonEmptyString("EXECUTOR_INSTALL_ID"),
     );
     const analytics = yield* selfHostAnalytics;
-<<<<<<< HEAD
     const webhook = yield* selfHostFeedbackWebhook(auth.origin);
     const feedbackSink = analytics?.product ?? (yield* ProductAnalytics);
     /** The operator's feedback receiver remains available when usage analytics are off. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(
@@ -148,21 +145,16 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
       origin: auth.origin,
       oauthRedirectUri: Option.getOrUndefined((yield* authSettings).oauthRedirectUri),
     });
-<<<<<<< HEAD
     const addresses = appAddresses(auth.origin, yield* appUiBaseUrl(auth.origin), {
       format: yield* appUiHostFormat,
       defaultOrganization: Option.getOrUndefined(yield* appUiDefaultOrganization),
     });
-    const appUi = hostedAppUi(addresses);
-=======
-    const addresses = appAddresses(auth.origin, yield* appUiBaseUrl(auth.origin));
     const executor = yield* Effect.flatten(HostedExecutor).pipe(Effect.provide(executorServices));
     const appUi = hostedAppUi(addresses, undefined, options.appsHost?.ui(executor));
     const appView = Layer.succeed(
       HostedExecutor,
       Effect.succeed(options.appsHost?.view(executor) ?? executor),
     );
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const mcp = yield* selfHostMcp.pipe(Effect.provide(HttpServer.layerServices));
     const document = lazyHostedApiDocument(() =>
       executorSelfHostApiDocument(auth.origin, options.appsHost !== undefined),

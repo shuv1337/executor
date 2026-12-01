@@ -106,12 +106,8 @@ export const isolateTelemetry = (
         Layer.succeed(CurrentTelemetryConfig, config),
         config.traces === undefined
           ? Layer.empty
-<<<<<<< HEAD
           : // As in telemetryLayer: every span is recorded and HTTP attributes are allowlisted.
             spanAttributes(config.clock, true, undefined, config.propagation, onBuffered).pipe(
-=======
-          : spanAttributes(config.clock, true, onBuffered).pipe(
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
               Layer.provideMerge(OtlpTracer.layer(exporter("traces"))),
             ),
         config.logs === undefined

@@ -108,7 +108,6 @@ export function useCatalogInstall<IE>(
   };
 }
 
-<<<<<<< HEAD
 /**
  * Official apps available to add, in the feed's order. On hosts that publish inside the
  * organization (this fork's self-host), the organization's published apps are listed above them.
@@ -122,9 +121,6 @@ export function CatalogPage<E, IE, P = never>({
   publications,
   PublicationFailure,
   onPublication,
-=======
-export function CatalogPage<E, IE>({
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   query,
   Failure,
   mutation,

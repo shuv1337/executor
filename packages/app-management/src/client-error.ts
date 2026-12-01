@@ -43,7 +43,6 @@ export class LoginFailed extends Schema.TaggedError<LoginFailed>()("LoginFailed"
   ]),
 }) {}
 
-<<<<<<< HEAD
 /**
  * `executor apps call` refused its input before any request: both --input and --input-file were
  * given, the file could not be read, or the text is not one JSON object. Never holds the input.
@@ -75,8 +74,6 @@ export class CallReturnedError extends Schema.TaggedError<CallReturnedError>()(
 ) {}
 
 /** The record of the remembered host is not one this CLI wrote; `executor logout` clears it. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export class SignInStateInvalid extends Schema.TaggedError<SignInStateInvalid>()(
   "SignInStateInvalid",
   { file: Schema.String },

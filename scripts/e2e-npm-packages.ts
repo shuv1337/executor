@@ -54,13 +54,9 @@ const roots: ReadonlyArray<Root> = [
   dependency("is-number", "7.0.0"),
   dependency("zod", "3.25.76"),
   alone("tailwindcss", tailwind.version),
-<<<<<<< HEAD
   // catalog-copy-rebuild.spec.ts installs catalog sources on beta.88 and beta.100 and rebuilds them
   // on beta.140.
   ...[0, 1, 2, 4, 5, 9, 10, 14, 22, 33, 35, 59, 84, 88, 95, 100, 140].map((beta) =>
-=======
-  ...[0, 1, 2, 4, 5, 9, 10, 14, 22, 33, 59, 84, 88, 95, 100, 140].map((beta) =>
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     alone("apps", `0.0.1-beta.${beta}`),
   ),
   dependency("effect", "4.1.6"),

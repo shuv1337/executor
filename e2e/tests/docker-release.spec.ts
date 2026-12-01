@@ -235,7 +235,6 @@ for (const mode of ["explicit", "local", "railway"] as const)
         yield* Effect.acquireRelease(run(["volume", "create", id]), () =>
           run(["volume", "rm", id]).pipe(Effect.orDie),
         );
-<<<<<<< HEAD
         const backupVolume = `${id}-backup`;
         const restoredVolume = `${id}-restored`;
         for (const volume of [backupVolume, restoredVolume])
@@ -243,8 +242,6 @@ for (const mode of ["explicit", "local", "railway"] as const)
             run(["volume", "rm", volume]).pipe(Effect.orDie),
           );
         // Railway volumes do not inherit the image directory's owner.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         if (mode === "railway")
           yield* run([
             "run",
@@ -855,7 +852,6 @@ http.createServer((request, response) => {
             ]);
             expect(observed.blockedConnections).toBe(0);
           }
-<<<<<<< HEAD
           // The image under test serves its collector only on a private Unix socket, which
           // operators read through `executor-host telemetry`. An earlier image may still listen
           // on loopback, or name its collector's port in collector.json.
@@ -880,18 +876,6 @@ http.createServer((request, response) => {
                   Effect.flatMap(
                     Schema.decodeUnknownEffect(
                       Schema.fromJsonString(Schema.Struct({ url: Schema.String })),
-=======
-          const legacyCollector =
-            restart || initialImage === image
-              ? undefined
-              : initialRuntime === "executor-host"
-                ? "http://127.0.0.1:4318"
-                : (yield* run(["exec", id, "cat", "/app/data/diagnostics/collector.json"]).pipe(
-                    Effect.flatMap(
-                      Schema.decodeUnknownEffect(
-                        Schema.fromJsonString(Schema.Struct({ url: Schema.String })),
-                      ),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                     ),
                   ),
                 )).url;
@@ -1898,10 +1882,6 @@ it.live("released image serves management tools at a tailnet origin with private
         BETTER_AUTH_URL: origin,
         BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
         EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
-<<<<<<< HEAD
-=======
-        EXECUTOR_REGISTRY_URL: "http://127.0.0.1:8093",
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       };
       yield* Effect.acquireRelease(
         run(
@@ -2027,156 +2007,8 @@ it.live("released image serves management tools at a tailnet origin with private
         Schema.NonEmptyArray(Schema.Struct({ id: Schema.String })),
       )(yield* driver("organization response", () => organizations.json()));
       const prefix = `/api/organizations/${organization.id}`;
-<<<<<<< HEAD
       // This fork's self-host serves an organization-only registry from its own database, so the
       // remote catalog failure checks upstream runs here do not apply.
-=======
-      const appRegistry = `${id}-registry`;
-      yield* Effect.acquireRelease(
-        run([
-          "run",
-          "--detach",
-          "--name",
-          appRegistry,
-          "--network",
-          `container:${id}`,
-          "node:24-bookworm-slim",
-          "node",
-          "-e",
-          `
-const http = require("node:http");
-const paths = [];
-const listings = [
-  { name: "@fixture/example", commit: "${"a".repeat(40)}", description: "A shared example", publishedAt: "2026-01-01T00:00:00.000Z" },
-  { name: "@scoped.executor.community/notes", commit: "${"b".repeat(40)}", description: "Notes in a publishing scope", publishedAt: "2026-01-02T00:00:00.000Z" },
-];
-http.createServer((request, response) => {
-  const url = new URL(request.url, "http://registry.invalid");
-  if (url.pathname === "/stats") return response.end(JSON.stringify(paths));
-  paths.push(url.pathname + url.search);
-  const name = url.searchParams.get("name");
-  if (name === "@fixture/moved") return response.writeHead(302, { location: "/elsewhere" }).end();
-  if (name === "@fixture/down") return response.writeHead(503, { "content-type": "text/plain" }).end("unavailable");
-  if (name === "@fixture/garbled") return response.writeHead(200, { "content-type": "text/html" }).end("<html></html>");
-  const found = name === null ? listings : listings.filter((listing) => listing.name === name);
-  if (found.length === 0)
-    return response.writeHead(400, { "content-type": "application/json" }).end(JSON.stringify({ _tag: "RegistryError", reason: "not-found" }));
-  response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(found));
-}).listen(8093, "127.0.0.1");
-`,
-        ]),
-        () => run(["rm", "--force", appRegistry]).pipe(Effect.orDie),
-      );
-      const registryPaths = run([
-        "exec",
-        appRegistry,
-        "node",
-        "-e",
-        'fetch("http://127.0.0.1:8093/stats").then(r => r.text()).then(text => process.stdout.write(text))',
-      ]).pipe(
-        Effect.flatMap(
-          Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.String))),
-        ),
-      );
-      yield* registryPaths.pipe(
-        Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
-      );
-      const catalog = (name?: string, client?: Record<string, string>) =>
-        request(
-          `${prefix}/app-publications${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
-          undefined,
-          cookie,
-          client,
-        ).pipe(
-          Effect.flatMap((response) =>
-            driver("catalog response", () => response.json()).pipe(
-              Effect.map((body: unknown) => ({ status: response.status, body })),
-            ),
-          ),
-        );
-      const example = {
-        name: "@fixture/example",
-        commit: "a".repeat(40),
-        description: "A shared example",
-        publishedAt: "2026-01-01T00:00:00.000Z",
-      };
-      const notes = {
-        name: "@scoped.executor.community/notes",
-        commit: "b".repeat(40),
-        description: "Notes in a publishing scope",
-        publishedAt: "2026-01-02T00:00:00.000Z",
-      };
-      expect(yield* catalog()).toEqual({ status: 200, body: [example, notes] });
-      const failures = {
-        "@fixture/moved": {
-          reason: "status",
-          status: 302,
-          message: "The public app registry responded with HTTP 302.",
-        },
-        "@fixture/down": {
-          reason: "status",
-          status: 503,
-          message: "The public app registry responded with HTTP 503.",
-        },
-        "@fixture/garbled": {
-          reason: "invalid-response",
-          message: "The public app registry returned a response Executor could not read.",
-        },
-        "@fixture/missing": {
-          reason: "not-found",
-          message: "The public app listing or its selected commit does not exist.",
-        },
-      };
-      for (const [name, failure] of Object.entries(failures))
-        expect(yield* catalog(name), name).toEqual({
-          status: 400,
-          body: { _tag: "RegistryError", ...failure },
-        });
-      expect(yield* registryPaths, "redirects are not followed").toEqual(
-        [undefined, ...Object.keys(failures)].map(
-          (name) =>
-            `/api/registry/apps${name === undefined ? "" : `?name=${encodeURIComponent(name)}`}`,
-        ),
-      );
-      const released = {};
-      const lookups = (...names: ReadonlyArray<string>) =>
-        names.map((name) => `/api/registry/apps?name=${encodeURIComponent(name)}`).toSorted();
-      const lookupsFor = (name: string, client: Record<string, string> = released) =>
-        Effect.gen(function* () {
-          const before = (yield* registryPaths).length;
-          const answer = yield* catalog(name, client);
-          return { answer, lookups: (yield* registryPaths).slice(before).toSorted() };
-        });
-      expect(yield* catalog(undefined, released), "a released client's catalog").toEqual({
-        status: 200,
-        body: [example, { ...notes, name: "@scoped/notes" }],
-      });
-      expect(yield* lookupsFor("@fixture/example"), "a released client's dotless name").toEqual({
-        answer: { status: 200, body: [example] },
-        lookups: lookups("@fixture/example", "@fixture.executor.community/example"),
-      });
-      expect(yield* lookupsFor("@scoped/notes"), "a released client's slug name").toEqual({
-        answer: { status: 200, body: [{ ...notes, name: "@scoped/notes" }] },
-        lookups: lookups("@scoped/notes", "@scoped.executor.community/notes"),
-      });
-      expect(yield* lookupsFor("@fixture/missing"), "a released client's missing name").toEqual({
-        answer: { status: 400, body: { _tag: "RegistryError", ...failures["@fixture/missing"] } },
-        lookups: lookups("@fixture/missing", "@fixture.executor.community/missing"),
-      });
-      expect(yield* lookupsFor("@scoped/notes", currentClient), "a current client").toEqual({
-        answer: { status: 400, body: { _tag: "RegistryError", ...failures["@fixture/missing"] } },
-        lookups: lookups("@scoped/notes"),
-      });
-      yield* run(["kill", appRegistry]);
-      expect(yield* catalog("@fixture/example"), "an unreachable registry").toEqual({
-        status: 400,
-        body: {
-          _tag: "RegistryError",
-          reason: "network",
-          message: "Executor could not reach the public app registry. Try again.",
-        },
-      });
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       const deployed = yield* request(
         `${prefix}/apps/deploy`,
         {

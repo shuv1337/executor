@@ -275,7 +275,6 @@ const prepare = (state: DurableObjectState, env: Environment) =>
     }).pipe(Effect.provideContext(common));
   });
 
-<<<<<<< HEAD
 /** Media types of bodies that stay open until the client leaves: live app queries, MCP and NDJSON. */
 const openEnded = new Set(["text/event-stream", "application/x-ndjson"]);
 
@@ -304,8 +303,6 @@ const endsWithClient = async (
  * it removes it from every request it proxies, and `SelfOrigin` removes it from the requests apps
  * send to their own instance.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const hostProbeHeader = "x-executor-host-probe";
 const isHostProbe = (request: HttpServerRequest.HttpServerRequest) =>
   request.url === "/health" && request.headers[hostProbeHeader] === "1";

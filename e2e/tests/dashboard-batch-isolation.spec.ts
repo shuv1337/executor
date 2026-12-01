@@ -204,12 +204,8 @@ layer(HostedLive, { excludeTestServices: true })("Dashboard batch isolation", (i
         expect(yield* roleOf(demoted[1])).toBe("member");
         expect(demoted[2]?.status).toBe(403);
 
-<<<<<<< HEAD
         // One batch spans organizations where the caller has different roles, one it does not
         // belong to, and aliases of each.
-=======
-        if (!cloud) return;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const suffix = randomUUID().slice(0, 8);
         const foreign = yield* body(
           Organization,

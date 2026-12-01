@@ -109,7 +109,6 @@ export function selectionIssue(choices: AppChoices, selection: ConnectionApp): s
   return undefined;
 }
 
-<<<<<<< HEAD
 /** Saving can repair a selection whose accounts are still usable but no longer linked. */
 export const selectionUnlinked = (choices: AppChoices, selection: ConnectionApp) =>
   choices.needsAccount &&
@@ -122,8 +121,6 @@ export const selectionUnlinked = (choices: AppChoices, selection: ConnectionApp)
   );
 
 /** One dense row per app. Controls appear only once the app is included. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export function ConnectionAppRow({
   choices,
   selection,
@@ -212,17 +209,7 @@ export function ConnectionAppRow({
               choices.needsAccount &&
               choices.options.length === 0
                 ? "No connected accounts"
-<<<<<<< HEAD
                 : (status ??
-                  (!choices.needsAccount
-                    ? "No account needed"
-                    : choices.options.length === 0
-                      ? "No connected accounts"
-                      : only !== undefined
-                        ? connectionTargetLabel(only.target)
-                        : `${choices.options.length} ways to run`))}
-=======
-                : (issue ??
                   (choices.ownAccounts
                     ? "Uses each member's own linked accounts"
                     : !choices.needsAccount
@@ -232,7 +219,6 @@ export function ConnectionAppRow({
                         : only !== undefined
                           ? connectionTargetLabel(only.target)
                           : `${choices.options.length} ways to run`))}
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
             </span>
           </span>
         </label>

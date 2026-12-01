@@ -98,27 +98,6 @@ export const makeToolSearch = (options: {
   };
   const stateTarget = (state: InvocationSnapshot) =>
     target(scopedSelection(state.version.requirements.accounts, state.accounts, state.scope));
-  const writeListing = (head: ListingHead, listing: ToolListing) =>
-    Effect.gen(function* () {
-      const content = yield* rows(listing);
-      const digested = yield* digest(
-        [
-          JSON.stringify(listing.routers),
-          ...content.tools.flatMap((row) => [
-            row.name,
-            row.signature,
-            String(row.readOnly),
-            row.tool.title ?? "",
-            row.terms.join(" "),
-          ]),
-        ].join("\n"),
-      );
-      yield* store.write({ ...head, digest: digested, routers: listing.routers }, content);
-    }).pipe(
-      Effect.withSpan("sdk.tools.search.write", {
-        attributes: { "executor.app.id": head.app, "executor.tools": listing.items.length },
-      }),
-    );
   const definitionDigests = new WeakMap<object, string>();
   const signatures = new WeakMap<Tool, string>();
   const rows = (listing: ToolListing) =>
@@ -152,7 +131,6 @@ export const makeToolSearch = (options: {
         const digested = (schema: JsonObject | undefined) =>
           Effect.gen(function* () {
             if (schema === undefined) return null;
-<<<<<<< HEAD
             const definitions = objectOf(schema.$defs);
             let found = digestedDefinitions.get(definitions);
             if (found === undefined) {
@@ -169,15 +147,6 @@ export const makeToolSearch = (options: {
             }
             for (const at of found.positions) positions.add(at);
             return { ...schema, $defs: found.named };
-=======
-            const named: Array<[string, string]> = [];
-            for (const [name, at] of Object.entries(objectOf(schema.$defs)))
-              if (typeof at === "number") {
-                positions.add(at);
-                named.push([name, yield* definitionDigest(at)]);
-              }
-            return { ...schema, $defs: Object.fromEntries(named) };
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           });
         const shared = new Set(kept.shared ?? []);
         const input = shared.has("inputSchema") ? yield* digested(kept.inputSchema) : null;
@@ -224,6 +193,29 @@ export const makeToolSearch = (options: {
       }
       return yield* shared;
     });
+  const writeListing = (head: ListingHead, listing: ToolListing) =>
+    Effect.gen(function* () {
+      const content = yield* projected(listing);
+      const digested = yield* digest(
+        [
+          JSON.stringify(listing.routers),
+          ...content.tools.flatMap((row) => [
+            row.name,
+            row.signature,
+            String(row.readOnly),
+            row.tool.title ?? "",
+            row.terms.join(" "),
+          ]),
+        ].join("\n"),
+      );
+      yield* store
+        .write({ ...head, digest: digested, routers: listing.routers }, content)
+        .pipe(Effect.withSpan("sdk.tools.search.persist"));
+    }).pipe(
+      Effect.withSpan("sdk.tools.search.write", {
+        attributes: { "executor.app.id": head.app, "executor.tools": listing.items.length },
+      }),
+    );
   return {
     listing: (state: InvocationSnapshot, listing: ToolSearchListing) =>
       Effect.flatMap(stateTarget(state), (target) => store.listing(listing, target)),
@@ -238,54 +230,18 @@ export const makeToolSearch = (options: {
       ).pipe(Effect.flatMap(store.listings)),
     revive: store.revive,
     write: (state: InvocationSnapshot, id: ToolSearchListing, listing: ToolListing, at: number) =>
-<<<<<<< HEAD
-      Effect.gen(function* () {
-        const content = yield* projected(listing);
-        const digested = yield* digest(
-          [
-            JSON.stringify(listing.routers),
-            ...content.tools.flatMap((row) => [
-              row.name,
-              row.signature,
-              String(row.readOnly),
-              row.tool.title ?? "",
-              row.terms.join(" "),
-            ]),
-          ].join("\n"),
-        );
-        yield* store
-          .write(
-            {
-              listing: id,
-              owner: state.app.owner,
-              app: state.app.id,
-              version: state.version.id,
-              target: yield* stateTarget(state),
-              at,
-              digest: digested,
-              routers: listing.routers,
-            },
-            content,
-          )
-          .pipe(Effect.withSpan("sdk.tools.search.persist"));
-      }).pipe(
-        Effect.withSpan("sdk.tools.search.write", {
-          attributes: { "executor.app.id": state.app.id, "executor.tools": listing.items.length },
-        }),
-=======
-      Effect.flatMap(stateTarget(state), (digested) =>
+      Effect.flatMap(stateTarget(state), (target) =>
         writeListing(
           {
             listing: id,
             owner: state.app.owner,
             app: state.app.id,
             version: state.version.id,
-            target: digested,
+            target,
             at,
           },
           listing,
         ),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       ),
     index: (
       head: Omit<ListingHead, "target"> & { readonly accounts: AppAccounts },

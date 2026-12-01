@@ -326,7 +326,6 @@ export const makeWebhooks = (
         source: row.sourceAccount,
       });
       return yield* snapshot(db, { app: row.app, version: row.version, accounts });
-<<<<<<< HEAD
     }).pipe(
       Effect.provideService(CurrentActor, row.actor ?? undefined),
       Effect.provideService(CurrentCaller, systemCaller("webhook", row.actor ?? undefined)),
@@ -336,9 +335,6 @@ export const makeWebhooks = (
    * Removing it uses only them: the subscription may have moved to another actor since, and the
    * actor's current links may no longer resolve every requirement.
    */
-=======
-    }).pipe(Effect.provideService(CurrentActor, row.actor ?? undefined));
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const removalState = (row: typeof StoredWebhook.Type, registration: Registration) =>
     snapshot(db, {
       app: row.app,
@@ -347,7 +343,6 @@ export const makeWebhooks = (
         accounts: registration.accounts,
         scope: registration.actor === null ? "app" : "user",
       },
-<<<<<<< HEAD
     }).pipe(
       Effect.provideService(CurrentActor, registration.actor ?? undefined),
       Effect.provideService(
@@ -362,9 +357,6 @@ export const makeWebhooks = (
    * its app link. A refusal is lasting until access changes, so removal waits for a person rather
    * than retrying.
    */
-=======
-    }).pipe(Effect.provideService(CurrentActor, registration.actor ?? undefined));
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const registrationUsable = (state: InvocationSnapshot, registration: Registration) =>
     Effect.gen(function* () {
       const { user, app: appUses } = accountAuthority(state.selections);

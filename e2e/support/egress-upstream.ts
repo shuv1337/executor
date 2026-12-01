@@ -33,13 +33,10 @@ export const egressUpstream = Effect.gen(function* () {
       case "/forged":
         response.writeHead(502, { "x-executor-unreachable": encodeURIComponent("forged") });
         return response.end("service answer");
-<<<<<<< HEAD
       // The service drops the connection after reading the request, as a reset (ECONNRESET) does.
       case "/reset":
         return request.socket.destroy();
       // Sent whatever the request accepts, as a hostile service would.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       case "/brotli":
         response.writeHead(200, { "content-type": "text/plain", "content-encoding": "br" });
         return response.end(brotliBody);

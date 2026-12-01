@@ -191,27 +191,16 @@ access to the app.
 
 ## Which accounts a call uses
 
-<<<<<<< HEAD
-Calls never choose accounts. Every call, schedule and page runs with the
-accounts linked to the app: for each of your requirements, the one account you
-linked to a single-account requirement and every account you linked to a
-`.many()` requirement; for each of the app's own requirements, the accounts
-linked for everyone. A single-account requirement with no account fails with
-`AccountRequired`, which says whether you need to link one or someone who can
-edit the app does. A reused app link whose creator is missing or no longer an
-organization admin or owner fails with `AppLinkCreatorNotAuthorized` (409), unless the
-creator owns the account or the account's owner made the link. Ask an admin to
-relink an eligible account, or ask the account's owner to link it directly.
-A tool input that passes `$accounts` fails with
-`AccountChoiceUnsupported`.
-=======
 Calls never choose accounts. A call uses the links for the scope it runs in:
 
 - **User calls** use **Your accounts** (the one account linked to each single-account requirement and all accounts linked to each `.many()` requirement) plus **App accounts** as required.
 - **App-scope background work** (such as schedules and webhooks) uses **App accounts**.
 
-If a single-account requirement has no linked account, the app's tools can disappear from discovery and a direct call can report that an account is required. Executor uses your links to select accounts and waits for you to link a replacement. In MCP `execute`, pass `$accounts` only to a tool that declares that field.
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+If a single-account requirement has no linked account, the app's tools can disappear from discovery and a direct call reports `AccountRequired`, including who can link a replacement.
+
+A reused app link whose creator is missing or no longer an organization admin or owner fails with `AppLinkCreatorNotAuthorized` (409), unless the creator owns the account or the account's owner made the link. Ask an admin to relink an eligible account, or ask the account's owner to link it directly.
+
+Tools that don't declare `$accounts` reject that input with `AccountChoiceUnsupported`.
 
 To use a different account, link it on the app's **Accounts** tab. To use two
 accounts of one provider side by side, copy the app and link one to each copy.
@@ -220,18 +209,11 @@ accounts of one provider side by side, copy the app and link one to each copy.
 
 To keep an account saved and remove one link, open the app's **Accounts** tab. Open the linked account's `Manage <account name>` menu (`⋯`) and choose **Unlink**. This works for radio-button requirements and for requirements that accept multiple accounts. You can also uncheck a linked account in a checkbox list. If **Delete unused account?** opens, choose **Keep account**.
 
-<<<<<<< HEAD
-Removing an account removes your links to it. An account linked to an app for
-everyone cannot be removed until it is unlinked (`AccountLinkedToApp`). As its
-owner, call `appAccounts.appUnlinkOwned` with the account and each app id named by
-that error. This removes all its app links there without needing access to the
-app or its requirement names. An app left with no account
-for a requirement exposes no tools until you link or connect another. Executor
-does not substitute a different account.
-=======
-To remove the saved account and its personal links across apps, open the main **Accounts** page. In the account’s menu, choose **Disconnect account** on Local or **Delete account** on Cloud and Self-host. Unlink the account from **App accounts** first. Webhooks and workflow runs can also block deletion. On Cloud and Self-host, only the account owner can delete it.
+To remove the saved account and its personal links across apps, open the main **Accounts** page. In the account’s menu, choose **Disconnect account** on Local or **Delete account** on Cloud and Self-host. Webhooks and workflow runs can also block deletion. On Cloud and Self-host, only the account owner can delete it.
 
-If no remaining link can drive a webhook source for that app and account, Executor marks the source for removal and reconciles it in the background. Link or connect a replacement account to restore tools that need the missing account.
+Unlink the account from **App accounts** before deleting it. On Cloud and Self-host, the account owner can call `appAccounts.appUnlinkOwned` with the account and each app ID named by `AccountLinkedToApp`. This removes the app-wide links without requiring access to the app or its requirement names.
+
+If no remaining link can drive a webhook source for that app and account, Executor marks the source for removal and reconciles it in the background. Link or connect a replacement account to restore tools that need the missing account; Executor does not substitute one.
 
 To replace credentials for an account you manage, open its menu on the app's **Accounts** tab and choose **Reconnect** or **Update credentials**. An account you manage marked **Needs sign-in** may also offer **Reconnect** beside the status. Reconnecting to the same provider keeps the account ID, name, and compatible links.
 
@@ -241,4 +223,3 @@ To replace credentials for an account you manage, open its menu on the app's **A
 - [How Executor protects credentials](/docs/security/credentials)
 - [Groups and sharing](/docs/organizations/groups)
 - [Organizations and access](/docs/concepts/organizations-and-access)
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53

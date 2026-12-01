@@ -68,7 +68,6 @@ export const routeTemplates = (templates: Iterable<`/${string}`>) => {
   };
 };
 
-<<<<<<< HEAD
 /**
  * Delegate to the real span and drop disallowed attributes before they are set.
  * The exporter still sees one span; the values simply never arrive.
@@ -86,9 +85,6 @@ const allowlistedSpan = (
   propagatesSampled: boolean,
   ended: () => void,
 ): Tracer.Span => {
-=======
-const allowlistedSpan = (span: Tracer.Span, ended: () => void): Tracer.Span => {
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   let path = false;
   let route: string | undefined;
   return {

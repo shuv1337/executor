@@ -1115,7 +1115,6 @@ export default defineApp({}, { tools: router({
           });
         }
         const sequential = yield* toolCalls(app, "count", 3);
-<<<<<<< HEAD
         // Cloudflare counts a facet's subrequests over its whole life, so there each call that
         // finds the facet idle gets a fresh one. Open-source workerd has no such limit, so a
         // self-hosted runtime keeps the facet warm instead of cold-starting every call.
@@ -1143,9 +1142,6 @@ export default defineApp({}, { tools: router({
         }
         // A call that arrives while another runs joins the running facet: a running call may be
         // waiting on it, so it is never held back for a fresh one.
-=======
-        expect(sequential.map(startedFacet)).toEqual([true, true, true]);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const overlapping = yield* execute(
           "Two database calls that overlap",
           `const app = tools[${JSON.stringify(app.slug)}];

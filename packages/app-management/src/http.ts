@@ -53,7 +53,6 @@ import {
   type Registry,
 } from "@executor-js/sdk/core";
 
-<<<<<<< HEAD
 /** A catalog narrowed to one verified caller, which also resolves the copies that caller may make. */
 export interface NarrowedRegistry extends Registry {
   /**
@@ -63,8 +62,6 @@ export interface NarrowedRegistry extends Registry {
   readonly copy: (reference: PublicationReference) => Effect.Effect<AppCopySnapshot, RegistryError>;
 }
 /** The executor and the product's authorization policy; every operation goes through the SDK. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export class AppManagementHost extends Context.Service<
   AppManagementHost,
   Effect.Effect<

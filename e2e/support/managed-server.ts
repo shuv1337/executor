@@ -50,19 +50,16 @@ const startupLinesQuoted = 20;
 
 const maxClockOffset = 40 * 86_400_000;
 export const OperatorSettings = Schema.Struct({
-<<<<<<< HEAD
   EXECUTOR_FEEDBACK_WEBHOOK_URL: Schema.optionalKey(Schema.String),
   EXECUTOR_FEEDBACK_WEBHOOK_SECRET: Schema.optionalKey(Schema.String),
   EXECUTOR_FEEDBACK_GITHUB_REPOSITORY: Schema.optionalKey(Schema.String),
   EXECUTOR_FEEDBACK_GITHUB_TOKEN: Schema.optionalKey(Schema.String),
   EXECUTOR_FEEDBACK_GITHUB_API_URL: Schema.optionalKey(Schema.String),
   EXECUTOR_FEEDBACK_GITHUB_LABELS: Schema.optionalKey(Schema.String),
-=======
   EXECUTOR_APPS_PLATFORM: Schema.optionalKey(Schema.Literals(["true", "false"])),
   EXECUTOR_TEST_APPS_HOST_FAIL_ACTIVATION_WRITE: Schema.optionalKey(Schema.String),
   EXECUTOR_TEST_APPS_HOST_FAIL_LOOKUPS: Schema.optionalKey(Schema.String),
   EXECUTOR_TEST_APPS_HOST_FAIL_MEMBER_DEPARTURES: Schema.optionalKey(Schema.String),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   EXECUTOR_URL_ALLOW_LOOPBACK_HTTP: Schema.optionalKey(Schema.String),
   EXECUTOR_URL_ALLOW_HTTP_ORIGINS: Schema.optionalKey(Schema.String),
   NODE_EXTRA_CA_CERTS: Schema.optionalKey(Schema.NonEmptyString),
@@ -191,11 +188,6 @@ export const startManagedServer = (
       EXECUTOR_APPS_PLATFORM: process.env.E2E_APPS_PLATFORM === "on" ? "true" : "false",
       EXECUTOR_BUILD_VERSION: target.metadata.commit,
       EXECUTOR_WORKER_BUNDLE: path.resolve(".local/test-runtime/host.json"),
-<<<<<<< HEAD
-      // With a trailing slash, as operators often write it: the host must not request `//apps`.
-      ...(Option.isSome(npmRegistry)
-        ? { EXECUTOR_NPM_REGISTRY: `${npmRegistry.value.replace(/\/+$/u, "")}/` }
-=======
       ...(Option.isSome(releasedSelfHost)
         ? {
             BETTER_AUTH_URL: origin,
@@ -203,12 +195,14 @@ export const startManagedServer = (
             EXECUTOR_MOTEL_DATA_DIR: `${target.directory}/motel-data`,
           }
         : {}),
-      ...(Option.isSome(npmRegistry) ? { EXECUTOR_NPM_REGISTRY: npmRegistry.value } : {}),
+      // With a trailing slash, as operators often write it: the host must not request `//apps`.
+      ...(Option.isSome(npmRegistry)
+        ? { EXECUTOR_NPM_REGISTRY: `${npmRegistry.value.replace(/\/+$/u, "")}/` }
+        : {}),
       ...(Option.isSome(shippedVendor) &&
       Option.isNone(packagedEntry) &&
       Option.isNone(releasedSelfHost)
         ? { EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR: shippedVendor.value }
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         : {}),
       ...(Option.isSome(catalogs)
         ? {
@@ -219,13 +213,10 @@ export const startManagedServer = (
       EXECUTOR_TEST_CLOCK_OFFSET_MS: "0",
       EXECUTOR_TEST_CLOCK_CONTROL: "stdin",
       EXECUTOR_ANALYTICS_TEST_PORT: String(analyticsPort),
-<<<<<<< HEAD
       ...fullTracing,
-=======
       ...(process.env.NODE_EXTRA_CA_CERTS === undefined
         ? {}
         : { NODE_EXTRA_CA_CERTS: process.env.NODE_EXTRA_CA_CERTS }),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       ...environment,
     };
     const shutdown = Effect.suspend(() => {

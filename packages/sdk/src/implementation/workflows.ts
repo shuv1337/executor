@@ -1,10 +1,6 @@
-<<<<<<< HEAD
 import { systemCaller } from "./caller.ts";
 import { CurrentActor, CurrentCaller } from "../contracts/executor.ts";
 /** Retained run identities pin code/accounts; the backend owns timers and checkpoint execution. */
-=======
-import { CurrentActor } from "../contracts/executor.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Cause, Clock, Effect, Exit, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import type { HostCrypto } from "./host-crypto.ts";

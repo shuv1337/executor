@@ -82,7 +82,6 @@ class HostCallbacks extends RpcTarget implements AppHostCallbacks {
   }
 }
 
-<<<<<<< HEAD
 /**
  * How many times a run's body may start in a row without reaching a step or a sleep. Each such
  * start after the first was a restart after its process stopped mid-body, so the run fails
@@ -90,8 +89,6 @@ class HostCallbacks extends RpcTarget implements AppHostCallbacks {
  */
 export const workflowBodyStartLimit = 3;
 /** Authorized workflow callbacks shared by native loopback and Worker service bindings. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const workerdHostHandler = (options: {
   readonly executor: Effect.Effect<Executor>;
   readonly blobs: BlobStorage;

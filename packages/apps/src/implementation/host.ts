@@ -602,7 +602,6 @@ function dispatch(
       const files = yield* Schema.decodeUnknownEffect(Schema.Array(SkillFile))(
         context.files ?? [],
       ).pipe(Effect.mapError(() => new HostDeclarationInvalid()));
-<<<<<<< HEAD
       // The host's verified identity. Frozen, so app code cannot rewrite who called it.
       const caller =
         context.caller === undefined
@@ -621,8 +620,6 @@ function dispatch(
               ),
             );
       // Counts cache commands, so a skill read can tell whether its loader used the app cache.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       let cacheCommands = 0;
       const hostCache = context.cache ?? unavailableCache;
       const fetching = yield* fetchLifetime(signal, hostCache.background);

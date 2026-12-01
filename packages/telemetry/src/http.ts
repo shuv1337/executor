@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 /** Host-authorized, bounded OTLP ingestion. Authentication/origin policy stays with the product. */
 import { ByteSize, Clock, Effect, Option, Tracer } from "effect";
-=======
-import { ByteSize, Clock, Effect, Option } from "effect";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import {
   HttpEffect,
   HttpIncomingMessage,
@@ -59,7 +55,6 @@ export const requestTiming = <E, R>(
     return yield* handler;
   });
 
-<<<<<<< HEAD
 /**
  * Run a browser's request under an unsampled copy of its caller's trace context, so the server's
  * own sampling policy decides which of its spans to keep; only the request's server span keeps
@@ -91,8 +86,6 @@ export const ignoreBrowserSampling = <A, E, R>(effect: Effect.Effect<A, E, R>) =
   });
 
 /** Forward browser events to the host's private destination. Call only after authorizing the origin. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const receiveBrowserTelemetry = (signal: "traces" | "logs", build?: string) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;

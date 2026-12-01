@@ -157,7 +157,6 @@ const annotatedSkillReads = (skills: Executor["skills"]): Executor["skills"] => 
   read: (input) => skills.read(input).pipe(Effect.tap(annotateSkillRead)),
 });
 
-<<<<<<< HEAD
 /** The one local subject: an agent over MCP, otherwise the person using the dashboard or an app's page. */
 const localCaller = (url: string, app: boolean): Caller => {
   const mcp = !app && new URL(url, "http://local.invalid").pathname.startsWith("/mcp");
@@ -170,7 +169,7 @@ const localCaller = (url: string, app: boolean): Caller => {
     channel: app ? "ui" : mcp ? "mcp" : "dashboard",
   };
 };
-=======
+
 const installationIdentity = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -192,7 +191,6 @@ const installationIdentity = (directory: string) =>
     );
     return identity;
   });
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
 export const localApi = (
   config: ServerConfig,
@@ -719,18 +717,8 @@ export const localApi = (
         withHostPipeline(
           Effect.gen(function* () {
             const request = yield* HttpServerRequest.HttpServerRequest;
-<<<<<<< HEAD
             const app = appFromHost(request.headers.host, config.port) !== undefined;
-            return yield* (app ? appHandler.pipe(requestTiming) : productHandler).pipe(
-              Effect.provideService(CurrentCaller, localCaller(request.url, app)),
-            );
-          }).pipe(
-            recordRequestRejections,
-            // Every request acts as the one local subject; background work runs as its saved actor.
-            Effect.provideService(CurrentActor, localActor),
-          ),
-=======
-            return yield* appFromHost(request.headers.host, config.port) === undefined
+            const handler = !app
               ? productHandler
               : appsPlatform
                 ? appHandler.pipe(
@@ -738,8 +726,16 @@ export const localApi = (
                     requestTiming,
                   )
                 : appHandler.pipe(requestTiming);
-          }).pipe(recordRequestRejections, Effect.provideService(CurrentActor, localActor)),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+            return yield* Effect.provideService(
+              handler,
+              CurrentCaller,
+              localCaller(request.url, app),
+            );
+          }).pipe(
+            recordRequestRejections,
+            // Every request acts as the one local subject; background work runs as its saved actor.
+            Effect.provideService(CurrentActor, localActor),
+          ),
         ),
       );
     }),

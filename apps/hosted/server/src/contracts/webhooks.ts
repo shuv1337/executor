@@ -24,16 +24,12 @@ const app = { organization: OrganizationReference, app: AppId };
 const target = { ...app, subscription: WebhookId };
 const source = { ...app, account: AccountId };
 const path = "/api/organizations/:organization/apps/:app";
-<<<<<<< HEAD
 const errors = [...WebhookErrors, ConnectionAccountUnlinked, OrganizationForbidden] as const;
 /**
  * Subscriptions and webhook sources run as their actor. Reads and changes of one's own need app
  * use; changing someone else's needs app management. Creating one runs it as the caller. Every
  * account they use must also be usable by the caller.
  */
-=======
-const errors = [...WebhookErrors, OrganizationForbidden] as const;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const HostedWebhooks = HttpApiGroup.make("webhooks")
   .add(
     HttpApiEndpoint.get("get", `${path}/webhooks/:subscription`, {

@@ -96,15 +96,12 @@ const check = Effect.gen(function* () {
           if (label === `support${path.sep}private-address.ts` && specifier === "node:os") return;
           if (label === `support${path.sep}mcp-auth-patterns.ts` && specifier === "node:https")
             return;
-<<<<<<< HEAD
           // So does this receiver for released images, which send placed credentials only over TLS.
           if (label === `support${path.sep}https-receiver.ts` && specifier === "node:https") return;
-          // This scenario holds one kept-alive client connection to the target, a TLS one when a
-          // deployed stage serves it over HTTPS; `node:http` refuses an `https:` URL.
-=======
           if (label === `support${path.sep}raw-stream.ts` && specifier === "node:https") return;
           if (label === `support${path.sep}websocket-exchange.ts` && specifier === "ws") return;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+          // This scenario holds one kept-alive client connection to the target, a TLS one when a
+          // deployed stage serves it over HTTPS; `node:http` refuses an `https:` URL.
           if (
             label === `tests${path.sep}mcp-protocol-versions.spec.ts` &&
             specifier === "node:https"

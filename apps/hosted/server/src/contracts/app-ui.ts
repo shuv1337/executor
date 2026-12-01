@@ -46,7 +46,6 @@ export const AppUiBaseUrl = Schema.String.check(
   }),
 ).pipe(Schema.brand("AppUiBaseUrl"));
 export type AppUiBaseUrl = typeof AppUiBaseUrl.Type;
-<<<<<<< HEAD
 /**
  * How an app address is formed under the base. `nested` puts the app and organization in separate
  * labels (`<app>.<org>.<base>`), which needs a certificate for two wildcard levels. `flat` joins
@@ -57,8 +56,6 @@ export type AppUiBaseUrl = typeof AppUiBaseUrl.Type;
 export const AppUiHostFormat = Schema.Literals(["nested", "flat"]);
 export type AppUiHostFormat = typeof AppUiHostFormat.Type;
 /** One DNS label; in the nested format the app and team are separate labels. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const AppUiHostnameLabel = Schema.String.check(
   Schema.isMaxLength(63),
   Schema.isPattern(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u),

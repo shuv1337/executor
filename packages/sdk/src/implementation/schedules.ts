@@ -118,7 +118,6 @@ export const makeSchedules = (
     backgroundAccounts(db, lifecycle, {
       app: setting.app,
       actor: setting.actor ?? undefined,
-<<<<<<< HEAD
     }).pipe(
       Effect.provideService(CurrentActor, setting.actor ?? undefined),
       Effect.provideService(CurrentCaller, systemCaller("schedule", setting.actor ?? undefined)),
@@ -127,9 +126,6 @@ export const makeSchedules = (
    * What a schedule waits on: a plain requirement its actor links no account for, or a stored
    * grant that must reconnect. Any other problem is left to the run, which reports it.
    */
-=======
-    }).pipe(Effect.provideService(CurrentActor, setting.actor ?? undefined));
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const waitingOn = (setting: ScheduleSettings) =>
     accountsFor(setting).pipe(
       Effect.flatMap((accounts) => tools.accountNeedingReconnect({ app: setting.app, accounts })),

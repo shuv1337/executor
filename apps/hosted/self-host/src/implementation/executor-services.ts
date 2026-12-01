@@ -152,16 +152,11 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
         blobs,
         runtime,
         workflows,
-<<<<<<< HEAD
         registry: { storage: registryStorage },
-        hooks: lifecycle.hooks,
-=======
-        registry,
         hooks:
           extension?.newFormatAccounts === undefined
             ? lifecycle.hooks
             : { ...lifecycle.hooks, newFormatAccounts: extension.newFormatAccounts },
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         oauth: {
           httpClient: egress.client,
           clientName: hostedOAuthClientName,

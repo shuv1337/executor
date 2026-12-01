@@ -156,7 +156,6 @@ let isolateStartedAt: number | undefined;
 export const makeFacetSupervisor = (
   state: DurableObjectState,
   loader: Pick<WorkerLoader, "get">,
-<<<<<<< HEAD
   /**
    * Network the facet's global `fetch` uses, bound to its app and to the host API revision its
    * cache belongs to, when it reads its host's API. It substitutes credential handles and applies
@@ -172,9 +171,6 @@ export const makeFacetSupervisor = (
    * `state.id.equals(namespace.idFromName(app))`). Its storage is that app's, so it refuses an
    * invocation of any other app.
    */
-=======
-  globalOutbound: (app: string, hostApi: HostApiCheck | undefined) => Fetcher,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   serves: (app: string) => boolean,
   unloadReplacedFacets = false,
   /**

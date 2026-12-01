@@ -118,7 +118,6 @@ export const appUi = (
     return yield* current(target.app);
   });
   const operationFailure = (error: unknown) =>
-<<<<<<< HEAD
     // A deploy between the page's check and the call: the page reloads on the new version.
     Schema.is(AppDataVersionSuperseded)(error)
       ? new UiVersionChanged()
@@ -129,14 +128,6 @@ export const appUi = (
         ? failed("account_required")
         : failed("operation_failed");
   /** Each call runs with the accounts linked to the app now. */
-=======
-    Schema.is(AccountRequired)(error) ||
-    Schema.is(AccountNotFound)(error) ||
-    Schema.is(AccountSelectionInvalid)(error) ||
-    Schema.is(OAuthReconnectRequired)(error)
-      ? failed("account_required")
-      : failed("operation_failed");
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const operation = (payload: typeof UiOperation.Type) =>
     Effect.gen(function* () {
       const app = yield* authorize;

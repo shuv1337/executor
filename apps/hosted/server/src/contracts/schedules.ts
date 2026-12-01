@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { ConnectionAccountUnlinked } from "./app-accounts.ts";
 /** Organization-aware schedule management, with browser-only human review. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Context, Effect, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, OpenApi } from "effect/http-api";
 import {
@@ -40,7 +37,6 @@ const organization = { organization: OrganizationReference };
 const app = { ...organization, app: AppId };
 const copy = { ...app, name: Schema.NonEmptyString, copy: ScheduleId };
 const prefix = "/api/organizations/:organization";
-<<<<<<< HEAD
 const errors = [
   ...ScheduleErrors,
   ConnectionAccountUnlinked,
@@ -59,9 +55,6 @@ const scopeRule =
  * without a scope resolve it by name; routes by copy act on one copy, which its member, or someone
  * who manages the app, controls.
  */
-=======
-const errors = [...ScheduleErrors, OrganizationForbidden, Forbidden] as const;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const HostedSchedules = HttpApiGroup.make("schedules")
   .add(
     HttpApiEndpoint.get("list", `${prefix}/apps/:app/schedules`, {

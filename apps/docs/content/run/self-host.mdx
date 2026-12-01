@@ -9,113 +9,7 @@ Pull and start `ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.79` with a
 
 **Prerequisites:** Docker on Linux AMD64 or ARM64 (or Docker Desktop running Linux containers on macOS/Windows). For remote access beyond localhost, place a TLS reverse proxy in front of `127.0.0.1:4400` and set `BETTER_AUTH_URL` (for a trusted private network without TLS, see [Plain HTTP on a LAN](/docs/run/self-host/deploy#plain-http-on-a-lan)).
 
-<<<<<<< HEAD
-No environment variables are needed for local Docker or a Railway service with a
-public domain. On first boot, Executor generates separate session and encryption
-keys and saves them in the data volume. Later boots reuse those files.
-
-These settings override the defaults:
-
-| Variable                             | Required | Purpose                                                                  |
-| ------------------------------------ | -------- | ------------------------------------------------------------------------ |
-| `BETTER_AUTH_URL`                    | no       | Public origin. Defaults to Railway's HTTPS domain, then `http://localhost:4400` (or `PORT`). |
-| `BETTER_AUTH_SECRET`                 | no       | Override the saved session secret. At least 32 characters. Rotating it signs everyone out. |
-| `EXECUTOR_ENCRYPTION_KEY`            | no       | Override the saved credential encryption key. Exactly 64 hexadecimal characters. |
-| `EXECUTOR_ENVIRONMENT`               | no       | Label for this deployment. The default is `self-host`.                   |
-| `EXECUTOR_APP_UI_BASE_URL`           | no       | HTTPS origin that serves app web pages. See below.                       |
-| `EXECUTOR_APPS_ALLOW_PRIVATE_FETCH`  | no       | Let app code reach your private network. See below.                      |
-| `EXECUTOR_TRUSTED_PROXIES`           | no       | Comma-separated addresses of your reverse proxies, so rate limits count each client behind them. List only proxies. See below. |
-| `EXECUTOR_APP_WORKERS` | no | Most app and data Workers kept loaded at once. The default is `64`. See below. |
-| `EXECUTOR_APP_WORKER_IDLE_SECONDS` | no | Unload an app or data Worker not called for this long; `0` keeps idle Workers loaded up to the limit. The default is `300`. See below. |
-| `EXECUTOR_MCP_CLIENTS` | no | Most MCP clients the server keeps state for at once; each API key or OAuth grant in use is one. The default is `512`. See [Connect an agent](#connect-an-agent). |
-| `EXECUTOR_MCP_CLIENTS_PER_USER` | no | Most of those one member may hold. The default is `256`. |
-| `EXECUTOR_HOST_STALL_SECONDS` | no | Busy seconds of the main thread with no answer before the server counts as stalled, from `0`, which turns the check off, to `3600`. The default is `60`. See [When the server stops answering](#when-the-server-stops-answering). |
-| `EXECUTOR_HOST_STALL_RESTART` | no | `true` restarts a stalled server instead of only logging it. Off by default. See [When the server stops answering](#when-the-server-stops-answering). |
-| `EXECUTOR_OAUTH_CLIENT_METADATA_URL` | no       | Identify Executor to OAuth services by a client metadata document instead of registering a client. Off by default. See below. |
-| `EXECUTOR_CATALOG_URL`               | no       | `index.json` of the official app feed that onboarding and **Add app** list. The default is `https://catalog.executor.sh/index.json`; `off` lists only the built-in Executor app, for an instance without outbound internet access. |
-| `EXECUTOR_REGISTRY_URL`              | no       | Origin of the public app registry. The default is `https://api.executor.sh`. |
-
-| `EXECUTOR_TOOL_LISTING_FRESH_SECONDS` | no     | Reuse an app's evaluated tool list this long before refreshing it in the background. The default is `30`. |
-| `EXECUTOR_TOOL_LISTING_RENEW_SECONDS` | no     | Renew the tool lists search serves in the background once they are this old. The default is `86400`. |
-| `EXECUTOR_TOOL_LISTING_MAX_AGE_SECONDS` | no  | Never serve an evaluated tool list older than this; `0` evaluates every list. The default is `604800`. |
-| `EXECUTOR_TOOL_LISTING_LOAD_SECONDS` | no     | Stop evaluating an app's tool list after this long when no request is waiting for it; capped at the maximum age. The default is `45`. |
-| `EXECUTOR_EVALUATION_MEMORY_MB`      | no       | Memory for kept tool lists and app declarations. The default is `256`.  |
-| `EXECUTOR_NPM_REGISTRY`              | no       | npm registry that app builds install packages from. The default is `https://registry.npmjs.org`. |
-| `EXECUTOR_NO_UPDATE_CHECK`           | no       | Set to `1` to turn off the daily check for a newer release. See [Updates](#updates). |
-| `DO_NOT_TRACK` or `EXECUTOR_DISABLE_ANALYTICS` | no | Set to `1` to turn off anonymous usage analytics and feedback. See [usage analytics](/run/usage-analytics). |
-| `SSO_DISCOVERY_URL`                  | no       | OIDC discovery document. Leave it empty to keep SSO off.                 |
-| `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET` | no       | Credentials for that identity provider.                                  |
-| `SSO_ALLOWED_DOMAINS`                | no       | Comma-separated email domains whose members may sign in with SSO.        |
-| `EXECUTOR_TRACE_SAMPLE_RATE`         | no       | Fraction of ordinary request traces to record, from `0` to `1`. The default is `0.1`; `1` records every trace. See below. |
-| `EXECUTOR_TRACE_SLOW_MS`             | no       | Record every trace that runs at least this many milliseconds. The default is `1000`. |
-
-Executor records traces in its bundled collector. To keep that collector's work
-small, it records a tenth of ordinary traces by default, chosen by trace ID, and
-always records a trace that fails, answers with a server error, or runs for
-`EXECUTOR_TRACE_SLOW_MS` or longer. A request that sends a W3C `traceparent`
-header with its sampled flag set is always recorded, so you can read the trace
-of any request you make. Logs and metrics are never sampled. Set
-`EXECUTOR_TRACE_SAMPLE_RATE=1` to record every trace, or `0` to record only the
-traces you ask for and those that fail or run slowly.
-
-App code runs in an isolate whose `fetch` reaches only public addresses, the same
-as Executor Cloud. Requests to your own `BETTER_AUTH_URL` origin go straight to
-the server and do not use the network. Thus the bundled Executor app works when
-that origin resolves to a private address, such as a Tailscale name. To let app
-code reach other private addresses, set `EXECUTOR_APPS_ALLOW_PRIVATE_FETCH=true`.
-The default is `false`. Every app in the instance shares that network position,
-so grant it deliberately. App builds follow the same setting for every download
-off the registry's origin: a dependency declared by tarball URL, and a tarball or
-redirect the registry's metadata sends elsewhere. Downloads from the registry's
-own origin, including a private `EXECUTOR_NPM_REGISTRY`, work either way.
-
-Each app runs in its own Worker for each set of accounts it is called with, and
-each loaded Worker holds its own memory. The server keeps at most
-`EXECUTOR_APP_WORKERS` of them loaded. When more are needed, it unloads the
-ones idle longest; their next call loads them again, which takes longer than a
-call to a loaded Worker. A Worker that is still handling a call is never
-unloaded. Raise the limit if many apps are used at the same time and the
-server has memory to spare; lower it on a small machine.
-
-A Worker that has not been called for `EXECUTOR_APP_WORKER_IDLE_SECONDS`
-(five minutes by default) is unloaded even below the limit, so an app called
-once does not keep its memory. Raise it if apps are called every few minutes
-and the slower first call matters more than memory. Set it to `0` to keep idle
-Workers loaded until the limit unloads them.
-
-Apps with a database also run their calls in a data Worker, for the accounts
-they were last called with. Data Workers count against `EXECUTOR_APP_WORKERS`
-too, so a call of such an app can keep two Workers loaded.
-
-`BETTER_AUTH_URL` must match the scheme, host and port you actually use. If it
-does not, browser sign-in is rejected as an invalid origin. Railway detection uses `RAILWAY_PUBLIC_DOMAIN`. Origins are never inferred
-from a request header. Set `BETTER_AUTH_URL` when you use a custom domain.
-
-On a home or office network without TLS, set `BETTER_AUTH_URL` to the plain HTTP
-address you open, such as `http://192.168.1.20:4400`. Browsers give such a page no
-secure context, and the dashboard does not need one. App web pages still need an
-HTTPS origin; see [Serving app web pages](#serving-app-web-pages).
-
-Keep `<BETTER_AUTH_URL>/api/oauth/callback` reachable; connecting a provider
-account by OAuth uses it. The SSO callback is
-`<BETTER_AUTH_URL>/api/auth/callback/sso`.
-
-Executor registers its own OAuth client with each service that offers dynamic
-registration. Services that accept an OAuth client ID metadata document, such as
-many MCP servers, can identify Executor by a public document instead. Set
-`EXECUTOR_OAUTH_CLIENT_METADATA_URL` to `<BETTER_AUTH_URL>/oauth/client-metadata.json`
-and Executor serves that document. It lists a callback on the document's own origin,
-since some services accept no other: `EXECUTOR_OAUTH_CALLBACK_URL` when it is on that
-origin, otherwise `/api/oauth/callback` there. The service fetches it
-from the internet, so turn this on only when that URL is reachable publicly over
-HTTPS. Startup fails for any other address on your own origin. Clients your users
-already registered or entered stay in use when you turn this on.
-
-The bundled telemetry collector records traces by default. You can export to your own collector instead. See
-[Tracing](/run/tracing).
-=======
 **You'll know it worked when** `docker logs executor-v2` prints `Executor is ready at http://localhost:4400`, `curl -sf http://127.0.0.1:4400/health` returns `{"status":"ok"}`, and `http://localhost:4400` shows **Set up Executor**.
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
 ## Run it
 
@@ -127,25 +21,18 @@ Open `http://localhost:4400` and complete first-run setup. The named volume `exe
 
 The run command binds port `4400` to loopback (`127.0.0.1:4400`). Keep the instance reachable only by you until **Set up Executor** finishes. Before opening public access, configure a TLS reverse proxy forwarding to `127.0.0.1:4400` and set `BETTER_AUTH_URL` to the exact public origin.
 
+The first person to finish setup owns the root organization. Only its owners can create more organizations, and each creator owns the new organization. New members join by invitation to the organization that sent it. SSO signs in existing members who have connected SSO on their account's **Security** page.
+
 On startup, the server opens its embedded database. After the HTTP listener opens, `/health` returns `503` with `Executor is starting` until the product first answers (wait for HTTP `200` and the ready log; if startup fails after the product answers, requests can return `500`). First boot initializes the database and can take a minute or more on slow disks such as a NAS. Watch progress with `docker logs -f executor-v2`: it logs `Executor is still starting` every 15 seconds, then `Executor is ready at <BETTER_AUTH_URL>`.
 
-Stop the container with:
+Give the host time to drain requests and stop its child processes:
 
 ```bash
-docker stop executor-v2
+docker stop --time 30 executor-v2
 ```
 
-<<<<<<< HEAD
-The first person to finish setup becomes the owner, and one organization is
-created. Its owners can create more organizations, and each creator becomes the
-new organization's owner; owning another organization does not let anyone create
-one. After that, people join only through invitations, each into the
-organization that sent it. SSO signs in people
-who already belong to an organization and have connected SSO on their account's
-Security page; it never adds anyone to an organization.
+Set `--stop-timeout 30` when creating or recreating the container to make this the default.
 
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 ## Health checks
 
 `/health` returns HTTP `200` with `{"status":"ok"}` once the server is ready. Because product requests, `/health`, and storage commits share one workerd thread, a slow disk can delay `/health` behind a commit. As reference measurements (not guarantees), with 30 apps running schedules `/health` took up to 16.5 seconds on a desktop disk (99th percentile 12.9 seconds) and up to 34 seconds on a disk capped at 5 writes per second.
@@ -178,7 +65,7 @@ The Docker image includes a built-in `HEALTHCHECK` (`--interval=30s --timeout=30
 
 ## When the server stops answering
 
-Product requests and storage commits share one workerd thread (Go's front listener and the telemetry supervisor run separately), so app code that never returns or another fault blocking that workerd thread can prevent the product from responding. Docker marks an unhealthy container but does not restart it on its own.
+Product requests and storage commits share one workerd thread. By default, legacy app code runs in a separate app process; its watchdog can restart that process while the product keeps answering. `EXECUTOR_APP_PROCESS=shared` runs legacy apps with the product instead. Docker marks an unhealthy container but does not restart it on its own.
 
 Once the server is ready, `executor-host` checks every second whether the server answered and how its workerd thread spent that second. It considers the server stalled when, since the last answer, the thread was busy for `EXECUTOR_HOST_STALL_SECONDS` seconds (`60` by default; `0` disables the check; max `3600`), or sleeping or stopped for five times as many. A busy second uses at least half a CPU-second (scaled down proportionally if the container has less than one CPU via cgroup v2 quota). Uninterruptible disk I/O wait, paused containers, and sleeping hosts are excluded, so slow disks do not trigger it.
 
@@ -190,145 +77,17 @@ Always run with `--restart unless-stopped` or `--restart always` rather than `--
 
 Set `BETTER_AUTH_URL`, reverse-proxy trust (`EXECUTOR_TRUSTED_PROXIES`), Worker and MCP client limits, private fetch, and runtime environment variables to match your infrastructure. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy).
 
+This fork serves organization-only publications from its own registry. `EXECUTOR_REGISTRY_URL` does not replace that registry.
+
 ## Deploy on Railway
 
-<<<<<<< HEAD
-<ReleaseCommand product="docker-image" />
-
-1. Attach a new persistent volume at `/app/data`.
-2. Generate a public domain in the service's networking settings. Route it to port `8080`, which Railway supplies through `PORT`. If you override `PORT`, use that value.
-3. Set the Railway healthcheck path to `/health`, with a startup timeout of 120 seconds.
-4. Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` (or `deploy.drainingSeconds` to `30`) so Railway gives the host time to drain before SIGKILL; the default is zero.
-5. Deploy (or redeploy if the service already started). This loads the new public domain into the server. Open that domain to create the first administrator.
-
-No database service or secret variables are needed. Executor reads
-`RAILWAY_PUBLIC_DOMAIN` and `PORT`. The container prepares the root-owned volume,
-then runs the server as the unprivileged `executor` user. You do not need
-`RAILWAY_RUN_UID=0` or a custom start command. Keep one replica per volume.
-
-For a custom domain, set `BETTER_AUTH_URL` to that exact HTTPS origin. App web
-pages need the additional wildcard domain described below; the dashboard, API,
-and MCP endpoint use the service domain.
-
-## Private access with Tailscale
-
-Tailscale Serve gives the server a private HTTPS address on your tailnet, with
-no public DNS, port forwarding or certificate to manage. Install Tailscale on
-the host that runs Docker, keep the container on loopback, and point Serve at
-it. This example uses HTTPS port `4443`, for a host where another service
-already uses `443`:
-
-```bash
-docker run -d --name executor-v2 --init --restart unless-stopped --stop-timeout 30 \
-  -p 127.0.0.1:4400:4400 -v executor-v2-data:/app/data \
-  -e BETTER_AUTH_URL=https://<machine>.<tailnet>.ts.net:4443 \
-  ghcr.io/usefulsoftwareco/executor-selfhost:beta
-tailscale serve --bg --https=4443 http://127.0.0.1:4400
-```
-
-Docker's default 10-second stop timeout is shorter than the host's request drain
-plus child process grace periods; keep `--stop-timeout 30` when recreating the container.
-On Railway, set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` (or `deploy.drainingSeconds`
-to `30`) instead; Railway's default drain is zero seconds.
-
-`tailscale serve status` shows the address. `BETTER_AUTH_URL` must match it
-exactly, including a port other than `443`; without the port, browser sign-in
-is rejected as an invalid origin. Changing Serve needs administrator rights on
-the host; on Synology, run it over SSH with `sudo`.
-
-The MCP endpoint is then `https://<machine>.<tailnet>.ts.net:4443/mcp`. Every
-device that opens the dashboard or runs an MCP client must be on the tailnet.
-For Codex:
-
-```bash
-codex mcp add executor --url 'https://<machine>.<tailnet>.ts.net:4443/mcp'
-codex mcp login executor
-```
-
-What works with a tailnet-only address:
-
-| Feature | Tailnet only |
-| --- | --- |
-| Dashboard, MCP endpoint, and client sign-in | Yes |
-| Connecting a provider account by OAuth | Yes. The provider redirects your browser, which is on the tailnet, to `/api/oauth/callback`. |
-| `EXECUTOR_OAUTH_CLIENT_METADATA_URL` | No. The service fetches the document from the internet. |
-| App webhooks | No. The service delivers them to your origin, so it must reach it. |
-| App web pages | No. They need a wildcard domain and certificate, and Tailscale certificates cover only the machine's own name. See [Serving app web pages](#serving-app-web-pages). |
-
-Tailscale Funnel can publish the address on the internet for the features
-that need it. Funnel accepts only ports `443`, `8443` and `10000`.
-
-## Storage
-
-Everything that must survive a restart lives in the named volume `executor-v2-data`,
-mounted at `/app/data`. This includes the database, app source and builds, app
-data and generated keys (`auth-secret.key` and `encryption.key`).
-The key files are readable only by the server user. Back up the whole volume.
-
-The telemetry collector stores telemetry separately at `/app/motel-data` (`EXECUTOR_MOTEL_DATA_DIR`;
-the name is historical, from Motel, the collector earlier images ran). Replacing the container
-discards that telemetry by default. Mount a separate volume there if you need
-to retain it. The collector keeps telemetry for seven days and at most 1 GiB, evicting the oldest
-first. A busy server reaches 1 GiB first, so it may keep only the last hours of traces. When
-exports arrive faster than it can store them, it refuses the excess rather than holding it in
-memory, and it counts every export it does not store; `executor-host telemetry /api/ingest`
-reports the counts. Images that ran Motel left its store, up to about 1 GiB, in a `motel` folder
-there; the collector neither reads nor removes it. Without a volume at `/app/motel-data` it went with
-the old container; with one, delete it by hand with
-`docker exec executor-v2 rm -rf /app/motel-data/motel`.
-
-If you supply keys through environment variables, keep those values in your
-secret manager as well; Executor does not save those overrides to disk. Keep
-the same key source across upgrades. If a saved key is missing or invalid for
-an existing database, startup fails instead of creating a replacement. Restore
-the original key. Changing the encryption key makes existing credentials unreadable.
-
-### Updates
-
-The server checks once a day whether a newer Executor release exists, and shows
-owners and admins an **Update available** note at the bottom of the sidebar, with
-how to update. Members see nothing. It sends one `GET` of
-`/-/package/executor/dist-tags` to the npm registry the server already installs
-app packages from: `EXECUTOR_NPM_REGISTRY`, by default `https://registry.npmjs.org`.
-That request has no query string, cookie or header of its own, and nothing that
-identifies this instance, its version, its organizations or its users. The app
-runtime that installs app packages sends it, in the image and on the native
-server built from source alike, so it reaches the registry exactly as installs
-do: a mirror that installs can use, on a private network or over plain HTTP,
-works for the check too, and both connect directly, without reading `HTTP_PROXY`
-or `HTTPS_PROXY`. It follows no redirect and gives up after 5 seconds. Each attempt is saved with the instance's
-data before the request goes out, so it asks at most once a day: a failed or
-unanswered request, or a restart, doesn't ask again within the day. If the
-attempt can't be saved, the check is off: the server doesn't ask, and logs one
-warning that says where it tried to save it, then one line once saving works
-again. With `EXECUTOR_NPM_REGISTRY` set it asks only your mirror, never the
-public registry. Members' browsers never contact the registry; they ask only
-this server. A beta image compares against betas and newer stable releases; a
-stable image compares against stable releases only. The server keeps the last
-answer it got, with the time of its last check, with the instance's data. When
-the registry can't be reached, it keeps showing the newer release from that
-answer, since that release still exists, and logs one debug line; startup and
-requests never wait for it. Set `EXECUTOR_NO_UPDATE_CHECK=1`
-to turn the check off, as for the CLI: the server then makes no request at all.
-
-Back up by snapshotting that volume. Do not remove it when you update the image.
-Before updating, stop the container and back up the volume. Pull the new image,
-remove only the stopped container with `docker rm executor-v2`, and repeat the
-run command with the same volume and secrets.
-
-## Build from source
-
-<ReleaseCommand product="source" />
-
-Compose also works without environment variables. This setup uses a separate named
-volume, `pglite-data`; do not confuse it with the published-image example above.
-=======
 Deploy the published image on Railway with a `/app/data` volume, matching `PORT`, and `/health` check, completing first-run setup before opening the origin to untrusted users. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy#deploy-on-railway).
+
+Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` (or `deploy.drainingSeconds` to `30`) to give the host time to drain; Railway defaults to zero.
 
 ## Private access with Tailscale
 
 Expose the loopback container over HTTPS on your tailnet with `tailscale serve` (complete setup privately before enabling Funnel). See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy#private-access-with-tailscale).
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
 ## Serving app web pages
 
@@ -341,6 +100,8 @@ Point MCP clients at `<your origin>/mcp` and tune `EXECUTOR_MCP_CLIENTS` and `EX
 ## Storage
 
 Persistent data and generated keys live in `/app/data`, while bundled telemetry lives separately in `/app/motel-data`. See [Storage, backups, and updates](/docs/run/self-host/storage-and-updates).
+
+The bundled collector keeps 10% of ordinary traces by default. `EXECUTOR_TRACE_SAMPLE_RATE` accepts `0` to `1`. Failed traces, server errors, traces explicitly requested by an API client with a sampled `traceparent`, and traces lasting at least `EXECUTOR_TRACE_SLOW_MS` (default `1000`) are kept regardless of the sampling rate. Logs and metrics are not sampled.
 
 ### Updates
 

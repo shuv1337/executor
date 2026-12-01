@@ -55,6 +55,8 @@ executor call "$TOOL_PATH" --input '{}'
 
 On Local, make sure no hosted target is configured or remembered. On Cloud or Self-host, sign in first with `executor login` (or `executor login --host "$EXECUTOR_ORIGIN"`) and choose a grant that includes the tool. In the completed response, check that `status` is `"completed"`, `execution.ok` is `true`, and `execution.value.ok` is `true`, then inspect `execution.value.value`.
 
+`executor apps call --app <slug> --tool <path> --input-file <file.json>` calls one deployed tool as the CLI's credential and prints its result; `--input-file -` reads stdin. A call that needs approval exits 2 without completing.
+
 ## Example
 
 Call a read-only tool on the built-in `executor` app directly on Local (with no hosted target selected or remembered):

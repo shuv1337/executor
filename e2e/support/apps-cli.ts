@@ -169,12 +169,8 @@ export const appsCli = Effect.gen(function* () {
         }),
       ),
     );
-<<<<<<< HEAD
   /** Run `executor apps <args>`, with `input` on its stdin when given. */
   const cli = (args: ReadonlyArray<string>, input?: string) =>
-=======
-  const cli = (args: ReadonlyArray<string>) =>
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     run(`executor apps ${args.join(" ")}`, launch.command, [...launch.prefix, "apps", ...args], {
       env,
       input,
@@ -325,15 +321,12 @@ export const appsCli = Effect.gen(function* () {
   const withoutOsStore = Effect.sync(() => {
     env.EXECUTOR_E2E_NO_OS_STORE = "1";
   });
-<<<<<<< HEAD
   /** Give every later command an API key, as automation does instead of signing in. */
   const withAccessToken = (token: Redacted.Redacted<string>) =>
     Effect.sync(() => {
       env.EXECUTOR_ACCESS_TOKEN = Redacted.value(token);
     });
   /** What the OS credential store stand-in holds for `service` and `account`, if anything. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const storedCredential = (service: string, account: string) =>
     fs.readFileString(path.join(root, "store.json")).pipe(
       Effect.flatMap(

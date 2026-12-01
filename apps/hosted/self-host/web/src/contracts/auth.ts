@@ -23,7 +23,6 @@ const liveConfiguration = browserOnly(
   ),
 );
 
-<<<<<<< HEAD
 /**
  * Whether the signed-in user may create organizations: only owners of the root organization may.
  * It offers the action only; the server checks again when one is created.
@@ -40,8 +39,6 @@ export const organizationCreationAtom = browserOnly(
 );
 
 /** The settings the server read for this sign-in page, sent to the browser with it. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const entryConfiguration = Atom.make<Option.Option<SignInSettings>>(Option.none()).pipe(
   Atom.serializable({ key: "self-host:sign-in-settings", schema: Schema.Option(SignInSettings) }),
   Atom.keepAlive,

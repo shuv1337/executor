@@ -298,12 +298,9 @@ export const appLinksFixture = (files: ReadonlyArray<{ path: string; content: st
       get,
       call,
       group,
-<<<<<<< HEAD
       /** Remove an app deployed outside `another` on cleanup, before the fixture's accounts. */
       adopt: (appPath: string) => Effect.sync(() => others.push(appPath)),
       /** Record an account saved outside `connect` for cleanup. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       saved: (actor: Session, id: string) => Effect.sync(() => saved.push({ actor, id })),
     };
   });

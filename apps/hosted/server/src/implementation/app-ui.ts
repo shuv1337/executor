@@ -436,7 +436,6 @@ export const hostedAppUi = <R = never>(
   const dataFailure = (error: unknown) =>
     Schema.is(OrganizationForbidden)(error)
       ? new UiForbidden()
-<<<<<<< HEAD
       : // A deploy between the page's check and the call: the page reloads on the new version.
         Schema.is(AppDataVersionSuperseded)(error)
         ? new UiVersionChanged()
@@ -455,17 +454,6 @@ export const hostedAppUi = <R = never>(
    * Each call runs with the caller's linked accounts, resolved again from their links; the page
    * names no accounts.
    */
-=======
-      : new UiFailed({
-          reason:
-            Schema.is(AccountRequired)(error) ||
-            Schema.is(AccountNotFound)(error) ||
-            Schema.is(AccountSelectionInvalid)(error) ||
-            Schema.is(OAuthReconnectRequired)(error)
-              ? "account_required"
-              : "operation_failed",
-        });
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const dataInput = (payload: typeof UiOperation.Type, current: typeof CurrentAppUi.Service) =>
     Effect.gen(function* () {
       const version = yield* Schema.decodeUnknownEffect(VersionId)(payload.version).pipe(

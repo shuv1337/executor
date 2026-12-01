@@ -51,16 +51,12 @@ const inToolCall = Effect.map(Effect.currentParentSpan, (span) => {
 
 interface Hold {
   readonly app: string | undefined;
-<<<<<<< HEAD
   /** Hold the next answered check binding this ID, or the next answered kept-order page. */
   readonly after:
     | { readonly check: keyof typeof answeredChecks; readonly id: string }
     | { readonly check: "kept-order" }
     | undefined;
   /** Hold the app's check only inside a tool call. */
-=======
-  readonly after: { readonly check: keyof typeof answeredChecks; readonly id: string } | undefined;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly toolCall: boolean;
   readonly failAccounts: boolean;
   readonly reached: Deferred.Deferred<void>;

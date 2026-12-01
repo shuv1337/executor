@@ -129,250 +129,6 @@ export const engineCallFaults = [
 ] as const;
 
 export const scenarios = plan({
-<<<<<<< HEAD
-  syncroRest: {
-    fixtures: "actors",
-    file: "syncro-rest.spec.ts",
-    title:
-      "Syncro REST reads preserve pagination, host-scoped bearer secrets, account checks and provider failures",
-    serverEnvironment: { EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true" },
-    targets: {
-      "self-host": scheduled,
-      cloud: na("This app scenario owns a loopback HTTP provider."),
-      local: na("This scenario uses hosted accounts and profiles."),
-    },
-  },
-  selfHostNativeAuth: {
-    file: "self-host-native-auth.spec.ts",
-    title:
-      "Native self-host OAuth rate limits isolate trusted proxy clients and reject spoofed addresses",
-    targets: {
-      "self-host": {
-        status: "not-run",
-        reason:
-          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
-      },
-      local: na("Local does not serve hosted OAuth registration."),
-      cloud: na("Cloud does not use the native self-host proxy."),
-    },
-  },
-  selfHostNativeTelemetry: {
-    file: "self-host-native-telemetry.spec.ts",
-    title: "Native self-host telemetry ingest does not stall product requests",
-    targets: {
-      "self-host": {
-        status: "not-run",
-        reason:
-          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
-      },
-      local: na("Local runs its collector in a separate process already."),
-      cloud: na("Cloud exports to Axiom, not a bundled collector."),
-    },
-  },
-  selfHostNativeSubscribeCancel: {
-    file: "self-host-native-subscribe-cancel.spec.ts",
-    title:
-      "Native self-host frees cancelled app subscriptions and shares one notification connection per app",
-    targets: {
-      "self-host": {
-        status: "not-run",
-        reason:
-          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
-      },
-      local: na("Local does not run the separate product and apps workerd processes."),
-      cloud: na("Cloud runs apps on Cloudflare, not the native self-host apps process."),
-    },
-  },
-  selfHostNativeTelemetryLifecycle: {
-    file: "self-host-native-telemetry.spec.ts",
-    title: "Native self-host restarts its telemetry collector and stops it with the product",
-    targets: {
-      "self-host": {
-        status: "not-run",
-        reason:
-          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
-      },
-      local: na("Local does not supervise a bundled collector process."),
-      cloud: na("Cloud exports to Axiom, not a bundled collector."),
-    },
-  },
-  selfHostNativeGracefulShutdown: {
-    file: "self-host-native-telemetry.spec.ts",
-    title: "Native self-host exits cleanly on SIGTERM with open streams",
-    targets: {
-      "self-host": {
-        status: "not-run",
-        reason:
-          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
-      },
-      local: na("Local does not use the Go/workerd host."),
-      cloud: na("Cloud does not own the Worker process lifecycle."),
-    },
-  },
-  teamRegistry: {
-    fixtures: "actors",
-    file: "team-registry.spec.ts",
-    title: "Team registry publishes, isolates, copies and unpublishes organization-only source",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud uses the public registry instead of organization-only publications."),
-      local: na("Local does not publish apps."),
-    },
-  },
-  selfHostShortNames: {
-    fixtures: "actors",
-    file: "self-host-short-names.spec.ts",
-    title:
-      "Self-host resolves an older client's short package name and a current client's full name to the same organization listing",
-    targets: {
-      "self-host": scheduled,
-      cloud: na(
-        "Cloud's public registry already resolves short names; this checks the organization catalog self-host serves.",
-      ),
-      local: na("Local does not publish apps."),
-    },
-  },
-  selfHostRootRecord: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "self-host-many-organizations.spec.ts",
-    title:
-      "self-host setup records its organization as the root, and an upgrade records an install's only organization once",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no root organization; every team is its own."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostRootUnsetAmongSeveral: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "self-host-many-organizations.spec.ts",
-    title:
-      "a self-host upgraded with several organizations and no root record leaves the root unset and keeps serving each",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no root organization; every team is its own."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostSeveralOrganizations: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "self-host-many-organizations.spec.ts",
-    title:
-      "a self-host with several organizations signs in their members, admits invitations into the inviting organization and refuses anyone without one",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud invitations need a verified recipient instead of password registration."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationCreationAuthority: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "self-host-organization-creation.spec.ts",
-    title:
-      "only an owner of the self-host root organization creates organizations; admins, members, outsiders, other owners, anonymous callers and bearer keys are refused",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud lets every signed-in account create a team; its onboarding decides."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostSetupRace: {
-    legacyStorage: true,
-    file: "self-host-setup-integrity.spec.ts",
-    title:
-      "five callers racing to set up a fresh self-host leave one owner, one organization and one root record",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no instance setup."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostSetupRollback: {
-    legacyStorage: true,
-    file: "self-host-setup-integrity.spec.ts",
-    title:
-      "a self-host setup that fails partway leaves no account, organization or root record, and a retry succeeds",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no instance setup."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationCreationForgedCallers: {
-    fixtures: "actors",
-    file: "self-host-organization-creation.spec.ts",
-    title:
-      "self-host organization creation ignores a body naming the owner and refuses the owner's own API key and OAuth token",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud lets every signed-in account create a team; its onboarding decides."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationSwitcher: {
-    fixtures: "actors",
-    file: "self-host-organization-switcher.spec.ts",
-    title:
-      "the self-host switcher offers creation only to root owners, and switching shows each organization its own apps",
-    targets: {
-      "self-host": scheduled,
-      cloud: na(
-        "Cloud offers creation to every signed-in account; its switcher has its own scenarios.",
-      ),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationSwitcherCapabilityUnavailable: {
-    fixtures: "actors",
-    file: "self-host-organization-switcher.spec.ts",
-    title:
-      "the self-host switcher offers no creation while the capability answer is pending or failed, and recovers on reload",
-    targets: {
-      "self-host": scheduled,
-      cloud: na(
-        "Cloud offers creation to every signed-in account; its switcher has its own scenarios.",
-      ),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationCreationBootstrap: {
-    legacyStorage: true,
-    file: "self-host-organization-creation.spec.ts",
-    title:
-      "self-host setup bootstraps one root owner once, stays closed as organizations are created, and keeps the root across a restart",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no instance setup."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  selfHostOrganizationCreationWithoutRoot: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "self-host-organization-creation.spec.ts",
-    title:
-      "a self-host upgraded with one organization lets its owner create more, and one upgraded with several and no root record refuses everyone",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("Cloud has no root organization; every team is its own."),
-      local: na("Local has no hosted organizations."),
-    },
-  },
-  registryMigration: {
-    fixtures: "actors",
-    legacyStorage: true,
-    file: "registry-migration.spec.ts",
-    title:
-      "a rejected legacy registry upgrade preserves the old SDK and listings, retries after repair, and retains published source on repeat startup",
-    targets: {
-      "self-host": scheduled,
-      cloud: na("The legacy fixture requires a runner-owned product database."),
-      local: na("Local does not publish apps."),
-=======
   cloudAppsAccounts: {
     fixtures: "actors",
     file: "cloud-apps-accounts.spec.ts",
@@ -1041,7 +797,250 @@ export const scenarios = plan({
       cloud: appsPlatformCloud,
       local: na("Local's new-format scenario is localAppsHost."),
       "self-host": na("Self-host's new-format scenario is selfHostAppsHost."),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+    },
+  },
+  syncroRest: {
+    fixtures: "actors",
+    file: "syncro-rest.spec.ts",
+    title:
+      "Syncro REST reads preserve pagination, host-scoped bearer secrets, account checks and provider failures",
+    serverEnvironment: { EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true" },
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This app scenario owns a loopback HTTP provider."),
+      local: na("This scenario uses hosted accounts and profiles."),
+    },
+  },
+  selfHostNativeAuth: {
+    file: "self-host-native-auth.spec.ts",
+    title:
+      "Native self-host OAuth rate limits isolate trusted proxy clients and reject spoofed addresses",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not serve hosted OAuth registration."),
+      cloud: na("Cloud does not use the native self-host proxy."),
+    },
+  },
+  selfHostNativeTelemetry: {
+    file: "self-host-native-telemetry.spec.ts",
+    title: "Native self-host telemetry ingest does not stall product requests",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local runs its collector in a separate process already."),
+      cloud: na("Cloud exports to Axiom, not a bundled collector."),
+    },
+  },
+  selfHostNativeSubscribeCancel: {
+    file: "self-host-native-subscribe-cancel.spec.ts",
+    title:
+      "Native self-host frees cancelled app subscriptions and shares one notification connection per app",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not run the separate product and apps workerd processes."),
+      cloud: na("Cloud runs apps on Cloudflare, not the native self-host apps process."),
+    },
+  },
+  selfHostNativeTelemetryLifecycle: {
+    file: "self-host-native-telemetry.spec.ts",
+    title: "Native self-host restarts its telemetry collector and stops it with the product",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not supervise a bundled collector process."),
+      cloud: na("Cloud exports to Axiom, not a bundled collector."),
+    },
+  },
+  selfHostNativeGracefulShutdown: {
+    file: "self-host-native-telemetry.spec.ts",
+    title: "Native self-host exits cleanly on SIGTERM with open streams",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go/workerd runtime through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not use the Go/workerd host."),
+      cloud: na("Cloud does not own the Worker process lifecycle."),
+    },
+  },
+  teamRegistry: {
+    fixtures: "actors",
+    file: "team-registry.spec.ts",
+    title: "Team registry publishes, isolates, copies and unpublishes organization-only source",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud uses the public registry instead of organization-only publications."),
+      local: na("Local does not publish apps."),
+    },
+  },
+  selfHostShortNames: {
+    fixtures: "actors",
+    file: "self-host-short-names.spec.ts",
+    title:
+      "Self-host resolves an older client's short package name and a current client's full name to the same organization listing",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "Cloud's public registry already resolves short names; this checks the organization catalog self-host serves.",
+      ),
+      local: na("Local does not publish apps."),
+    },
+  },
+  selfHostRootRecord: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "self-host-many-organizations.spec.ts",
+    title:
+      "self-host setup records its organization as the root, and an upgrade records an install's only organization once",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no root organization; every team is its own."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostRootUnsetAmongSeveral: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "self-host-many-organizations.spec.ts",
+    title:
+      "a self-host upgraded with several organizations and no root record leaves the root unset and keeps serving each",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no root organization; every team is its own."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostSeveralOrganizations: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "self-host-many-organizations.spec.ts",
+    title:
+      "a self-host with several organizations signs in their members, admits invitations into the inviting organization and refuses anyone without one",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud invitations need a verified recipient instead of password registration."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationCreationAuthority: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "self-host-organization-creation.spec.ts",
+    title:
+      "only an owner of the self-host root organization creates organizations; admins, members, outsiders, other owners, anonymous callers and bearer keys are refused",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud lets every signed-in account create a team; its onboarding decides."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostSetupRace: {
+    legacyStorage: true,
+    file: "self-host-setup-integrity.spec.ts",
+    title:
+      "five callers racing to set up a fresh self-host leave one owner, one organization and one root record",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no instance setup."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostSetupRollback: {
+    legacyStorage: true,
+    file: "self-host-setup-integrity.spec.ts",
+    title:
+      "a self-host setup that fails partway leaves no account, organization or root record, and a retry succeeds",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no instance setup."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationCreationForgedCallers: {
+    fixtures: "actors",
+    file: "self-host-organization-creation.spec.ts",
+    title:
+      "self-host organization creation ignores a body naming the owner and refuses the owner's own API key and OAuth token",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud lets every signed-in account create a team; its onboarding decides."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationSwitcher: {
+    fixtures: "actors",
+    file: "self-host-organization-switcher.spec.ts",
+    title:
+      "the self-host switcher offers creation only to root owners, and switching shows each organization its own apps",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "Cloud offers creation to every signed-in account; its switcher has its own scenarios.",
+      ),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationSwitcherCapabilityUnavailable: {
+    fixtures: "actors",
+    file: "self-host-organization-switcher.spec.ts",
+    title:
+      "the self-host switcher offers no creation while the capability answer is pending or failed, and recovers on reload",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "Cloud offers creation to every signed-in account; its switcher has its own scenarios.",
+      ),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationCreationBootstrap: {
+    legacyStorage: true,
+    file: "self-host-organization-creation.spec.ts",
+    title:
+      "self-host setup bootstraps one root owner once, stays closed as organizations are created, and keeps the root across a restart",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no instance setup."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostOrganizationCreationWithoutRoot: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "self-host-organization-creation.spec.ts",
+    title:
+      "a self-host upgraded with one organization lets its owner create more, and one upgraded with several and no root record refuses everyone",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no root organization; every team is its own."),
+      local: na("Local has no hosted organizations."),
+    },
+  },
+  registryMigration: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "registry-migration.spec.ts",
+    title:
+      "a rejected legacy registry upgrade preserves the old SDK and listings, retries after repair, and retains published source on repeat startup",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("The legacy fixture requires a runner-owned product database."),
+      local: na("Local does not publish apps."),
     },
   },
   storageMigrationDiagnostics: {
@@ -3753,8 +3752,7 @@ export const scenarios = plan({
   },
   localStartupObservability: {
     file: "local-startup-observability.spec.ts",
-    title:
-      "local startup failures retain their resource phase and safe system code, and a built-in app that cannot be built names why in the log and the server's output",
+    title: "local startup failures retain their resource phase and safe system code",
     targets: {
       local: scheduled,
       cloud: na("Local process startup"),

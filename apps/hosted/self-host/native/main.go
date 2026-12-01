@@ -618,10 +618,7 @@ func serve(mode string) error {
 	if privateFetch != "true" && privateFetch != "false" {
 		return errors.New("EXECUTOR_APPS_ALLOW_PRIVATE_FETCH must be true or false")
 	}
-<<<<<<< HEAD
 	config = substitute(config, []byte("@@APPS_PRIVATE_FETCH@@"), []byte(privateFetch))
-=======
-	config = bytes.ReplaceAll(config, []byte("@@APPS_PRIVATE_FETCH@@"), []byte(privateFetch))
 	allowedOrigins := []string{}
 	if value := values["EXECUTOR_URL_ALLOW_HTTP_ORIGINS"]; value != "" {
 		if err := json.Unmarshal([]byte(value), &allowedOrigins); err != nil {
@@ -632,8 +629,7 @@ func serve(mode string) error {
 	if err != nil {
 		return err
 	}
-	config = bytes.ReplaceAll(config, []byte(`"@@APPS_ALLOWED_ORIGINS@@"`), []byte(strconv.Quote(string(allowedJSON))))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+	config = substitute(config, []byte(`"@@APPS_ALLOWED_ORIGINS@@"`), []byte(strconv.Quote(string(allowedJSON))))
 	// The most app Workers workerd keeps loaded; the apps Worker applies its default for null.
 	appWorkers := "null"
 	if value := values["EXECUTOR_APP_WORKERS"]; value != "" {
@@ -653,10 +649,7 @@ func serve(mode string) error {
 		}
 		appWorkerIdle = strconv.Itoa(number)
 	}
-<<<<<<< HEAD
 	config = substitute(config, []byte("@@APP_WORKER_IDLE_SECONDS@@"), []byte(appWorkerIdle))
-=======
-	config = bytes.ReplaceAll(config, []byte("@@APP_WORKER_IDLE_SECONDS@@"), []byte(appWorkerIdle))
 	appsHostIdleGap := "null"
 	if value := values["EXECUTOR_TEST_APPS_HOST_IDLE_GAP_MS"]; values["EXECUTOR_ENVIRONMENT"] == "e2e" && value != "" {
 		number, err := strconv.Atoi(value)
@@ -665,7 +658,7 @@ func serve(mode string) error {
 		}
 		appsHostIdleGap = strconv.Itoa(number)
 	}
-	config = bytes.ReplaceAll(config, []byte("@@APPS_HOST_IDLE_GAP_MS@@"), []byte(appsHostIdleGap))
+	config = substitute(config, []byte("@@APPS_HOST_IDLE_GAP_MS@@"), []byte(appsHostIdleGap))
 	appsHostIdleHold := "null"
 	if value := values["EXECUTOR_TEST_APPS_HOST_IDLE_HOLD_MS"]; values["EXECUTOR_ENVIRONMENT"] == "e2e" && value != "" {
 		number, err := strconv.Atoi(value)
@@ -674,8 +667,7 @@ func serve(mode string) error {
 		}
 		appsHostIdleHold = strconv.Itoa(number)
 	}
-	config = bytes.ReplaceAll(config, []byte("@@APPS_HOST_IDLE_HOLD_MS@@"), []byte(appsHostIdleHold))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+	config = substitute(config, []byte("@@APPS_HOST_IDLE_HOLD_MS@@"), []byte(appsHostIdleHold))
 	stall, err := readStallSettings(values)
 	if err != nil {
 		return err
@@ -690,11 +682,7 @@ func serve(mode string) error {
 			return errors.New("EXECUTOR_NPM_REGISTRY must be an HTTP(S) URL")
 		}
 	}
-<<<<<<< HEAD
 	config = substitute(config, []byte("@@NPM_REGISTRY@@"), []byte(strconv.Quote(registry)))
-	config = substitute(config, []byte("@@RUNTIME@@"), []byte(strings.Trim(strconv.Quote(runtime), "\"")))
-=======
-	config = bytes.ReplaceAll(config, []byte("@@NPM_REGISTRY@@"), []byte(strconv.Quote(registry)))
 	if appsPlatform {
 		// The vendor sets this release ships; an e2e run may name another directory to stand in for another release.
 		shipped := filepath.Join(runtime, "apps-host-shipped", "vendor")
@@ -704,7 +692,7 @@ func serve(mode string) error {
 		if err := os.MkdirAll(shipped, 0o755); err != nil && !exists(shipped) {
 			return err
 		}
-		config = bytes.ReplaceAll(config, []byte("@@APPS_HOST_SHIPPED@@"), []byte(strings.Trim(strconv.Quote(shipped), "\"")))
+		config = substitute(config, []byte("@@APPS_HOST_SHIPPED@@"), []byte(strings.Trim(strconv.Quote(shipped), "\"")))
 		shippedSets := []byte("[]")
 		if manifest, err := os.ReadFile(filepath.Join(shipped, "supported.json")); err == nil {
 			if !json.Valid(manifest) {
@@ -714,7 +702,7 @@ func serve(mode string) error {
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		config = bytes.ReplaceAll(config, []byte(`"@@APPS_HOST_SHIPPED_SETS@@"`), []byte(strconv.Quote(string(shippedSets))))
+		config = substitute(config, []byte(`"@@APPS_HOST_SHIPPED_SETS@@"`), []byte(strconv.Quote(string(shippedSets))))
 		pageVendor := []byte("null")
 		if set, err := os.ReadFile(filepath.Join(shipped, "page-files.json")); err == nil {
 			if !json.Valid(set) {
@@ -726,10 +714,9 @@ func serve(mode string) error {
 		} else {
 			return err
 		}
-		config = bytes.ReplaceAll(config, []byte(`"@@APPS_HOST_PAGE_VENDOR@@"`), []byte(strconv.Quote(string(pageVendor))))
+		config = substitute(config, []byte(`"@@APPS_HOST_PAGE_VENDOR@@"`), []byte(strconv.Quote(string(pageVendor))))
 	}
-	config = bytes.ReplaceAll(config, []byte("@@RUNTIME@@"), []byte(strings.Trim(strconv.Quote(runtime), "\"")))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+	config = substitute(config, []byte("@@RUNTIME@@"), []byte(strings.Trim(strconv.Quote(runtime), "\"")))
 	service := `"product"`
 	if mode == "export" {
 		service = `(name="product",entrypoint="ProductExport")`
@@ -785,7 +772,11 @@ func serve(mode string) error {
 	callbacksSocket := filepath.Join(temporary, "product-callbacks.sock")
 	appsConfigPath := filepath.Join(temporary, "apps.capnp")
 	if separate {
-		for name, target := range map[string]string{"product.capnp": filepath.Join(temporary, "product.capnp"), "apps.capnp": appsConfigPath} {
+		productTemplate := "product.capnp"
+		if appsPlatform {
+			productTemplate = "product-with-apps-platform.capnp"
+		}
+		for name, target := range map[string]string{productTemplate: filepath.Join(temporary, "product.capnp"), "apps.capnp": appsConfigPath} {
 			rendered, err := render(name)
 			if err != nil {
 				return err

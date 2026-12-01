@@ -23,7 +23,6 @@ export const TelemetryTarget = Schema.Struct({
 });
 export type TelemetryTarget = typeof TelemetryTarget.Type;
 
-<<<<<<< HEAD
 /**
  * Which traces a process exporter records. A trace is kept when its head decision samples it (the
  * caller's sampled `traceparent`, or the trace ID's ratio under `rate`), when any of its spans fails
@@ -43,8 +42,6 @@ export const defaultTraceSampleRate = 0.1;
 export const defaultTraceSlowMs = 1000;
 
 /** Shared identity and independently selectable OTLP signals. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const TelemetryConfig = Schema.Struct({
   service: Schema.NonEmptyString,
   version: Schema.NonEmptyString,

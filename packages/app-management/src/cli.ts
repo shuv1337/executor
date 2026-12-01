@@ -91,6 +91,7 @@ import {
   appManagementSession,
   gitSession,
   sessionRefreshMarginMs,
+  toolsLogin,
 } from "./implementation/node-auth.ts";
 
 /** Skill lookups report the host's failure tag or the missing option; never a response body. */
@@ -104,11 +105,7 @@ class AppLookupFailed extends Schema.TaggedError<AppLookupFailed>()("AppLookupFa
 
 const organization = Flag.String("organization").pipe(
   Flag.withDescription(
-<<<<<<< HEAD
-    "Hosted organization ID or slug. Required with EXECUTOR_ACCESS_TOKEN; after executor apps login it defaults to the signed-in organization",
-=======
-    "Hosted organization. Required with EXECUTOR_ACCESS_TOKEN; after executor login it defaults to the organization that sign-in was approved for",
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+    "Hosted organization ID or slug. Required with EXECUTOR_ACCESS_TOKEN; after executor login it defaults to the organization that sign-in was approved for",
   ),
   Flag.optional,
 );
@@ -170,25 +167,12 @@ const access = ({ origin: host, local: localToken }: Host, organization: Option.
       ["127.0.0.1", "localhost", "[::1]"].includes(new URL(host).hostname)
     )
       return { token: local.value, organization: undefined };
-<<<<<<< HEAD
-    const session = Redacted.value(yield* registrySession(host));
-    // Sign-in prints the organization's slug and saves its ID, so either names the session's own
-    // organization. Any other reference goes to the host, which refuses an organization the
-    // session's grant does not cover; the CLI never reports a refusal the host did not send.
-    const named = Option.getOrUndefined(organization);
+    const session = Redacted.value(yield* appManagementSession(host));
+    // A supplied slug or ID goes to the host, which resolves it under the signed-in grant.
     return {
       token: Redacted.make(session.accessToken),
-      organization:
-        named === undefined || named === session.organization || named === session.namespace
-          ? session.organization
-          : named,
+      organization: Option.getOrElse(organization, () => session.organization),
     };
-=======
-    const session = Redacted.value(yield* appManagementSession(host));
-    if (Option.isSome(organization) && organization.value !== session.organization)
-      return yield* new AppClientError({ reason: "forbidden" });
-    return { token: Redacted.make(session.accessToken), organization: session.organization };
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   });
 const transport = (host: string, token: Redacted.Redacted<string>, path = (url: string) => url) =>
   Effect.map(HttpClient.HttpClient, (client) =>
@@ -255,7 +239,6 @@ const localManagementApi = appManagementApi("/api", AppAccess);
 const hostedManagementApi = appManagementApi("/api/organizations/:organization", AppAccess);
 const localFrameworkApi = frameworkApi("/api", AppAccess);
 const hostedFrameworkApi = frameworkApi("/api/organizations/:organization", AppAccess);
-<<<<<<< HEAD
 /**
  * The hosted tool call as an API credential makes it: it runs as the credential's own user under
  * that user's grants, returns the tool's value, and refuses a call that needs approval
@@ -273,8 +256,6 @@ const hostedToolsApi = HttpApi.make("hostedTools").add(
   ),
 );
 /** Both hosts serve one app management contract; hosted routes add the organization. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 type Management = HttpApiClient.ForApi<typeof localManagementApi>["appManagement"];
 type Framework = HttpApiClient.ForApi<typeof localFrameworkApi>["framework"];
 const connect = (host: Host, organization: Option.Option<string>) =>
@@ -386,7 +367,6 @@ const saveSource = (input: {
     });
   });
 
-<<<<<<< HEAD
 /** Skill lookups print the host's result for all deployed apps, one catalog, or one document. */
 const SkillListing = Schema.Struct({
   catalogs: Schema.Array(AppSkillCatalog),
@@ -528,11 +508,8 @@ const callTool = (args: {
     yield* Console.log(JSON.stringify(result.value, null, 2));
   });
 
-const notSignedIn = `Not signed in to this host for app commands. Run executor apps login, which signs in to hosted Executor and makes later commands use it, or executor apps login --host <origin> for another host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
-/** No credential for a tool command's host. */
-=======
 const notSignedIn = `Not signed in to this host for app commands. Run executor login, which signs in to hosted Executor and makes later commands use it, or executor login --host <origin> for another host. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+/** No credential for a tool command's host. */
 const toolsNotSignedIn = (host: string | undefined) =>
   host === undefined
     ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
@@ -778,7 +755,6 @@ export const describeAppFailure = (error: unknown): AppCommandFailure | undefine
   return undefined;
 };
 
-<<<<<<< HEAD
 /** Failures that mean a call needs a person's approval, which the CLI never gives. */
 const approvalFailures = new Set(["ToolApprovalPending", "ToolApprovalRequired"]);
 /**
@@ -789,8 +765,6 @@ export const appFailureExitCode = (failure: AppCommandFailure): number =>
   approvalFailures.has(failure.code) ? 2 : 1;
 
 /** One failure as people read it: the message, its code and status, then the recovery. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const renderAppFailure = (failure: AppCommandFailure): string =>
   [
     `Error: ${failure.message}`,
@@ -837,6 +811,21 @@ export const appsCommand = <E = never, R = never>(
       },
     ]),
     Command.withSubcommands([
+      Command.make("login", {
+        host: Flag.String("host").pipe(
+          Flag.withFallbackConfig(Config.String("EXECUTOR_HOST")),
+          Flag.withDefault(hostedExecutorOrigin),
+        ),
+      }).pipe(
+        Command.withDescription(
+          "Sign in to hosted Executor with the same session as executor login",
+        ),
+        Command.withHandler(({ host }) =>
+          toolsLogin(host, process.platform).pipe(
+            Effect.andThen(Console.log(`Connected to ${host}.`)),
+          ),
+        ),
+      ),
       Command.make("list", connection).pipe(
         Command.withDescription("List apps"),
         Command.withHandler((args) =>
@@ -1316,7 +1305,6 @@ export const appsCommand = <E = never, R = never>(
             );
             const origin = `${fields.get("protocol")}://${fields.get("host")}`;
             if (!Schema.is(RegistryOrigin)(origin)) return;
-<<<<<<< HEAD
             // An API key, as every other command uses it: the host decides which organizations'
             // Git paths it may read. It does not expire, so no expiry is given.
             const key = yield* Config.Redacted("EXECUTOR_ACCESS_TOKEN").pipe(Config.option);
@@ -1327,8 +1315,6 @@ export const appsCommand = <E = never, R = never>(
               ).pipe(Stream.run(stdio.stdout()));
               return;
             }
-            const session = Redacted.value(yield* gitSession(origin));
-=======
             const found = yield* gitSession(origin).pipe(
               Effect.catch((error) => {
                 const failure = describeAppFailure(error);
@@ -1341,7 +1327,6 @@ export const appsCommand = <E = never, R = never>(
             );
             if (Option.isNone(found)) return;
             const session = Redacted.value(found.value);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
             if (!fields.get("path")?.startsWith(`git/${session.organization}/`)) return;
             const expiry = Math.floor((session.expiresAt - sessionRefreshMarginMs) / 1000);
             yield* Stream.succeed(

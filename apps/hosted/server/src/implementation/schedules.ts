@@ -126,7 +126,6 @@ const runCopy = (executor: Executor, owner: OwnerId, copy: ScheduleSettings) =>
     yield* wake;
     return result;
   });
-<<<<<<< HEAD
 /**
  * The scope a by-name route acts on when the request names none. Only someone who may read the app,
  * and so list its schedules, has it resolved; anyone else keeps the user scope, as before, and the
@@ -145,8 +144,6 @@ const resolvedScope = (
     return yield* executor.schedules.scope({ ...params, owner, actor });
   });
 /** Shared handlers retain product ownership and reuse the existing browser approval contract. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const hostedScheduleHandlers = HttpApiBuilder.group(HostedApi, "schedules", (handlers) =>
   handlers
     .handle("list", ({ params }) =>

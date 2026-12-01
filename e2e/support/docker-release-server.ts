@@ -9,12 +9,9 @@ import { fullTracing } from "./trace-sampling.ts";
 
 export interface ReleasedServerOptions {
   readonly environment?: Readonly<Record<string, string>>;
-<<<<<<< HEAD
   /** The container's restart policy, as in an operator's compose file. */
   readonly restart?: "unless-stopped";
   /** More `docker run` arguments, such as a mounted file or a host name. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly docker?: readonly string[];
 }
 

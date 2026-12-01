@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 import { ConnectionAccountUnlinked } from "./app-accounts.ts";
 /** Organization authorization surrounds app-scoped workflow lifecycle operations. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { withLegacyKeys } from "@executor-js/utils/legacy-keys";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";

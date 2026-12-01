@@ -180,14 +180,9 @@ layer(HostedLive, { excludeTestServices: true })("Empty states", (it) => {
             (route) => route.abort("failed"),
           ),
         );
-<<<<<<< HEAD
         yield* openThroughBrowser(
           "Open Add app during the failure",
           `/org/${actors.organization.slug}/apps/add`,
-=======
-        yield* browser.use("Open Add app during the failure", (page) =>
-          page.goto(`/org/${actors.organization.slug}/apps/add`),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         );
         yield* browser.use("The catalog error is visible", (page) =>
           page
