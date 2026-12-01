@@ -160,6 +160,7 @@ const fixture = Effect.gen(function* () {
       );
       const client = yield* mcp.connect(key.key, `shared-runtime-${label}`, {
         organization: actors.organization.id,
+        mode: "model",
       });
       const linked = yield* link(actor, path, label);
       const completed = (result: unknown) =>
