@@ -200,6 +200,7 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
             HttpRouter.provideRequest(executorServices),
             Layer.provide(auth.identity),
             Layer.provide(auth.apiIdentity),
+            Layer.provide(auth.mcpIdentity),
           );
     const passThrough = options.appsHost?.passThrough(executor);
     const passThroughRoutes =

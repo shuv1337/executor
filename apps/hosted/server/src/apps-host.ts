@@ -12,6 +12,7 @@ import {
   Unauthorized,
 } from "./contracts/auth.ts";
 import { OrganizationTombstones } from "./contracts/organization-removal.ts";
+import { McpAuthentication } from "./contracts/mcp.ts";
 import { withOrganizationRequest } from "./implementation/organization.ts";
 import {
   requireCurrentAppAccess,
@@ -80,6 +81,7 @@ export const hostedOrganizationRequests = HttpRouter.middleware<{
     const auth = yield* SessionAuthentication;
     const api = yield* BearerAuthentication;
     const tombstones = yield* OrganizationTombstones;
+    const mcp = yield* McpAuthentication;
     return (httpEffect) =>
       withOrganizationRequest(() => httpEffect).pipe(
         Effect.catchIf(
@@ -109,6 +111,7 @@ export const hostedOrganizationRequests = HttpRouter.middleware<{
         Effect.provideService(SessionAuthentication, auth),
         Effect.provideService(BearerAuthentication, api),
         Effect.provideService(OrganizationTombstones, tombstones),
+        Effect.provideService(McpAuthentication, mcp),
       );
   }),
 );
