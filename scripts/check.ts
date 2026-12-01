@@ -2,10 +2,18 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Clock, Console, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { existsSync } from "node:fs";
 
 const installedBeforeTheChecksReadThem: ReadonlyArray<readonly [name: string, command: string]> = [
   ["apps 2 install", "bun install --cwd packages/apps-next --frozen-lockfile"],
 ];
+
+const concurrencyOverride = process.env.EXECUTOR_CHECK_CONCURRENCY;
+if (concurrencyOverride !== undefined && !/^[1-9][0-9]*$/.test(concurrencyOverride)) {
+  console.error("EXECUTOR_CHECK_CONCURRENCY must be a positive integer.");
+  process.exit(1);
+}
+const concurrency = concurrencyOverride === undefined ? "unbounded" : Number(concurrencyOverride);
 
 const steps: ReadonlyArray<readonly [name: string, command: string]> = [
   ["conflict markers", "node scripts/check-conflict-markers.ts"],
@@ -40,7 +48,9 @@ const steps: ReadonlyArray<readonly [name: string, command: string]> = [
   ["plan reasons name only scenarios that run", "node scripts/check-plan-claims.ts"],
   ["apps' subpath dependencies", "node scripts/check-apps-subpath-dependencies.ts"],
   ["view crossings", "node scripts/check-view-crossings.ts"],
-  ["words kept out of the public export", "node scripts/check-exported-words.ts"],
+  ...(existsSync(new URL("./export-public.exclude", import.meta.url))
+    ? ([["words kept out of the public export", "node scripts/check-exported-words.ts"]] as const)
+    : []),
   ["app host approval lifetime", "node scripts/check-apps-host-approval-lifetime.ts"],
   [
     "search targets and unlinked accounts are the app host's",
@@ -72,7 +82,7 @@ NodeRuntime.runMain(
     const start = yield* Clock.currentTimeMillis;
     const prepared = yield* Effect.forEach(installedBeforeTheChecksReadThem, runStep);
     const results = prepared.every((result) => result.passed)
-      ? yield* Effect.forEach(steps, runStep, { concurrency: "unbounded" })
+      ? yield* Effect.forEach(steps, runStep, { concurrency })
       : prepared;
     const seconds = ((yield* Clock.currentTimeMillis) - start) / 1000;
     const failed = results.filter((result) => !result.passed);

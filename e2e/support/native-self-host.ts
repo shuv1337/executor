@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createServer, request as nodeRequest } from "node:http";
-import { Config, Effect, FileSystem, Path, Schedule, Stream } from "effect";
+import { Config, Effect, FileSystem, Option, Path, Schedule, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import { freePort } from "./ports.ts";
@@ -100,6 +100,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
     const binary = yield* Config.String("EXECUTOR_E2E_NATIVE_HOST").pipe(
       Config.withDefault(path.resolve(".local/native-auth/executor-host")),
     );
+    const appsPlatform = yield* Config.String("EXECUTOR_APPS_PLATFORM").pipe(Config.option);
     const runtime = path.resolve("apps/hosted/self-host/dist/workerd");
     for (const artifact of [binary, `${runtime}/workerd.capnp`, `${runtime}/executor-collector`])
       if (!(yield* fs.exists(artifact)))
@@ -131,6 +132,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
           EXECUTOR_DATA_DIR: dataDirectory,
           EXECUTOR_MOTEL_DATA_DIR: motelDirectory,
           EXECUTOR_RUNTIME_DIR: runtime,
+          ...(Option.isSome(appsPlatform) ? { EXECUTOR_APPS_PLATFORM: appsPlatform.value } : {}),
 
           ...fullTracing,
           ...environment,
