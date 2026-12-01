@@ -66,6 +66,7 @@
     "hosted:cloud:site:build": "bun run --parallel marketing:build docs:build hosted:cloud:web:build && node apps/hosted/cloud/scripts/build-site.ts",
     "site:links": "node apps/hosted/cloud/scripts/check-site-links.ts",
     "workspace:check": "bash scripts/workspace-check.sh",
+    "fork:sync-preflight": "bun scripts/fork/sync-preflight.ts",
     "reference:effect": "bun scripts/reference-effect.ts",
     "telemetry:build": "bun run collector:build && bun run viewer:build",
     "collector:build": "node packages/telemetry/scripts/build-collector.ts build",

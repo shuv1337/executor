@@ -1,0 +1,238 @@
+[
+  {
+    "id": "mcp-discovery-and-kept-orders (#88, #89, #106–#108, #111, #128)",
+    "security": false,
+    "paths": [
+      "packages/mcp/src/{contracts,implementation}/execute.ts",
+      "packages/sdk/src/implementation/{tool-search,tool-search-store,tools}.ts",
+      "apps/hosted/server/src/implementation/tools.ts",
+      "apps/hosted/testing/statement-hold-fixture.ts",
+      "e2e/tests/{mcp-search*,*cold*discovery*}.spec.ts"
+    ],
+    "specTitles": [
+      "MCP search resolves namespace-relative dotted paths without changing ranked queries or scope",
+      "Cold MCP discovery serves 8549 generated OpenAPI tools after activation",
+      "A broad MCP tool search returns concise pages within their byte budget and describe returns full signatures",
+      "An MCP search without a query pages through 8,000 tools ranking them once, each later page reading only its own rows",
+      "A search being paged keeps its order beside 40 new searches at once and beside a search too large to keep",
+      "A held kept-order read cannot resurrect an evicted order or skew admission",
+      "A held kept-order read cannot overwrite a fresher order",
+      "A held kept-order read with a stale stamp cannot discard a fresher order",
+      "MCP search explains an empty result for a namespace that names no app the caller can use, such as a removed one"
+    ]
+  },
+  {
+    "id": "operator-feedback (#90, #104)",
+    "security": false,
+    "paths": [
+      "apps/hosted/{self-host,server}/src/implementation/feedback*.ts",
+      "apps/hosted/self-host/compose*.yaml",
+      "e2e/tests/feedback*.spec.ts"
+    ],
+    "specTitles": [
+      "self-host feedback webhook awaits acceptance and preserves analytics fallback",
+      "self-host feedback webhook works with analytics disabled and surfaces receiver failures",
+      "self-host feedback files a GitHub issue and links it in the operator webhook"
+    ]
+  },
+  {
+    "id": "native-shutdown-and-stream-cancellation (#91, #98, #109)",
+    "security": false,
+    "paths": [
+      "apps/hosted/self-host/{Dockerfile,compose*.yaml,native/**,scripts/package-runtime.ts,src/worker.ts}",
+      "apps/hosted/self-host/src/implementation/{registration,database-schema}.ts",
+      "packages/sdk/src/implementation/workerd-client.ts",
+      "e2e/tests/{docker-release*,self-host-native*}.spec.ts"
+    ],
+    "specTitles": [
+      "Native self-host exits cleanly on SIGTERM with open streams",
+      "Native self-host frees cancelled app subscriptions and shares one notification connection per app"
+    ]
+  },
+  {
+    "id": "parked-mcp-programs (#100)",
+    "security": true,
+    "paths": [
+      "packages/mcp/src/implementation/{execute,executions,interaction-store,session-store,server}.ts",
+      "packages/mcp/src/contracts/{backend,execute,interactions}.ts",
+      "apps/hosted/cloud/src/infrastructure/mcp-session.ts",
+      "apps/hosted/self-host/src/mcp.ts",
+      "e2e/tests/{self-host-mcp-parked,pat-mcp}.spec.ts"
+    ],
+    "specTitles": [
+      "Self-host MCP resumes all three gated batch calls across idle entry deadlines",
+      "Self-host MCP reports a crashed parked program as lost through its restored protocol session",
+      "PAT MCP approvals bind continuations to the token and enforce live revocation",
+      "PAT MCP model-mode resume continues from a new MCP session of the same token only"
+    ]
+  },
+  {
+    "id": "provisioning-build-diagnostics-and-sdk-gate (#97, #101, #102, #125, #132, #135)",
+    "security": true,
+    "paths": [
+      "apps/hosted/server/src/implementation/provisioning.ts",
+      "packages/sdk/src/implementation/{worker-build,worker-dependencies}.ts",
+      "packages/apps/{package.json,scripts/check-publish.mjs}",
+      "scripts/releases/apps-self-host.ts",
+      "patches/*worker-bundler*.patch",
+      "e2e/tests/{apps-published,local-registry-credentials,self-host-provisioning-failure}.spec.ts",
+      "e2e/support/credentialed-registry.ts"
+    ],
+    "specTitles": [
+      "Self-host provisioning names the tagged cause of a failed dependency install and never the registry's credentials or path",
+      "a failed dependency install names the registry's host and path but not its credentials",
+      "An app whose code fails to load fails only its own reads and names its error in every preview",
+      "with private fetch off, a build refuses a dependency whose tarball URL is a private address and never requests it",
+      "with private fetch off, a build installs a dependency whose tarball URL is a public address",
+      "with private fetch off, a build installs from a private registry's own origin, refuses what it sends to other private addresses, and words failures without its text",
+      "self-host gate follows only the redirects the builder follows"
+    ]
+  },
+  {
+    "id": "codemode-step-budget-and-walk-isolation (#105, #107, #134)",
+    "security": false,
+    "paths": [
+      "packages/mcp/src/{contracts,implementation}/execute.ts",
+      "patches/*codemode*.patch",
+      "e2e/tests/mcp-execute-step-budget.spec.ts"
+    ],
+    "specTitles": [
+      "Hosted MCP execute stops a program that only computes, in the interpreter, through native calls, operators or string joins, at its step budget with TimeoutExceeded, while other callers stay fast and ordinary programs, including grouping, shared values and `in` lookups, complete",
+      "Hosted MCP execute isolates walk budgets, validates comparator sort write-back, and agrees with a seeded graph model"
+    ]
+  },
+  {
+    "id": "verified-caller-and-person-only-approvals (#121–#123, #133)",
+    "security": true,
+    "paths": [
+      "packages/mcp/src/contracts/{browser*,interactions}.ts",
+      "packages/mcp/src/implementation/{execute,interaction-store,server,session-store}.ts",
+      "packages/sdk/src/{contracts/executor,implementation/tool-approvals}.ts",
+      "apps/{local,hosted}/server/src/implementation/mcp*.ts",
+      "apps/hosted/server/src/implementation/tools.ts",
+      "apps/{local,hosted}/**/mcp-approve.tsx",
+      "e2e/tests/{caller-identity,pat-mcp}.spec.ts"
+    ],
+    "specTitles": [
+      "apps see each MCP user, the dashboard person and workflow work as distinct verified callers",
+      "a tool that requires a person refuses the agent's own approval until the person approves",
+      "the owner of an automatic-mode grant approves a tool that requires a person on its approval page, and no other account, grant or mode reaches the request",
+      "A plain-URL API key in automatic mode still pauses for a signed-in person's approval",
+      "Local person-only approval binds model and automatic OAuth grants to their own links",
+      "Local person-only approval binds the administrator key to its MCP mode"
+    ]
+  },
+  {
+    "id": "scoped-connections-grants-oauth-and-mcp-cache",
+    "security": true,
+    "paths": [
+      "packages/{authorization,mcp-auth}/**",
+      "packages/mcp/src/implementation/{server,session-store}.ts",
+      "packages/sdk/src/implementation/oauth.ts",
+      "apps/hosted/{server,web}/src/{contracts,implementation}/mcp*.ts",
+      "apps/hosted/server/src/{contracts/auth,implementation/{resource-policy,resource-lifecycle,access,bearer-access,security-audit,app-sessions}}.ts",
+      "apps/hosted/cloud/src/{implementation/{oauth-proxy-guard,v1-legacy-mcp},infrastructure/{mcp-auth,mcp-session}}.ts",
+      "apps/hosted/self-host/src/{auth,contracts/config,implementation/auth-options}.ts",
+      "apps/local/server/src/implementation/mcp.ts",
+      "e2e/tests/{mcp-connections,mcp-direct-calls,resource-access,resource-isolation,self-host-sso}.spec.ts"
+    ],
+    "specTitles": [
+      "A full member connection can create a narrower Mesh connection through the Executor app, and a scoped connection cannot create an all-apps connection or mint a wider key",
+      "An org admin's connection key cannot widen a connection or mint outside its scope, on the API or through the Executor app",
+      "Local scoped connections limit an OAuth client to their tools and revoke it",
+      "a registration without application_type is native for a loopback or private-use callback, held to the native rules, and web otherwise",
+      "the operator's OAuth client keeps renewing grants that hold a scope it may no longer ask for, refuses sign-ins and reconnects that ask for it before the service, and a reconnect on the user's own client keeps that client",
+      "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify"
+    ]
+  },
+  {
+    "id": "account-reuse-organizations-and-managed-keys (#103)",
+    "security": true,
+    "paths": [
+      "apps/hosted/server/src/{implementation,contracts}/{accounts,app-account*,organization*,user-removal,managed-*,api-keys,provisioning}.ts",
+      "apps/hosted/cloud/src/implementation/publishers.ts",
+      "apps/hosted/self-host/{src/implementation/registration.ts,web/src/implementation/routes/org.*.tsx}",
+      "packages/app-registry/src/index.ts",
+      "e2e/tests/{app-account*,executor-managed-key,shared-app-account-handoff}.spec.ts"
+    ],
+    "specTitles": [
+      "a reused hosted app account stops serving when the app's creator is demoted and serves again on promotion, while an owner-made link keeps serving",
+      "a reused hosted app account refuses a call already waiting on OAuth refresh when the creator is demoted",
+      "a member's shared key becomes an app's own account when an editor links it, and runs every caller's calls",
+      "the self-host switcher offers creation only to root owners, and switching shows each organization its own apps",
+      "Executor app's managed key is recreated after an admin becomes a member, but not after removal",
+      "Executor installs each user’s managed key and links it for that user, leaving the shared app as it is",
+      "a self-host with a default organization publishes its apps directly under the app base"
+    ]
+  },
+  {
+    "id": "per-app-shared-runtime",
+    "security": true,
+    "paths": [
+      "packages/sdk/src/implementation/{app-runner,app-runtime,app-storage}.ts",
+      "e2e/tests/shared-runtime.spec.ts"
+    ],
+    "specTitles": [
+      "callers of an app that declares sharedRuntime share one warm runtime and keep their own accounts, caller, approver and cache",
+      "an app that does not declare sharedRuntime keeps a runtime for each account selection"
+    ]
+  },
+  {
+    "id": "app-network-and-tool-errors (#126, #132)",
+    "security": true,
+    "paths": [
+      "apps/hosted/cloud/src/{implementation/app-egress,infrastructure/app-outbound}.ts",
+      "packages/sdk/src/implementation/{app-network,credential-handles,tools}.ts",
+      "packages/mcp/src/{contracts,implementation}/execute.ts",
+      "e2e/tests/{app-egress-failures,mcp-execute-failures}.spec.ts"
+    ],
+    "specTitles": [
+      "An app's fetch without a User-Agent names Executor and keeps an app's own",
+      "an app request Executor's network failed to send fails every fetch the app can reach, and only Executor's own failures are reported",
+      "Every error tools/call and tools/run declare keeps its status and body, adding only the optional reference",
+      "Every error a write reports after its app code received the call leads with the write warning over REST, MCP, the dashboard and traces, in the Worker and the data facet"
+    ]
+  },
+  {
+    "id": "mcp-skills-exposure",
+    "security": true,
+    "paths": [
+      "packages/sdk/src/implementation/skills.ts",
+      "apps/hosted/server/src/{contracts,implementation}/skills.ts",
+      "packages/app-templates/{executor/skills/**,src/implementation/executor-skill-digests.gen.ts}",
+      "e2e/{support/mcp-skills-client.ts,tests/mcp-skills-extension.spec.ts}"
+    ],
+    "specTitles": [
+      "MCP clients list and read every skill of the apps a member can see through the Skills extension, and never another member's private app's or one their grant excludes",
+      "MCP Skills extension restricts connection keys and grants to their app, and refuses revoked connections",
+      "MCP Skills extension isolates self-host organizations with matching app slugs",
+      "The Skills extension serves the skills of an organization's own edited Executor app",
+      "Repeated Skills extension listings by two members ask an app whose skill source never answers once, and share nothing between them",
+      "Local MCP serves every app's skills through the Skills extension, and a scoped connection only its app's"
+    ]
+  },
+  {
+    "id": "fork-migration-numbering (#92)",
+    "security": true,
+    "paths": [
+      "apps/hosted/{cloud,server}/src/implementation/migrations.ts",
+      "apps/hosted/self-host/src/implementation/database-schema.ts",
+      "notes/fork-migration-numbering.md",
+      "e2e/tests/storage-migration-diagnostics.spec.ts"
+    ],
+    "specTitles": [
+      "failed executor upgrades report a safe SQLSTATE and version and leave the journal unchanged"
+    ]
+  },
+  {
+    "id": "fork-toolchain-pins",
+    "security": false,
+    "paths": [
+      "package.json",
+      "bun.lock",
+      ".github/workflows/fork-ci.yml",
+      "patches/playwright-core@*.patch"
+    ],
+    "specTitles": []
+  }
+]
