@@ -1,15 +1,6 @@
-/** App account links, for both scopes, with members' links converted once from the profiles they replace. */
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
-/**
- * Every existing account an enabled profile that is not being removed selected, plain and many()
- * alike, with `copy`: the reserved ID of the app copy its account set became (see SDK 4.0.13 and
- * `executor_profile_app_copies`), or null when it stays with the app. `plain` marks the account a
- * plain requirement used, as SDK 4.0.13 reads it: the first existing account selected for a
- * requirement that is not many() in the app's active version, or, without one, a single
- * selection.
- */
 const profileAccounts = `select i.id as profile, i.app, i.subject, i.created_at, linked.account,
     linked.plain,
     (select c.id from executor_profile_app_copies c where c.profiles::jsonb ? i.id) as copy
@@ -32,12 +23,6 @@ const profileAccounts = `select i.id as profile, i.app, i.subject, i.created_at,
   ) linked
   where i.enabled and i.status not in ('removing', 'removed')`;
 
-/**
- * Every existing account an enabled profile that is not being removed selected, with the
- * requirement it selected it for, its position in that selection and `plain`: whether the
- * requirement is not many() in the app's active version (or, for an app without one, the
- * selection was a single account). `copy` is as in {@link profileAccounts}.
- */
 const profileLinks = `select i.app, i.subject, i.created_at, b.key as requirement, a.id as account,
     row_number() over (partition by i.id, b.key order by e.ord) as position,
     case when d.requirements is null then jsonb_typeof(b.value) = 'string'
@@ -54,12 +39,6 @@ const profileLinks = `select i.app, i.subject, i.created_at, b.key as requiremen
   join executor_accounts a on a.id = e.account
   where i.enabled and i.status not in ('removing', 'removed')`;
 
-/**
- * Runs-as targets naming a profile become targets for the accounts that profile linked, which
- * still exist, on the app its account set went to: `copy` is null for the app itself, or a copy's
- * reserved ID. A profile that selected none, or was disabled or removed, contributes no target;
- * an empty result permits nothing. Only the app's own entry keeps its other targets.
- */
 const convertedTargets = (targets: string, copy: string) => `(
   select coalesce(jsonb_agg(distinct target), '[]'::jsonb) from (
     select t.value as target from jsonb_array_elements(${targets}) t(value)
@@ -72,12 +51,6 @@ const convertedTargets = (targets: string, copy: string) => `(
       where t.value ->> 'kind' = 'profile' and p.copy is not distinct from ${copy}
   ) converted)`;
 
-/**
- * A policy's app entries with profile targets converted: each entry for its own app, then, after
- * it, a clone of the entry for each app copy one of its profiles' account sets became, with only
- * that profile's accounts as targets and the entry's tool and event scopes. `targets` names the
- * entry's target list, `keep` the entries that stay.
- */
 const convertedEntries = (apps: string, targets: string, keep: string) => `(
   select coalesce(jsonb_agg(converted.entry order by converted.position, converted.copy nulls first),
       '[]'::jsonb) from (
@@ -94,7 +67,6 @@ const convertedEntries = (apps: string, targets: string, keep: string) => `(
           where t ->> 'kind' = 'profile' and plan.profiles::jsonb ? (t ->> 'id'))
   ) converted where ${keep})`;
 
-/** Whether a policy's app entries name a profile in `targets`. */
 const namesProfile = (apps: string, targets: string) => `exists (
   select 1 from jsonb_array_elements(${apps}) entry,
     jsonb_array_elements(case when entry ? '${targets}' then entry -> '${targets}' else '[]'::jsonb end) target
@@ -157,16 +129,12 @@ export const migrateAppAccountLinks = Effect.gen(function* () {
     linked_by text not null,
     created_at timestamp with time zone not null default now()
   )`;
-  // One app link per app, requirement and account, and one user link per member besides.
   yield* sql`create unique index if not exists hosted_app_account_links_app
     on hosted_app_account_links (app, requirement, account) where subject is null`;
   yield* sql`create unique index if not exists hosted_app_account_links_user
     on hosted_app_account_links (app, subject, requirement, account) where subject is not null`;
   yield* sql`create index if not exists hosted_app_account_links_account
     on hosted_app_account_links (account, app)`;
-  // Dated by their oldest profile, so many() links keep the order the profiles were made in.
-  // The previous Worker serves until the new one replaces it: a profile it changes in those
-  // seconds is not copied. Accepted for one short rollout rather than syncing the two.
   yield* sql`insert into hosted_app_account_links
       (app, requirement, subject, account, linked_by, created_at)
     select p.app, p.requirement, p.subject, p.account, p.subject, min(p.created_at)

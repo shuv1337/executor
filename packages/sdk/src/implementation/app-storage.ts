@@ -1,5 +1,9 @@
+<<<<<<< HEAD
 /** Configured-app data dispatch. Platform storage never holds authored rows. */
 import { Effect, Schema, Stream } from "effect";
+=======
+import { Effect, Result, Schema, Stream } from "effect";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import type { WorkflowHostControls } from "apps/contracts";
 import { Json } from "../contracts/shared.ts";
 import { HostOperationNotFound, HostToolApprovalRequired } from "apps/contracts";
@@ -39,7 +43,6 @@ const activeData = <S extends InvocationSnapshot>(input: AppDataInput, state: S)
       )
     : Effect.succeed(state);
 
-/** Bind data calls to the current app version and the named accounts. */
 export const makeAppData = (
   storage: ExecutorDatabase,
   resolveAccount: ReturnType<typeof makeOAuth>["resolveSelected"],
@@ -95,8 +98,6 @@ export const makeAppData = (
                   ),
                   Stream.changesWith((a, b) => a.version.id === b.version.id),
                   Stream.switchMap((state) => {
-                    // The version's first query uses the selections just read for it.
-                    // Later executions reread them, so they see account changes.
                     let fresh: InvocationSnapshot | undefined = state;
                     const current = Effect.suspend(() => {
                       const known = fresh;
@@ -104,9 +105,6 @@ export const makeAppData = (
                       return known === undefined ? snapshot(db, input) : Effect.succeed(known);
                     });
                     return Stream.merge(
-                      // First data does not wait for the notification connection.
-                      // The initial notification is skipped only if its writes were
-                      // already observed by a successful query. Setup races still reread.
                       Stream.succeed(undefined),
                       !ownsDatabase(state.version.requirements)
                         ? Stream.empty

@@ -1,15 +1,3 @@
-/**
- * Which code can write the caches that runs on `main` restore. A run's cache entries belong to its
- * ref, and runs on `main` restore only `main`'s: so a job that runs code from another ref must never
- * run with `main`'s ref, and a run that publishes, deploys or pushes to `main` restores only caches
- * that only `main`'s own runs save, on runners that start empty. These cases read every workflow and
- * composite action as text, and each rule is also run on a small workflow it must reject.
- *
- * What they do not see: fetches made by programs other than shell scripts under `scripts/` that a
- * step starts (a `.ts` script, or a script another script calls), commands built at run time
- * (`eval`, a command held in a variable), and what an action classified in `actionKinds` does with
- * inputs other than those read here.
- */
 import { expect, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { createHash } from "node:crypto";
@@ -21,7 +9,6 @@ interface File {
   readonly text: string;
 }
 
-/** One step of a job or composite action: its lines, with its job and the job's `if:`. */
 interface Step {
   readonly file: string;
   readonly job: string;
@@ -29,7 +16,6 @@ interface Step {
   readonly text: string;
 }
 
-/** The steps of a workflow (`      - ` under a job) or a composite action (`    - `). */
 const stepsOf = ({ file, text }: File): ReadonlyArray<Step> => {
   const action = file.startsWith(".github/actions/");
   const start = action ? /^ {4}- / : /^ {6}- /;
@@ -65,15 +51,9 @@ const stepsOf = ({ file, text }: File): ReadonlyArray<Step> => {
   return steps;
 };
 
-/** A step's `key:` value, or its `if:` condition, as written. */
 const field = (step: Step, name: string) =>
   new RegExp(`^\\s+(?:- )?${name}: (.*)$`, "m").exec(step.text)?.[1]?.trim() ?? "";
 
-/** A condition's `&&` clauses, or none when any `||` lets another clause stand in for them. */
-/**
- * A condition's top-level `&&` clauses, or none when a top-level `||` lets another clause stand in
- * for them. A clause in parentheses stays whole: `(a || b) && c` requires `c`.
- */
 const clauses = (condition: string) => {
   const bare = condition.replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
   const parts: Array<string> = [];
@@ -94,7 +74,6 @@ const clauses = (condition: string) => {
 };
 const requires = (condition: string, clause: string) => clauses(condition).includes(clause);
 
-/** The events a workflow runs on, from its `on:`. */
 const triggers = (text: string): ReadonlyArray<string> => {
   const inline = /^on: (.+)$/m.exec(text)?.[1];
   if (inline !== undefined)
@@ -106,7 +85,6 @@ const triggers = (text: string): ReadonlyArray<string> => {
   return [...block.matchAll(/^ {2}([a-z_]+):/gm)].map((match) => match[1]!);
 };
 
-/** Whether a step runs only for the `pull_request` event: by its `if:`, its job's, or the triggers. */
 const pullRequestOnly = (step: Step, files: ReadonlyArray<File>) => {
   const only = "github.event_name == 'pull_request'";
   const on = triggers(files.find((file) => file.file === step.file)?.text ?? "");
@@ -117,15 +95,9 @@ const pullRequestOnly = (step: Step, files: ReadonlyArray<File>) => {
   );
 };
 
-/**
- * Each file's steps, all of them: a file whose steps are indented other than as `stepsOf` reads
- * them would otherwise pass every case below by yielding none. So every step `uses:` or `run:` line
- * in a file must belong to a step `stepsOf` found, and a file with `steps:` must yield at least one.
- */
 const unread = (files: ReadonlyArray<File>) =>
   files.flatMap((file) => {
     const steps = stepsOf(file);
-    // A job's or an output's key of the same name is not a step: steps start with `- `.
     const notStep = file.file.startsWith(".github/actions/") ? /^ {0,4}\w/ : /^ {0,6}\w/;
     const lines = file.text
       .split("\n")
@@ -138,12 +110,6 @@ const unread = (files: ReadonlyArray<File>) =>
       : [];
   });
 
-/**
- * Every action a step or job uses, by what it can do here. A new one fails until it is listed:
- * `caching` ones are read by `saves` and `cachesOf`, `fetching` ones by the checkout and fetch
- * cases, and `neither` moves no code or cache onto a runner. The repository's own composite
- * actions and reusable workflows are read as files of their own.
- */
 const actionKinds: Record<string, "caching" | "fetching" | "neither"> = {
   "actions/cache": "caching",
   "actions/cache/restore": "caching",
@@ -153,13 +119,9 @@ const actionKinds: Record<string, "caching" | "fetching" | "neither"> = {
   "oven-sh/setup-bun": "caching",
   "./.github/actions/setup": "caching",
   "./.github/actions/e2e-tools": "caching",
-  // The telemetry collector's build, restored and saved under its identity.
   "./.github/actions/collector": "caching",
-  // rustup-init from rustup's own site, checked against the digest pinned in the action, then the
-  // toolchain the collector crate pins; no code from another ref of this repository.
   "./.github/actions/rustup": "fetching",
   "actions/checkout": "fetching",
-  // Another run's artifacts when given a `run-id`; see `codeFetches`.
   "actions/download-artifact": "fetching",
   "actions/upload-artifact": "neither",
   "actions/create-github-app-token": "neither",
@@ -173,10 +135,6 @@ const unclassified = (files: ReadonlyArray<File>) => [
   ),
 ];
 
-/**
- * The refs a workflow may check out without running another ref's code: its own commit, `main`
- * itself, and the bases of a pull request's comparison, which are commits on `main`.
- */
 const ownRefs = [
   "${{ github.sha }}",
   "${{ github.workflow_sha }}",
@@ -185,24 +143,15 @@ const ownRefs = [
 ];
 const ownRef = (ref: string) =>
   ownRefs.includes(ref) ||
-  // checks.yml's apps-version: the pull request's base on main, or main itself for a stack's layer.
   ref.startsWith(
     "${{ github.event.pull_request.base.ref == github.event.repository.default_branch",
   );
-/**
- * Another project's repository, checked out at a ref this repository names: only these literal
- * names. Any other `repository:`, an expression above all, may name a pull request's fork.
- */
 const otherProjects = ["oven-sh/bun"];
 const thisRepository = (repository: string) =>
   ["", "${{ github.repository }}", "usefulsoftwareco/executor-next"].includes(
     repository.toLowerCase(),
   );
 
-/**
- * Checkouts of code from another ref of this repository, or from a repository a pull request may
- * name, each with whether only a pull request's own event runs it.
- */
 const otherRefCheckouts = (files: ReadonlyArray<File>) =>
   files
     .flatMap(stepsOf)
@@ -215,11 +164,6 @@ const otherRefCheckouts = (files: ReadonlyArray<File>) =>
     )
     .map((step) => ({ step, limited: pullRequestOnly(step, files) }));
 
-/**
- * The steps that can save a cache: `actions/cache` and `actions/cache/save`, and the setup actions
- * that cache unless told not to: `setup-go` by default, `setup-node` and `setup-python` when given
- * a `cache:`, and `setup-bun`, which keeps Bun itself, unless `no-cache: true`.
- */
 const saves = (step: Step) => {
   const uses = field(step, "uses");
   if (/^actions\/cache(\/save)?@/.test(uses)) return true;
@@ -229,15 +173,8 @@ const saves = (step: Step) => {
   return false;
 };
 
-/** A runner that starts empty: the provider's are all named `blacksmith-…`; the desktop's are not. */
 const freshRunner = "startsWith(runner.name, 'blacksmith-')";
 
-/**
- * Saves that a run on `main` could restore without both conditions: saved by a run on `main`, and
- * on a fresh runner, since the desktop runner keeps its disk between jobs of any ref. `setup-go`'s
- * cache is a pull request's own when it runs for one, so it needs only the fresh runner, given as
- * the value of its `cache:`.
- */
 const unguardedSaves = (files: ReadonlyArray<File>) =>
   files
     .flatMap(stepsOf)
@@ -250,22 +187,14 @@ const unguardedSaves = (files: ReadonlyArray<File>) =>
     )
     .map((step) => `${step.file} ${step.job}: ${field(step, "uses")} ${field(step, "key")}`);
 
-/**
- * The caches the workflows that publish, deploy or push to `main` may restore, each saved only by
- * runs on `main`'s ref: Bun's package cache (`.github/actions/setup`), the browsers' apt packages
- * and Playwright's browser builds (`.github/actions/e2e-tools`), and the oldest Node the launcher
- * supports.
- */
 const trustedCaches = ["bun-package", "e2e-apt", "e2e-browsers", "oldest-node"];
 const trustedWorkflows: Record<string, ReadonlyArray<string>> = {
   ".github/workflows/release-artifacts.yml": trustedCaches,
   ".github/workflows/beta.yml": trustedCaches,
   ".github/workflows/export-public.yml": trustedCaches,
-  // The deploy installs from the registry, so it restores no cache at all.
   ".github/workflows/deploy.yml": [],
 };
 
-/** The caches named in `trustedCaches`, by the file that restores them and the start of its key. */
 const namedCaches: ReadonlyArray<{ name: string; file?: string; key: string }> = [
   {
     name: "bun-package",
@@ -293,11 +222,6 @@ const cacheName = (step: Step) => {
   return known?.name ?? `${step.file}: ${uses.split("@")[0]} ${key}`;
 };
 
-/**
- * What is wrong with the collector action's cache steps: each must use exactly the target and the
- * identity `build-collector.ts --key` computes in its `key` step, with no `restore-keys` prefix
- * that could hand back another identity's build, and there must be one restore and one save.
- */
 const collectorAction = ".github/actions/collector/action.yml";
 const collectorKey = "collector-${{ inputs.target }}-${{ steps.key.outputs.key }}";
 const collectorKeyProblems = (files: ReadonlyArray<File>) => {
@@ -329,16 +253,11 @@ const collectorKeyProblems = (files: ReadonlyArray<File>) => {
   ];
 };
 
-/** A composite action's file, by the `./.github/actions/<name>` a step uses. */
 const localAction = (uses: string, files: ReadonlyArray<File>) =>
   files.find((file) =>
     [`${uses.slice(2)}/action.yml`, `${uses.slice(2)}/action.yaml`].includes(file.file),
   );
 
-/**
- * The clauses a composite action's step runs only under: its own, and those of each step whose
- * output it requires to be set (`steps.<id>.outputs.<name> != ''`), since a skipped step sets none.
- */
 const effectiveClauses = (
   step: Step,
   steps: ReadonlyArray<Step>,
@@ -352,12 +271,6 @@ const effectiveClauses = (
       : [clause, ...effectiveClauses(source, steps, [...seen, step])];
   });
 
-/**
- * Whether the step that uses an action switches one of its steps off on every run: that step
- * requires `inputs.<name> == '<value>'` (or `!=`), and the caller passes `<name>` as a literal that
- * fails it. A default, or a value from an expression, cannot be decided from the files, so the step
- * counts as running.
- */
 const switchedOff = (inner: Step, steps: ReadonlyArray<Step>, caller: Step) =>
   effectiveClauses(inner, steps).some((clause) => {
     const input = /^inputs\.([\w-]+) (==|!=) '([^']*)'$/.exec(clause);
@@ -369,33 +282,30 @@ const switchedOff = (inner: Step, steps: ReadonlyArray<Step>, caller: Step) =>
     return operator === "==" ? literal !== value : literal === value;
   });
 
-/**
- * The caches one step restores, by name, following each composite action of this repository it
- * uses into that action's steps, at any depth. A local action that cannot be read is named as one.
- */
-const cachesOf = (
+const reachedSteps = (
   step: Step,
   files: ReadonlyArray<File>,
   depth: ReadonlyArray<string> = [],
-): ReadonlyArray<string> => {
+): ReadonlyArray<Step> => {
   const uses = field(step, "uses");
-  if (uses.startsWith("./.github/actions/")) {
-    const action = localAction(uses, files);
-    if (action === undefined) return [`${uses}: not read`];
-    if (depth.includes(action.file)) return [];
-    const steps = stepsOf(action);
-    return steps
-      .filter((inner) => !switchedOff(inner, steps, step))
-      .flatMap((inner) => cachesOf(inner, files, [...depth, action.file]));
-  }
-  if (/^actions\/cache(\/restore)?@/.test(uses) || saves(step)) return [cacheName(step)];
-  return [];
+  if (!uses.startsWith("./.github/actions/")) return [step];
+  const action = localAction(uses, files);
+  if (action === undefined) return [step];
+  if (depth.includes(action.file)) return [];
+  const steps = stepsOf(action);
+  return steps
+    .filter((inner) => !switchedOff(inner, steps, step))
+    .flatMap((inner) => reachedSteps(inner, files, [...depth, action.file]));
 };
 
-/**
- * What each publishing, deploying or pushing workflow restores, outside its list: its own steps',
- * and those of every workflow of this repository it calls, whose inputs are not followed.
- */
+const cachesOf = (step: Step, files: ReadonlyArray<File>): ReadonlyArray<string> =>
+  reachedSteps(step, files).flatMap((inner) => {
+    const uses = field(inner, "uses");
+    if (uses.startsWith("./.github/actions/")) return [`${uses}: not read`];
+    if (/^actions\/cache(\/restore)?@/.test(uses) || saves(inner)) return [cacheName(inner)];
+    return [];
+  });
+
 const untrustedRestores = (
   files: ReadonlyArray<File>,
   workflows: ReadonlyArray<string> = Object.keys(trustedWorkflows),
@@ -420,18 +330,13 @@ const untrustedRestores = (
       .map((cache) => `${file}: ${cache}`);
   });
 
-/**
- * Commands that bring a ref's code, or a file from another run or release, onto the runner: in a
- * shell, and in a TypeScript script as the arguments it passes to `gh` or `git`.
- */
 const fetching =
   /\bgit(?: -[cC] \S+)* (fetch|checkout|clone|worktree)\b|\bgh (pr checkout|repo clone|run download|release download)\b|\bgh\(\[\s*"(?:pr",\s*"checkout|repo",\s*"clone|run",\s*"download|release",\s*"download)"|"git",\s*\[\s*(?:"-[cC]",\s*[^,\]]+,\s*)*"(?:fetch|checkout|clone|worktree)"/g;
 
-/**
- * Each fetch in a `run:` step, or in a script under `scripts/` that one runs, that can run for an
- * event other than a pull request's own, with why what it fetches is not code from another ref.
- */
-const fetchesAllowed: ReadonlyArray<{ readonly at: string; readonly why: string }> = [
+const fetchesAllowed: ReadonlyArray<{
+  readonly at: string;
+  readonly why: string;
+}> = [
   {
     at: ".github/workflows/release-artifacts.yml git clone",
     why: "the Homebrew tap, whose formula file is rewritten and pushed; nothing in it runs",
@@ -458,23 +363,13 @@ const fetchesAllowed: ReadonlyArray<{ readonly at: string; readonly why: string 
   },
 ];
 
-/**
- * A script a `run:` line starts, as opposed to one a message names, including one that
- * `scripts/releases/background.sh start <name>` starts in the background.
- */
 const invoked =
   /^\s*(?:- run: |run: )?(?:(?:\.\/)?scripts\/releases\/background\.sh start \S+ )?(?:bash )?(?:\.\/)?(scripts\/[\w./-]+\.sh)\b|\bnode (?:\.\/)?(scripts\/[\w./-]+\.ts)\b/gm;
 
-/** The script a match of `invoked` names, shell or TypeScript. */
 const scriptOf = (match: RegExpMatchArray) => (match[1] ?? match[2])!;
 
-/** A shell text with its continued lines joined, so `git \` and `fetch` on the next line match. */
 const joined = (text: string) => text.replace(/[ \t]*\\\n\s*/g, " ");
 
-/**
- * The fetches in `run:` steps and the scripts they run, and downloads of another run's artifacts,
- * other than for a pull request only.
- */
 const codeFetches = (files: ReadonlyArray<File>, scripts: ReadonlyArray<File>) =>
   files.flatMap(stepsOf).flatMap((step) => {
     if (pullRequestOnly(step, files)) return [];
@@ -493,7 +388,6 @@ const codeFetches = (files: ReadonlyArray<File>, scripts: ReadonlyArray<File>) =
     );
   });
 
-/** GitHub runs workflow files with either extension; anything else in the directory is a mistake. */
 const workflowFile = (name: string) => /\.ya?ml$/.test(name);
 
 const workflowFiles = Effect.gen(function* () {
@@ -514,7 +408,6 @@ const workflowFiles = Effect.gen(function* () {
   );
 });
 
-/** The scripts under `scripts/` that the workflows' `run:` steps name. */
 const calledScripts = (files: ReadonlyArray<File>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -526,18 +419,104 @@ const calledScripts = (files: ReadonlyArray<File>) =>
     );
   });
 
-/** Scripts a step runs from another working directory, by the path the step names. */
 const runFrom: Readonly<Record<string, string>> = {
   "scripts/pr-preview.ts": "apps/hosted/cloud/scripts/pr-preview.ts",
 };
 
-/** A one-job workflow for a case, its steps given as written under `steps:`. */
 const workflow = (steps: string, job = "") => [
   {
     file: ".github/workflows/case.yml",
     text: `on:\n  push:\n  pull_request:\njobs:\n  case:\n    runs-on: x\n${job}    steps:\n${steps}`,
   },
 ];
+
+const releaseWorkflow = ".github/workflows/release-artifacts.yml";
+const ownDockerStore = "scripts/releases/own-docker-store.sh own /etc/docker/daemon.json";
+const restoreDockerStore = "scripts/releases/own-docker-store.sh restore /etc/docker/daemon.json";
+const imageCommand =
+  /\bdocker (?:buildx )?(?:build|push|pull|run|load|tag|image)\b|pull-image-bases\.sh/;
+const imageBuild = /\bdocker (?:buildx )?(?:build|push)\b/;
+const imagePush = /\bdocker (?:buildx )?push\b/;
+
+const sharedStoreAllowed: ReadonlyArray<{
+  readonly at: string;
+  readonly why: string;
+}> = [
+  {
+    at: "collector .github/actions/collector/action.yml Smoke-test the collector on Ubuntu 22.04",
+    why: "runs the collector this job built, with Node and the checkout mounted read-only, in Ubuntu 22.04 pinned by digest; it builds no image, and the release image builds its own collector from source",
+  },
+];
+
+const sharedStoreUses = (files: ReadonlyArray<File>) => {
+  const release = files.find(({ file }) => file === releaseWorkflow);
+  if (release === undefined) return [`${releaseWorkflow}: not read`];
+  const steps = stepsOf(release);
+  const jobs = [...new Set(steps.map((step) => step.job))];
+  return jobs.flatMap((job) => {
+    const ofJob = steps.filter((step) => step.job === job);
+    const reached = ofJob.map((step) =>
+      reachedSteps(step, files).filter(
+        (inner) =>
+          !sharedStoreAllowed.some(
+            ({ at }) => at === `${job} ${inner.file} ${field(inner, "name")}`,
+          ),
+      ),
+    );
+    const uses = reached.flatMap((inner, index) =>
+      inner.some((each) => imageCommand.test(each.text)) ? [index] : [],
+    );
+    if (uses.length === 0) return [];
+    const builds = reached.flat().some((each) => imageBuild.test(each.text));
+    const restart = ofJob.findIndex((step) => field(step, "run") === ownDockerStore);
+    const restore = ofJob.findIndex((step) => field(step, "run") === restoreDockerStore);
+    const own = ofJob[restart];
+    const back = ofJob[restore];
+    const pushes =
+      restore >= uses.at(-1)! && reached.flat().some((each) => imagePush.test(each.text));
+    const upload = ofJob
+      .slice(0, Math.max(restore, 0))
+      .filter((step) => field(step, "uses").startsWith("actions/upload-artifact@"))
+      .at(-1);
+    const uploaded = upload === undefined ? "" : field(upload, "id");
+    return [
+      ...(builds && job !== "docker"
+        ? [`${job}: builds or pushes an image outside the docker job`]
+        : []),
+      ...(own === undefined || restart > uses[0]!
+        ? [`${job}: uses Docker before restarting it on an empty store of its own`]
+        : []),
+      ...(own !== undefined && field(own, "if") !== ""
+        ? [`${job}: restarts Docker on its own store only if ${field(own, "if")}`]
+        : []),
+      ...(own !== undefined && field(own, "continue-on-error") !== ""
+        ? [`${job}: carries on when Docker does not restart on its own store`]
+        : []),
+      ...(back === undefined
+        ? [`${job}: leaves Docker on its own store at the end`]
+        : [
+            ...(restore < uses.at(-1)! ? [`${job}: uses Docker after putting it back`] : []),
+            ...(field(back, "if") !== "always()"
+              ? [`${job}: puts Docker back only if ${field(back, "if") || "the job has passed"}`]
+              : []),
+            ...(field(back, "continue-on-error") !== ""
+              ? [`${job}: carries on when Docker is not put back`]
+              : []),
+            ...(pushes && uploaded === ""
+              ? [`${job}: puts Docker back after a push with no digest upload it can name`]
+              : []),
+            ...(pushes &&
+            uploaded !== "" &&
+            field(back, "DIGEST_UPLOAD") !== `\${{ steps.${uploaded}.outcome }}`
+              ? [`${job}: puts Docker back without the digest upload's outcome`]
+              : []),
+            ...(pushes && field(back, "RELEASE_PUBLISH") !== "${{ needs.metadata.outputs.publish }}"
+              ? [`${job}: puts Docker back without the publish flag`]
+              : []),
+          ]),
+    ];
+  });
+};
 
 const run = (command: string, args: ReadonlyArray<string>, env: Record<string, string>) =>
   Effect.gen(function* () {
@@ -560,14 +539,12 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       expect(
         files.filter(({ file }) => file.startsWith(".github/workflows/")).length,
       ).toBeGreaterThan(10);
-      // Every file in the workflows directory is one GitHub runs, and so one read here.
       expect(
         files
           .map(({ file }) => file)
           .filter((file) => file.startsWith(".github/workflows/") && !workflowFile(file)),
       ).toEqual([]);
       expect(["a.yml", "zz.yaml", "notes.md"].filter(workflowFile)).toEqual(["a.yml", "zz.yaml"]);
-      // Steps listed at their key's own indent are valid YAML, and read as none.
       expect(
         unread([
           {
@@ -576,7 +553,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           },
         ]),
       ).toHaveLength(1);
-      // One job read and one not still fails, file by file.
       expect(
         unread([
           {
@@ -585,7 +561,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           },
         ]),
       ).toHaveLength(1);
-      // So does a step that only runs a command.
       expect(
         unread([
           {
@@ -612,20 +587,17 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
     Effect.gen(function* () {
       const files = yield* workflowFiles;
       const checkouts = otherRefCheckouts(files);
-      // The PR preview's checkout of the pull request's head is one; there may be others.
       expect(checkouts.map(({ step }) => step.job)).toContain("preview");
       expect(checkouts.filter(({ limited }) => !limited).map(({ step }) => step.file)).toEqual([]);
 
       const head = "        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n";
       const limited = (steps: string, job?: string) =>
         otherRefCheckouts(workflow(steps, job)).map((checkout) => checkout.limited);
-      // A condition another event can satisfy does not limit it.
       expect(
         limited(
           `      - if: github.event_name == 'pull_request' || github.event_name == 'push'\n        uses: actions/checkout@v4\n${head}`,
         ),
       ).toEqual([false]);
-      // `&&` binds first, so this holds on every event.
       expect(
         limited(
           `      - if: always() || github.ref == 'x' && github.event_name == 'pull_request'\n        uses: actions/checkout@v4\n${head}`,
@@ -642,13 +614,11 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           "    if: github.event_name == 'pull_request'\n",
         ),
       ).toEqual([true]);
-      // Naming this repository is still this repository; only a listed project is not its code.
       expect(
         limited(
           `      - uses: actions/checkout@v4\n${head}          repository: \${{ github.repository }}\n`,
         ),
       ).toEqual([false]);
-      // A pull request's fork, at any ref, is that pull request's code.
       expect(
         limited(
           "      - uses: actions/checkout@v4\n        with:\n          repository: ${{ github.event.pull_request.head.repo.full_name }}\n",
@@ -668,7 +638,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         expect(files.flatMap(stepsOf).filter(saves).length).toBeGreaterThan(2);
         expect(unguardedSaves(files)).toEqual([]);
         expect(untrustedRestores(files)).toEqual([]);
-        // On main, the composite actions say when they skip a save.
         for (const action of [".github/actions/setup", ".github/actions/e2e-tools"])
           expect(
             files
@@ -687,7 +656,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         const save = (steps: string) => unguardedSaves(workflow(steps));
         expect(save(`      - ${guarded}\n        uses: actions/cache/save@v4\n`)).toEqual([]);
         expect(save("      - uses: actions/cache/save@v4\n")).toHaveLength(1);
-        // Saved on main by the desktop runner, which keeps whatever earlier jobs left.
         expect(
           save("      - if: github.ref == 'refs/heads/main'\n        uses: actions/cache@v4\n"),
         ).toHaveLength(1);
@@ -696,7 +664,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
             `      - if: github.ref == 'refs/heads/main' || ${freshRunner}\n        uses: actions/cache@v4\n`,
           ),
         ).toHaveLength(1);
-        // setup-go caches unless told not to; setup-bun keeps Bun unless told not to.
         expect(save("      - uses: actions/setup-go@v6\n")).toHaveLength(1);
         expect(
           save("      - uses: actions/setup-go@v6\n        with:\n          cache: false\n"),
@@ -730,7 +697,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
     "a publishing workflow's restores are counted inside every local action it reaches",
     () =>
       Effect.gen(function* () {
-        // The deploy restores nothing: it switches the setup action's package cache off.
         expect(untrustedRestores(yield* workflowFiles)).toEqual([]);
         const release = ".github/workflows/release-artifacts.yml";
         const restore = (condition: string) =>
@@ -746,11 +712,9 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           );
         const plain = action("new", restore(""));
         const guarded = action("new", restore("if: inputs.restore == 'true'\n      "));
-        // An action whose name says nothing about caches.
         expect(restores("      - uses: ./.github/actions/new\n", plain)).toEqual([
           `${release}: .github/actions/new/action.yml: actions/cache/restore anything-`,
         ]);
-        // Two actions down.
         expect(
           restores(
             "      - uses: ./.github/actions/outer\n",
@@ -761,7 +725,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         expect(restores("      - uses: ./.github/actions/missing\n")).toEqual([
           `${release}: ./.github/actions/missing: not read`,
         ]);
-        // Behind an input: off only for a literal that fails the condition.
         const call = (value?: string) =>
           `      - uses: ./.github/actions/new\n${value === undefined ? "" : `        with:\n          restore: ${value}\n`}`;
         expect(restores(call("'false'"), guarded)).toEqual([]);
@@ -769,7 +732,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         expect(restores(call(), guarded)).toHaveLength(1);
         expect(restores(call("${{ inputs.restore }}"), guarded)).toHaveLength(1);
         expect(restores(call("'true'"), guarded)).toHaveLength(1);
-        // The input may switch off the step whose output the restore needs.
         const indirect = action(
           "new",
           "    - id: name\n      if: inputs.restore == 'true' && runner.os != 'Windows'\n      run: echo prefix=x >> \"$GITHUB_OUTPUT\"\n      shell: bash\n" +
@@ -779,7 +741,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         );
         expect(restores(call("'false'"), indirect)).toEqual([]);
         expect(restores(call(), indirect)).toHaveLength(1);
-        // A workflow the publishing one calls is read too.
         expect(
           untrustedRestores(
             [
@@ -805,13 +766,11 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       Effect.gen(function* () {
         const files = yield* workflowFiles;
         expect(collectorKeyProblems(files)).toEqual([]);
-        // The same action with one change, read in place of the real one.
         const text = files.find(({ file }) => file === collectorAction)!.text;
         const changed = (from: string, to: string) => {
           expect(text, from).toContain(from);
           return collectorKeyProblems([{ file: collectorAction, text: text.replace(from, to) }]);
         };
-        // Without the identity, an entry of one identity would answer for every other.
         expect(
           collectorKeyProblems([
             {
@@ -823,18 +782,15 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           "actions/cache/restore: key collector-${{ inputs.target }}, not " + collectorKey,
           "actions/cache/save: key collector-${{ inputs.target }}, not " + collectorKey,
         ]);
-        // Without the target, one target's build would answer for another's.
         expect(
           changed(`key: ${collectorKey}`, "key: collector-${{ steps.key.outputs.key }}"),
         ).toHaveLength(1);
-        // A prefix fallback restores the newest entry of any identity.
         expect(
           changed(
             `key: ${collectorKey}`,
             `key: ${collectorKey}\n        restore-keys: collector-\${{ inputs.target }}-`,
           ),
         ).toEqual(["actions/cache/restore: has a restore-keys prefix"]);
-        // The key output must be the script's identity, not some other value.
         expect(changed('echo "key=$key"', 'echo "key=${{ github.sha }}"')).toEqual([
           "the key step does not write build-collector.ts --key's identity as its key output",
         ]);
@@ -856,11 +812,9 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       expect(
         fetches("      - run: gh pr checkout 1\n", "    if: github.event_name == 'pull_request'\n"),
       ).toEqual([]);
-      // A command continued onto the next line.
       expect(fetches("      - run: |\n          git \\\n            fetch origin\n")).toHaveLength(
         1,
       );
-      // Another run's artifacts.
       expect(
         fetches(
           "      - uses: actions/download-artifact@v4\n        with:\n          run-id: ${{ inputs.run }}\n",
@@ -869,23 +823,28 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       expect(
         fetches("      - uses: actions/download-artifact@v4\n        with:\n          name: x\n"),
       ).toEqual([]);
-      // A script a step runs as ./scripts/….
       expect(
         codeFetches(workflow("      - run: ./scripts/x.sh\n"), [
-          { file: "scripts/x.sh", text: "git clone https://example.invalid/x.git\n" },
+          {
+            file: "scripts/x.sh",
+            text: "git clone https://example.invalid/x.git\n",
+          },
         ]),
       ).toEqual(["scripts/x.sh git clone"]);
-      // A script started in the background, and the background script itself.
       expect(
         codeFetches(
           workflow("      - run: scripts/releases/background.sh start x bash scripts/x.sh\n"),
-          [{ file: "scripts/x.sh", text: "git clone https://example.invalid/x.git\n" }],
+          [
+            {
+              file: "scripts/x.sh",
+              text: "git clone https://example.invalid/x.git\n",
+            },
+          ],
         ),
       ).toEqual(["scripts/x.sh git clone"]);
       expect((yield* calledScripts(files)).map(({ file }) => file)).toContain(
         "scripts/releases/background.sh",
       );
-      // A TypeScript script a step runs with node, and the commands it passes to gh or git.
       expect(
         codeFetches(workflow("      - run: node scripts/x.ts fetch\n"), [
           {
@@ -904,7 +863,9 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "executor-bun-runtime-" });
+      const root = yield* fs.makeTempDirectoryScoped({
+        prefix: "executor-bun-runtime-",
+      });
       const scripts = path.join(root, "scripts");
       const release = path.join(root, "release");
       yield* fs.makeDirectory(scripts);
@@ -912,13 +873,11 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       yield* fs.copyFile("scripts/releases/bun-runtime/fetch.sh", path.join(scripts, "fetch.sh"));
       yield* fs.writeFileString(path.join(release, "bun-linux-x64"), "runtime\n");
       yield* fs.writeFileString(path.join(release, "bun-darwin-arm64"), "changed\n");
-      // The first file's digest, pinned for both: the second was changed after publishing.
       const digest = createHash("sha256").update("runtime\n").digest("hex");
       yield* fs.writeFileString(
         path.join(scripts, "SHA256SUMS"),
         `${digest}  bun-runtime-x/bun-linux-x64\n${digest}  bun-runtime-x/bun-darwin-arm64\n`,
       );
-      // A gh that serves the release's file named by --pattern into --dir.
       const bin = path.join(root, "bin");
       yield* fs.makeDirectory(bin);
       yield* fs.writeFileString(
@@ -926,7 +885,10 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         `#!/usr/bin/env bash\nwhile [ $# -gt 0 ]; do case "$1" in --pattern) p="$2"; shift;; --dir) d="$2"; shift;; esac; shift; done\necho "$p" >> "${root}/served"\ncp "${release}/$p" "$d/$p"\n`,
       );
       yield* fs.chmod(path.join(bin, "gh"), 0o755);
-      const env = { PATH: `${bin}:${process.env["PATH"]}`, GITHUB_REPOSITORY: "o/r" };
+      const env = {
+        PATH: `${bin}:${process.env["PATH"]}`,
+        GITHUB_REPOSITORY: "o/r",
+      };
       const fetch = (file: string, release = "bun-runtime-x") =>
         run("bash", [path.join(scripts, "fetch.sh"), release, file, path.join(root, "out")], env);
 
@@ -935,12 +897,10 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       const changed = yield* fetch("bun-darwin-arm64");
       expect(changed.exitCode).toBe(1);
       expect(changed.output).toContain("does not match its pinned digest");
-      // The file that failed is not left where a later step would run it, nor anywhere else.
       expect(yield* fs.readDirectory(path.join(root, "out"))).toEqual(["bun-linux-x64"]);
       const unpinned = yield* fetch("bun-linux-x64", "bun-runtime-y");
       expect(unpinned.exitCode).toBe(1);
       expect(unpinned.output).toContain("pin.sh bun-runtime-y");
-      // Nothing is downloaded for a runtime with no pin.
       expect(yield* fs.readFileString(path.join(root, "served"))).toBe(
         "bun-linux-x64\nbun-darwin-arm64\n",
       );
@@ -953,12 +913,16 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "executor-bun-pin-" });
+        const root = yield* fs.makeTempDirectoryScoped({
+          prefix: "executor-bun-pin-",
+        });
         const git = (...args: ReadonlyArray<string>) =>
           run("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {});
         const here = path.join(root, "scripts/releases/bun-runtime");
         yield* fs.makeDirectory(here, { recursive: true });
-        yield* fs.makeDirectory(path.join(root, ".github/workflows"), { recursive: true });
+        yield* fs.makeDirectory(path.join(root, ".github/workflows"), {
+          recursive: true,
+        });
         yield* fs.copyFile("scripts/releases/bun-runtime/pin.sh", path.join(here, "pin.sh"));
         for (const file of ["lockdown.patch", "setup-linux.sh", "SHA256SUMS"])
           yield* fs.writeFileString(path.join(here, file), "");
@@ -970,7 +934,11 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
 
         const digest = createHash("sha256").update("runtime\n").digest("hex");
         const release = (
-          assets: ReadonlyArray<{ name: string; digest: string; updated: string }>,
+          assets: ReadonlyArray<{
+            name: string;
+            digest: string;
+            updated: string;
+          }>,
         ) =>
           JSON.stringify({
             draft: false,
@@ -983,7 +951,6 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
               updated_at: asset.updated,
             })),
           });
-        // A gh that answers the release's metadata, its SHA256SUMS and its tag.
         const bin = path.join(root, "bin");
         yield* fs.makeDirectory(bin);
         yield* fs.writeFileString(
@@ -1001,7 +968,11 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
               GIT_WORK_TREE: root,
             });
           });
-        const sums = { name: "SHA256SUMS", digest: "0", updated: "2026-01-01T00:00:05Z" };
+        const sums = {
+          name: "SHA256SUMS",
+          digest: "0",
+          updated: "2026-01-01T00:00:05Z",
+        };
 
         const changed = yield* pin(
           release([sums, { name: "bun-linux-x64", digest, updated: "2026-01-02T00:00:00Z" }]),
@@ -1009,7 +980,14 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
         expect(changed.exitCode).toBe(1);
         expect(changed.output).toContain("after the release was published");
         const other = yield* pin(
-          release([sums, { name: "bun-linux-x64", digest: "f".repeat(64), updated: sums.updated }]),
+          release([
+            sums,
+            {
+              name: "bun-linux-x64",
+              digest: "f".repeat(64),
+              updated: sums.updated,
+            },
+          ]),
         );
         expect(other.exitCode).toBe(1);
         expect(other.output).toContain(`SHA256SUMS lists ${digest}`);
@@ -1025,5 +1003,453 @@ layer(NodeServices.layer)("Workflow caches", (it) => {
           `${digest}  bun-runtime-x/bun-linux-x64\n`,
         );
       }).pipe(Effect.scoped),
+  );
+  it.effect(
+    "the release image is built, tested and pushed only on an empty Docker store of its job's own",
+    () =>
+      Effect.gen(function* () {
+        const files = yield* workflowFiles;
+        expect(sharedStoreUses(files)).toEqual([]);
+        const release = files.find(({ file }) => file === releaseWorkflow)!;
+        const collector = files.find(({ file }) => file === collectorAction)!;
+        const restart = `      - name: Restart Docker on an empty store of this job's own\n        run: ${ownDockerStore}\n        env:\n          PUBLISHES: "no"\n`;
+        const restore = `      - name: Put Docker back on the runner's own store\n        if: always()\n        run: ${restoreDockerStore}\n        env:\n          PUBLISHES: "no"\n          RELEASE_PUBLISH: \${{ needs.metadata.outputs.publish }}\n          DIGEST_UPLOAD: \${{ steps.digest.outcome }}\n`;
+        const upload = "      - id: digest\n        uses: actions/upload-artifact@";
+        expect(release.text).toContain(restart);
+        expect(release.text).toContain(restore);
+        expect(release.text).toContain(upload);
+        const docker = stepsOf(release).filter((step) => step.job === "docker");
+        expect(field(docker.at(-1)!, "run")).toBe(restoreDockerStore);
+        const pull = /^ {6}- name: Pull the image's base images.*\n(?: {8}.*\n)+/m.exec(
+          release.text,
+        )?.[0];
+        expect(pull).toContain("pull-image-bases.sh");
+        const push = /^ {6}- name: Push the tested architecture.*\n(?: {8}.*\n)+/m.exec(
+          release.text,
+        )?.[0];
+        expect(push).toContain("docker push");
+        const changed = (text: string, extra: ReadonlyArray<File> = []) =>
+          sharedStoreUses([
+            ...files.filter(
+              (file) => file !== release && !extra.some((each) => each.file === file.file),
+            ),
+            { file: release.file, text },
+            ...extra,
+          ]);
+        const job = (name: string, steps: string) =>
+          release.text.replace(
+            "\n  publish:\n",
+            `\n  ${name}:\n    runs-on: x\n    steps:\n${steps}\n  publish:\n`,
+          );
+        const before = "docker: uses Docker before restarting it on an empty store of its own";
+
+        expect(changed(release.text.replace(restart, ""))).toEqual([before]);
+        expect(changed(release.text.replace(restart, "").replace(pull!, pull! + restart))).toEqual([
+          before,
+        ]);
+        expect(
+          changed(
+            release.text.replace(
+              restart,
+              restart.replace("        run:", "        if: false\n        run:"),
+            ),
+          ),
+        ).toEqual(["docker: restarts Docker on its own store only if false"]);
+        expect(
+          changed(release.text.replace(restart, restart + "        continue-on-error: true\n")),
+        ).toEqual(["docker: carries on when Docker does not restart on its own store"]);
+
+        expect(changed(release.text.replace(restore, ""))).toEqual([
+          "docker: leaves Docker on its own store at the end",
+        ]);
+        expect(changed(release.text.replace(restore, "").replace(push!, restore + push!))).toEqual([
+          "docker: uses Docker after putting it back",
+        ]);
+        expect(
+          changed(release.text.replace(restore, restore.replace("always()", "success()"))),
+        ).toEqual(["docker: puts Docker back only if success()"]);
+        expect(
+          changed(release.text.replace(restore, restore.replace("        if: always()\n", ""))),
+        ).toEqual(["docker: puts Docker back only if the job has passed"]);
+        expect(
+          changed(release.text.replace(restore, restore + "        continue-on-error: true\n")),
+        ).toEqual(["docker: carries on when Docker is not put back"]);
+        const outcome = "          DIGEST_UPLOAD: ${{ steps.digest.outcome }}\n";
+        const flag = "          RELEASE_PUBLISH: ${{ needs.metadata.outputs.publish }}\n";
+        const withoutOutcome = "docker: puts Docker back without the digest upload's outcome";
+        const withoutFlag = "docker: puts Docker back without the publish flag";
+        expect(changed(release.text.replace(outcome, ""))).toEqual([withoutOutcome]);
+        expect(
+          changed(release.text.replace(outcome, outcome.replace("steps.digest", "steps.other"))),
+        ).toEqual([withoutOutcome]);
+        expect(
+          changed(release.text.replace(outcome, "          DIGEST_UPLOAD: success\n")),
+        ).toEqual([withoutOutcome]);
+        expect(changed(release.text.replace(flag, ""))).toEqual([withoutFlag]);
+        expect(changed(release.text.replace(flag, "          RELEASE_PUBLISH: true\n"))).toEqual([
+          withoutFlag,
+        ]);
+        expect(
+          changed(release.text.replace(upload, "      - uses: actions/upload-artifact@")),
+        ).toEqual(["docker: puts Docker back after a push with no digest upload it can name"]);
+        expect(
+          changed(
+            release.text.replace(
+              upload,
+              "      - id: other\n        uses: actions/upload-artifact@",
+            ),
+          ),
+        ).toEqual([withoutOutcome]);
+
+        expect(
+          changed(job("rebuild", '      - run: docker build --tag "$IMAGE:$VERSION" .\n')),
+        ).toEqual([
+          "rebuild: builds or pushes an image outside the docker job",
+          "rebuild: uses Docker before restarting it on an empty store of its own",
+          "rebuild: leaves Docker on its own store at the end",
+        ]);
+        const hidden: File = {
+          file: ".github/actions/case/action.yml",
+          text: "runs:\n  using: composite\n  steps:\n    - name: Start a container\n      shell: bash\n      run: docker run --rm node:24-bookworm-slim true\n",
+        };
+        expect(changed(job("hidden", "      - uses: ./.github/actions/case\n"), [hidden])).toEqual([
+          "hidden: uses Docker before restarting it on an empty store of its own",
+          "hidden: leaves Docker on its own store at the end",
+        ]);
+        expect(
+          changed(release.text, [
+            {
+              file: collector.file,
+              text: collector.text.replace(
+                "- name: Smoke-test the collector on Ubuntu 22.04",
+                "- name: Smoke-test the collector in a container",
+              ),
+            },
+          ]),
+        ).toEqual([
+          "collector: uses Docker before restarting it on an empty store of its own",
+          "collector: leaves Docker on its own store at the end",
+        ]);
+        expect(
+          changed(
+            job(
+              "manifest",
+              '      - run: docker buildx imagetools inspect "$IMAGE:$VERSION" --raw\n',
+            ),
+          ),
+        ).toEqual([]);
+        for (const { at } of sharedStoreAllowed) {
+          const [name, file, ...step] = at.split(" ");
+          const action = files.find((each) => each.file === file)!;
+          const found = stepsOf(action).find((each) => field(each, "name") === step.join(" "));
+          expect(found?.text, at).toMatch(imageCommand);
+          expect(release.text, at).toMatch(new RegExp(`^  ${name}:$`, "m"));
+        }
+      }),
+  );
+
+  it.effect("Docker moves to an empty store of the job's own and back, or the step fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({
+        prefix: "executor-docker-store-",
+      });
+      const bin = path.join(root, "bin");
+      const temp = path.join(root, "temp");
+      const state = path.join(root, "state");
+      const config = path.join(root, "etc/docker/daemon.json");
+      const own = path.join(temp, "docker-store");
+      const shared = "/var/lib/docker";
+      const stub = (name: string, body: string) =>
+        Effect.gen(function* () {
+          yield* fs.writeFileString(path.join(bin, name), `#!/usr/bin/env bash\n${body}\n`);
+          yield* fs.chmod(path.join(bin, name), 0o755);
+        });
+      yield* fs.makeDirectory(bin);
+      yield* stub("sudo", 'exec "$@"');
+      yield* stub("journalctl", "echo journal");
+      yield* stub(
+        "systemctl",
+        [
+          `state="${state}"`,
+          `echo "$*" >> "$state/systemctl"`,
+          `case "$1" in`,
+          `  stop) rm -f "$state/running";;`,
+          `  start) case "$(cat "$state/start")" in`,
+          `      fail) exit 1;;`,
+          `      hang) exec sleep 30;;`,
+          `    esac`,
+          `    if [[ -s "$state/start-root" ]]; then cat "$state/start-root" > "$state/running"`,
+          `    else configured=$(jq -r '.["data-root"] // empty' "${config}" 2>/dev/null || true)`,
+          `      echo "\${configured:-${shared}}" > "$state/running"; fi;;`,
+          `esac`,
+        ].join("\n"),
+      );
+      yield* stub(
+        "docker",
+        [
+          `state="${state}"`,
+          `[[ -s "$state/running" ]] || exit 1`,
+          `running=$(cat "$state/running")`,
+          `case "$1 $2" in`,
+          `  "info --format") case "$3" in`,
+          `      *DockerRootDir*) echo "$running";;`,
+          `      *DriverStatus*) cat "$state/status";;`,
+          `      *Driver*) cat "$state/driver";;`,
+          `    esac;;`,
+          `  "info ") n=$(cat "$state/unready"); if ((n > 0)); then echo $((n - 1)) > "$state/unready"; exit 1; fi;;`,
+          `  "image ls") if [[ "$running" == "${shared}" ]]; then cat "$state/shared-images"; fi;;`,
+          `  "system df") cat "$state/df";;`,
+          `esac`,
+        ].join("\n"),
+      );
+      const reset = (
+        options: {
+          readonly config?: string;
+          readonly mode?: number;
+          readonly status?: string;
+          readonly df?: string;
+        } = {},
+      ) =>
+        Effect.gen(function* () {
+          yield* fs.remove(state, { recursive: true, force: true });
+          yield* fs.remove(temp, { recursive: true, force: true });
+          yield* fs.remove(path.dirname(config), {
+            recursive: true,
+            force: true,
+          });
+          yield* fs.makeDirectory(state, { recursive: true });
+          yield* fs.makeDirectory(temp, { recursive: true });
+          yield* fs.makeDirectory(path.dirname(config), { recursive: true });
+          if (options.config !== undefined) {
+            yield* fs.writeFileString(config, options.config);
+            yield* fs.chmod(config, options.mode ?? 0o644);
+          }
+          yield* fs.writeFileString(path.join(state, "running"), `${shared}\n`);
+          yield* fs.writeFileString(path.join(state, "shared-images"), "sha256:a\nsha256:b\n");
+          yield* fs.writeFileString(path.join(state, "driver"), "overlay2\n");
+          yield* fs.writeFileString(
+            path.join(state, "status"),
+            `${options.status ?? '[["Backing Filesystem","extfs"]]'}\n`,
+          );
+          yield* fs.writeFileString(
+            path.join(state, "df"),
+            options.df ?? "Images=0\nContainers=0\nLocal Volumes=0\nBuild Cache=0\n",
+          );
+          yield* fs.writeFileString(path.join(state, "start"), "ok");
+          yield* fs.writeFileString(path.join(state, "unready"), "0");
+          yield* fs.writeFileString(path.join(state, "systemctl"), "");
+        });
+      const set = (name: string, value: string) =>
+        fs.writeFileString(path.join(state, name), value);
+      const script = (mode: string, env: Record<string, string> = {}) =>
+        run("bash", ["scripts/releases/own-docker-store.sh", mode, config], {
+          PATH: `${bin}:${process.env["PATH"]}`,
+          RUNNER_TEMP: temp,
+          ...env,
+        });
+      const systemctl = () => fs.readFileString(path.join(state, "systemctl"));
+      const mode = () => fs.stat(config).pipe(Effect.map((info) => info.mode & 0o777));
+      const restart = "stop docker.socket docker.service\nstart docker.service\n";
+
+      const original =
+        '{\n  "registry-mirrors": ["https://mirror.test"],\n  "data-root": "/var/lib/docker"\n}\n';
+      yield* reset({ config: original, mode: 0o640 });
+      const moved = yield* script("own");
+      expect(moved.exitCode, moved.output).toBe(0);
+      expect(moved.output).toContain(`Docker ran on ${shared} with 2 images`);
+      expect(moved.output).toContain(`Restarted on an empty ${own} in`);
+      expect(JSON.parse(yield* fs.readFileString(config))).toEqual({
+        "registry-mirrors": ["https://mirror.test"],
+        "data-root": own,
+      });
+      expect(yield* mode()).toBe(0o640);
+      expect(yield* systemctl()).toBe(restart);
+      expect((yield* fs.readDirectory(path.dirname(config))).sort()).toEqual(["daemon.json"]);
+      const back = yield* script("restore");
+      expect(back.exitCode, back.output).toBe(0);
+      expect(back.output).toContain(`Put back ${config} as this job found it`);
+      expect(back.output).toContain(
+        `Docker is back on ${shared} with the 2 images it had before this job`,
+      );
+      expect(yield* fs.readFileString(config)).toBe(original);
+      expect(yield* mode()).toBe(0o640);
+      expect(yield* systemctl()).toBe(restart + restart);
+
+      yield* reset();
+      const created = yield* script("own");
+      expect(created.exitCode, created.output).toBe(0);
+      expect(JSON.parse(yield* fs.readFileString(config))).toEqual({
+        "data-root": own,
+      });
+      const removed = yield* script("restore");
+      expect(removed.exitCode, removed.output).toBe(0);
+      expect(removed.output).toContain(`Removed ${config}, which this job created`);
+      expect(yield* fs.exists(config)).toBe(false);
+
+      yield* reset({ config: " \n" });
+      const blank = yield* script("own");
+      expect(blank.exitCode, blank.output).toBe(0);
+      expect(JSON.parse(yield* fs.readFileString(config))).toEqual({
+        "data-root": own,
+      });
+      expect((yield* script("restore")).exitCode).toBe(0);
+      expect(yield* fs.readFileString(config)).toBe(" \n");
+
+      for (const malformed of ['{"debug": true', '{"debug": true}\n{"debug": false}', "[]"]) {
+        yield* reset({ config: malformed });
+        const refused = yield* script("own");
+        expect(refused.exitCode, malformed).toBe(1);
+        expect(refused.output).toContain(
+          `::error::${config} is not one JSON object; it is left as it is and Docker is not restarted`,
+        );
+        expect(yield* fs.readFileString(config)).toBe(malformed);
+        expect(yield* systemctl()).toBe("");
+        const untouched = yield* script("restore");
+        expect(untouched.exitCode, untouched.output).toBe(0);
+        expect(untouched.output).toContain("nothing to restore");
+        expect(yield* fs.readFileString(config)).toBe(malformed);
+        expect(yield* systemctl()).toBe("");
+      }
+
+      yield* reset({ config: "{}" });
+      yield* set("unready", "3");
+      const slow = yield* script("own");
+      expect(slow.exitCode, slow.output).toBe(0);
+      expect(slow.output).toContain(`Restarted on an empty ${own} in`);
+
+      yield* reset({ config: "{}" });
+      yield* set("unready", "1000");
+      const silent = yield* script("own", { DOCKER_START_TIMEOUT: "2" });
+      expect(silent.exitCode).toBe(1);
+      expect(silent.output).toContain(
+        `::error::Docker started on ${own} but did not answer within 2 s`,
+      );
+
+      yield* reset({ config: "{}" });
+      yield* set("start", "hang");
+      const hung = yield* script("own", { DOCKER_START_TIMEOUT: "1" });
+      expect(hung.exitCode).toBe(1);
+      expect(hung.output).toContain(`::error::Docker did not start on ${own} within 1 s`);
+      expect(hung.output).toContain("journal");
+
+      for (const refusal of [
+        { start: shared },
+        { status: '[["driver-type","io.containerd.snapshotter.v1"]]' },
+        { df: "Images=3\nContainers=0\nLocal Volumes=0\nBuild Cache=0\n" },
+        { df: "Images=0\nContainers=0\nLocal Volumes=0\nBuild Cache=12\n" },
+        { df: "" },
+      ]) {
+        yield* reset({ config: "{}", ...refusal });
+        if (refusal.start !== undefined) yield* set("start-root", refusal.start);
+        const refused = yield* script("own");
+        expect(refused.exitCode, JSON.stringify(refusal)).toBe(1);
+        expect(refused.output).toContain(
+          "::error::Docker does not run on an empty store of this job's own",
+        );
+      }
+
+      yield* reset({ config: '{"debug": true}' });
+      yield* set("start", "fail");
+      const stopped = yield* script("own");
+      expect(stopped.exitCode).toBe(1);
+      expect(stopped.output).toContain(
+        `::error::Docker did not start on ${own} (systemctl exited 1)`,
+      );
+      expect(JSON.parse(yield* fs.readFileString(config))).toEqual({
+        debug: true,
+        "data-root": own,
+      });
+      yield* set("start", "ok");
+      const recovered = yield* script("restore");
+      expect(recovered.exitCode, recovered.output).toBe(0);
+      expect(recovered.output).toContain(`Docker is back on ${shared} with the 2 images`);
+      expect(yield* fs.readFileString(config)).toBe('{"debug": true}');
+
+      yield* reset({ config: "{}" });
+      expect((yield* script("own")).exitCode).toBe(0);
+      const build = yield* run(
+        "bash",
+        ["-c", 'docker info >/dev/null && echo "the build failed" && exit 1'],
+        { PATH: `${bin}:${process.env["PATH"]}` },
+      );
+      expect(build.exitCode).toBe(1);
+      const afterFailure = yield* script("restore");
+      expect(afterFailure.exitCode, afterFailure.output).toBe(0);
+      expect(afterFailure.output).toContain(`Docker runs on ${shared} again with 2 images`);
+      expect(yield* fs.readFileString(config)).toBe("{}");
+
+      yield* reset({ config: "{}" });
+      expect((yield* script("own")).exitCode).toBe(0);
+      yield* set("start-root", own);
+      const stuck = yield* script("restore");
+      expect(stuck.exitCode).toBe(1);
+      expect(stuck.output).toContain(
+        `::error::Docker runs on ${own}, not on its original data directory ${shared}`,
+      );
+
+      yield* reset({ config: "{}" });
+      expect((yield* script("own")).exitCode).toBe(0);
+      yield* set("shared-images", "sha256:a\nsha256:b\nsha256:built\n");
+      const grown = yield* script("restore");
+      expect(grown.exitCode).toBe(1);
+      expect(grown.output).toContain(
+        `::error::Docker on ${shared} holds other images than it did before this job`,
+      );
+
+      const published = { RELEASE_PUBLISH: "true", DIGEST_UPLOAD: "success" };
+      const notRestored =
+        "::warning title=Runner Docker store not restored::Putting Docker back on the runner's own store failed (own-docker-store.sh restore exited 1), so the runner's Docker store was not restored. This architecture's image is pushed and its digest uploaded, so the release continues.";
+      const failedRestores = [
+        {
+          break: () => set("start", "fail"),
+          says: `Docker did not start on ${shared} (systemctl exited 1)`,
+        },
+        {
+          break: () => set("shared-images", "sha256:a\nsha256:b\nsha256:built\n"),
+          says: `Docker on ${shared} holds other images than it did before this job`,
+        },
+      ];
+      for (const failed of failedRestores) {
+        yield* reset({ config: "{}" });
+        expect((yield* script("own")).exitCode).toBe(0);
+        yield* failed.break();
+        const warned = yield* script("restore", published);
+        expect(warned.exitCode, warned.output).toBe(0);
+        expect(warned.output).toContain(`::warning::${failed.says}`);
+        expect(warned.output).toContain(notRestored);
+        expect(warned.output).not.toContain("::error::");
+
+        for (const env of [
+          {},
+          { RELEASE_PUBLISH: "false", DIGEST_UPLOAD: "skipped" },
+          { RELEASE_PUBLISH: "", DIGEST_UPLOAD: "" },
+          { RELEASE_PUBLISH: "false", DIGEST_UPLOAD: "success" },
+          { RELEASE_PUBLISH: "true", DIGEST_UPLOAD: "failure" },
+          { RELEASE_PUBLISH: "true", DIGEST_UPLOAD: "skipped" },
+          { RELEASE_PUBLISH: "true", DIGEST_UPLOAD: "cancelled" },
+          { RELEASE_PUBLISH: "true", DIGEST_UPLOAD: "" },
+        ]) {
+          const strict = yield* script("restore", env);
+          expect(strict.exitCode, JSON.stringify(env)).toBe(1);
+          expect(strict.output).toContain(`::error::${failed.says}`);
+          expect(strict.output).not.toContain("::warning");
+        }
+      }
+
+      yield* reset({ config: '{"debug": true}' });
+      expect((yield* script("own", published)).exitCode).toBe(0);
+      const restored = yield* script("restore", published);
+      expect(restored.exitCode, restored.output).toBe(0);
+      expect(restored.output).toContain(`Put back ${config} as this job found it`);
+      expect(restored.output).toContain(
+        `Docker is back on ${shared} with the 2 images it had before this job`,
+      );
+      expect(restored.output).not.toContain("::warning");
+      expect(restored.output).not.toContain("::error::");
+      expect(yield* fs.readFileString(config)).toBe('{"debug": true}');
+      expect(yield* systemctl()).toBe(restart + restart);
+    }).pipe(Effect.scoped),
   );
 });

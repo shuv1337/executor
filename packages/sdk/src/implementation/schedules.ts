@@ -1,4 +1,3 @@
-/** Persisted scheduling transitions. App code and external effects run only after a claim commits. */
 import { Clock, Cron, Effect, Option, Result, Schema, SchemaAST } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 import { ScheduleTiming } from "apps/contracts";
@@ -43,7 +42,6 @@ import { backgroundAccounts } from "./background-accounts.ts";
 import { makeToolApprovals } from "./tool-approvals.ts";
 import type { makeTools } from "./tools.ts";
 
-/** Why an enabled schedule skips its occurrences until the owner acts. */
 type Waiting = { readonly reconnectAccount: AccountId } | { readonly accountRequired: string };
 const terminal = (status: ScheduledRun["status"]) =>
   !["running", "ready", "awaiting-approval"].includes(status);
@@ -51,16 +49,8 @@ const diagnostic = (error: unknown) =>
   error instanceof Error && Schema.isSchema(error.constructor)
     ? (SchemaAST.resolveIdentifier(error.constructor.ast) ?? "ExecutionFailed")
     : "ExecutionFailed";
-/**
- * What a failed run names as its cause when no runtime failure of its call did: Executor's own
- * storage, or anything else, such as an account or authorization the run cannot use.
- */
 const failureSource = (error: unknown): CallFailureSource =>
   Schema.is(StorageError)(error) || Schema.is(CredentialsError)(error) ? "storage" : "other";
-/**
- * Collect the source of a run's call failures (`CallFailureSources`) for `source`, which falls back
- * to `failureSource` when its call did not fail in the runtime.
- */
 const observedSources = () => {
   let observed: CallFailureSource | undefined;
   return {
@@ -86,7 +76,6 @@ const nextOccurrence = (timing: ScheduleTiming, after: Date) =>
     catch: () => new ScheduleInvalid(),
   });
 
-/** Compose settings and lifecycle over ordinary app discovery, calls and persisted SDK approvals. */
 export const makeSchedules = (
   storage: ExecutorDatabase,
   apps: Pick<Executor["apps"], "get">,
@@ -125,14 +114,11 @@ export const makeSchedules = (
       return yield* parse(StoredScheduledRun, row);
     });
   const publicRun = (run: StoredScheduledRun) => ScheduledRun.make(run);
-  /**
-   * The accounts a schedule runs with now: the app links, and for a member's copy its actor's user
-   * links. An app schedule has no actor and runs without a caller.
-   */
   const accountsFor = (setting: Pick<ScheduleSettings, "app" | "actor">) =>
     backgroundAccounts(db, lifecycle, {
       app: setting.app,
       actor: setting.actor ?? undefined,
+<<<<<<< HEAD
     }).pipe(
       Effect.provideService(CurrentActor, setting.actor ?? undefined),
       Effect.provideService(CurrentCaller, systemCaller("schedule", setting.actor ?? undefined)),
@@ -141,6 +127,9 @@ export const makeSchedules = (
    * What a schedule waits on: a plain requirement its actor links no account for, or a stored
    * grant that must reconnect. Any other problem is left to the run, which reports it.
    */
+=======
+    }).pipe(Effect.provideService(CurrentActor, setting.actor ?? undefined));
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const waitingOn = (setting: ScheduleSettings) =>
     accountsFor(setting).pipe(
       Effect.flatMap((accounts) => tools.accountNeedingReconnect({ app: setting.app, accounts })),
@@ -168,7 +157,6 @@ export const makeSchedules = (
       const results: AppSchedule[] = declared.items.map((schedule) => ({
         ...schedule,
         app: input.app,
-        // An app declaration has one schedule; a user declaration, the actor's copy.
         settings:
           settings.find(
             (setting) =>
@@ -180,11 +168,6 @@ export const makeSchedules = (
       }));
       return results.sort((left, right) => left.name.localeCompare(right.name));
     });
-  /**
-   * A declaration evaluated with the accounts its runs use. A schedule without an actor is the app
-   * schedule of an app declaration; one with an actor, a copy of a user declaration. A declaration
-   * of the other scope is not this schedule's.
-   */
   const definition = (input: {
     readonly app: AppId;
     readonly name: string;
@@ -204,7 +187,6 @@ export const makeSchedules = (
       if (found === undefined) return yield* new ScheduleNotFound();
       return found;
     });
-  /** The actor's copy of a user declaration, or without an actor the app schedule, or null. */
   const findOwn = (input: {
     readonly app: AppId;
     readonly name: string;
@@ -222,7 +204,6 @@ export const makeSchedules = (
     ).pipe(
       Effect.flatMap((row) => (row === null ? Effect.succeed(null) : parse(ScheduleSettings, row))),
     );
-  /** One copy of a declaration of the app. */
   const readCopy = (input: {
     readonly app: AppId;
     readonly name: string;
@@ -238,7 +219,6 @@ export const makeSchedules = (
       if (row === null) return yield* new ScheduleNotFound();
       return yield* parse(ScheduleSettings, row);
     });
-  /** `source` is what a run that did not succeed failed with (`executor.failure.source`). */
   const finish = (
     run: StoredScheduledRun,
     status: ScheduledRun["status"],
@@ -274,8 +254,6 @@ export const makeSchedules = (
           const saved = yield* query(() =>
             db.findFirst("schedules", { where: (b) => b("id", "=", run.scheduleId) }),
           );
-          // An activation removed this schedule while the run was in flight. Its history goes
-          // with it, as it did for the schedule's earlier runs.
           if (saved === null) {
             yield* query(() =>
               db.deleteMany("scheduledRuns", {
@@ -291,7 +269,6 @@ export const makeSchedules = (
                   Effect.mapError(() => new StorageError()),
                 )
               : settings.nextAt;
-          // Reconcile timing only if configuration did not change while finishing.
           yield* query(() =>
             db.updateMany("schedules", {
               where: (b) =>
@@ -336,11 +313,6 @@ export const makeSchedules = (
       ),
       Effect.catchTag("ScheduleNotFound", () => Effect.void),
     );
-  /**
-   * Delete a copy and its run history, in the caller's transaction. A waiting approval would run a
-   * call nobody schedules any more, so it is withdrawn. A running mutation finishes; finish then
-   * removes its record.
-   */
   const deleteCopy = (id: ScheduleId) =>
     Effect.gen(function* () {
       const runs = yield* query(() =>
@@ -364,18 +336,8 @@ export const makeSchedules = (
       );
       yield* query(() => db.deleteMany("schedules", { where: (b) => b("id", "=", id) }));
     });
-  /**
-   * Bring saved settings to the active version's declarations: delete those of every schedule
-   * it no longer declares, with their run history, and give each schedule whose timing changed the
-   * new timing and its next occurrence. Declarations can depend on accounts, so each schedule is
-   * checked against the app evaluated as its own actor, with the accounts its runs use; schedules
-   * that resolve the same accounts share one evaluation. Only a successful evaluation changes
-   * anything: a schedule whose app is broken, or whose actor links no account or one that cannot
-   * be used, keeps its settings.
-   */
   const reconcile = (app: AppId) =>
     Effect.gen(function* () {
-      /** A failed resolution or evaluation keeps the schedule; a storage failure stops the cleanup. */
       const unlessEvaluated = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
         effect.pipe(
           Effect.map(Option.some),
@@ -391,7 +353,6 @@ export const makeSchedules = (
         Effect.gen(function* () {
           const accounts = yield* unlessEvaluated(accountsFor(setting));
           if (Option.isNone(accounts)) return undefined;
-          // The evaluation also checks the actor's access, so it is shared only by one actor.
           const key = JSON.stringify([
             setting.actor,
             Object.entries(accounts.value).toSorted(([left], [right]) => left.localeCompare(right)),
@@ -411,7 +372,6 @@ export const makeSchedules = (
             ));
           evaluations.set(key, declared);
           if (Option.isNone(declared)) return undefined;
-          // A declaration that changed scope no longer declares this schedule.
           const found = declared.value.items.find(
             (schedule) =>
               schedule.name === setting.name &&
@@ -427,8 +387,6 @@ export const makeSchedules = (
         Effect.gen(function* () {
           const locked = yield* lockApp(db, { app });
           for (const { setting, version, timing } of changed) {
-            // A later activation reconciles against its own declarations, and a schedule
-            // configured or claimed since it was evaluated is checked again by the next one.
             if (locked.activeVersion !== version) continue;
             const current = yield* query(() =>
               db.findFirst("schedules", {
@@ -437,10 +395,6 @@ export const makeSchedules = (
             );
             if (current === null) continue;
             if (timing !== undefined) {
-              // An enabled schedule's next occurrence follows the new timing; an invalid timing
-              // keeps it, and the run path pauses the schedule. A running occurrence keeps its
-              // claim, so only an idle schedule consumes the scanned revision as a claim does: a
-              // dispatch holding the earlier due snapshot cannot run on the old timing.
               const nextAt = setting.enabled
                 ? Option.getOrElse(
                     yield* nextOccurrence(timing, yield* now).pipe(Effect.option),
@@ -473,7 +427,6 @@ export const makeSchedules = (
         .pipe(Effect.catchTag("ToolApprovalNotFound", () => new ScheduleNotFound()));
       return { run: publicRun(run), invocation, expiresAt };
     });
-  /** Save a copy's new state, unless it changed since it was read. */
   const save = (
     previous: ScheduleSettings,
     next: {
@@ -510,7 +463,6 @@ export const makeSchedules = (
       Effect.gen(function* () {
         yield* apps.get(input);
         const settings = yield* savedFor(input.app);
-        // Enabled schedules report what they wait on, so the owner sees why none run.
         return yield* Effect.forEach(
           settings,
           (setting) =>
@@ -532,7 +484,6 @@ export const makeSchedules = (
         const app = yield* apps.get(parsed);
         const target = { app: app.id, name: parsed.name, actor: parsed.actor ?? null };
         const saved = yield* findOwn(target);
-        // Pausing saved work never depends on evaluating broken app code or refreshing a revoked account.
         const timing =
           !parsed.enabled && saved !== null ? saved.timing : (yield* definition(target)).timing;
         const nextAt = parsed.enabled ? yield* nextOccurrence(timing, yield* now) : null;
@@ -615,7 +566,6 @@ export const makeSchedules = (
       Effect.gen(function* () {
         yield* apps.get(input);
         const settings = yield* readCopy(input);
-        // The app must still declare it for the accounts a run uses.
         yield* definition(settings);
         if (!settings.enabled || settings.activeRun !== null) return yield* new ScheduleConflict();
         const { id, revision: expectedRevision } = settings;
@@ -646,7 +596,6 @@ export const makeSchedules = (
         yield* apps.get(input);
         return yield* transaction(db, () =>
           Effect.gen(function* () {
-            // Serialized with dispatch's approval handoff, which also holds the app lock.
             yield* lockApp(db, { app: input.app });
             const saved = yield* readCopy(input);
             yield* deleteCopy(saved.id);
@@ -689,7 +638,6 @@ export const makeSchedules = (
   ) => {
     switch (result.status) {
       case "completed":
-        // Only an MCP tool's error result, which its server returned, marks a completed call.
         return result.toolError === true
           ? finish(run, "failed", "McpToolError", "upstream")
           : finish(run, "succeeded");
@@ -700,7 +648,6 @@ export const makeSchedules = (
       case "already-consumed":
         return finish(run, "interrupted", "AlreadyConsumed", "approval");
       case "failed":
-        // A resumed call that failed records its own error, as a live call's failure does.
         return result.reason === "execution-failed"
           ? finish(run, "failed", diagnostic(result.error), source(result.error))
           : result.reason === "expired"
@@ -708,8 +655,6 @@ export const makeSchedules = (
             : finish(run, "failed", result.reason, "other");
     }
   };
-  // Retire only the scanned occurrence. A concurrent configuration or claim owns
-  // its newer revision and must not be paused by stale dispatch work.
   const retireMissingTarget = (setting: ScheduleSettings) =>
     query(() =>
       db.updateMany("schedules", {
@@ -849,8 +794,6 @@ export const makeSchedules = (
             orderBy: ["nextAt", "asc"],
           }),
         ).pipe(Effect.flatMap((rows) => parse(Schema.Array(ScheduleSettings), rows)));
-        // The due work this pass found, at most `maxCandidates`, and how long the oldest of it has
-        // waited, before any of it is claimed: a pass that admits none of it records nothing else.
         const oldest = due.at(0)?.nextAt;
         yield* Effect.annotateCurrentSpan({
           "executor.schedule.due": due.length,
@@ -865,13 +808,8 @@ export const makeSchedules = (
               Effect.gen(function* () {
                 if (setting.nextAt === null) return yield* new StorageError();
                 const scheduledAt = setting.nextAt;
-                // A run cannot use an account whose sign-in must reconnect, or run without an
-                // account its actor has not linked. Skip the occurrence without recording a run or
-                // contacting the service; the owner sees why on the schedule, and the first
-                // occurrence after reconnecting or linking runs as usual.
                 const waiting = yield* waitingOn(setting);
                 if (waiting !== undefined) {
-                  // Invalid timing is left to the run path, which pauses the schedule.
                   const following = yield* nextOccurrence(setting.timing, time).pipe(Effect.option);
                   if (Option.isSome(following)) {
                     const revision = yield* uuid;
@@ -884,9 +822,6 @@ export const makeSchedules = (
                             b("activeRun", "is", null),
                             b("enabled", "=", true),
                           ),
-                        // Consume the scanned revision as a claim does. Another dispatch holding
-                        // the same due snapshot must not run the skipped occurrence once the
-                        // account reconnects.
                         set: { nextAt: following.value, revision },
                       }),
                     ).pipe(
@@ -922,8 +857,6 @@ export const makeSchedules = (
                             b("activeRun", "is", null),
                             b("enabled", "=", true),
                           ),
-                        // Consume the scanned revision even after this run finishes, so another
-                        // dispatch holding the same due snapshot cannot claim it a second time.
                         set: { activeRun: id, revision: id },
                       }),
                     );
@@ -984,7 +917,6 @@ export const makeSchedules = (
                     app: setting.app,
                     accounts,
                     tool: declared.tool,
-                    // Schedules only target mutations; defineApp checks this.
                     kind: "mutation",
                     input: declared.input,
                   });
@@ -1006,8 +938,6 @@ export const makeSchedules = (
                       sources.source,
                     );
                   } else {
-                    // Serialized with reconcile by the app lock: a schedule removed while this
-                    // run started never leaves an approval waiting for review.
                     const waiting = yield* transaction(db, () =>
                       Effect.gen(function* () {
                         yield* lockApp(db, { app: setting.app });
@@ -1045,9 +975,6 @@ export const makeSchedules = (
                       );
                   }
                 }).pipe(
-                  // The account's sign-in ended during this run. That is an account state the
-                  // owner resolves by reconnecting, not a fault to report; later occurrences are
-                  // skipped until then.
                   Effect.catchIf(Schema.is(OAuthReconnectRequired), () =>
                     Effect.annotateCurrentSpan(
                       "executor.schedule.skip_reason",
@@ -1059,8 +986,6 @@ export const makeSchedules = (
                   Effect.withErrorReporting,
                   Effect.catch((error) =>
                     Effect.gen(function* () {
-                      // Removed/invalid declarations require an explicit re-enable. Other
-                      // failures leave the next ordinary occurrence, with no automatic retry.
                       yield* query(() =>
                         db.updateMany("schedules", {
                           where: (b) =>
@@ -1080,8 +1005,6 @@ export const makeSchedules = (
                     }),
                   ),
                   Effect.onInterrupt(() => finish(claim, "interrupted", "Interrupted", "runtime")),
-                  // Every account the run resolves is checked against the saved actor; an app
-                  // schedule has none and runs with the app's accounts.
                   Effect.provideService(CurrentActor, setting.actor ?? undefined),
                   Effect.provideService(
                     CurrentCaller,
@@ -1108,6 +1031,5 @@ export const makeSchedules = (
         );
       }),
   };
-  /** Reconcile the app's schedules after an activation. */
   return { operations, dispatcher, activated: reconcile };
 };

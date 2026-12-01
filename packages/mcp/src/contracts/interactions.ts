@@ -1,4 +1,3 @@
-/** Pure interaction contracts shared by MCP transports and browser clients. */
 import { Schema } from "effect";
 import {
   AppAccounts,
@@ -8,14 +7,13 @@ import {
   ToolPending,
 } from "@executor-js/sdk/core";
 import { FormElicitation } from "apps/contracts";
-/** Live tool questions have ephemeral identities, separate from persisted SDK approval IDs. */
 export const ElicitationRequestId = Schema.String.pipe(
   Schema.check(Schema.isPattern(/^elc_[\s\S]+$/u)),
   Schema.brand("elc"),
 );
-/** Both delivery modes answer one pending interaction through the same resume operation. */
 export const InteractionId = Schema.Union([ApprovalRequestId, ElicitationRequestId]);
 export type InteractionId = typeof InteractionId.Type;
+<<<<<<< HEAD
 /**
  * A request ID as MCP `resume` advertises it: a plain string, with no `pattern` and no `anyOf`.
  *
@@ -32,13 +30,14 @@ export const AdvertisedInteractionId = Schema.String;
  * The running call that asked. A call without accounts, such as one to an account-free app, omits
  * the accounts key: pending interactions are MCP results, and JSON has no undefined.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const InteractionTool = Schema.Struct({
   app: AppId,
   tool: ToolName,
   accounts: Schema.optionalKey(AppAccounts),
 });
 export type InteractionTool = typeof InteractionTool.Type;
-/** A question from an already-running tool. It is not a new tool invocation or a stored approval. */
 export const ToolInputPending = Schema.Struct({
   status: Schema.Literal("input-required"),
   requestId: ElicitationRequestId,
@@ -46,7 +45,6 @@ export const ToolInputPending = Schema.Struct({
   elicitation: FormElicitation,
   expiresAt: Schema.Number,
 });
-/** Transport-neutral pending interaction; its status distinguishes the continuation it owns. */
 export const PendingInteraction = Schema.Union([ToolPending, ToolInputPending]);
 export type PendingInteraction = typeof PendingInteraction.Type;
 /**

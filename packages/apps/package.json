@@ -1,6 +1,10 @@
 {
   "name": "apps",
+<<<<<<< HEAD
   "version": "0.0.1-beta.143.shuv.1",
+=======
+  "version": "0.0.1-beta.148",
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   "private": true,
   "description": "TypeScript apps with typed tools, accounts, storage, and UI.",
   "type": "module",

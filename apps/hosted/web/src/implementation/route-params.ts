@@ -8,7 +8,6 @@ import {
 import { notFound } from "@tanstack/react-router";
 import { Option, Schema } from "effect";
 
-/** A malformed typed identifier names no resource, so the route is missing before any read. */
 const decodeParam = <S extends Schema.ConstraintDecoder<unknown>>(
   schema: S,
   value: string,
@@ -18,11 +17,11 @@ const decodeParam = <S extends Schema.ConstraintDecoder<unknown>>(
   return decoded.value;
 };
 
-/** Reject malformed app URLs before mounting any app reads. */
 export function parseAppParams(params: { readonly appId: string }) {
   return { appId: decodeParam(AppId, params.appId) };
 }
 
+<<<<<<< HEAD
 /** Reject malformed review URLs for an app page's saved request before reading it. */
 export function parseAppApprovalParams(params: {
   readonly appId: string;
@@ -35,16 +34,16 @@ export function parseAppApprovalParams(params: {
 }
 
 /** Reject malformed account URLs before mounting any account reads. */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export function parseAccountParams(params: { readonly accountId: string }) {
   return { accountId: decodeParam(AccountId, params.accountId) };
 }
 
-/** Reject malformed connection handoff URLs before reading the connection. */
 export function parseConnectionParams(params: { readonly connectionId: string }) {
   return { connectionId: decodeParam(AccountConnectionId, params.connectionId) };
 }
 
-/** Reject malformed webhook setup URLs before reading the subscription. */
 export function parseWebhookParams(params: {
   readonly appId: string;
   readonly subscriptionId: string;

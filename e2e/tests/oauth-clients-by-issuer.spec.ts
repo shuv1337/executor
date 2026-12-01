@@ -1,11 +1,3 @@
-/**
- * Stored OAuth clients belong to the organization and the authorization server they sign in at,
- * not to one app's provider definition. Two apps whose providers describe the same server, one by
- * discovery and one by declared endpoints and issuer, are offered and sign in with one client an
- * administrator registered once. An app whose provider declares endpoints without an issuer signs
- * in at its token endpoint's server, which is another one: it is not offered that client and
- * cannot name it.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient, HttpClient } from "effect/http";
@@ -61,13 +53,41 @@ const Redirect = Schema.Struct({
 });
 const Tagged = Schema.Struct({ _tag: Schema.String });
 
-/** Synthetic client details the loopback service accepts once allowed. */
 const sharedClient = {
   clientId: "synthetic-shared-issuer-client",
   clientSecret: "synthetic-shared-issuer-secret",
 };
 
-/** An app whose provider declares the service's endpoints, and its issuer when given. */
+const newFormatElsewhereFiles = (origin: string) => [
+  {
+    path: "package.json",
+    content: JSON.stringify({
+      name: "elsewhere-new-format",
+      private: true,
+      type: "module",
+      dependencies: { apps: "2.0.0-next.4", effect: "4.1.6" },
+    }),
+  },
+  {
+    path: "index.ts",
+    content: `import { Accounts, Provider } from "apps"
+import { Effect, Layer } from "effect"
+import { HttpRouter, HttpServerResponse } from "effect/http"
+
+const Service = Provider.oauth2({
+  name: "Elsewhere OAuth service",
+  authorizationUrl: ${JSON.stringify(`${origin}/authorize`)},
+  tokenUrl: ${JSON.stringify(`${origin}/token`)},
+  scopes: [],
+  hosts: [${JSON.stringify(new URL(origin).host)}]
+})
+export const accounts = Accounts.declare({ user: { service: Service } })
+
+export const app = Layer.mergeAll(HttpRouter.add("GET", "/", Effect.succeed(HttpServerResponse.text("elsewhere"))))
+`,
+  },
+];
+
 const declaredAppFiles = (name: string, origin: string, issuer: string | undefined) => [
   {
     path: "index.ts",
@@ -110,7 +130,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
           http = yield* HttpClient.HttpClient;
         const issuer = yield* oauthSetupIssuer;
         const prefix = `/api/organizations/${actors.organization.id}`;
-        // Only registered clients can sign in: the service offers no registration.
         yield* issuer.configure({ registration: false, tokenError: null });
         const suffix = randomUUID().slice(0, 8);
 
@@ -127,7 +146,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
             );
             return { id: app.id, name, provider: app.requirements.accounts.service.provider };
           });
-        // Two definitions of one server: discovered, and declared with the issuer it publishes.
         const discovered = yield* deploy(
           `Discovered ${suffix}`,
           oauthMcpAppFiles(`Discovered ${suffix}`, `${issuer.origin}/mcp`),
@@ -136,14 +154,12 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
           `Declared ${suffix}`,
           declaredAppFiles(`Declared ${suffix}`, issuer.origin, issuer.origin),
         );
-        // Endpoints without an issuer: the server is named by its token endpoint.
         const elsewhere = yield* deploy(
           `Elsewhere ${suffix}`,
           declaredAppFiles(`Elsewhere ${suffix}`, issuer.origin, undefined),
         );
         expect(new Set([discovered.provider, declared.provider, elsewhere.provider]).size).toBe(3);
 
-        // The client manager lists servers, each with the apps that sign in there.
         const directory = yield* body(
           Directory,
           yield* api.request(actors.admin, "GET", `${prefix}/oauth-clients`),
@@ -156,7 +172,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
         expect(service(issuer.origin)).toEqual([discovered.provider, declared.provider].toSorted());
         expect(service(`${issuer.origin}/token`)).toEqual([elsewhere.provider]);
 
-        // One client, registered once for the server.
         const registered = yield* api.request(actors.admin, "POST", `${prefix}/oauth-clients`, {
           issuer: issuer.origin,
           ...sharedClient,
@@ -164,7 +179,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
         expect(registered.status, JSON.stringify(registered.body)).toBe(200);
         const client = (yield* body(Registered, registered)).client;
         expect(client.issuer).toBe(issuer.origin);
-        // The same details for the same server are one client.
         const again = yield* api.request(actors.admin, "POST", `${prefix}/oauth-clients`, {
           issuer: issuer.origin,
           ...sharedClient,
@@ -185,7 +199,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
           issuer: issuer.origin,
           clients: offered,
         });
-        // Another server's sign-in is not offered the client.
         expect(yield* options(elsewhere.provider)).toMatchObject({
           issuer: `${issuer.origin}/token`,
           clients: [],
@@ -220,12 +233,18 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
             }),
           ).pipe(Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }));
 
-        // Naming the client for the other server's app is refused as not found.
         const refused = yield* start(yield* connection(elsewhere.id));
         expect(refused.status, JSON.stringify(refused.body)).toBe(404);
         expect((yield* body(Tagged, refused))._tag).toBe("OAuthClientNotFound");
+        const todaysRefusal = refused.body as Record<string, unknown>;
+        expect(todaysRefusal.message, "a today's app's refusal keeps today's words").toBe(
+          "This OAuth client is not available for this service.",
+        );
+        expect(
+          [todaysRefusal.clientIssuer, todaysRefusal.serviceIssuer],
+          "a today's app's refusal names no issuer",
+        ).toEqual([undefined, undefined]);
 
-        // Both apps of the server sign in with the one client.
         for (const app of [discovered, declared]) {
           const id = yield* connection(app.id);
           const redirect = yield* body(Redirect, yield* start(id));
@@ -238,7 +257,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
           );
           expect(completed.status, `${app.name}: ${JSON.stringify(completed.body)}`).toBe(200);
         }
-        // Still one stored client.
         const after = yield* body(
           Directory,
           yield* api.request(actors.admin, "GET", `${prefix}/oauth-clients`),
@@ -249,8 +267,6 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
           { client: { id: client.id, clientId: sharedClient.clientId, issuer: issuer.origin } },
         ]);
 
-        // The client manager names the client by the apps that sign in at its server, and
-        // registering picks a server, each listed with its apps.
         const browser = yield* Browser;
         const host = new URL(issuer.origin).host;
         const sharedName = [declared.name, discovered.name].toSorted().join(", ");
@@ -306,6 +322,67 @@ layer(HostedLive, { excludeTestServices: true })("OAuth clients by issuer", (it)
             .waitFor({ state: "visible" }),
         );
         yield* browser.checkpoint("Registering for a shared authorization server");
+      }),
+    ),
+  );
+
+  it.effect(scenarios.oauthClientIssuerNewFormatRefusal.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          actors = yield* Actors;
+        const issuer = yield* oauthSetupIssuer;
+        const prefix = `/api/organizations/${actors.organization.id}`;
+        yield* issuer.configure({ registration: false, tokenError: null });
+        const suffix = randomUUID().slice(0, 8);
+
+        const registered = yield* api.request(actors.admin, "POST", `${prefix}/oauth-clients`, {
+          issuer: issuer.origin,
+          clientId: `${sharedClient.clientId}-${suffix}`,
+          clientSecret: sharedClient.clientSecret,
+        });
+        expect(registered.status, JSON.stringify(registered.body)).toBe(200);
+        const client = (yield* body(Registered, registered)).client;
+
+        const newFormat = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+          name: `New-format elsewhere ${suffix}`,
+          files: newFormatElsewhereFiles(issuer.origin),
+        });
+        expect(newFormat.status, JSON.stringify(newFormat.body)).toBe(200);
+        const newFormatApp = yield* body(Schema.Struct({ id: Schema.String }), newFormat);
+        yield* Effect.addFinalizer(() =>
+          api
+            .request(actors.owner, "DELETE", `${prefix}/apps/${newFormatApp.id}`)
+            .pipe(Effect.ignore),
+        );
+        const linking = yield* api.request(
+          actors.owner,
+          "POST",
+          `/dashboard/api/apps-host/apps/${newFormatApp.id}/accounts/service/connections`,
+        );
+        expect(linking.status, JSON.stringify(linking.body)).toBe(200);
+        const connection = (yield* body(Schema.Struct({ connection: Schema.String }), linking))
+          .connection;
+        const refused = yield* api.request(
+          actors.owner,
+          "POST",
+          `${prefix}/connections/${connection}/oauth/start`,
+          { method: "oauth", client: { id: client.id } },
+        );
+        expect(refused.status, JSON.stringify(refused.body)).toBe(404);
+        const refusal = refused.body as Record<string, unknown>;
+        expect(refusal._tag).toBe("OAuthClientNotFound");
+        expect(
+          refusal.message,
+          "a new-format app's refusal names both issuers and says they differ",
+        ).toBe(
+          `This OAuth client is registered for ${issuer.origin}, but this account's provider signs in at ${issuer.origin}/token; they differ.`,
+        );
+        expect([refusal.clientIssuer, refusal.serviceIssuer]).toEqual([
+          issuer.origin,
+          `${issuer.origin}/token`,
+        ]);
       }),
     ),
   );

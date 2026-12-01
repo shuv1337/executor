@@ -1,4 +1,3 @@
-/** Exercise the shared dialog with server-result fixtures; registry authorization is tested separately. */
 import { Effect, Schema } from "effect";
 import { Browser } from "./browser.ts";
 import { Target } from "./platform.ts";
@@ -23,7 +22,6 @@ export const publishingPreview = (
     const browser = yield* Browser;
     const { metadata } = yield* Target;
     const listings = (url: URL) => url.pathname.endsWith("/app-publications/published");
-    /** Add `fields` to the server's real answer for the reads whose path ends with `path`. */
     const extend = (
       path: string,
       unreadable: string,

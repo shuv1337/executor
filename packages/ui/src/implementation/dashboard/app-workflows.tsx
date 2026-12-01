@@ -1,3 +1,4 @@
+import { isDeployed } from "@executor-js/sdk";
 import { LocalTime, shortMoment } from "../components/local-time.tsx";
 import { EmptyState, EmptyStatePanel } from "./empty-state.tsx";
 import { useState, type ReactNode, type ComponentType } from "react";
@@ -31,7 +32,6 @@ interface WorkflowActions {
       ) => ReactNode)
     | undefined;
 }
-/** Runs remain the primary view and load independently of workflow descriptions. */
 export function AppWorkflows<E>({
   app,
   bindings,
@@ -43,7 +43,7 @@ export function AppWorkflows<E>({
   readonly bindings: WorkflowBindings<E>;
   readonly Failure: ComponentType<FailureProps<E>>;
 }) {
-  if (app.activeVersion === null)
+  if (!isDeployed(app))
     return (
       <section aria-label="App workflows" className="min-h-full">
         <EmptyStatePanel title="No version yet">
@@ -275,7 +275,6 @@ function RunList({
     </div>
   );
 }
-/** Render returned values as readable fields without presenting code or inferred explanations. */
 function RunOutput({ value }: { readonly value: WorkflowOutput }) {
   if (value === null) return <span className="text-muted-foreground">No value</span>;
   if (typeof value !== "object")

@@ -1,151 +1,40 @@
 # Working on Executor
 
-Before changing code, read:
+Read [coding style](notes/coding-style.md) before changing code, and [test accounts](notes/test-accounts.md) for authenticated local/stage/production testing.
 
-1. [Coding style and engineering direction](notes/coding-style.md).
-   This is Rhys's guidance for Effect, typed contracts, package layout, public
-   SDK imports, sharing between products, UI, testing and collaboration.
-2. [Project orientation](notes/project-orientation.md).
-   This explains the goal, accepted model, product boundaries and current state.
-3. [Deferred work](notes/deferred.md) when choosing what to build next.
-   Parked ideas and historical experiments are not implementation instructions.
+## Boundaries & architecture
 
-Apply that guidance across the whole change, including contracts and consumers.
-New instructions from Rhys take precedence. Update these notes when a decision
-changes instead of leaving conflicting instructions.
-
-The key boundaries are Effect v4 inside the framework, Promise APIs for app
-authors, and product-owned authorization. Share capabilities and typed views
-without forcing hosted organizations into local. Use public SDK surfaces and
-the existing shared UI. See the coding note for details and the pinned Effect
-reference.
-
-## Migrations must keep the app online
-
-Cloud migrations run before the replacement server deploys. Every migration
-must leave the currently deployed server able to serve requests. A later deploy
-failure does not undo committed SQL; the old server must still work afterward.
-
-Add schema first, deploy code that uses it, then remove obsolete fields in a
-later release after no running code needs them. Never drop or rename a required
-column before deploying its replacement. Do not install a maintenance Worker,
-change production routes, or stop traffic to make a migration work. If an online
-path is not available, stop and explain the blocker before changing production.
-
-Only our own installs currently need upgrades. Use the supported current baseline
-and preserve their data; do not keep obsolete upgrade paths for hypothetical
-installs. Never reset data or relabel a schema version to bypass an upgrade.
-Record completed steps, keep them immutable, and make repeat runs safe. Do not
-replay backfills or rebuild constraints and triggers on every deploy. Bound lock
-waits and review write blocking, including index builds.
-
-Verify fresh setup, retained data, repeat runs, rollback/retry, and compatibility
-with the running server before release. Use the real database adapter for each
-affected product. See [storage migrations](notes/storage.md#current-baseline-and-migrations).
+- **Effect v4 internally, ordinary values and Promises at public SDK / `apps` author boundaries.** Derive author callback types from native contracts; compose Effects directly inside the library.
+- **Product-owned authorization.** Core SDK ownership is a lookup primitive, not permission enforcement. Share capabilities and UI views without forcing hosted organizations into local or adding `isCloud` flags.
+- **Migrations must keep the app online.** Cloud migrations run before the replacement server deploys; a failed deploy does not roll back SQL. Add schema first, deploy code that uses it, drop obsolete fields in a later release. Never drop/rename a required column before replacement deploys, never add a maintenance Worker, never reset data or relabel a schema version. Verify fresh setup, retained data, repeat runs, and rollback on real adapters ([storage](notes/storage.md)).
 
 ## Tests are E2E only
 
-The only tests in this repository live in `e2e/`. Every test is an E2E scenario
-that drives a real server through HTTP, MCP, the CLI or the browser. Unit tests
-are banned: do not add `*.test.*`, `*.spec.*`, type tests, `test/` or
-`__tests__/` directories anywhere else, including packages, scripts and helpers,
-and do not import application implementations into tests. `bun run check` fails
-on any test outside `e2e/`.
+- All tests live in `e2e/` and drive a real server through HTTP, MCP, CLI, or browser. Unit tests are banned everywhere else (`scripts/check-no-unit-tests.ts`).
+- Two exceptions only: Go host `go test` in `apps/hosted/self-host/native` and the 7 Rust collector `cargo test` files in `packages/telemetry/collector/tests/`.
+- Locally, run only named scenarios for code you changed (`--test-name '<title>'`). Never run a full suite locally; CI runs full suites.
+- Snapshots (`toMatchInlineSnapshot`) are assertions — update only intentionally with `--update-snapshots --test-name '<title>'`.
+- Never add retries, longer deadlines, or skips to paper over flakes; fix the race. Delete scenarios that no longer guard real user/API behavior.
 
-There are two exceptions. The first is the Go host in
-`apps/hosted/self-host/native`. Its `go test` suite covers timing races between
-the host's proxy and workerd, and response compression cases such as streamed
-chunks, that a real image cannot hit reliably. CI runs it in the `self-host-native` job.
+## Public `v2` export mirror
 
-The second is the telemetry collector crate in `packages/telemetry/collector`.
-Its `cargo test` suite in `tests/` is limited to seven files, which share
-`tests/support/` (scratch directories, and removing those a killed run left):
+- Public `UsefulSoftwareCo/executor` branch `v2` is overwritten from `executor-next` `main` on export. Never merge, push to, or open PRs directly against `v2`.
+- To land an external contributor's `v2` PR so GitHub marks it merged: port it into a draft `executor-next` PR with a commit body line `Public-PR: UsefulSoftwareCo/executor#<number> <full head sha>`. Keep the SHA current if the contributor pushes updates.
 
-- `otlp_mapping.rs`: the OTLP/JSON field mapping, the span event limit, the
-  name limit, the decoding budget and the row limit, through the crate's
-  library.
-- `body.rs`: that a response body's end never overtakes a chunk queued before
-  it, placed at the exact interleaving and raced, through the crate's library.
-  The interleaving cannot be placed from outside the process.
-- `memory.rs`: what decoding, the writer and a reader hold, counted by an
-  allocator that wraps the system one (and SQLite's own statistics), for a
-  corpus of export shapes and the densest exports at the default limit against
-  what the code allows each; the writer's fixed state per trace; what one
-  export writes to the data directory against the limit the writer enforces, at 1, 4 and 16 MiB, and an export touching many stored pages refused by it (under `target/tmp`, as their files pass 100 MB). One test at a time, as the counter sees
-  the whole process.
-- `store.rs`: the store's handling of resent and changed spans, trace summaries
-  (written in batches, their upkeep counted in SQLite's work), resource
-  references and service names stored once, an export past its write limit rolled back with every table as it was, that an export is all or nothing, creating a new
-  file, and that operation and body matching agrees with SQLite's FTS5
-  `unicode61` tokenizer for every code point and with Motel's full-text and
-  `LIKE` queries, through the crate's library. A failure part way through a
-  transaction cannot be caused from outside the process, and the comparison
-  needs SQLite's own tokenizer beside the collector's.
-- `retention.rs`: eviction by age and by size and its order, the bound on one
-  retention step with a very large trace, a span that arrives for a trace being
-  evicted, resource references through deletion, returning free pages, the store
-  format policy (which files it refuses with nothing changed, which links and
-  file types at its names it refuses, which stores it empties in place, SQLite's
-  own tables after `ANALYZE` or `AUTOINCREMENT` included, that a reset failing
-  part way changes nothing, the last checks before a store is served or a reset
-  commits, and every state a cut-off first start can leave, a hot journal over
-  the application id included), stamps that never go back when the host's clock
-  does, that queries, the service list included, leave out a trace being
-  evicted, that a trace past the skeleton ceiling is answered in part, keeps its
-  earliest spans by either cut and says so, that a read asked to give way is answered so after the request is
-  withdrawn, that a query ends at its deadline inside SQLite and while
-  matching text, and that a busy, locked or locking-protocol read answers 503
-  and a fault 500, through the crate's library.
-  Clocks of hours and those file states cannot be set up from outside the
-  process.
-- `lifecycle.rs`: that the shutdown drain ends however the stop and the drain
-  are ordered, through the crate's library. The order cannot be forced from
-  outside the process.
-- `process.rs`: the built binary as a process, over HTTP and its socket. It
-  covers stop signals and the shutdown deadline, a socket path that already
-  exists, not acknowledging an export it did not store, gzip bodies, deep nesting
-  at the size limit and with a small stack in the environment, a first start cut
-  off while creating the store at several points, a drain killed part way, a store
-  of another format emptied in place at start and killed while it is emptied, one
-  collector per directory with its lock file untouched, a store start-up cannot
-  read ending the start, the data directory named in each way, a foreign store
-  with a live log refused with nothing changed, the first status after an export,
-  the status while rows expire with the writer idle, the write-ahead log's bound
-  under sustained ingest with readers, eviction and queries with a small
-  `RUST_MIN_STACK`, each query route's fields and types against Motel's recorded
-  answers in `tests/fixtures/motel`, every filter and parameter of every route by
-  the rows it selects, malformed query strings on every route, lookbacks,
-  repeated parameters, malformed cursors, exact cursors at page boundaries and
-  paging while traces move, each route's default and maximum limit, a trace's
-  logs within its lookback, bounded readers and their deadline, text matching cut
-  off by the deadline, a caller hanging up (in SQL or the query's loops) and
-  stopping, responses holding their reader until sent, 64 KiB chunks, memory with
-  large resources, large names, very large traces, an event-dense span and
-  exports made only of events, span events past the limit dropped, counted and
-  warned, names past the decoded depth, after the 128th event or in a repeated
-  key accepted and named nowhere, refused exports answered briefly (wrong kinds included), an export that writes too much to disk refused and counted, a lowered
-  export limit emptying the store and a raised one keeping it, every
-  transition of the
-  read gate, a gate opening when checkpoints fail, readers held at the gate so
-  exports are not refused, reads during eviction, resident memory returned
-  after a burst, and the viewer's files: served only from what was read at start,
-  never a path a request names, only GET and HEAD, and every viewer directory it
-  cannot serve ending the start before the store is touched.
-  These run the binary alone, with stores, clocks and resource limits a scenario
-  through the product cannot set up.
+## PRs, releases & workflow
 
-CI runs it in the `collector-native` job when the crate, its build script
-(`packages/telemetry/scripts/build-collector.ts`) or the `collector` and `rustup` actions in
-`.github/actions/` change (`e2e/collector-inputs.ts`). The job then builds the release executable for linux-x64 through
-`.github/actions/collector`, checks its glibc floor and libraries, smoke-tests it on the runner and
-on Ubuntu 22.04. A run on main saves it to the cache under its identity; a pull request's run
-restores main's entry when the identity matches and otherwise builds from scratch, saving nothing.
+- **Workspace:** keep `~/agent-workspace/executor-next` clean on `main`. Do all work in a rift workspace on a named branch; run `bun run workspace:check` before starting and `--task` in the rift.
+- **Before pushing:** run `bun run format` and `bun run pr:check` (`--description <file>` before opening the PR).
+- **Every PR description** requires one fenced ` ```e2e ` block listing `e2e/tests/*.spec.ts` files for callers of changed code, `none` (docs/notes/skills only), `all: <reason>` (harness/toolchain/lockfile/workflows only), or `skip` (lower stack layers only). Ready PRs touching files outside `e2e/narrowing.ts` run the full suite.
+- **Stacks:** land stacks only via `gh stack merge <top PR> --yes --squash` after checking all layers are in one stack on `main`. Never bypass the `main` ruleset (`--admin`, API bypass). Never run CI checks on macOS runners.
+- **Release notes:** for changes users of Cloud, the CLI, desktop, or self-host would notice, add `Release-note: Feature|Improvement|Fix: <plain sentence>` in a commit message body (PR titles are never published; see [RELEASING.md](RELEASING.md#release-notes)). A note goes to every product its change reaches; `bun run pr:check` prints who and the note's hash, and an entry with that hash in `scripts/releases/note-audiences.ts` changes it.
+- **Generated / patched files:** never edit `node_modules` directly (use `bun patch <pkg>`). Never read/edit `packages/apps/protocols/*.json` directly (run `bun run apps:protocols` / `--write`; see [apps publishing](notes/apps-publishing.md#host-protocols)). After editing any `package.json`, run `bun install` and commit `bun.lock`.
+- **Cloud Worker size:** `+50 KB` upload or static-import growth fails `site` unless justified in a fenced ` ```worker-growth ` block (`<worker> +<bytes>: <why>`). Never raise budgets in `worker-build.ts` to fit a change.
+- **CI triage:** compare unrelated failures against `gh run list -w CI -b main -L 3`. Rerun failed jobs at most once with `gh run rerun <run-id> --failed` (never rerun all jobs after a failure — it deletes attempt evidence). Wait with `ci-wait`, never sleep loops.
 
-A snapshot (`toMatchInlineSnapshot`) is an assertion. Use one when the whole text is the
-behaviour; read every line of a changed one as a changed assertion. No run writes one unless
-asked: record it locally with `--update-snapshots --test-name '<title>'`, which CI refuses
-([Snapshots](e2e/README.md#snapshots)).
+## Enforcement map
 
+<<<<<<< HEAD
 Tests are not sacred. Delete a scenario when it no longer proves behavior a user
 or public API caller depends on, or when other scenarios already cover it. Say
 what it covered and why that coverage is not needed. Deletion is not a fix for
@@ -659,3 +548,18 @@ Develop locally and keep secrets in 1Password. Publishing, merging, deployment,
 and deferred features still require the user's authorization. This workflow
 permits local commits for an authorized implementation task; it does not grant
 blanket merge or deployment permission.
+=======
+| Rule                                                                     | Enforcer                                                        |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------- |
+| Format, lint, `executor/*` Oxlint rules                                  | `bun run check` (`.oxlintrc.jsonc`, `scripts/oxlint-plugin.ts`) |
+| Types & Effect diagnostics                                               | `bun run typecheck` (`tsc-rs`)                                  |
+| No unit tests outside `e2e/`                                             | `scripts/check-no-unit-tests.ts`                                |
+| E2E import boundary                                                      | `e2e/check-boundary.ts`                                         |
+| Dependency patches & exact versions                                      | `bun run patches:check`, `bun run versions:check`               |
+| `bun.lock` & `packages/apps` version bump                                | `bun run pr:check`, `bun run lockfile:check`                    |
+| Host protocols, telemetry, API errors, auth rate limit, storage versions | `bun run check` (`scripts/check.ts`)                            |
+| PR `e2e` block, stack `skip`, `Release-note:` lines                      | `bun run pr:check` (`e2e/ci-selection.ts`)                      |
+| Cloud Worker upload size budgets                                         | `bun run hosted:cloud:worker-sizes`                             |
+| Docs/marketing broken links                                              | `bun run site:links`                                            |
+| GitHub Actions workflow syntax                                           | `actionlint`                                                    |
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53

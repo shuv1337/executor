@@ -1,8 +1,3 @@
-/**
- * App versions were called deployments. API callers written before the rename still use the former
- * paths and field names: the hosted API serves both, accepts either field name, and repeats the
- * former names in its responses.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -45,7 +40,6 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
         });
         expect(created.status, JSON.stringify(created.body)).toBe(200);
         const first = yield* body(Deployed, created);
-        // Responses carry the active version under both names.
         expect(first.activeDeployment).toBe(first.activeVersion);
         const path = `${prefix}/apps/${first.id}`;
         const updated = yield* saveAndDeploy(actors.owner, path, {
@@ -55,7 +49,6 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
         const { app: second } = yield* body(Schema.Struct({ app: Deployed }), updated);
         expect(second.activeVersion).not.toBe(first.activeVersion);
 
-        // The version list answers on its new path and its former one.
         const versions = yield* api.request(actors.owner, "GET", `${path}/versions`);
         const deployments = yield* api.request(actors.owner, "GET", `${path}/deployments`);
         expect(versions.status).toBe(200);
@@ -66,7 +59,6 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
           [first.activeVersion, second.activeVersion].sort(),
         );
 
-        // Source reads select a retained version by either query name.
         for (const name of ["version", "deployment"]) {
           const read = yield* api.request(
             actors.owner,
@@ -89,8 +81,6 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
           expect(file.status, segment).toBe(200);
         }
 
-        // Tool listings select a version by either name and name it under both. New calls run
-        // only on the active version, so naming a retired one is refused.
         const tools = yield* api.request(
           actors.owner,
           "GET",
@@ -110,7 +100,6 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
         expect(retired.status, JSON.stringify(retired.body)).toBe(404);
         expect(retired.body).toMatchObject({ _tag: "VersionNotFound" });
 
-        // Activation accepts the former field names, including the concurrency check.
         const stale = yield* api.request(actors.owner, "POST", `${path}/activate`, {
           deployment: first.activeVersion,
           expectedDeployment: first.activeVersion,
@@ -132,6 +121,110 @@ layer(HostedLive, { excludeTestServices: true })("Version API compatibility", (i
         });
         expect(reactivated.status, JSON.stringify(reactivated.body)).toBe(200);
         expect((yield* body(Deployed, reactivated)).activeVersion).toBe(second.activeVersion);
+      }),
+    ),
+  );
+
+  it.effect(scenarios.hostedActivateMissingVersion.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          actors = yield* Actors;
+        const prefix = `/api/organizations/${actors.organization.id}`;
+        const deploy = (name: string) =>
+          Effect.gen(function* () {
+            const created = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+              name: `${name} ${randomUUID().slice(0, 8)}`,
+              files: [source(name), appsManifest],
+            });
+            expect(created.status, JSON.stringify(created.body)).toBe(200);
+            const app = yield* body(Deployed, created);
+            yield* Effect.addFinalizer(() =>
+              api.request(actors.owner, "DELETE", `${prefix}/apps/${app.id}`).pipe(Effect.ignore),
+            );
+            return app;
+          });
+        const app = yield* deploy("activated");
+        const other = yield* deploy("elsewhere");
+        const unknown = `dpl_${randomUUID().replaceAll("-", "")}`;
+        for (const version of [unknown, other.activeVersion]) {
+          const answer = yield* api.request(
+            actors.owner,
+            "POST",
+            `${prefix}/apps/${app.id}/activate`,
+            {
+              version,
+              expectedVersion: app.activeVersion,
+            },
+          );
+          expect(answer.status, JSON.stringify(answer.body)).toBe(404);
+          expect(answer.body).toEqual({
+            _tag: "VersionNotFound",
+            app: app.id,
+            version,
+            message: "Executor could not find the requested version for this app.",
+            recovery: {
+              action:
+                "Reload the app to use its current version. If this continues, check Versions.",
+              instructions:
+                "Read the app\u2019s current active version and retained versions. Check for a stale version reference or an unavailable retained build. Reopen the current version through the supported app flow and verify tool discovery. Do not select a different app or roll back without the user\u2019s choice.",
+            },
+          });
+          const after = yield* body(
+            Deployed,
+            yield* api.request(actors.owner, "GET", `${prefix}/apps/${app.id}`),
+          );
+          expect(after.activeVersion, "the app keeps its version").toBe(app.activeVersion);
+        }
+      }),
+    ),
+  );
+
+  it.effect(scenarios.hostedActivateMissingVersionStale.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          actors = yield* Actors;
+        const prefix = `/api/organizations/${actors.organization.id}`;
+        const created = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+          name: `stale ${randomUUID().slice(0, 8)}`,
+          files: [source("first"), appsManifest],
+        });
+        expect(created.status, JSON.stringify(created.body)).toBe(200);
+        const first = yield* body(Deployed, created);
+        yield* Effect.addFinalizer(() =>
+          api.request(actors.owner, "DELETE", `${prefix}/apps/${first.id}`).pipe(Effect.ignore),
+        );
+        const path = `${prefix}/apps/${first.id}`;
+        const updated = yield* saveAndDeploy(actors.owner, path, {
+          files: [source("second"), appsManifest],
+        });
+        expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+        const { app: second } = yield* body(Schema.Struct({ app: Deployed }), updated);
+        expect(second.activeVersion, "the stale version is not the current one").not.toBe(
+          first.activeVersion,
+        );
+        const unknown = `dpl_${randomUUID().replaceAll("-", "")}`;
+        const answer = yield* api.request(actors.owner, "POST", `${path}/activate`, {
+          version: unknown,
+          expectedVersion: first.activeVersion,
+        });
+        expect(answer.status, JSON.stringify(answer.body)).toBe(404);
+        expect(answer.body).toEqual({
+          _tag: "VersionNotFound",
+          app: first.id,
+          version: unknown,
+          message: "Executor could not find the requested version for this app.",
+          recovery: {
+            action: "Reload the app to use its current version. If this continues, check Versions.",
+            instructions:
+              "Read the app\u2019s current active version and retained versions. Check for a stale version reference or an unavailable retained build. Reopen the current version through the supported app flow and verify tool discovery. Do not select a different app or roll back without the user\u2019s choice.",
+          },
+        });
+        const after = yield* body(Deployed, yield* api.request(actors.owner, "GET", path));
+        expect(after.activeVersion, "the app keeps its version").toBe(second.activeVersion);
       }),
     ),
   );

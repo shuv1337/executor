@@ -27,15 +27,12 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { derivePurposeKey, symmetricDecrypt } from "better-auth/crypto";
 
-/** Endpoints that only a test stage needs; production must not accept a profile. */
 const completionPaths = new Set(["/callback/:id/oauth-proxy", "/oauth-proxy-callback"]);
 
-/** Every field of a decrypted proxy state that Better Auth turns into a redirect. */
 const redirectFields = ["callbackURL", "errorURL", "newUserURL"] as const;
 
 const badState = (message: string) => new APIError("BAD_REQUEST", { message });
 
-/** The same gate the plugin applies, so no package it accepts can skip this guard. */
 export const isProxyStatePackage = (value: unknown): boolean =>
   typeof value === "object" &&
   value !== null &&
@@ -46,10 +43,6 @@ export const isProxyStatePackage = (value: unknown): boolean =>
   "stateCookie" in value &&
   Boolean(value.stateCookie);
 
-/**
- * A single-slash path stays on the receiving host and needs no origin. Anything
- * else must be an absolute http(s) URL whose origin can be checked.
- */
 const redirectOrigin = (value: string, field: string): string | undefined => {
   if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return undefined;
   const target = URL.parse(value);
@@ -58,12 +51,6 @@ const redirectOrigin = (value: string, field: string): string | undefined => {
   return target.origin;
 };
 
-/**
- * Every origin one decrypted proxy state can send the browser to. `errorURL` and
- * `newUserURL` are redirect targets on the failure and first-sign-in branches, and
- * the receiving host finally redirects to the `callbackURL` nested inside
- * `callbackURL`, so all of them are checked, not just the outer callback.
- */
 export const proxyRedirectOrigins = (stateData: unknown): ReadonlyArray<string> => {
   if (typeof stateData !== "object" || stateData === null)
     throw badState("OAuth proxy state is missing its redirect.");
@@ -105,11 +92,15 @@ const proxiedRedirectOrigins = async (
   try {
     statePackage = await decryptJson(derivePurposeKey(secret, "oauth-proxy-package"), state);
   } catch {
+<<<<<<< HEAD
     // The plugin uses this same key. A normal sign-in token is not a package, so the
     // callback continues. Anything else that will not decrypt is refused: the plugin
     // must not be left to follow a target this guard could not read.
     if (regularSignInState.test(state)) return undefined;
     throw badState("OAuth proxy state cannot be read.");
+=======
+    return undefined;
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   }
   if (!isProxyStatePackage(statePackage)) throw badState("OAuth proxy state cannot be read.");
   const stateCookie = (statePackage as { stateCookie: unknown }).stateCookie;
@@ -123,7 +114,6 @@ const proxiedRedirectOrigins = async (
   return proxyRedirectOrigins(stateData);
 };
 
-/** Only allow proxied sign-ins to return to a trusted origin, and never complete one here. */
 export const oauthProxyProductionGuard = (secret: string) =>
   ({
     id: "executor-oauth-proxy-production-guard",
@@ -154,13 +144,6 @@ export const oauthProxyProductionGuard = (secret: string) =>
     },
   }) satisfies BetterAuthPlugin;
 
-/**
- * The proxy plugin's own `after` hook rewrites `Location` to the `callbackURL`
- * parameter of the outgoing redirect without checking it, and that rewrite needs
- * no proxy secret. The check is against this host's trusted origins, so register
- * this after `oAuthProxy` on every host that registers the plugin, not only on
- * the origin that acts as production.
- */
 export const oauthProxyLocationGuard = () =>
   ({
     id: "executor-oauth-proxy-location-guard",
@@ -171,7 +154,6 @@ export const oauthProxyLocationGuard = () =>
           handler: createAuthMiddleware(async (context) => {
             const location = context.context.responseHeaders?.get("location");
             if (location === null || location === undefined) return;
-            // A relative destination stays on this host and needs no origin check.
             const target = URL.parse(location);
             if (target === null || context.context.isTrustedOrigin(target.origin)) return;
             context.setHeader("location", "/");

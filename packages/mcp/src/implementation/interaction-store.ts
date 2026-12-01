@@ -1,3 +1,4 @@
+<<<<<<< HEAD:packages/mcp/src/implementation/interaction-store.ts
 /**
  * Keeps the host's record of the requests it issued in synchronous metadata storage, so a
  * resume after a restart learns what became of its request: answered, expired, ended
@@ -21,12 +22,14 @@
  */
 import type { InteractionEnd, InteractionRecords } from "../contracts/execute.ts";
 import type { McpMetadataStorage } from "../contracts/storage.ts";
+=======
+import type { InteractionEnd, InteractionRecords } from "@executor-js/mcp";
+import type * as Cloudflare from "alchemy/Cloudflare";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-interaction-store.ts
 import { Duration, Schema } from "effect";
 
 const prefix = "mcp-request:";
-/** How long after its deadline a request is remembered; a later resume reads as unknown. */
 const retention = Duration.toMillis(Duration.days(1));
-/** Requests kept per object; the earliest deadlines go first. */
 const kept = 256;
 
 const IssuedRecord = Schema.Struct({
@@ -48,7 +51,6 @@ export const mcpInteractionStore = (
     kv.delete(key(id));
     return undefined;
   };
-  // Records past their retention, then beyond `kept` by deadline.
   const prune = () => {
     const at = now();
     const deadlines = Array.from(kv.list({ prefix }), ([name, value]) => {
@@ -62,9 +64,7 @@ export const mcpInteractionStore = (
   const step = (work: () => void) => {
     try {
       work();
-    } catch {
-      // Unknown, or an issue without its end. A later commit failure restarts the object instead.
-    }
+    } catch {}
   };
   return {
     issued: (id, caller, expiresAt) =>
@@ -75,7 +75,6 @@ export const mcpInteractionStore = (
     ended: (id, end: InteractionEnd) =>
       step(() => {
         const record = read(id);
-        // Only the first end is kept, as in memory.
         if (record !== undefined && record.end === undefined) kv.put(key(id), { ...record, end });
       }),
     read: (id) => {

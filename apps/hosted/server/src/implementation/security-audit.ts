@@ -1,7 +1,3 @@
-/**
- * Emit `security.audit` log records. A record joins its request's trace, and copies what the
- * request's span knows about the client and its credential, so it can be read on its own.
- */
 import { currentRequestSpan } from "@executor-js/telemetry/http";
 import type { AccountId, AppId } from "@executor-js/sdk/core";
 import { Cause, Context, Effect, Exit, Option } from "effect";
@@ -10,10 +6,6 @@ import { CurrentUserId } from "../contracts/auth.ts";
 import { CurrentOrganization } from "../contracts/organization.ts";
 import type { SecurityAuditAction, SecurityAuditEvent } from "../contracts/security-audit.ts";
 
-/**
- * Server span attributes every record repeats: the client's network and the credential, including
- * the admin who impersonates the session's user.
- */
 const copied = [
   "auth.failure.reason",
   "geo.country.iso_code",
@@ -24,7 +16,6 @@ const copied = [
   "auth.impersonated_by",
 ] as const;
 
-/** Record one audited action. It never fails and reads nothing but the request's own context. */
 export const recordSecurityAudit = (event: SecurityAuditEvent) =>
   Effect.gen(function* () {
     const context = yield* Effect.context<never>();
@@ -62,6 +53,7 @@ export const recordSecurityAudit = (event: SecurityAuditEvent) =>
     yield* Effect.logInfo("security.audit").pipe(Effect.annotateLogs(annotations));
   });
 
+<<<<<<< HEAD
 /**
  * Telemetry is best effort. Keep a bounded, per-process/isolate set of recently reported link
  * states, not a permission cache. Repeated calls for one refusal do not each emit a record.
@@ -106,6 +98,8 @@ export const recordAppLinkCreatorRefusal = (link: {
  * `detail` function is read once the action ends, so it can name what the action resolved before
  * it was refused, never what the request named.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const audited =
   <A>(
     action: SecurityAuditAction,

@@ -12,10 +12,8 @@ import { Navigation } from "../navigation.tsx";
 import { organizationCreationAtom } from "../../contracts/auth.ts";
 import { SelfHostUpdateBlock, useSelfHostUpdate } from "../update.tsx";
 
-/** The URL owns this tab's organization; all product pages inherit this boundary. */
 export const Route = createFileRoute("/org/$organizationSlug")({
   component: OrganizationLayout,
-  // The server streams the dashboard frame and navigation first, then the organization.
   pendingComponent: OrganizationPending,
 });
 function OrganizationLayout() {
@@ -33,6 +31,7 @@ function OrganizationLayout() {
   );
 }
 
+<<<<<<< HEAD
 /** The shell, with the update block above the links once an owner's or admin's server has one. */
 function SelfHostShell({
   children,
@@ -41,6 +40,9 @@ function SelfHostShell({
   readonly children: ReactNode;
   readonly allowCreateOrganization: boolean;
 }) {
+=======
+function SelfHostShell({ children }: { readonly children: ReactNode }) {
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const update = useSelfHostUpdate();
   return (
     <DashboardShell

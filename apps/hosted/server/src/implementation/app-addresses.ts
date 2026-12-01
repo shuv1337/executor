@@ -10,6 +10,7 @@ import {
 } from "../contracts/app-ui.ts";
 import { OrganizationSlug } from "../contracts/organization.ts";
 
+<<<<<<< HEAD
 const flatSeparator = "--";
 
 export interface AppAddressOptions {
@@ -32,6 +33,9 @@ export const appAddresses = (
 ) => {
   const format = options.format ?? "nested";
   const defaultOrganization = options.defaultOrganization;
+=======
+export const appAddresses = (dashboardOrigin: string, baseUrl: AppUiBaseUrl | undefined) => {
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const base = baseUrl === undefined ? undefined : new URL(baseUrl);
   const dashboardHost = new URL(dashboardOrigin).host;
   /** Whether an app in the default organization is addressed as `<app>.<base>`. */

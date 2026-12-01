@@ -1,52 +1,3 @@
-/**
- * Choose the E2E scenarios each CI job runs.
- *
- * Pushes to `main` and manual runs get the full suite. A pull request runs the spec files its
- * description names in one fenced `e2e` block, plus every spec file the pull request changes:
- *
- * ```e2e
- * groups.spec.ts
- * app-cache.spec.ts
- * ```
- *
- * The block may instead say `none`, or `all` followed by the reason the change needs every
- * scenario. A pull request without the block fails selection, so every run is a deliberate choice.
- * So does a name these jobs would not run: one that is not a spec file in e2e/tests/, or one that
- * another `e2e/*.config.ts` runs, which the failure names with the workflow that runs it.
- * Each job receives a `--test-name` pattern, or an empty output when none of its scenarios is
- * selected; the job is then skipped.
- *
- * Once a pull request is ready for review, it runs every scenario unless everything it changes since
- * main is in the narrowing table (e2e/narrowing.ts), such as notes and spec files. A draft runs its
- * block's selection; the ready run, which gates the merge, cannot miss a scenario the change
- * reaches. The block is still required and checked on a ready pull request, and still adds spec
- * files when the table narrows.
- *
- * The block may also say `skip` on the lower layer of a stack: another open pull request must
- * build on its branch. Every check then skips, and the layer above tests the combined change. The
- * select job then checks that the layer above's run was built on this layer's head and compared
- * Worker sizes with the base the stack ends on (scripts/ci/worker-baseline.ts `above`).
- *
- * The description is read when the job runs. `gh stack submit` opens each pull request before
- * its author writes the description, and opens a stack's layers one at a time, so the job waits
- * a few minutes for an e2e block, and for a pull request above a `skip` layer, before it fails.
- *
- * A scenario that guards a dependency patch also runs whenever the pull request's tree pins that
- * dependency or its patch differently from main, whatever the block says. So does a scenario that
- * guards a file stating a whole contract, such as the host's app protocols, when that file differs.
- * A changed spec file's Cloud scenarios that would otherwise first run on deployed Cloud after
- * merge run in the `cloud-product` job when managed local Cloud can run them, and are reported otherwise.
- *
- * A pull request also runs the release lanes its changes since main start (e2e/release-lanes.ts):
- * the released image on amd64, and linux-x64 packaging without desktop crash recovery. Main runs
- * none; the full release matrix runs there after merge, in Executor releases.
- *
- * Every run also checks that each scenario the plan schedules runs in CI, in a job here or in
- * Cloud tests on main, unless notRunInCi says why it cannot. That check reads only the job table
- * here. `node e2e/ci-selection.ts verify <ci|deployed> <directory>` checks after a full run that
- * those scenarios did execute, from the reports the jobs saved, so a workflow that stops running
- * one fails on main.
- */
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { runMain } from "./run-main.ts";
 import {
@@ -65,6 +16,9 @@ import {
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createHash } from "node:crypto";
 import { collectorChanged, collectorScenarios } from "./collector-inputs.ts";
+import { nodeSuitesChanged, notRunInChecks } from "./node-suites.ts";
+import { desktopServersChanged } from "./desktop-servers-inputs.ts";
+import { sandboxedPageBuildScenarios } from "./sandboxed-page-builds.ts";
 import { lanesFor, releaseSources } from "./release-lanes.ts";
 import { packagedEngineDependency } from "./packaged-engine.ts";
 import { savePathFiles } from "./save-path.ts";
@@ -74,7 +28,7 @@ import { broadChanges } from "./narrowing.ts";
 import { selectionKey, workerGrowthKey } from "./ci-key.ts";
 import { mcpSearchChanged, mcpSearchTitles } from "./mcp-search-guard.ts";
 import { Target } from "./report-model.ts";
-import { exactly, split } from "./scenario-parts.ts";
+import { exactly, split, splitByCount } from "./scenario-parts.ts";
 import { platformSignatures } from "./platform-signatures.ts";
 import {
   connectionLatencyLevels,
@@ -88,21 +42,11 @@ class SelectionFailed extends Schema.TaggedError<SelectionFailed>()("SelectionFa
   message: Schema.String,
 }) {}
 
-/** The Claude Code scenario needs a model API key, which CI does not hold. */
 const claude = "Claude Code connects";
 const inventoryLoad = "concurrent owners and admins save every account";
 const catalogScale =
   "Cold MCP discovery serves 8549|MCP execute over 7,000 tools|MCP execute beside stalled apps|MCP execute pays for a slow app|MCP execute remembers a stalled|MCP execute serves a search from rows past|MCP execute reports an app whose aged";
 
-/**
- * Spec files that test the E2E harness rather than the product, and the paths they exercise:
- * the harness, the failing cases they run, the dependencies that build both, and the product's
- * span export they read back. Their job runs them only when one of these paths changed: on a pull
- * request, since its merge base with main, so the top of a stack counts every layer; on a push to
- * main, since the previous main commit. A manual run, or a comparison GitHub cannot list in full,
- * runs them. `checks / e2e` is required to merge, so no change to these paths reaches main without
- * them passing, and main runs them again on the push that lands it.
- */
 const harnessScenarios = {
   job: "self-host",
   files: ["failure-evidence.spec.ts", "product-port.spec.ts", "failure-text.spec.ts"],
@@ -131,12 +75,6 @@ const harnessScenarios = {
 const harnessTitles = scenariosForSuite("all")
   .filter((scenario) => (harnessScenarios.files as ReadonlyArray<string>).includes(scenario.file))
   .map((scenario) => scenario.title);
-/**
- * Scenarios that check what saving an account executes. They run in `cloud-locks` when a pull
- * request changes a file a save can run or read (`e2e/save-path.ts`), since main, so the top of a
- * stack counts every layer; a manual run, or a comparison GitHub cannot list in full, runs them.
- * Main's full runs run them always.
- */
 const saveScenarios = { job: "cloud-locks", files: ["webhook-source-lookup.spec.ts"] } as const;
 const saveTitles = scenariosForSuite("all")
   .filter((scenario) => (saveScenarios.files as ReadonlyArray<string>).includes(scenario.file))
@@ -144,42 +82,13 @@ const saveTitles = scenariosForSuite("all")
 const harnessPattern = harnessTitles
   .map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
-/** GitHub's comparison lists at most this many files; a longer one may hide a harness path. */
 const compareFileLimit = 300;
 
-/**
- * A ready pull request runs its new local and self-host scenarios this many more times, each on a
- * runner of its own, the last of them with half the runner's cores kept busy, so a scenario that
- * passes only sometimes fails the pull request before it reaches main. A new scenario is one in a
- * spec file the stack changed that main's e2e/test-plan.ts does not name; when main's plan cannot
- * be read, every scenario of a changed spec file counts, so not knowing never repeats less.
- */
 const repeats = 4;
-/**
- * At most this many scenarios repeat in a run, over all jobs, the first by title: each job's
- * repeats then fit one runner, about a full run's self-host shard, and the outputs stay bounded
- * however large the change. A larger change repeats this sample, and the run summary says so.
- */
 const repeatLimit = 60;
 
-/**
- * Each output feeds one `--test-name` in checks.yml. Full runs use these patterns unchanged.
- *
- * A full run splits a job with `shards` into that many parts by spec file (see `split`), each on
- * its own runner with the usual number of workers. The functional self-host suite keeps a 16-vCPU
- * runner busy for about twenty minutes, and the local suite for about thirteen; split, each part
- * finishes in about four. A selection runs on one runner: the extra runners' setup would cost more
- * than its files take.
- *
- * Each Cloud job starts its own local Cloud. Those with the same `runner` run one after another on
- * one e2e-cloud runner, and the runners run at once, so the slowest sets how long a full run takes.
- * A local Cloud cannot share a checkout with another running one: each rebuilds the site and
- * dashboard, with its own origins, into the checkout's one `.generated/site`, which both serve.
- * Each runner's steps take three to five minutes; keep them about even when adding a job. Each
- * further local Cloud of `cloud-product` (see `localCloudScenarios`) takes a runner of its own.
- */
 const jobs = {
-  local: { target: "local", pattern: `^(?!.*${claude})`, shards: 3 },
+  local: { target: "local", pattern: `^(?!.*${claude})`, shards: 4 },
   "self-host": {
     target: "self-host",
     pattern: `^(?!.*(?:${claude}|${inventoryLoad}|${catalogScale}|${harnessPattern}))`,
@@ -187,16 +96,13 @@ const jobs = {
   },
   "self-host-inventory": { target: "self-host", pattern: inventoryLoad },
   "self-host-catalog": { target: "self-host", pattern: catalogScale },
-  // Other Cloud scenarios run against deployed stages after merge.
   cloud: {
     target: "cloud",
     runner: 1,
 
     pattern:
-      "Cloud app queries read current authorization|Cloud onboarding|Cloud OAuth callbacks|Cloud OAuth token requests record|Cloud product events|Cloud feedback|Cloud tracks an unusable OAuth|app query traces|observability retains|browser failures reach error collectors|browser error reports reach Sentry while|browser telemetry stays quiet on an idle page|Browser connection failures explain|optimistic replay failures|private app crash reports|Platform admin impersonation|Cloud reports the framework pin|Cloud deploys fail promptly when the compiler does not answer|refuses every stored state Better Auth refuses|Billing reconciles only while visible|A dashboard read refreshed while in flight|Cloud finishes a slow app's tool listing|Cloud remembers a stalled tool listing|Cloud keeps serving aged search rows when it stops their renewal|Cloud MCP session objects make|Cloud MCP request spans say whether|database failure while verifying an API key|use one API key together|Cloud cron wakes the schedule coordinator|schedule coordinator closes its database connections|Cloud runs a due schedule and requested webhook source setup while|app evaluation failures explain the likely cause|runtime limit matched from an app Worker|client request rejections are recorded on their request span|failure text reaches its caller|scheduled runs record whether the app's code|an app request Executor's network failed to send|an app's fetch receives a Brotli-encoded response|MCP tool calls deliver their tool name and outcome|Executor time|Owners delete an organization with every app|Hosted MCP negotiates older protocol versions|Hosted MCP ends a cancelled call|through the Skills extension|The Skills extension serves|Cloud lists each build's browser files|Hosted dashboard runs of approval-gated tools|Hosted dashboard approval",
+      "Cloud app queries read current authorization|Cloud onboarding|Cloud OAuth callbacks|Cloud OAuth token requests record|Cloud product events|Cloud records a connection's first initialize|Cloud names the organization an agent approved|Cloud names a sign-up that started from an MCP client|Cloud feedback|Cloud tracks an unusable OAuth|app query traces|observability retains|browser failures reach error collectors|browser error reports reach Sentry while|browser telemetry stays quiet on an idle page|Browser connection failures explain|optimistic replay failures|private app crash reports|Platform admin impersonation|Cloud reports the framework pin|Cloud deploys fail promptly when the compiler does not answer|refuses every stored state Better Auth refuses|Billing reconciles only while visible|A dashboard read refreshed while in flight|Cloud finishes a slow app's tool listing|Cloud remembers a stalled tool listing|Cloud keeps serving aged search rows when it stops their renewal|Cloud MCP session objects make|Cloud MCP request spans say whether|database failure while verifying an API key|use one API key together|Cloud cron wakes the schedule coordinator|schedule coordinator closes its database connections|Cloud runs a due schedule and requested webhook source setup while|app evaluation failures explain the likely cause|runtime limit matched from an app Worker|client request rejections are recorded on their request span|failure text reaches its caller|scheduled runs record whether the app's code|an app request Executor's network failed to send|an app's fetch receives a Brotli-encoded response|MCP tool calls deliver their tool name and outcome|Executor time|Owners delete an organization with every app|Hosted MCP negotiates older protocol versions|Hosted MCP ends a cancelled call|through the Skills extension|The Skills extension serves|Cloud lists each build's browser files|Hosted dashboard runs of approval-gated tools|Hosted dashboard approval",
   },
-  // The scenarios above share one local Cloud and collector, and their span and latency checks
-  // stall when more scenarios load it. These assert no such bound, so they start their own.
   "cloud-product": {
     target: "cloud",
     runner: 3,
@@ -204,9 +110,6 @@ const jobs = {
     pattern:
       "Cloud SSO SAML accepts|Cloud's operator OAuth client signs in|Cloud's own Executor for Google registration refuses|Safari reports only the page's own failures|Cloud cron triggers run their jobs|Cloud cron jobs record their outcome|Cloud support dialog lists every channel|Cloud shows every member the newest feature or improvement|Hosted feedback enforces its API contract|Executor's catalog calls an app's own cache methods|Executor app is installed with nothing left pending|Executor app's managed key|reconnected into the Executor app.s key account while its renewal commits|already bears the Executor app.s key name|A disabled Executor app key is never recreated|Cloud MCP routes a request inside a session|Cloud MCP sessions continue after their session object is evicted|Request and workflow attempts at one team|remote skill catalog|a skill read without a revision|abandons a GitHub skills load|reads its catalog and the tool in one cache command|a cold call's wake is reported by that call alone|another organization's admin cannot read the link|account connections cannot cross organizations|Deploys wake webhook source setup|Cloud's schedule coordinator keeps nine slow scheduled runs|a webhook source reconciling for an activation that another supersedes|A skill catalog refreshed in the background after a dashboard batch read|Cloud MCP session objects run parallel tool calls|Cloud MCP session objects cancel a statement|Cloud MCP session objects discover the other apps|Cloud MCP session objects' database pool|Cloud's database pool runs a statement whose connection|Hosted MCP resume reports an approved call's own failure|Cloud refuses to remove an organization while one of its app workflows runs|Removing an organization revokes the refresh token|Cloud v1 session handoff|Cloud accepts MCP requests v1 forwards|Cloud validates a v1 WorkOS API key|Hosted MCP operation and bearer-check spans name|Hosted management API request spans name only|Hosted request spans record the client, the credential|Cloud's gateway names an authenticated MCP request's organization|A person deletes their own user|Cloud invitations left pending after their inviter lost|On Cloud a slow tool call log write|A Cloud scenario's clean-up returns once its organization's removal is accepted|The end-of-run removal check answers each look within its request limit|The end-of-run removal check asks again after a dropped request|The end-of-run removal check keeps waiting for a removal recorded done|a run's sleep whose engine call failed is called again|a completed MCP app call cancels nothing|an MCP app call given up in flight|ten concurrent MCP app calls behind six connections",
   },
-  // Cloud's hosts: role hosts, the edge and sign-in on `app.`. Run in `cloud-product`, their
-  // load kept the team installation's workflow span from arriving within its 30-second wait, so
-  // they start their own local Cloud too.
   "cloud-domains": {
     target: "cloud",
     runner: 5,
@@ -220,10 +123,6 @@ const jobs = {
     pattern:
       "app Workers stay loaded across credential rotation|workflow runs reuse the app Worker|warm app calls load no build|Cold app Workers reuse a build|a cold app Worker receives only the modules|Cold app Workers read their build in the runner|A cold app load links its small build record|Apps on the same apps release store its framework|Builds on two apps releases each link",
   },
-  // These hold row locks in the shared Cloud database, which would stall other scenarios' SQL.
-  // The app link role check holds an uncommitted demotion on a member row, and the account check
-  // scenario an uncommitted check row. The webhook source lookup seeds 100,000 rows and analyzes
-  // their tables, which would change other scenarios' query plans while it runs.
   "cloud-locks": {
     target: "cloud",
     runner: 4,
@@ -231,69 +130,43 @@ const jobs = {
     pattern:
       "A Better Auth query|an app link that waits for the admin.s membership while a demotion commits|a reused hosted app account refused after its app.s creator is demoted|two first checks of an account that write its check row|saving an account beside 100,000 accounts, links and webhook sources",
   },
-  // Removal recovery needs the Cloud's one recovery alarm and its removal job to itself: the job
-  // starts every pending removal on the Cloud, and the scenario locks the start records' table to
-  // hold the next run. Another scenario's organization removal, accepted just before the lock,
-  // put a start the next run's insert waited on, so the run never ended and no run read the
-  // tombstones. It starts its own local Cloud, where no other scenario removes an organization,
-  // on a runner of its own: the step takes about two minutes, most of it waiting for a minute
-  // without a cron job, which would make any other runner the slowest.
   "cloud-removal-recovery": {
     target: "cloud",
     runner: 6,
     pattern: "Cloud starts organization removals whose Workflow start stalled",
   },
-  // This holds a lock on the accounts table to stop a tool call's batch partway, which would
-  // stall every other scenario that reads accounts.
   "cloud-batch": {
     target: "cloud",
     runner: 4,
     pattern: "Cloud MCP tool calls send their checks and reads",
   },
-  // This holds every export the Cloud sends to the suite's collector, which every other
-  // scenario on the Cloud reads its spans from.
   "cloud-export-hang": {
     target: "cloud",
     runner: 6,
     pattern: "Cloud requests answer and release their database connections while the telemetry",
   },
-  // These keep tool listings of 1 to 17 million characters in app supervisors. On local Cloud
-  // every supervisor of the run lives in one AppData process, which grows with each scenario and
-  // ran out of memory at about 6.3 GB; in the cloud job they were about 1 GB of its 4.8 GB. They
-  // start their own local Cloud so that job keeps the room.
   "cloud-listings": {
     target: "cloud",
     runner: 6,
     pattern:
       "Cloud keeps each JSON Schema definition a tool listing repeats once|definitions share a name and length but not their JSON|definition names are long and of one length|Cloud serves a tool listing its isolate cannot keep|Cloud writes the background refresh of a stale tool listing",
   },
-  // Autumn faults match every caller of a route on a Cloud's Autumn emulator, and other jobs'
-  // scenarios read billing, so this slows Autumn on its own local Cloud.
   "cloud-autumn": {
     target: "cloud",
     runner: 4,
     pattern: "Cloud's billing overview sends one Autumn read while Autumn is slow",
   },
-  // This counts every request in local Cloud's single session object isolate, so another
-  // scenario's MCP request in flight would change its count.
   "cloud-isolate": { target: "cloud", runner: 2, pattern: "Cloud MCP session objects report" },
-  // This counts the telemetry flushes of local Cloud's session object isolate over an idle wait,
-  // so another scenario's request in that isolate would add flushes of its own.
   "cloud-telemetry-flush": {
     target: "cloud",
     runner: 2,
     pattern: "Cloud's isolate telemetry flush",
   },
-  // This waits out its session object's 120-second idle window, about three minutes in all. In
-  // the cloud job's local Cloud it and its file's coordinator scenario, about two minutes, ran one
-  // after the other and set that job's length, so it starts a local Cloud of its own.
   "cloud-connections": {
     target: "cloud",
     runner: 2,
     pattern: "Cloud MCP session objects hold their database connections",
   },
-  // Managed Cloud turns the per-address auth limit off; this job starts one with it on. Its
-  // database scenarios lock the limit's table, which every request of this Cloud uses.
   "cloud-rate-limit": {
     target: "cloud",
     runner: 5,
@@ -302,7 +175,6 @@ const jobs = {
     pattern:
       "Cloud limits sign-in and OAuth client registration per address|Cloud counts two first requests from one address|Cloud reports a Better Auth query the database failed|Cloud records a rate-limited OAuth token request",
   },
-  // Managed Cloud serves sign-in on `app.`; this job starts one with the rollback switch on.
   "cloud-rollback": {
     target: "cloud",
     runner: 5,
@@ -310,7 +182,6 @@ const jobs = {
     pattern:
       "Cloud's rollback switch serves sign-in|Cloud's own social sign-ins under the rollback switch",
   },
-  // Managed Cloud is the OAuth proxy's production; this job runs a test stage signing in through it.
   "cloud-oauth-proxy-preview": {
     target: "cloud",
     runner: 5,
@@ -318,24 +189,18 @@ const jobs = {
     pattern:
       "A test stage signs in through production's OAuth proxy|A test stage connects an account with production's OAuth callback",
   },
-  // Managed Cloud keeps organization removal's deployed revocation budget; this job starts one with
-  // it shortened, so only this scenario's removals run it out.
   "cloud-revocation-budget": {
     target: "cloud",
     runner: 6,
     cloudMode: "revocation-budget",
     pattern: "Removing an organization whose service never answers revocations",
   },
-  // Managed Cloud builds its dashboard with fixed notes; this job starts one built with an empty
-  // notes file, as a deploy whose window has no notes builds it.
   "cloud-empty-release-notes": {
     target: "cloud",
     runner: 6,
     cloudMode: "empty-release-notes",
     pattern: "Cloud built with an empty notes file",
   },
-  // And these two with notes the deploy's notes script writes from commit messages: only fixes, or
-  // a feature newest.
   "cloud-fix-release-notes": {
     target: "cloud",
     runner: 5,
@@ -354,14 +219,12 @@ const jobs = {
   | { target: "cloud"; cloudMode?: CloudMode; runner: number; pattern: string }
 >;
 
-/** The plan a job's run sees: its Cloud mode decides which Cloud scenarios are scheduled. */
 const planFor = (job: (typeof jobs)[keyof typeof jobs]) =>
   scenariosForSuite("all", "cloudMode" in job ? job.cloudMode : "managed");
 const specFiles: ReadonlySet<string> = new Set(
   scenariosForSuite("all").map((scenario) => scenario.file),
 );
 const escape = (title: string) => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** The titles of the scenarios a plan schedules on a target whose title a pattern matches. */
 const runs = (
   plan: ReturnType<typeof scenariosForSuite>,
   target: typeof Target.Type,
@@ -376,62 +239,30 @@ const runs = (
       )
       .map((scenario) => scenario.title),
   );
-/** Each job's scenarios on a full run, as the job's target runs them. */
 const jobRuns = Object.entries(jobs).map(([name, job]) => ({
   name,
   target: job.target,
   titles: runs(planFor(job), job.target, job.pattern),
 }));
-/** Cloud scenarios Cloud tests on main runs against a deployed stage after every merge. */
 const deployedRuns = runs(scenariosForSuite("all", "attached"), "cloud", deployedSuitePattern);
 const fileOf: ReadonlyMap<string, string> = new Map(
   Object.values(scenarios).map((scenario) => [scenario.title, scenario.file]),
 );
-/** Spec files with a scenario that one of these jobs runs on a full run. */
 const jobFiles: ReadonlySet<string> = new Set([
   ...jobRuns.flatMap(({ titles }) => [...titles].map((title) => fileOf.get(title)!)),
   ...harnessScenarios.files,
 ]);
-/**
- * Cloud scenarios that run only on deployed Cloud after merge, for a pull request that changes
- * them. The `cloud` job runs those its managed local Cloud can run; the others are reported.
- */
 const deployedOnly = [...deployedRuns].filter((title) =>
   jobRuns.every(({ target, titles }) => target !== "cloud" || !titles.has(title)),
 );
 const deployedOnlyJob = "cloud-product" satisfies keyof typeof jobs;
 
-/**
- * A line in the pull request's description that says how a scenario new to the deployed suite was
- * verified on a deployed stage, such as the `e2e:deployed` command that ran it and its result.
- */
 const deployedVerification = /^Verified on a deployed stage:[ \t]*(\S.{9,})$/mu;
 
-/**
- * Whether main's `e2e/test-plan.ts` names a scenario: every title there is a string literal, so a
- * title its text does not hold is a scenario main does not have. A scenario main has under the same
- * title but does not schedule on deployed Cloud counts as known.
- */
 const namedIn = (plan: string, title: string) => plan.includes(JSON.stringify(title));
-/**
- * The most scenarios the cloud-product job runs on one local Cloud. Local workerd never
- * unloads a Worker Loader entry, and Cloud keeps no residency of its own (see "Loaded app Workers
- * on self-host and local" in notes/app-runtime.md), so every app Worker a scenario loads stays in
- * the AppData process until its local Cloud stops, and their heaps share that process's 4 GB
- * pointer cage. A pull request whose changed spec files added about 110 scenarios to the job's
- * own 27 ran AppData out of heap. A larger selection is split by spec file into parts of about
- * this many, each run on a local Cloud and runner of its own; so is a full run once the job's own
- * pattern passes it. Parts of about 35 peaked
- * at 2.3-2.7 GB in AppData under coverage; 30 keeps more of the cage free.
- */
 const localCloudScenarios = 30;
 const managedCloud = runs(scenariosForSuite("all", "managed"), "cloud", "");
 
-/**
- * Scheduled scenarios that no CI job runs on a target, and why. Every other scenario a target
- * schedules must run in a job here or in Cloud tests on main: a scenario nothing runs goes stale
- * without anyone noticing, as Cloud SSO and browser error provenance did.
- */
 const notRunInCi: Partial<
   Record<
     keyof typeof scenarios,
@@ -443,8 +274,6 @@ const notRunInCi: Partial<
     reason: "Needs a model API key, which CI does not hold.",
   },
   localMcp: { targets: ["local"], reason: "Needs a model API key, which CI does not hold." },
-  // These never ran in CI until the coverage check, and fail on managed local Cloud. Each moves
-  // into its job's pattern once it passes.
   cloudSsoOidc: {
     targets: ["cloud"],
     reason:
@@ -477,7 +306,6 @@ const notRunInCi: Partial<
   },
 };
 
-/** What runs a scenario on a target in CI, for the coverage check. */
 const ciRuns = (title: string, target: typeof Target.Type) => [
   ...(harnessTitles.includes(title) && target === jobs[harnessScenarios.job].target
     ? [`the ${harnessScenarios.job} job when the harness changes`]
@@ -488,7 +316,6 @@ const ciRuns = (title: string, target: typeof Target.Type) => [
   ...(target === "cloud" && deployedRuns.has(title) ? ["Cloud tests on main"] : []),
 ];
 
-/** Scheduled scenarios no CI path runs, and notRunInCi entries that no longer name such a gap. */
 const coverageProblems = () => {
   const problems: Array<string> = [];
   for (const [key, scenario] of Object.entries(scenarios)) {
@@ -509,7 +336,6 @@ const coverageProblems = () => {
   return problems;
 };
 
-/** The part of Vitest's JSON report that says which tests ran and how they ended. */
 const Results = Schema.fromJsonString(
   Schema.Struct({
     testResults: Schema.Array(
@@ -529,17 +355,11 @@ const Results = Schema.fromJsonString(
 const pair = (target: typeof Target.Type, file: string, title: string) =>
   `${target}\0${file}\0${title}`;
 
-/**
- * The scenarios the runs saved under `directory` executed, passed or failed, as `pair` keys. A
- * run saves Vitest's report in <target>/report/diagnostics/results.json (see e2e/sdk/suite.ts). A
- * test the run filtered out or skipped did not execute.
- */
 const executed = (directory: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const ran = new Set<string>();
-    // Failed scenario runs whose failure names each platform signature (`platformSignatures`).
     const signatures = { "runtime-502": 0, lost: 0, "origin-unreachable": 0 };
     const reports = (yield* fs.exists(directory))
       ? (yield* fs.readDirectory(directory, { recursive: true })).filter(
@@ -568,8 +388,6 @@ const executed = (directory: string) =>
               if (messages.includes(platformSignatures[signature])) signatures[signature] += 1;
           }
     }
-    // Each deployed stage's connection latency (e2e/sdk/database-connections.ts), by level. Like
-    // the retry count, it never decides the check: a file it cannot read is counted, not failed on.
     const connections: Array<DatabaseConnections> = [];
     let unreadableConnections = 0;
     const readings = (yield* fs.exists(directory))
@@ -590,10 +408,6 @@ const executed = (directory: string) =>
     return { ran, signatures, connections, unreadableConnections };
   });
 
-/**
- * The `database-connections` signature: how long deployed stages waited for a database connection.
- * It informs and never fails a run; it is counted beside the platform signatures.
- */
 const connectionsLine = (connections: ReadonlyArray<DatabaseConnections>) => {
   const count = (level: DatabaseConnections["level"]) =>
     connections.filter((reading) => reading.level === level).length;
@@ -607,12 +421,6 @@ const connectionsLine = (connections: ReadonlyArray<DatabaseConnections>) => {
   return `Database connection latency of deployed stages: ${count("severe")} severe (averaging ${severe.averageMs} ms or a minute at ${severe.worstMinuteMs} ms), ${count("elevated")} elevated (${elevated.averageMs} ms or ${elevated.worstMinuteMs} ms), ${count("normal")} normal, ${count("unknown")} unread${worst === undefined ? "" : `; the highest averaged ${worst.averageMs} ms with a worst minute of ${worst.worstMinuteMs} ms`}${connections.length === 0 ? "; no stage recorded a reading" : `, read from ${sources}`}.`;
 };
 
-/**
- * Which scheduled scenarios a full run did not execute, from the reports its jobs saved under
- * `directory`. For `ci` these are the scenarios each job here runs on a full run; for `deployed`,
- * those Cloud tests on main runs. A job, step or workflow that was skipped, cancelled, disabled or
- * never started saves no report, so its scenarios count as not run, however the workflow skipped it.
- */
 const verify = (suite: string | undefined, directory: string | undefined) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -648,13 +456,10 @@ const verify = (suite: string | undefined, directory: string | undefined) =>
           "A job or step that was skipped, cancelled or never started saves no result. Check this run's jobs. If a scenario cannot run in CI, list it in notRunInCi in e2e/ci-selection.ts with the reason.",
         ].join("\n"),
       });
-    // Counted on every deployed run, zero included, so a rise shows without reading logs.
     const platform =
       suite === "deployed"
         ? `\nScenario runs that failed on a platform signature: ${signatures["runtime-502"]} on Cloudflare's runtime answering 502 itself (our Worker did not answer), ${signatures.lost} on a request lost before any response, ${signatures["origin-unreachable"]} on an app origin no HTTPS connection reached within preparation's wait.\n${connectionsLine(connections)}${unreadableConnections === 0 ? "" : ` ${unreadableConnections} database connection ${unreadableConnections === 1 ? "record" : "records"} could not be read.`}\n`
         : "";
-    // Likewise the hosted emulators' bad moments that a retry absorbed, from every job's records.
-    // Counting never decides the check: a record it cannot read is reported, not failed on.
     const emulators = `\n${yield* countEmulatorRetries([directory]).pipe(
       Effect.map(emulatorRetryLine),
       Effect.orElseSucceed(
@@ -668,18 +473,7 @@ const verify = (suite: string | undefined, directory: string | undefined) =>
       yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
   });
 
-/**
- * Bun applies a patch only while its selector names the installed version, and applies hunks that
- * still fit after an upgrade; it reports neither. Only these scenarios show that a patch still does
- * its job, so they run whenever a dependency's version or patch differs from main's. The tree is
- * compared with main, not the pull request's base, so the top of a stack counts every layer.
- */
 const patchGuards: Readonly<Record<string, ReadonlyArray<string>>> = {
-  // Its workflow worker is the products' workflow engine: the local engine scenarios and the
-  // durability scenarios prove its behaviour from source, and the release-docker lane runs the
-  // image's packaged engine scenarios too (e2e/packaged-engine.ts). The engine calls scenario
-  // proves a sleepUntil the engine refuses as past ends, so a rewording of that refusal in the
-  // patch runs it; `scripts/check-engine-refusals.ts` reads the patch for those words.
   "@alchemy.run/cloudflare-runtime": [
     "mcp-protocol-versions.spec.ts",
     "local-workflow-engine-steps.spec.ts",
@@ -687,18 +481,12 @@ const patchGuards: Readonly<Record<string, ReadonlyArray<string>>> = {
     "workflow-durability.spec.ts",
     "workflow-engine-calls.spec.ts",
   ],
-  // Its patch makes cancelling refuse an invitation that is no longer pending (the reaccept and
-  // dialog scenarios), has self-host SSO read UserInfo claims through generic OAuth's guarded
-  // fetch, and checks timestamps the database rate limiter reads back.
   "better-auth": [
     "invitation-reaccept.spec.ts",
     "invitation-dialog.spec.ts",
     "self-host-sso.spec.ts",
     "cloud-auth-rate-limit.spec.ts",
   ],
-  // Its patch backports the refresh grant's handling of an ended session: an offline_access
-  // grant's refreshed tokens name no session, and a refresh token without offline_access ends
-  // with its session. These scenarios refresh after the approving session expired.
   "@better-auth/oauth-provider": [
     "mcp-oauth-refresh.spec.ts",
     "local-mcp-connections.spec.ts",
@@ -726,7 +514,6 @@ const Manifest = Schema.fromJsonString(
   }),
 );
 
-/** A dependency's pinned version, override and patch selectors with their file's Git blob ID. */
 const pinned = (
   manifest: typeof Manifest.Type,
   dependency: string,
@@ -740,11 +527,9 @@ const pinned = (
       .map(([selector, path]) => [selector, blob(path)]),
   ]);
 
-/** A file's Git blob ID, as the contents API reports it. */
 const blobId = (bytes: Uint8Array) =>
   createHash("sha1").update(`blob ${bytes.byteLength}\0`).update(bytes).digest("hex");
 
-/** The guarded dependencies this tree pins or patches differently from main. */
 const guardedPatches = (mainManifest: string, mainPatches: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -752,7 +537,6 @@ const guardedPatches = (mainManifest: string, mainPatches: string) =>
     const head = yield* Schema.decodeUnknownEffect(Manifest)(
       yield* fs.readFileString("package.json"),
     );
-    // Main's patch directory as `<blob ID> <file name>` lines, from the contents API.
     const mainBlobs = new Map(
       mainPatches
         .split("\n")
@@ -770,10 +554,6 @@ const guardedPatches = (mainManifest: string, mainPatches: string) =>
     );
   });
 
-/**
- * Guard spec files for every guarded file whose contents differ from main's. `mainListing` reads
- * one of main's directories as `<blob ID> <path>` lines; a file missing from it counts as changed.
- */
 const guardedFiles = <E, R>(mainListing: (directory: string) => Effect.Effect<string, E, R>) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -794,23 +574,49 @@ const guardedFiles = <E, R>(mainListing: (directory: string) => Effect.Effect<st
 
 const example = "```e2e\ngroups.spec.ts\ninvitation-roles.spec.ts\n```";
 
-/** The config that runs a spec file outside these jobs, and the commands and workflows that run it. */
 interface Suite {
   readonly config: string;
   readonly commands: ReadonlyArray<string>;
   readonly workflows: ReadonlyArray<string>;
-  /** Whether a job of checks.yml that every pull request runs (`everyRunJobs`) runs it. */
   readonly everyPullRequest: boolean;
 }
 
-/** The jobs of checks.yml that run on every pull request whose layer does not skip. */
-const everyRunJobs = ["static", "site", "apps-package", "tooling", "tooling-cloud"];
+const everyRunJobs = [
+  "static",
+  "site",
+  "apps-package",
+  "tooling",
+  "tooling-release",
+  "tooling-cloud",
+];
 
 const PackageScripts = Schema.Struct({ scripts: Schema.Record(Schema.String, Schema.String) });
-/**
- * The other `e2e/*.config.ts` files, imported only when a selection needs them. Each specifier is a
- * literal so e2e/check-boundary.ts can check it; a config missing here fails the selection.
- */
+const appsPlatformUnsettled = (): ReadonlyArray<string> => {
+  const byFile = new Map<
+    string,
+    Array<readonly [string, (typeof scenarios)[keyof typeof scenarios]]>
+  >();
+  for (const [key, scenario] of Object.entries(scenarios))
+    byFile.set(scenario.file, [...(byFile.get(scenario.file) ?? []), [key, scenario] as const]);
+  const problems: Array<string> = [];
+  for (const [file, entries] of byFile) {
+    const pinned = (scenario: (typeof entries)[number][1]) =>
+      scenario.serverEnvironment?.["EXECUTOR_APPS_PLATFORM"] !== undefined;
+    for (const [key, scenario] of entries)
+      if (scenario.newFormat === true && pinned(scenario))
+        problems.push(
+          `${key} (e2e/tests/${file}) has newFormat: true and pins EXECUTOR_APPS_PLATFORM; keep one.`,
+        );
+    if (!entries.some(([, scenario]) => scenario.newFormat === true)) continue;
+    for (const [key, scenario] of entries)
+      if (scenario.newFormat !== true && !pinned(scenario))
+        problems.push(
+          `${key} (e2e/tests/${file}) has neither: add newFormat: true if it needs new-format apps, or pin EXECUTOR_APPS_PLATFORM: "false" if it is today's.`,
+        );
+  }
+  return problems;
+};
+
 const suiteConfigs: Record<string, () => Promise<unknown>> = {
   "alchemy-dev-output.config.ts": () => import("./alchemy-dev-output.config.ts"),
   "alchemy-first-builds.config.ts": () => import("./alchemy-first-builds.config.ts"),
@@ -832,20 +638,37 @@ const suiteConfigs: Record<string, () => Promise<unknown>> = {
   "publish-guard.config.ts": () => import("./publish-guard.config.ts"),
   "workflow-caches.config.ts": () => import("./workflow-caches.config.ts"),
   "telemetry-event-lifetime.config.ts": () => import("./telemetry-event-lifetime.config.ts"),
+  "vendor-install.config.ts": () => import("./vendor-install.config.ts"),
   "outbound-routes.config.ts": () => import("./outbound-routes.config.ts"),
+  "cloud-public-rate-limit.config.ts": () => import("./cloud-public-rate-limit.config.ts"),
+  "vendor-set-digest.config.ts": () => import("./vendor-set-digest.config.ts"),
+  "cloud-format-lookup-failure.config.ts": () => import("./cloud-format-lookup-failure.config.ts"),
+  "cloud-mcp-pass-through-labels.config.ts": () =>
+    import("./cloud-mcp-pass-through-labels.config.ts"),
+  "cloud-control-failure-cause.config.ts": () => import("./cloud-control-failure-cause.config.ts"),
+  "cloud-domain-pending-wake.config.ts": () => import("./cloud-domain-pending-wake.config.ts"),
   "cli-startup-imports.config.ts": () => import("./cli-startup-imports.config.ts"),
   "process-output-exit.config.ts": () => import("./process-output-exit.config.ts"),
   "cloud-deploy-origin.config.ts": () => import("./cloud-deploy-origin.config.ts"),
+  "cloud-apps-host-tables.config.ts": () => import("./cloud-apps-host-tables.config.ts"),
+  "cloud-recheck-hook-refused.config.ts": () => import("./cloud-recheck-hook-refused.config.ts"),
   "deploy-decision.config.ts": () => import("./deploy-decision.config.ts"),
   "dashboard-file-names.config.ts": () => import("./dashboard-file-names.config.ts"),
   "database-connections.config.ts": () => import("./database-connections.config.ts"),
   "effect-mcp.config.ts": () => import("./effect-mcp.config.ts"),
+  "member-tools.config.ts": () => import("./member-tools.config.ts"),
+  "apps-next.config.ts": () => import("./apps-next.config.ts"),
+  "apps-next-many.config.ts": () => import("./apps-next-many.config.ts"),
+  "apps-next-failing.config.ts": () => import("./apps-next-failing.config.ts"),
   "desktop-next-server.config.ts": () => import("./desktop-next-server.config.ts"),
   "desktop-recovery.config.ts": () => import("./desktop-recovery.config.ts"),
   "desktop-release.config.ts": () => import("./desktop-release.config.ts"),
+  "desktop-servers.config.ts": () => import("./desktop-servers.config.ts"),
   "desktop-update.config.ts": () => import("./desktop-update.config.ts"),
   "emulator-failures.config.ts": () => import("./emulator-failures.config.ts"),
+  "emulators-server.config.ts": () => import("./emulators-server.config.ts"),
   "fixture-start.config.ts": () => import("./fixture-start.config.ts"),
+  "scenario-parts.config.ts": () => import("./scenario-parts.config.ts"),
   "export-public.config.ts": () => import("./export-public.config.ts"),
   "docker-release.config.ts": () => import("./docker-release.config.ts"),
   "self-host-native.config.ts": () => import("./self-host-native.config.ts"),
@@ -884,18 +707,22 @@ const suiteConfigs: Record<string, () => Promise<unknown>> = {
   "webhook-sweep-waits.config.ts": () => import("./webhook-sweep-waits.config.ts"),
   "welcome-email.config.ts": () => import("./welcome-email.config.ts"),
   "worker-sizes.config.ts": () => import("./worker-sizes.config.ts"),
+  "apps-next-page.config.ts": () => import("./apps-next-page.config.ts"),
+  "apps-r2-stores.config.ts": () => import("./apps-r2-stores.config.ts"),
+  "apps-records.config.ts": () => import("./apps-records.config.ts"),
+  "apps-settings-cipher.config.ts": () => import("./apps-settings-cipher.config.ts"),
+  "apps-two-organisations.config.ts": () => import("./apps-two-organisations.config.ts"),
+  "graphql-tools.config.ts": () => import("./graphql-tools.config.ts"),
+  "hosted-activate-missing-version.config.ts": () =>
+    import("./hosted-activate-missing-version.config.ts"),
+  "local-upgrade-rollback.config.ts": () => import("./local-upgrade-rollback.config.ts"),
+  "openapi-tools.config.ts": () => import("./openapi-tools.config.ts"),
+  "skills-github.config.ts": () => import("./skills-github.config.ts"),
 };
-/** The part of a config module's default export that says which files Vitest runs. */
 const SuiteConfig = Schema.Struct({
   default: Schema.Struct({ test: Schema.Struct({ include: Schema.Array(Schema.String) }) }),
 });
 
-/**
- * Spec files the other `e2e/*.config.ts` files run, with the package scripts and workflows that
- * pass each config to Vitest. Each config is imported, as Vitest does, and its exported
- * `test.include` is read, so the list may be built with variables and other `include` options do
- * not count.
- */
 const separateSuites = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -918,7 +745,6 @@ const separateSuites = Effect.gen(function* () {
   const suites = new Map<string, Suite>();
   const checksText =
     workflows.find(({ label }) => label.endsWith("(.github/workflows/checks.yml)"))?.text ?? "";
-  /** The text of one job of checks.yml, up to the next job. */
   const checksJob = (job: string) => {
     const start = checksText.indexOf(`\n  ${job}:\n`);
     if (start === -1) return "";
@@ -926,6 +752,11 @@ const separateSuites = Effect.gen(function* () {
     const end = rest.slice(1).search(/\n {2}[a-z0-9-]+:\n/);
     return end === -1 ? rest : rest.slice(0, end + 1);
   };
+  const unsettled = appsPlatformUnsettled();
+  if (unsettled.length > 0)
+    return yield* new SelectionFailed({
+      message: `Every scenario in a spec file with new-format scenarios says how its server runs: newFormat: true (the setting on) or a pinned EXECUTOR_APPS_PLATFORM in serverEnvironment, and none says both. Servers start with the setting off unless their scenario says otherwise, as every released build does. ${unsettled.join(" ")}`,
+    });
   const configs = (yield* fs.readDirectory(e2e))
     .filter((name) => name.endsWith(".config.ts") && name !== "vitest.config.ts")
     .sort();
@@ -938,6 +769,7 @@ const separateSuites = Effect.gen(function* () {
         ...missing.map((name) => `Remove ${name}, which no longer exists.`),
       ].join(" ")}`,
     });
+  const unrun: Array<string> = [];
   for (const name of configs) {
     const config = `e2e/${name}`;
     const unsupported = `${config} must export a config object whose test.include lists e2e/tests/*.spec.ts paths, so the selection can tell which suite runs them.`;
@@ -961,6 +793,13 @@ const separateSuites = Effect.gen(function* () {
     const runs = (text: string) =>
       passesConfig.test(text) ||
       commands.some((command) => new RegExp(`${escape(command)}(?![\\w:-])`).test(text));
+    const listed = Object.hasOwn(notRunInChecks, name);
+    if (workflows.some(({ text }) => runs(text)) === listed)
+      unrun.push(
+        listed
+          ? `${config} is run by a workflow, so remove it from notRunInChecks in e2e/node-suites.ts.`
+          : `No workflow runs ${config}. Run it in .github/workflows/checks.yml (e2e/node-suites.ts lists what e2e-node-suites runs), or list it in notRunInChecks in e2e/node-suites.ts with why CI cannot run it.`,
+      );
     for (const file of files)
       suites.set(file, {
         config,
@@ -969,16 +808,12 @@ const separateSuites = Effect.gen(function* () {
         everyPullRequest: everyRunJobs.some((job) => runs(checksJob(job))),
       });
   }
+  if (unrun.length > 0) return yield* new SelectionFailed({ message: unrun.join(" ") });
   return suites;
 });
 
-/**
- * What to do about a spec file these jobs never run, for the failure message: where it does run,
- * and the edit to make. `where` names the block line it is written on.
- */
 const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) => {
   const at = where ?? file;
-  // Named in the block, the file is an edit to make; changed but unnamed, it is only reported.
   const nothing =
     where === undefined
       ? "so these jobs do not run it."
@@ -997,7 +832,6 @@ const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) =
     : `- ${at}: ${file} runs with ${suite.config} in ${suite.workflows.join(" and ")}, not in these jobs, ${nothing} Locally: ${command}.`;
 };
 
-/** Where `token` is written in the e2e block, for a message: its line number and that line. */
 const blockLine = (block: string, token: string) => {
   const lines = block.split("\n");
   const index = lines.findIndex((line) => line.split(/[\s,]+/).includes(token));
@@ -1006,11 +840,9 @@ const blockLine = (block: string, token: string) => {
     : `line ${index + 1} of the e2e block, \`${lines[index]!.trim()}\``;
 };
 
-/** The command that runs these deployed scenarios on a deployed stage. */
 const verifyCommand = (titles: ReadonlyArray<string>) =>
   `bun run e2e:deployed --database planetscale --test-name '^(?:${titles.map(escape).join("|")})$'`;
 
-/** How many single-character edits turn `a` into `b`. */
 const editDistance = (a: string, b: string) => {
   let previous = Array.from({ length: b.length + 1 }, (_, index) => index);
   for (let i = 1; i <= a.length; i++) {
@@ -1026,7 +858,6 @@ const editDistance = (a: string, b: string) => {
   return previous[b.length]!;
 };
 
-/** The three names in `names` nearest to `name`, nearest first. */
 const nearest = (name: string, names: Iterable<string>) =>
   [...names]
     .map((candidate) => ({ candidate, distance: editDistance(name, candidate) }))
@@ -1034,11 +865,6 @@ const nearest = (name: string, names: Iterable<string>) =>
     .slice(0, 3)
     .map(({ candidate }) => candidate);
 
-/**
- * The outputs, followed by what a later run on the same head compares to tell whether it would
- * test the same thing (e2e/ci-key.ts): `selection`, a key of exactly these outputs, and for a pull
- * request `worker-growth`, a key of the size gate's blocks in the description this run read.
- */
 const keyed = (lines: string, description: string | undefined) =>
   [
     lines,
@@ -1047,7 +873,6 @@ const keyed = (lines: string, description: string | undefined) =>
     "",
   ].join("\n");
 
-/** A wait as written in a sentence, such as "3 minutes". */
 const spoken = (duration: Duration.Duration) => {
   const seconds = Duration.toSeconds(duration);
   return seconds % 60 === 0 && seconds > 0
@@ -1055,22 +880,6 @@ const spoken = (duration: Duration.Duration) => {
     : `${seconds} second${seconds === 1 ? "" : "s"}`;
 };
 
-/**
- * The directive in a commit message that makes GitHub start no push workflow for the commit, so
- * `main` would get no CI, Deploy or public export for it, with what the author should change; none
- * when the message holds none. GitHub's rule ("Skipping workflow runs" in its Actions
- * documentation): any of five bracketed strings anywhere in the message, in a sentence or inside
- * backticks too (matched here in any case), or a `skip-checks:true` or `skip-checks: true` trailer,
- * last in the trailers at the end of the message, after two empty lines. The trailer counts here
- * whenever it is the message's last line, indented or not, with any number of empty lines before
- * it: the documentation does not say what GitHub does with one empty line (Git collapses two to
- * one) or none, so those fail rather than pass. A mention of `skip-checks: true` in a sentence, or
- * on a line with more of the message after it, is not at the end, skips nothing and passes.
- *
- * A pull request lands as a squash whose title is its own or its one commit's and whose body is
- * its commits' messages (the repository's squash settings), so none of them may hold one. Direct
- * pushes are not pull requests: the release commit and the lock refresh skip CI on purpose.
- */
 export const skipDirective = (
   text: string,
 ): { readonly directive: string; readonly change: string } | undefined => {
@@ -1089,7 +898,6 @@ export const skipDirective = (
   return undefined;
 };
 
-/** The first of `texts` (a title, commit messages) that would skip `main`'s workflows. */
 export const skipDirectiveIn = (
   texts: ReadonlyArray<{ readonly what: string; readonly text: string }>,
 ) =>
@@ -1098,13 +906,8 @@ export const skipDirectiveIn = (
     return found === undefined ? [] : [{ what, ...found }];
   })[0];
 
-/**
- * GitHub lists at most this many of a pull request's commits, however many pages are read ("List
- * commits on a pull request" in its REST documentation).
- */
 export const listedCommits = 250;
 
-/** Runs `gh` with the job's token and returns what it prints. */
 const gh = (args: ReadonlyArray<string>) =>
   Effect.gen(function* () {
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -1124,11 +927,6 @@ const gh = (args: ReadonlyArray<string>) =>
     return output;
   }).pipe(Effect.scoped);
 
-/**
- * `gh`, tried twice more when it got no answer from GitHub at all: a dropped connection, a timeout
- * or a failed name lookup, which a retry can outlast. A failure GitHub answered, such as an HTTP
- * 502, is not retried.
- */
 const ghRead = (args: ReadonlyArray<string>) =>
   gh(args).pipe(
     Effect.retry({
@@ -1143,12 +941,6 @@ const ghRead = (args: ReadonlyArray<string>) =>
     }),
   );
 
-/**
- * The pull request's description and the open pull requests based on its branch, read again
- * every `poll` while the description lacks an e2e block, or says `skip` with nothing above it,
- * until `wait` has passed. Edits are not reread once the description is complete: a later
- * change to the block takes a push or a rerun.
- */
 const readPullRequest = (input: {
   readonly repository: string;
   readonly number: string;
@@ -1208,10 +1000,6 @@ const readPullRequest = (input: {
     }
   });
 
-/**
- * The selection a parsed block makes, or why it makes none. `retry` says how long the job waited
- * for the description and how to run it again.
- */
 const requested = (parsed: Requested, retry: string) =>
   Effect.gen(function* () {
     switch (parsed._tag) {
@@ -1236,13 +1024,6 @@ const requested = (parsed: Requested, retry: string) =>
     }
   });
 
-/**
- * The spec files the e2e block names, each written as its name in e2e/tests/ with an optional
- * `e2e/tests/` prefix. A name is compared as written, so `./groups.spec.ts` or a path that leaves
- * e2e/tests/ is not a spec file. A spec file a separate config runs fails too, with where it does
- * run: naming it would test nothing here. So does a spec file only deployed Cloud runs, unless the
- * pull request changes it and the cloud job therefore runs its scenarios.
- */
 const checkNamed = (
   tokens: ReadonlyArray<string>,
   block: string,
@@ -1291,8 +1072,6 @@ runMain(
     const repository = yield* Config.String("GITHUB_REPOSITORY").pipe(Config.withDefault(""));
     const defaultBranch = yield* Config.String("E2E_DEFAULT_BRANCH").pipe(Config.withDefault(""));
     const runId = yield* Config.String("GITHUB_RUN_ID").pipe(Config.withDefault("<run-id>"));
-    // In a week, 118 pull requests gained their block, or the layer above their skip, within an
-    // hour of select first reading the description. 117 of them took under 3 minutes.
     const wait = Duration.seconds(
       yield* Config.Number("E2E_DESCRIPTION_WAIT_SECONDS").pipe(Config.withDefault(180)),
     );
@@ -1302,11 +1081,7 @@ runMain(
     const output = yield* Config.String("GITHUB_OUTPUT").pipe(Config.option);
     const summary = yield* Config.String("GITHUB_STEP_SUMMARY").pipe(Config.option);
 
-    // e2e/check-description.ts runs this program on a draft before anything is pushed: the same
-    // checks and messages, without the advice that only a CI run can follow.
     const local = (yield* Config.String("E2E_LOCAL_CHECK").pipe(Config.withDefault(""))) !== "";
-    // Local mode passes a skip with no layer above, which a workflow must never do: GitHub Actions
-    // sets GITHUB_ACTIONS on every run, and e2e/check-description.ts clears it for this program.
     if (local && (yield* Config.String("GITHUB_ACTIONS").pipe(Config.withDefault(""))) === "true")
       return yield* new SelectionFailed({
         message:
@@ -1321,11 +1096,6 @@ runMain(
         : yield* readPullRequest({ repository, number: pullRequest, headRef, wait, poll });
     const block = read === undefined ? undefined : yield* requested(read.parsed, `${retry}.`);
     const above = read === undefined ? [] : read.above;
-    // Whether the pull request is a draft, read live, not from the event: a re-run of a draft's
-    // run keeps the event of a draft, and must run as the pull request is now. A draft's `e2e`
-    // job is named `e2e (draft)` (checks.yml), so a draft never reports the required check and
-    // its narrowed green cannot stand for the merge once it is ready. A read that fails runs as
-    // ready, in full. Locally (e2e/check-description.ts) E2E_READY says which to check as.
     const draft =
       read === undefined
         ? undefined
@@ -1345,10 +1115,6 @@ runMain(
               ),
             );
     const draftLine = `draft=${draft === true}`;
-    // The squash's title and body must not skip main's CI (`skipDirective`). This runs on every
-    // layer, a skip layer's included, since each layer is squashed into its own commit. It passes
-    // only when it read the title and every commit's message: a read that fails, or that returns
-    // fewer commits than the pull request has, fails select.
     if (read !== undefined && !local) {
       const unread = (what: string, cause: string) =>
         new SelectionFailed({
@@ -1417,13 +1183,7 @@ runMain(
           message: `${found.what[0]!.toUpperCase()}${found.what.slice(1)} of pull request ${pullRequest} holds ${JSON.stringify(found.directive)}. GitHub starts no push workflow for a commit whose message holds that, and the squash that lands this pull request carries its title and every commit message, so main would get no CI, Deploy or public export for it. ${found.change}: the title with gh pr edit ${pullRequest} --title, a commit with git rebase and a force push. Then run this workflow again: gh run rerun ${runId}`,
         });
     }
-    // A skipped layer runs nothing, so it decides before the suites are read: the layer above
-    // reads them for the combined change.
     if (block === "skip") {
-      // Before the pull request and the layer above are open, there is nothing a skip can be
-      // checked against: say so, and check the layer above, which runs for both. A local check of
-      // a pull request that is open (e2e/check-description.ts --pr or --pull) reads the layers
-      // above as CI does, and fails as CI fails without one.
       if (above.length === 0 && local && pullRequest === "0") {
         yield* Console.log(
           `The e2e block says skip (${blockLine(blocksIn(read!.body)[0]!, "skip")}): this layer runs nothing, and the layer above, an open pull request whose base is ${headRef}, checks the combined change. A skip cannot be checked before both pull requests exist. Check the layer above's description now; once both are open, check this one with --pr.`,
@@ -1462,8 +1222,6 @@ runMain(
           'Add a scenario to a job pattern in e2e/ci-selection.ts; a Cloud scenario without runtime "managed", "rate-limited" or "rolled-back" runs in Cloud tests on main. Otherwise mark the target not-run with its reason in e2e/test-plan.ts, or add it to notRunInCi in e2e/ci-selection.ts with why no CI job runs it.',
         ].join("\n"),
       });
-    // What changed since main for a pull request, so a stack's top layer covers every layer below
-    // it, or since the previous main commit on a push. A manual run has no comparison.
     const compareBase = yield* Config.String("E2E_COMPARE_BASE").pipe(Config.withDefault(""));
     const compareHead = yield* Config.String("E2E_COMPARE_HEAD").pipe(Config.withDefault(""));
     const compared =
@@ -1473,15 +1231,10 @@ runMain(
             "api",
             `repos/${repository}/compare/${compareBase}...${compareHead}`,
             "--jq",
-            // A renamed file counts by its old name too: moving it out of a path changes that path.
             ".files[] | .filename, (.previous_filename // empty)",
           ]))
             .split("\n")
             .filter((file) => file !== "");
-    // A push to main that ends on a lower stack layer, a pull request whose e2e block says skip,
-    // landed it without the layers above it: main has its code without the run that tested it. A
-    // stack lands with gh stack merge, in one push that ends on its top layer (AGENTS.md), so this
-    // says so for a layer merged by itself. It only says: a read that fails is logged.
     if (
       read === undefined &&
       (yield* Config.String("GITHUB_EVENT_NAME").pipe(Config.withDefault(""))) === "push" &&
@@ -1524,16 +1277,10 @@ runMain(
             ".[].filename",
           ]);
     const suites = yield* separateSuites;
-    // The pull request files list holds the new name of a renamed file and the old name of a
-    // deleted one, so a changed name that no plan or config knows is a file nothing would run.
     const changedSpecs = changed
       .split("\n")
       .map((file) => /^e2e\/tests\/([\w.-]+\.spec\.ts)$/.exec(file.trim())?.[1])
       .filter((file) => file !== undefined);
-    // The spec files a stack's top layer answers for: everything changed since main, which holds
-    // its lower layers' changes, as well as its own. A lower layer that skips leaves these checks
-    // to the layer above. Without a full comparison, every spec file counts. Only a pull request
-    // has these checks.
     const tests = yield* path.fromFileUrl(new URL("tests/", import.meta.url));
     const stackSpecs =
       read === undefined
@@ -1556,20 +1303,11 @@ runMain(
       return yield* new SelectionFailed({
         message: `No CI job runs these spec files, because neither e2e/test-plan.ts nor an e2e/*.config.ts includes them: ${unregistered.join(", ")}. Add their scenarios to e2e/test-plan.ts.`,
       });
-    // A changed scenario that would otherwise first run on deployed Cloud after merge runs in the
-    // cloud job when managed local Cloud can run it. The rest only deployed Cloud can run.
     const changedDeployedOnly = deployedOnly.filter((title) =>
       stackSpecs.includes(fileOf.get(title)!),
     );
     const deployedOnlyRun = new Set(changedDeployedOnly.filter((title) => managedCloud.has(title)));
     const deployedOnlyUnrun = changedDeployedOnly.filter((title) => !deployedOnlyRun.has(title));
-    // A scenario the deployed suite gains with this pull request first runs on a deployed stage
-    // after merge, where no job here can run it, even when managed local Cloud runs it here: one
-    // that needed files only managed local Cloud has reddened Cloud tests on main on three runs.
-    // It merges once the description says how it was verified on a deployed stage.
-    // A title lives in e2e/test-plan.ts, so renaming a scenario there alone makes it new to the
-    // deployed suite as surely as renaming it in its spec file: when the plan changed since main
-    // (or the comparison cannot say), every deployed scenario is checked against main's plan.
     const planChanged =
       compared === undefined ||
       compared.length >= compareFileLimit ||
@@ -1613,10 +1351,6 @@ runMain(
           `${retry}.`,
         )
       : block;
-    // A pull request ready for review runs every scenario unless all it changes since main is in
-    // the narrowing table: nothing ties source files to the scenarios that cover them, so the run
-    // that gates the merge must not depend on the block naming them all (e2e/narrowing.ts). A
-    // comparison GitHub cut short narrows nothing.
     const ready = draft === false;
     const broad =
       read === undefined
@@ -1635,8 +1369,6 @@ runMain(
         !jobFiles.has(file) &&
         ![...deployedOnlyRun].some((title) => fileOf.get(title) === file),
     );
-    // Main's pinned dependencies and patches: patch guard scenarios run when they differ. The
-    // workflow names the default branch; without it there is no main to compare with.
     const repinned =
       read === undefined || defaultBranch === ""
         ? []
@@ -1666,8 +1398,6 @@ runMain(
               '.[] | "\\(.sha) \\(.path)"',
             ]),
           );
-    // The harness scenarios run when a harness path changed since main, or since the previous
-    // main commit on a push. Without both ends of a comparison, as on a manual run, they run.
     const harnessChanged =
       compared === undefined ||
       compared.length >= compareFileLimit ||
@@ -1676,13 +1406,6 @@ runMain(
           prefix.endsWith("/") ? file.startsWith(prefix) : file === prefix,
         ),
       );
-    // The save scenarios, from the same comparison: a change to any file a save runs or reads.
-    // A comparison that lists no file changes none of them, so the save path is not read then: no
-    // file of it can be in an empty list, and what a read could fail on (a missing root, an import
-    // it cannot follow) is then as it is on main, whose own run read it. A renamed, deleted or
-    // re-moded file is listed (by both names when renamed), so only a comparison with no entry at
-    // all skips the read. Most select processes the ci-selection cases start compare nothing.
-    // How many files the save path has, when it was read; the summary reports it, or the skip.
     let savePathSize: number | undefined;
     const saveChanged =
       compared === undefined ||
@@ -1693,12 +1416,8 @@ runMain(
           Effect.map((files) => compared.some((file) => files.has(file))),
           Effect.mapError((error) => new SelectionFailed({ message: error.message })),
         )));
-    // The MCP search and session scenarios, from the same comparison (e2e/mcp-search-guard.ts): a
-    // floor under the block for the code they run through, in their own Cloud jobs.
     const searchChanged =
       compared === undefined || compared.length >= compareFileLimit || mcpSearchChanged(compared);
-    // The release lanes, from the same comparison: a pull request's changes since main, so the
-    // top of a stack runs them for every layer. A comparison GitHub cannot list in full runs both.
     const lanes =
       read === undefined
         ? undefined
@@ -1708,14 +1427,14 @@ runMain(
               "release-docker": docker,
               "release-local": local,
             }))(lanesFor(yield* releaseSources, compared));
-    // The collector's own job, from the same comparison: for a pull request everything since it
-    // left main, so a stack's top layer covers every layer; for a push the pushed range. Without a
-    // comparison, as on a manual run, or with one GitHub cut short, it runs.
     const collector =
       compared === undefined || compared.length >= compareFileLimit || collectorChanged(compared);
-    // The image's packaged engine scenarios, within the release-docker lane: when the comparison
-    // is cut short, or the pull request changes what makes that engine differ from the source
-    // lanes' (e2e/packaged-engine.ts) or re-pins or re-patches its runtime.
+    const nodeSuites =
+      compared === undefined || compared.length >= compareFileLimit || nodeSuitesChanged(compared);
+    const desktopServers =
+      compared === undefined ||
+      compared.length >= compareFileLimit ||
+      desktopServersChanged(compared);
     const engine =
       read === undefined
         ? undefined
@@ -1734,15 +1453,11 @@ runMain(
             ...named,
             ...guarded,
             ...guardedByFile,
-            // A collector input changed: the scenarios that exercise it run too.
             ...(collector ? collectorScenarios : []),
-            // Every spec file the stack changed since main, so the top layer runs its lower
-            // layers' changed scenarios too, not only its own.
             ...stackSpecs.filter((file) => jobFiles.has(file)),
             ...[...deployedOnlyRun].map((title) => fileOf.get(title)!),
           ]);
 
-    // The titles a job runs for this selection.
     const jobTitles = (job: string, definition: (typeof jobs)[keyof typeof jobs]) => {
       const { target, pattern } = definition;
       const base = new RegExp(pattern);
@@ -1768,8 +1483,6 @@ runMain(
         .map((scenario) => scenario.title);
     };
 
-    // A ready pull request repeats its new local and self-host scenarios (`repeats`), at most
-    // `repeatLimit` of them. Which are new: main's plan does not name them; unread, every one is.
     const mainPlanForRepeats =
       !ready || stackSpecs.length === 0 || defaultBranch === ""
         ? Option.none<string>()
@@ -1813,14 +1526,12 @@ runMain(
               ? pattern
               : `${pattern}|^(?:${added.map(escape).join("|")})$`
             : exactly(titles);
-      // Each runner pays its own setup, so only a full run splits a job.
       const parts =
         !("shards" in definition) || titles.length === 0
           ? []
           : files === undefined
-            ? split(titles, definition.shards).map(exactly)
+            ? split(titles, definition.shards, definition.target).map(exactly)
             : [selected];
-      // A ready pull request's new scenarios, again on runners of their own (`repeats`).
       const changedTitles =
         "shards" in definition ? titles.filter((title) => repeated.has(title)) : [];
       const shards = [
@@ -1836,25 +1547,21 @@ runMain(
               load: index === repeats - 1 ? "true" : "",
             }))),
       ];
-      // The patterns the job's step runs, each on a local Cloud of its own.
       const localClouds =
         job === deployedOnlyJob && titles.length > localCloudScenarios
-          ? split(titles, Math.ceil(titles.length / localCloudScenarios)).map(exactly)
+          ? splitByCount(titles, Math.ceil(titles.length / localCloudScenarios)).map(exactly)
           : [selected];
       return {
         job,
         definition,
         count: titles.length,
+        titles,
         selected,
         shards,
         localClouds,
         repeated: changedTitles.length,
       };
     });
-    // One e2e-cloud runner for each `runner` number with a selected job, and one more for each
-    // further local Cloud of a job split into several: those parts are the longest Cloud runs, so
-    // run one after another they set how long the whole run takes. Each matrix entry carries every
-    // Cloud job's pattern, empty for a job on another runner, so its steps run their own.
     const cloud = selections.flatMap(({ job, definition, selected, localClouds }) =>
       definition.target === "cloud" && selected !== ""
         ? localClouds.map((pattern, part) => ({
@@ -1890,13 +1597,22 @@ runMain(
           .map(({ name }) => name),
       ]),
     );
-    // GitHub shows these on the pull request's checks, where a summary line is easy to miss.
     const deployedOnlyCommand = `bun run e2e:deployed --test-name '^(?:${deployedOnlyUnrun.map(escape).join("|")})$'`;
     for (const title of deployedOnlyUnrun)
       yield* Console.log(
         `::warning title=Runs only on deployed Cloud after merge::${fileOf.get(title)}: "${title}" changed, but only a deployed stage can run it. Run it before merging: ${deployedOnlyCommand}`,
       );
 
+    const sandboxedTitles = new Set(
+      [...sandboxedPageBuildScenarios.local, ...sandboxedPageBuildScenarios["self-host"]].map(
+        (key) => scenarios[key].title,
+      ),
+    );
+    const pageBuilds = selections.some(
+      ({ job, titles }) =>
+        (job === "local" || job === "self-host") &&
+        titles.some((title) => sandboxedTitles.has(title)),
+    );
     const lines = [
       ...selections.map(({ job, selected }) => `${job}=${selected}`),
       ...selections.flatMap(({ job, definition, shards }) =>
@@ -1910,12 +1626,11 @@ runMain(
       ),
       `release-docker-engine=${(engine ?? []).length > 0 ? "true" : ""}`,
       `collector=${collector}`,
-      // Line coverage is comparable only between runs of every scenario.
+      `desktop-servers=${desktopServers ? "true" : ""}`,
+      `page-builds=${pageBuilds ? "true" : ""}`,
+      `node-suites=${files === undefined || nodeSuites ? "true" : ""}`,
       `full=${files === undefined}`,
       draftLine,
-      // What this run vouches for, which a skip layer below reads from its record
-      // (e2e/ci-skip-check.ts): a ready pull request's full suite or the narrowing table's
-      // selection, a draft's selection, or a push.
       `gate=${read === undefined ? "push" : draft === true ? "draft" : files === undefined ? "full" : "narrowed"}`,
     ].join("\n");
     const report = [
@@ -1923,7 +1638,11 @@ runMain(
       "",
       files === undefined
         ? named !== undefined && "all" in named
-          ? `Full suite: ${named.all}`
+          ? `Full suite: ${named.all}${
+              draft === true
+                ? "\n\nA draft does not need `all`: marking the pull request ready runs the full suite unless everything it changes is in e2e/narrowing.ts, and that run gates the merge. Name the spec files for this change instead; until then every push to this draft runs the full suite."
+                : ""
+            }`
           : "Full suite: this run is not for a pull request."
         : files.size === 0
           ? "No E2E scenarios: the pull request selects none and changes no spec file these jobs run."
@@ -2011,6 +1730,15 @@ runMain(
       collector
         ? "collector-native: runs (e2e/collector-inputs.ts)."
         : "collector-native: skipped, no collector input changed (e2e/collector-inputs.ts).",
+      desktopServers
+        ? "e2e-desktop-servers: runs (e2e/desktop-servers-inputs.ts)."
+        : "e2e-desktop-servers: skipped, nothing the desktop's hosted servers run changed (e2e/desktop-servers-inputs.ts).",
+      pageBuilds
+        ? "e2e-page-builds: runs, on GitHub's ubuntu-24.04 runner, since the selection has a sandboxed page build (e2e/sandboxed-page-builds.ts)."
+        : "e2e-page-builds: skipped, the selection has no sandboxed page build (e2e/sandboxed-page-builds.ts).",
+      files === undefined || nodeSuites
+        ? "e2e-node-suites: runs the node suites (e2e/node-suites.ts)."
+        : "e2e-node-suites: skipped, nothing the node suites depend on changed (e2e/node-suites.ts).",
       "",
       ...selections
         .filter(({ repeated }) => repeated > 0)

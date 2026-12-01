@@ -3,7 +3,6 @@ import { grantAuthorization } from "@executor-js/mcp-auth";
 import { checkInvocationAccounts } from "./access.ts";
 import { invocationAccounts } from "@executor-js/sdk/core";
 import { CurrentUserId } from "../contracts/auth.ts";
-/** Browser identity selects the same MCP host partition as the original bearer grant. */
 import {
   BrowserApprovalAddress,
   BrowserApprovalAnswer,
@@ -38,7 +37,6 @@ const browserAccess = Effect.gen(function* () {
   const query = yield* Schema.decodeUnknownEffect(HostedApprovalQuery)(
     HttpServerRequest.searchParamsFromURL(url),
   );
-  // The incoming Origin was checked above. Internal cookie verification also needs it on GET.
   headers.set("origin", auth.origin);
   // The grant comes from the link's sealed reference, or from an older link's grant ID.
   const grantId =
@@ -63,7 +61,6 @@ const browserAccess = Effect.gen(function* () {
   }),
 );
 
-/** Authenticate cookies and current membership on both gateway and session-host boundaries. */
 export const browserMcpRequest = <E, R>(
   handle: (
     access: McpAccess,
@@ -85,7 +82,6 @@ export const browserMcpRequest = <E, R>(
     ),
   );
 
-/** Inspect and answer through the shared manager, after checking app/account access with browser authority. */
 export const hostedMcpApproval = (
   approvals: BrowserApprovals,
   access: McpAccess,

@@ -9,6 +9,7 @@ import {
   AccountNotFound,
   AccountSelectionInvalid,
   AppNotFound,
+  NewFormatAppAccounts,
   StorageError,
 } from "@executor-js/sdk/core";
 import {
@@ -38,7 +39,6 @@ const organization = { organization: OrganizationReference };
 const connection = { ...organization, connection: ConnectionId };
 const agentsPath = "/api/organizations/:organization/mcp-agents";
 const errors = [AuthenticationUnavailable, OrganizationForbidden] as const;
-/** Saving may link accounts to apps, so it reports account failures. */
 const saveErrors = [
   ...errors,
   ConnectionAccessInvalid,
@@ -46,7 +46,9 @@ const saveErrors = [
   AppNotFound,
   AccountNotFound,
   AccountSelectionInvalid,
+  NewFormatAppAccounts,
 ] as const;
+<<<<<<< HEAD
 /** The longest a connection key may live: 90 days. */
 export const connectionKeyMaxSeconds = 90 * 24 * 60 * 60;
 /** A connection key always expires, between 5 seconds and 90 days after it is minted. */
@@ -99,6 +101,8 @@ export type ConnectionKeyNotFound = typeof ConnectionKeyNotFound.Type;
  * mint stay within its apps, tools and runsAs accounts, with no all-apps escalation. A narrowed
  * connection without manage is refused. A key's lifetime stays within 5 seconds and 90 days.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const HostedMcpConnections = HttpApiGroup.make("mcpConnections")
   .add(
     HttpApiEndpoint.get("list", path, {

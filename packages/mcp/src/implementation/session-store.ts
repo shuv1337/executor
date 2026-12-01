@@ -1,3 +1,4 @@
+<<<<<<< HEAD:packages/mcp/src/implementation/session-store.ts
 /**
  * Keeps a host's MCP protocol sessions in synchronous metadata storage, so a session
  * outlives idle eviction or a deploy: the next request restores it instead of answering
@@ -23,24 +24,23 @@
  */
 import type { ElicitationMode } from "../contracts/elicitation.ts";
 import type { McpMetadataStorage } from "../contracts/storage.ts";
+=======
+import type { ElicitationMode } from "@executor-js/mcp";
+import type * as Cloudflare from "alchemy/Cloudflare";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-session-store.ts
 import { Clock, Duration, Effect, Schema } from "effect";
 import { McpSchema, type McpServer } from "effect/ai";
 
 const prefix = "mcp-session:";
-/** A session unused for this long is forgotten; the client initializes again, as before. */
 const retention = Duration.toMillis(Duration.days(7));
-/** Sessions kept per object; the least recently used go first. */
 const kept = 64;
-/** A larger `initialize` (its capabilities and `_meta` are the client's) stays in memory only. */
 const maximumLength = 16_384;
 
 const SessionRecord = Schema.Struct({
-  /** When the session was opened or last restored. */
   at: Schema.Number,
   session: Schema.Unknown,
 });
 const decodeRecord = Schema.decodeUnknownOption(SessionRecord);
-/** The level a client set, recorded on the restore span: one of MCP's eight levels. */
 const decodeLogLevel = Schema.decodeUnknownOption(
   Schema.Struct({ logLevel: McpSchema.LoggingLevel }),
 );
@@ -49,17 +49,19 @@ type Loaded =
   | { readonly _tag: "missing" | "expired" | "invalid" }
   | { readonly _tag: "restored"; readonly session: unknown };
 
+<<<<<<< HEAD:packages/mcp/src/implementation/session-store.ts
 /** Forget only protocol sessions for this caller when the host reclaims a client slot. */
 export const discardMcpSessions = (kv: McpMetadataStorage) => {
   for (const [key] of kv.list({ prefix })) kv.delete(key);
 };
 
 /** One store per elicitation mode: a session belongs to the mode that opened it. */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-session-store.ts
 export const mcpSessionStore =
   (kv: McpMetadataStorage) =>
   (mode: ElicitationMode): McpServer.SessionStore => {
     const key = (sessionId: string) => `${prefix}${mode}:${sessionId}`;
-    // The object's sessions across modes, beyond `kept` by last use, or older than `retention`.
     const prune = (now: number) => {
       const ages = Array.from(kv.list({ prefix }), ([name, value]) => {
         const record = decodeRecord(value);
@@ -92,8 +94,6 @@ export const mcpSessionStore =
             kv.delete(key(sessionId));
             return { _tag: "expired" };
           }
-          // A record the server cannot use (unreadable, or a version it no longer serves) would
-          // only answer 404 again: forget it rather than keep it alive.
           if (record._tag === "None" || !restore(record.value.session)) {
             kv.delete(key(sessionId));
             return { _tag: "invalid" };
@@ -109,16 +109,11 @@ export const mcpSessionStore =
           level._tag === "Some" ? level.value.logLevel : "default",
         );
       }).pipe(
-        // A read that fails leaves the id unknown (404), as it was before this store.
         Effect.catchCause(() =>
           Effect.annotateCurrentSpan("executor.mcp.session.restore", "failed"),
         ),
         Effect.withSpan("mcp.session.restore"),
       );
-    // A storage call that throws does not fail the client's request: a session it could not save
-    // is kept in memory only, and one it could not read is unknown (404). A write that fails later,
-    // when the object's storage commits, is not caught here: the runtime then discards the
-    // response and restarts the object, and the client sees an error.
     return {
       save: (sessionId, session) =>
         save(sessionId, session).pipe(

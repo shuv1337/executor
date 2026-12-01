@@ -3,8 +3,12 @@ import { boundCallerConnection, snapshot as invocation } from "./tools.ts";
 import { appProviderFailure } from "./provider-error.ts";
 import { AppSkills, ProviderError } from "apps/contracts";
 import { AppEvaluationFailed, evaluationFailure } from "../contracts/tools.ts";
+<<<<<<< HEAD
 import { AppNotDeployed, sharesRuntime } from "../contracts/apps.ts";
 /** Skill reads project one authorized runtime catalog, or a retained pre-capability folder. */
+=======
+import { AppNotDeployed } from "../contracts/apps.ts";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Effect, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 import { Digest } from "effect/crypto";
@@ -20,24 +24,17 @@ import { readVersionSource } from "./version-source.ts";
 import { prepareAppSkills } from "./skill-source.ts";
 import { CurrentCallerConnectionRevision } from "../contracts/caller-connection.ts";
 
-/**
- * Runtime skill results. A catalog is reused when it has no live loader, or when its
- * `dynamicSkills` loader read through the app cache, whose freshness and invalidation then govern
- * it. A loader that fetches without the cache, or a build that cannot say, is read every time.
- */
 const Catalog = Schema.Struct({
   skills: Schema.Unknown,
   dynamic: Schema.optionalKey(Schema.Boolean),
   cached: Schema.optionalKey(Schema.Boolean),
 });
-/** A catalog whose loader read a publisher through the app cache, which can change it. */
 const Published = Schema.Struct({ skills: Schema.Unknown, cached: Schema.Literal(true) });
 const Reusable = Schema.Union([
   Schema.Struct({ skills: Schema.Unknown, dynamic: Schema.Literal(false) }),
   Published,
 ]);
 
-/** Sorted catalog digest; equal content has equal revisions. */
 const catalogRevision = (crypto: HostCrypto, skills: typeof AppSkills.Type) =>
   crypto.digest
     .digest(Digest.sha256, new TextEncoder().encode(JSON.stringify(skills)))
@@ -50,15 +47,6 @@ const sorted = (skills: typeof AppSkills.Type) =>
       files: [...skill.files].sort((a, b) => a.path.localeCompare(b.path)),
     }));
 
-/**
- * Bind skill reads to the app's code lineage. Builds with the skills capability are evaluated
- * with the named accounts. A read pinned to a revision is served a kept catalog with that
- * revision, stale-while-revalidate within its bound. A read without one gets the publisher's
- * current catalog: a stale kept catalog that reflects a publisher is evaluated again first, so
- * the revision it returns is not replaced by a background refresh moments later. A listing read
- * with `refreshStale: false`, such as the index of every app's skills, is served any kept catalog
- * as it is; reading a skill then names that catalog's revision.
- */
 export const makeSkills = (
   db: Query,
   runtime: Runtime,
@@ -84,8 +72,6 @@ export const makeSkills = (
               }),
           ),
         );
-      // A retained framework that predates dynamic skills cannot receive the new command.
-      // Its immutable bundled skills remain readable until its owner deploys a newer build.
       const capabilities = retained.requirements.capabilities;
       const live =
         capabilities?.skills === true
@@ -109,7 +95,6 @@ export const makeSkills = (
                       ...boundCallerConnection(state.caller, callerConnectionRevision),
                     })
                     .pipe(
-                      // A service's rejection names the selected account, as in tool listing.
                       Effect.mapError((error) =>
                         Schema.is(ProviderError)(error)
                           ? appProviderFailure(state, error)
@@ -124,7 +109,6 @@ export const makeSkills = (
                   ...(read.refreshStale === undefined ? {} : { refreshStale: read.refreshStale }),
                   retain: (value) => Schema.is(Reusable)(value),
                   revalidate: (value) => known === undefined && Schema.is(Published)(value),
-                  // A caller holding another revision rereads rather than receive an older one.
                   current: (value) =>
                     known === undefined
                       ? Effect.succeed(true)

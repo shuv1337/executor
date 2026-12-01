@@ -71,7 +71,6 @@ export const renewManagedExecutorKey =
       const token = rejected.value.token;
       if (!token.startsWith("exp_")) return false;
       const sql = yield* SqlClient.SqlClient;
-      /** What install and member setup recorded: the Executor app, this member's account and generation. */
       const recorded = (lock: boolean) =>
         Effect.map(
           lock
@@ -85,7 +84,6 @@ export const renewManagedExecutorKey =
                 from "organization" where id = ${organization}`,
           (rows) => Option.getOrUndefined(Schema.decodeUnknownOption(Recorded)(rows[0] ?? null)),
         );
-      // Another app learns nothing here: it is answered before any lock or other read.
       const seen = yield* recorded(false);
       if (seen === undefined || seen.app !== input.app.id) return false;
       const instance = yield* executor;
@@ -97,8 +95,6 @@ export const renewManagedExecutorKey =
       return yield* instance[StorageHost]
         .transaction(
           Effect.gen(function* () {
-            // The organization row serializes renewals with member setup, as setup does: only
-            // metadata changes, so the non-key lock, which a role change's trigger does not wait on.
             const state = yield* recorded(true);
             if (
               state === undefined ||
@@ -106,7 +102,6 @@ export const renewManagedExecutorKey =
               state.account !== input.account.id
             )
               return false;
-            // Every credential writer locks the account row before reading its generation.
             const accounts =
               yield* sql`select credential_generation as generation from executor_accounts
               where id = ${input.account.id} and owner = ${input.account.owner} for update`;
@@ -114,19 +109,14 @@ export const renewManagedExecutorKey =
               Schema.decodeUnknownOption(Generation)(accounts[0] ?? null),
             );
             if (current === undefined) return false;
-            // Still this member's link of the Executor app: an unlinked account is never renewed.
             const linked = yield* sql`select 1 from hosted_app_account_links
               where app = ${input.app.id} and account = ${input.account.id} and subject = ${user}`;
             if (linked.length === 0) return false;
             if (!(yield* managedKeyEligible(sql, organization, user, verified))) return false;
-            // Only a key with no row is renewed: a disabled one stays refused. An expired key was
-            // deleted by its first refused use, so it is renewed as a revoked one.
             const known = yield* sql`select id from apikey where key = ${hash}`;
             if (known.length !== 0) return false;
             const product = state.generation ?? 0;
-            // Another call renewed it since this refusal: use that key, the product's own.
             if (current.generation !== input.generation) return current.generation === product;
-            // The member saved credentials of their own in it; those are theirs to replace.
             if (product !== input.generation) return false;
             const key = yield* managedAccountKey(organization, user).pipe(
               Effect.provideService(SqlClient.SqlClient, sql),
@@ -138,9 +128,6 @@ export const renewManagedExecutorKey =
                 fields: Redacted.make({ token: Redacted.value(key), organization }),
               })
               .pipe(Effect.mapError(() => new StorageError()));
-            // A sibling of `executorKeyAccounts`, whose values stay plain account IDs for servers
-            // that predate it; absent means the generation setup created, 0. Under the account
-            // row's lock, the replacement above wrote exactly this generation.
             yield* sql`update "organization" set metadata = jsonb_set(
               coalesce(metadata::jsonb, '{}'::jsonb), '{executorKeyGenerations}',
               coalesce(metadata::jsonb -> 'executorKeyGenerations', '{}'::jsonb)

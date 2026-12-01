@@ -1,4 +1,3 @@
-/** One execution manager with model, native and browser delivery adapters. */
 import {
   Cause,
   Clock,
@@ -37,7 +36,6 @@ import { skillCatalog } from "./skill-catalog.ts";
 import { eventsHandler } from "./events.ts";
 import { withOperationSpan } from "./telemetry.ts";
 
-// Observe the final protocol value after timeout, admission and resume handling.
 const observeExecution =
   (name: "mcp.execute" | "mcp.call" | "mcp.resume") =>
   <A extends McpExecutionResult, E, R>(work: Effect.Effect<A, E, R>) =>
@@ -99,25 +97,16 @@ const observeExecution =
       );
     }).pipe(withOperationSpan(name));
 
-/**
- * MCP revisions every product serves, newest first. An initialize offering an unlisted revision
- * negotiates the newest initialize-based one; a session without an MCP-Protocol-Version header
- * keeps the revision it negotiated.
- */
 const protocols = [
   McpProtocol.v2026_07_28,
   McpProtocol.v2025_11_25,
   McpProtocol.v2025_06_18,
   McpProtocol.v2025_03_26,
 ] as const;
-/** Native approval needs form elicitation, which 2025-06-18 introduced. */
 const nativeProtocols = [McpProtocol.v2025_11_25, McpProtocol.v2025_06_18] as const;
 
-// Model, native and automatic programs belong to the authenticated caller, so a client may resume
-// from any of its MCP sessions. Browser approval links address one protocol session.
 const callerIdentity = (product: string, mode: Exclude<ElicitationMode, "browser">) =>
   JSON.stringify([product, mode]);
-/** The end of every browser identity of one protocol session, whichever product it belongs to. */
 const browserSessionSuffix = (session: string) => `,"browser",${JSON.stringify(session)}]`;
 const browserIdentity = (product: string, session: string) =>
   JSON.stringify([product, "browser", session]);
@@ -130,9 +119,6 @@ const withSseHeartbeat = (response: HttpServerResponse.HttpServerResponse) => {
     contentType?.split(";")[0]?.trim() !== "text/event-stream"
   )
     return response;
-  // A quiet SSE connection may not report a remote disconnect until another
-  // write. Comments keep that transport active so abandoned subscriptions can
-  // release their scopes. Ending the protocol stream also stops the heartbeat.
   const comment = new TextEncoder().encode(": keep-alive\n\n");
   const heartbeat = Stream.tick("5 seconds").pipe(
     Stream.drop(1),
@@ -155,6 +141,7 @@ const withLink = (
         .pipe(Effect.map((approvalUrl) => ({ ...result, approvalUrl })))
     : Effect.succeed(result);
 
+<<<<<<< HEAD
 /** Resume tools advertise a plain string (`AdvertisedInteractionId`); decode the typed ID here. */
 const interactionId = (requestId: string) =>
   Schema.decodeUnknownEffect(InteractionId)(requestId).pipe(
@@ -162,6 +149,8 @@ const interactionId = (requestId: string) =>
   );
 
 /** Build protocol state and its browser accessors together. Hosts authorize browser calls separately from MCP. */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const makeMcp = (options: McpOptions) =>
   Effect.gen(function* () {
     const executions = yield* makeExecutions(
@@ -192,7 +181,6 @@ export const makeMcp = (options: McpOptions) =>
             sessionId,
           };
         });
-        // Which skills agents read, and in what order, shows whether they follow the entry skill.
         const skill = (params: unknown) =>
           decodeSkillsInput(params).pipe(
             Effect.flatMap((input) =>
@@ -208,10 +196,7 @@ export const makeMcp = (options: McpOptions) =>
               ),
             ),
           );
-        // Automatic mode accepts policy approvals at once: the agent's own permission prompt already
-        // confirmed the call or execute that started the run. Tool input still pauses for the model.
-        const approval = mode === "automatic" ? "client" : "ask";
-        // Search and describe read the catalog directly; call runs as an execution so it can pause.
+        const approval = mode === "automatic" ? "client" : mode === "browser" ? "executor" : "ask";
         const search = (input: Parameters<typeof searchCatalog>[1]) =>
           searchCatalog(options.backend, input).pipe(withOperationSpan("mcp.search"));
         const describe = (input: Parameters<typeof describeCatalog>[1]) =>
@@ -267,7 +252,13 @@ export const makeMcp = (options: McpOptions) =>
                         caller.pipe(
                           Effect.flatMap(({ id, sessionId }) =>
                             executions
-                              .execute(id, options.backend, executeProgram(code), "result")
+                              .execute(
+                                id,
+                                options.backend,
+                                executeProgram(code),
+                                "result",
+                                approval,
+                              )
                               .pipe(
                                 Effect.flatMap((result) => withLink(result, sessionId, delivery)),
                               ),
@@ -278,7 +269,14 @@ export const makeMcp = (options: McpOptions) =>
                         caller.pipe(
                           Effect.flatMap(({ id, sessionId }) =>
                             executions
-                              .execute(id, options.backend, callTools(input), "result")
+                              .execute(
+                                id,
+                                options.backend,
+                                callTools(input),
+                                "result",
+                                approval,
+                                "path" in input.calls ? "call" : "calls",
+                              )
                               .pipe(
                                 Effect.flatMap((result) => withLink(result, sessionId, delivery)),
                               ),
@@ -348,9 +346,20 @@ export const makeMcp = (options: McpOptions) =>
                       call: (input) =>
                         caller.pipe(
                           Effect.flatMap(({ id }) =>
+<<<<<<< HEAD
                             executions
                               .execute(id, options.backend, callTools(input), "result", approval)
                               .pipe(Effect.flatMap(personLink)),
+=======
+                            executions.execute(
+                              id,
+                              options.backend,
+                              callTools(input),
+                              "result",
+                              approval,
+                              "path" in input.calls ? "call" : "calls",
+                            ),
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                           ),
                           observeExecution("mcp.call"),
                         ),
@@ -402,8 +411,6 @@ export const makeMcp = (options: McpOptions) =>
               protocols: served,
               sessions: options.sessions?.(mode),
               maxSessions: options.maxSessions,
-              // A browser program is resumed only through the protocol session it started in, so
-              // that session is kept while the program runs or waits for its approval.
               ...(mode === "browser" && options.maxSessions !== undefined
                 ? {
                     heldSession: (session: string) => {
@@ -423,10 +430,6 @@ export const makeMcp = (options: McpOptions) =>
           Context.omit(Tracer.ParentSpan)(context),
         ),
       );
-    // Each mode's protocol server is built on its first request. A client keeps one
-    // mode, so a host does not build all four. The build replaces the request's
-    // context with this construction's: the server outlives the request, so it must
-    // never capture a caller's backend, identity or scope.
     const context = yield* Effect.context<Effect.Services<ReturnType<typeof handler>>>();
     const onFirstUse = (mode: ElicitationMode) =>
       Effect.cached(
@@ -451,8 +454,6 @@ export const makeMcp = (options: McpOptions) =>
             Match.exhaustive,
           ),
         ),
-        // Hosts may mount the transport under another path, such as an organization URL; the
-        // protocol router itself is fixed at /mcp.
         Effect.provideService(
           HttpServerRequest.HttpServerRequest,
           request.modify({ url: `/mcp${url.search}` }),
@@ -479,6 +480,5 @@ export const makeMcp = (options: McpOptions) =>
     return { http, approvals, programs: executions.live };
   });
 
-/** Mount MCP alone when a host does not need direct browser accessors. */
 export const mcp = (options: McpOptions) =>
   Layer.unwrap(makeMcp(options).pipe(Effect.map(({ http }) => HttpRouter.add("*", "/mcp", http))));

@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 /**
  * How long a scenario, and each of its hooks, may run before Vitest stops it.
  *
@@ -11,3 +12,7 @@
  */
 export const scenarioTimeoutMs = 60_000;
 export const hookTimeoutMs = 60_000;
+=======
+export const scenarioTimeoutMs = 120_000;
+export const hookTimeoutMs = 120_000;
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53

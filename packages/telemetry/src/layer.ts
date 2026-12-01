@@ -1,4 +1,3 @@
-/** Portable Effect exporters. The host owns scope and export lifetime. */
 import { Duration, Effect, Layer, Logger, Metric, Redacted } from "effect";
 import { telemetryHttpClient } from "./transport.ts";
 import { spanAttributes } from "./span-attributes.ts";
@@ -11,14 +10,8 @@ import {
   type TelemetryTarget,
 } from "./config.ts";
 
-/** How long each signal's final flush may take when the scope closes. */
 export type ShutdownTimeouts = Partial<Record<"traces" | "logs" | "metrics", Duration.Input>>;
 
-/**
- * Build one tracer per runtime. Event mode defers export until Worker scope finalization.
- * A signal's final flush gets three seconds unless `shutdownTimeouts` names its own bound; only
- * the host that owns a destination knows it answers faster.
- */
 export const telemetryLayer = (
   config: TelemetryConfig,
   lifetime: "process" | "event" = "process",
@@ -34,8 +27,6 @@ export const telemetryLayer = (
     url: target.url,
     resource,
     ...(target.headers === undefined ? {} : { headers: Redacted.value(target.headers) }),
-    // An event exports when its scope closes. With no interval the exporter runs no loop, so a
-    // span or log recorded from another event never resumes a fiber of this one.
     exportInterval: lifetime === "event" ? Duration.infinity : ("1 second" as const),
     shutdownTimeout: shutdownTimeouts[name] ?? ("3 seconds" as const),
   });
@@ -50,12 +41,16 @@ export const telemetryLayer = (
     Layer.succeed(CurrentTraceSampler, sampler),
     config.traces === undefined
       ? Layer.empty
+<<<<<<< HEAD
       : // Credentials travel in provider headers and query strings this product does
         // not choose, so every exported span records only allowlisted HTTP attributes.
         // Without a sampling policy, record every operation. A caller's unsampled flag
         // never suppresses server diagnostics: with a policy, failed and slow traces are
         // kept whatever the head decision, and a caller's sampled flag is honoured.
         spanAttributes(config.clock, true, sampler, config.propagation).pipe(
+=======
+      : spanAttributes(config.clock, true).pipe(
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           Layer.provideMerge(
             OtlpTracer.layer(signal(config.traces, "traces")).pipe(
               Layer.provide(OtlpSerialization.layerJson),
@@ -83,20 +78,10 @@ export const telemetryLayer = (
         ),
   ).pipe(
     Layer.provide(telemetryHttpClient),
-    // Export fibers capture services during construction. Their failure evidence
-    // must reach the host logger even after the remote log exporter is closed.
     Layer.provide(console),
-    // Each event exports only its own measurements; process hosts share a process registry.
     Layer.provideMerge(Layer.sync(Metric.MetricRegistry, () => new Map())),
   );
 };
 
-/** Node/local entry points resolve telemetry once and share it for their process lifetime. */
 export const telemetryFromConfig = (service: string) =>
-  Layer.unwrap(
-    telemetryConfig(service).pipe(
-      // Configuration errors are safe typed failures; the host decides whether to fail startup.
-      // Never silently turn off an explicitly configured exporter.
-      Effect.map((config) => telemetryLayer(config)),
-    ),
-  );
+  Layer.unwrap(telemetryConfig(service).pipe(Effect.map((config) => telemetryLayer(config))));

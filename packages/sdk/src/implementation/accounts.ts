@@ -1,7 +1,6 @@
 import { AccountWorkflowsActive } from "../contracts/account.ts";
 import { AccountWebhookDependent, AccountWebhooksActive } from "../contracts/account.ts";
-/** Reusable account operations. Owners remain lookup predicates, not authorization. */
-import { Clock, Effect, Redacted, Schema } from "effect";
+import { Clock, Data, Effect, Redacted, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 import {
   Account,
@@ -17,7 +16,6 @@ import { StoredAccount, type Credentials } from "../contracts/storage.ts";
 import { query, transaction, type Query } from "./database.ts";
 import { validateFields } from "./provider.ts";
 
-/** A stable digest of stored ciphertext; any credential write changes it. */
 const fingerprint = (bytes: Uint8Array) =>
   Effect.promise(async () =>
     Array.from(
@@ -31,7 +29,10 @@ const fingerprint = (bytes: Uint8Array) =>
     ).join(""),
   );
 
-/** Load private account data without exposing it through public account responses. */
+class GuardsAsked extends Data.TaggedError("GuardsAsked") {}
+
+class NewFormatLinked extends Data.TaggedError("NewFormatLinked") {}
+
 export const storedAccount = (db: Query, account: AccountId, owner?: OwnerId) =>
   Effect.gen(function* () {
     const row = yield* query(() =>
@@ -46,13 +47,6 @@ export const storedAccount = (db: Query, account: AccountId, owner?: OwnerId) =>
     );
   });
 
-/**
- * New credentials for an account end the wait of the webhook sources that failed on it: each
- * checks its accounts again at the next tick, without waiting out its retry delay. A source whose
- * attempt is in progress keeps its lease. A source waiting on another of its accounts keeps
- * waiting until that account's own change or its next delay. Run in the credential write's
- * transaction.
- */
 export const resumeWaitingSources = (tx: Query, account: AccountId) =>
   query(() =>
     tx.updateMany("webhookSources", {
@@ -62,13 +56,6 @@ export const resumeWaitingSources = (tx: Query, account: AccountId) =>
     }),
   );
 
-/**
- * The subscriptions that still use an account, oldest ID first. A live one uses its source and
- * every account its registration ran with, which removing it at the provider needs. A disabled
- * one waits for a person to remove it at the provider, which runs no app code, so it keeps only its
- * source: confirming the removal in the dashboard needs access to that account. A stopped one uses
- * none, and neither does a dependency row whose subscription has gone.
- */
 const webhookDependents = (tx: Query, account: AccountId) =>
   Effect.gen(function* () {
     const links = yield* query(() =>
@@ -100,10 +87,6 @@ const webhookDependents = (tx: Query, account: AccountId) =>
     ).pipe(Effect.mapError(() => new StorageError()));
   });
 
-/**
- * An account created without a name starts with the owner's first free "Default" label for its
- * provider, so it can be named once its identity is known. Read inside the creating transaction.
- */
 export const defaultLabel = (tx: Query, owner: OwnerId, provider: ProviderId) =>
   Effect.gen(function* () {
     const rows = yield* query(() =>
@@ -118,19 +101,12 @@ export const defaultLabel = (tx: Query, owner: OwnerId, provider: ProviderId) =>
     return label;
   });
 
-/** Apply the caller's owner filter before reading or mutating a saved account. */
 export const ownedAccount = (db: Query, input: Parameters<Executor["accounts"]["get"]>[0]) =>
   storedAccount(db, input.account, input.owner);
 
-/**
- * Lock a saved account's row in the caller's transaction, then read it. Every writer of an
- * account's credentials starts here, so its credential generation is read only once no other
- * writer can still commit one: two writers never both write the generation after one they read.
- */
 export const lockedAccount = (tx: Query, input: Parameters<Executor["accounts"]["get"]>[0]) =>
   Effect.gen(function* () {
     const found = yield* ownedAccount(tx, input);
-    // The no-op update waits for any writer holding the row; the read after it sees its commit.
     yield* query(() =>
       tx.updateMany("accounts", {
         where: (b) => b("id", "=", found.id),
@@ -140,20 +116,18 @@ export const lockedAccount = (tx: Query, input: Parameters<Executor["accounts"][
     return yield* ownedAccount(tx, input);
   });
 
-/** An encrypted OAuth grant whose account deletion has committed. */
 export interface RemovedGrant {
   readonly account: AccountId;
+  readonly owner: OwnerId;
   readonly provider: string;
   readonly encrypted: Uint8Array;
 }
 
-/** Bind account operations to caller-owned storage and credentials. */
 export const makeAccounts = (
   db: Query,
   credentials: Credentials,
   crypto: HostCrypto,
   lifecycle?: ResourceLifecycle,
-  /** Best-effort provider-side revocation; it never fails and runs only after the delete commits. */
   revokeRemoved?: (removed: RemovedGrant) => Effect.Effect<void>,
 ) => ({
   add: (input: typeof ManagedAccountInputs.add.Type) =>
@@ -259,71 +233,123 @@ export const makeAccounts = (
     ).pipe(Effect.withSpan("sdk.accounts.replaceCredentials")),
   remove: (input: Parameters<Executor["accounts"]["remove"]>[0]) =>
     Effect.gen(function* () {
-      const removed = yield* transaction(db, (tx) =>
-        Effect.gen(function* () {
-          const row = yield* query(() =>
-            tx.findFirst("accounts", {
-              where: (b) =>
-                b.and(
-                  b("id", "=", input.account),
-                  input.owner === undefined ? true : b("owner", "=", input.owner),
-                ),
-            }),
+      const unlinking = lifecycle?.newFormatAccounts?.accountRemoving;
+      const linked = lifecycle?.newFormatAccounts?.accountLinked;
+      const unlinkFirst = Effect.gen(function* () {
+        if (unlinking === undefined) return;
+        const owned = yield* storedAccount(db, input.account, input.owner).pipe(
+          Effect.catchTag("AccountNotFound", () => Effect.succeed(undefined)),
+        );
+        if (owned !== undefined) {
+          const dependents = yield* webhookDependents(db, owned.id);
+          if (dependents.length > 0)
+            return yield* new AccountWebhooksActive({
+              account: owned.id,
+              dependents: { visible: dependents, hidden: 0 },
+            });
+          const workflow = yield* query(() =>
+            db.findFirst("workflowAccounts", { where: (b) => b("account", "=", owned.id) }),
           );
-          if (row !== null) {
-            yield* query(() =>
-              tx.updateMany("accounts", {
-                where: (b) => b("id", "=", row.id),
-                set: { createdAt: row.createdAt },
+          if (workflow !== null) return yield* new AccountWorkflowsActive({ account: owned.id });
+          if (lifecycle) {
+            const account = yield* Schema.decodeUnknownEffect(Account)(owned).pipe(
+              Effect.mapError(() => new StorageError()),
+            );
+            yield* transaction(db, () =>
+              Effect.andThen(lifecycle.accountRemoving(account), Effect.fail(new GuardsAsked())),
+            ).pipe(Effect.catchTag("GuardsAsked", () => Effect.void));
+          }
+          yield* unlinking(owned.id).pipe(
+            Effect.catchTag("StorageError", () =>
+              Effect.logWarning("New-format apps could not unlink an account before its removal"),
+            ),
+          );
+        }
+      });
+      const askLinked = unlinking !== undefined && linked !== undefined;
+      if (unlinking !== undefined && !askLinked) yield* unlinkFirst;
+      const removal = (checkLinked: boolean) =>
+        transaction(db, (tx) =>
+          Effect.gen(function* () {
+            const row = yield* query(() =>
+              tx.findFirst("accounts", {
+                where: (b) =>
+                  b.and(
+                    b("id", "=", input.account),
+                    input.owner === undefined ? true : b("owner", "=", input.owner),
+                  ),
               }),
             );
-            // Every holder refuses the deletion; products narrow only which ones the refusal names.
-            const dependents = yield* webhookDependents(tx, row.id);
-            if (dependents.length > 0)
-              return yield* new AccountWebhooksActive({
-                account: row.id,
-                dependents: { visible: dependents, hidden: 0 },
-              });
-            const workflow = yield* query(() =>
-              tx.findFirst("workflowAccounts", { where: (b) => b("account", "=", row.id) }),
-            );
-            if (workflow !== null) return yield* new AccountWorkflowsActive({ account: row.id });
-            if (lifecycle) {
-              const account = yield* Schema.decodeUnknownEffect(Account)(row).pipe(
-                Effect.mapError(() => new StorageError()),
+            if (row !== null) {
+              yield* query(() =>
+                tx.updateMany("accounts", {
+                  where: (b) => b("id", "=", row.id),
+                  set: { createdAt: row.createdAt },
+                }),
               );
-              yield* lifecycle.accountRemoving(account);
+              if (checkLinked && linked !== undefined && (yield* linked(row.id)))
+                return yield* new NewFormatLinked();
+              const dependents = yield* webhookDependents(tx, row.id);
+              if (dependents.length > 0)
+                return yield* new AccountWebhooksActive({
+                  account: row.id,
+                  dependents: { visible: dependents, hidden: 0 },
+                });
+              const workflow = yield* query(() =>
+                tx.findFirst("workflowAccounts", { where: (b) => b("account", "=", row.id) }),
+              );
+              if (workflow !== null) return yield* new AccountWorkflowsActive({ account: row.id });
+              if (lifecycle) {
+                const account = yield* Schema.decodeUnknownEffect(Account)(row).pipe(
+                  Effect.mapError(() => new StorageError()),
+                );
+                yield* lifecycle.accountRemoving(account);
+              }
+              yield* query(() =>
+                tx.deleteMany("webhookSources", { where: (b) => b("account", "=", input.account) }),
+              );
+              yield* query(() =>
+                tx.deleteMany("webhookAccounts", {
+                  where: (b) => b("account", "=", input.account),
+                }),
+              );
+              const grant = yield* query(() =>
+                tx.findFirst("oauthGrants", { where: (b) => b("id", "=", input.account) }),
+              );
+              yield* query(() =>
+                tx.deleteMany("oauthGrants", { where: (b) => b("id", "=", input.account) }),
+              );
+              yield* query(() =>
+                tx.deleteMany("accountChecks", { where: (b) => b("account", "=", input.account) }),
+              );
+              yield* query(() =>
+                tx.deleteMany("accounts", { where: (b) => b("id", "=", input.account) }),
+              );
+              return grant === null
+                ? undefined
+                : {
+                    account: row.id,
+                    owner: row.owner,
+                    provider: row.provider,
+                    encrypted: grant.encrypted,
+                  };
             }
-            // A source whose subscriptions have all stopped goes with its account, as do the
-            // dependency rows of subscriptions that no longer use it.
-            yield* query(() =>
-              tx.deleteMany("webhookSources", { where: (b) => b("account", "=", input.account) }),
-            );
-            yield* query(() =>
-              tx.deleteMany("webhookAccounts", { where: (b) => b("account", "=", input.account) }),
-            );
-            const grant = yield* query(() =>
-              tx.findFirst("oauthGrants", { where: (b) => b("id", "=", input.account) }),
-            );
-            yield* query(() =>
-              tx.deleteMany("oauthGrants", { where: (b) => b("id", "=", input.account) }),
-            );
-            yield* query(() =>
-              tx.deleteMany("accountChecks", { where: (b) => b("account", "=", input.account) }),
-            );
-            yield* query(() =>
-              tx.deleteMany("accounts", { where: (b) => b("id", "=", input.account) }),
-            );
-            return grant === null
-              ? undefined
-              : { account: row.id, provider: row.provider, encrypted: grant.encrypted };
-          }
-          return undefined;
-        }),
+            return undefined;
+          }),
+        );
+      const removed = yield* removal(askLinked).pipe(
+        Effect.catchTag("NewFormatLinked", () =>
+          Effect.andThen(
+            unlinkFirst,
+            removal(false).pipe(
+              Effect.catchTag("NewFormatLinked", () =>
+                Effect.die(new Error("A removal that skips the link check cannot find links")),
+              ),
+            ),
+          ),
+        ),
       );
-      // Revoke only after the deletion is durable; the outcome cannot change the result.
       if (removed !== undefined && revokeRemoved !== undefined) yield* revokeRemoved(removed);
-      // Saved choices keep the ID as an unresolved reference. An app must never silently switch accounts or run a partial collection.
       return { account: input.account };
     }).pipe(Effect.withSpan("sdk.accounts.remove")),
   list: (input: Parameters<Executor["accounts"]["list"]>[0]) =>
@@ -391,8 +417,6 @@ export const makeAccounts = (
       );
       if (grant === null || grant.status === "reconnect")
         return { state: "reconnect", credentialsFingerprint } satisfies AccountSignIn;
-      // A grant claimed by a renewal, including one a stopped process abandoned, still carries
-      // the grant it started from; the next live resolve settles it.
       const decoded = yield* credentials.decrypt(account.id, Redacted.make(grant.encrypted)).pipe(
         Effect.flatMap((value) => Schema.decodeUnknownEffect(OAuthGrant)(Redacted.value(value))),
         Effect.option,

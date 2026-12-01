@@ -1,3 +1,4 @@
+import { appListOf } from "@executor-js/apps-host/portable";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import {
   CurrentUsage,
@@ -6,8 +7,13 @@ import {
 } from "../contracts/product-analytics.ts";
 import { McpSchema } from "effect/ai";
 import { authorizeApp, authorizeSavedTool, authorizeTool } from "./authorization.ts";
+<<<<<<< HEAD
 import { callerLinkedAccounts, linkedAccounts, requireConnectionAccounts } from "./app-accounts.ts";
 import { GrantForbidden, untargetedLinkRefusal } from "@executor-js/mcp-auth";
+=======
+import { callerLinkedAccounts, linkedAccounts } from "./app-accounts.ts";
+import { GrantForbidden, policyPins, untargetedLinkRefusal } from "@executor-js/mcp-auth";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import {
   permitsApp,
   permittedAppIds,
@@ -22,6 +28,7 @@ import {
   visibleAppAccesses,
   requireAppAccess,
 } from "./resource-policy.ts";
+<<<<<<< HEAD
 /** Hosted catalog and execution policy for the shared MCP engine; no HTTP transport or credentials. */
 import {
   CurrentMcpExecution,
@@ -30,6 +37,9 @@ import {
   type McpTargetInput,
 } from "@executor-js/mcp";
 
+=======
+import { CurrentMcpExecution, ToolCallRecorded, type McpBackend } from "@executor-js/mcp";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import {
   AccountRequired,
   AppNotFound,
@@ -41,41 +51,39 @@ import {
   linkedRequirements,
   PrefetchHost,
   SearchablePrefetch,
+  AccountId,
   type AppId,
+  type ToolCallResult,
   type ToolInvocationOptions,
 } from "@executor-js/sdk/core";
-import { Array as Arr, Context, Effect, Exit, Option, Schema } from "effect";
+import { Array as Arr, Context, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   checkedToolCall,
   currentOwner,
   selectedActiveVersion,
   checkInvocationAccounts,
   selectedAppFrom,
+  FoldReadAhead,
   SelectionReadAhead,
 } from "./access.ts";
 import { ConcurrentStatements, HostedBackground, HostedExecutor } from "../contracts/executor.ts";
 import { CurrentOrganization, OrganizationForbidden } from "../contracts/organization.ts";
-import { CurrentMcpGrant, CurrentMcpSession, IssuedMcpSessionId } from "../contracts/mcp.ts";
+import {
+  CurrentMcpGrant,
+  CurrentMcpSession,
+  IssuedMcpSessionId,
+  McpBackendExtension,
+} from "../contracts/mcp.ts";
 import type { ToolCallCaller } from "../contracts/tool-call-log.ts";
 import { loggedToolCall, loggedToolResume, recordCallDetails } from "./tool-call-log.ts";
 import { patGrantOf } from "./mcp-oauth.ts";
 import { listTools, searchableKept, searchableTools, searchTools } from "./tools.ts";
 import { bundleAppSkills, listAppSkills, readAppSkill } from "./skills.ts";
 
-/**
- * The client that sent this request, as it describes itself. Protocol 2026-07-28 has no
- * `initialize` and carries the client's info in every request's metadata; earlier versions give it
- * once in `initialize`. The request context holds it either way. Self-reported, so attribution only.
- */
 const requestClient = Effect.map(Effect.serviceOption(McpSchema.McpRequestContext), (request) =>
   Option.flatMapNullishOr(request, (context) => context.clientInfo),
 );
 
-/**
- * Bind one request's verified membership and lazy SDK. The host must authenticate
- * and check membership before supplying CurrentOrganization, on every request.
- * Do not retain this adapter in an MCP session or a process-global layer.
- */
 export const hostedMcpBackend = Effect.gen(function* () {
   const organization = yield* CurrentOrganization;
   const policy = yield* CurrentPolicy;
@@ -87,11 +95,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
   const grant = yield* CurrentMcpGrant;
   const session = yield* CurrentMcpSession;
   const background = yield* HostedBackground;
-  /**
-   * The log's caller for a call in `execution`: an API key's synthetic grant names its key, any
-   * other grant is the agent's. The session is recorded only when the call runs in an initialized
-   * session, which the protocol server found by the ID it issued, and the ID has this server's form.
-   */
   const caller = Effect.fn(function* (execution: string | undefined) {
     if (grant === undefined) return undefined;
     const pat = patGrantOf(grant);
@@ -115,7 +118,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
     Context.add(CurrentCallerConnectionRevision, connectionRevision),
     Context.add(HostedBackground, background),
   );
-  // Discovery reads are traced only; clients repeat them on every session and poll.
   const observe = <A, E, R>(
     operation: string,
     work: Effect.Effect<A, E, R>,
@@ -138,6 +140,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         Effect.provideContext(context),
       );
     });
+<<<<<<< HEAD
   // A single metadata snapshot feeds this request's catalog: the apps, with the caller's membership
   // and access to each read in the same statement. Discovery's listings check each app with that
   // access instead of reading it again; each call still checks the app and resolves the caller's
@@ -161,18 +164,28 @@ export const hostedMcpBackend = Effect.gen(function* () {
   /** {@link checkedApp} for a listing, which reads the app itself when discovery could not. */
   const listedApp = (app: AppId) => Effect.orElseSucceed(checkedApp(app), () => undefined);
   // Resolve linked account labels once per request, even when discovery fans out over apps.
+=======
+  const refusedElicitations = new Set<AppId>();
+  const discoveryApps = yield* Effect.cached(
+    Effect.flatMap(sdk, (executor) =>
+      appListOf(executor)({ ids: permittedAppIds(policy), owner: organization.owner }).pipe(
+        Effect.flatMap(visibleApps),
+      ),
+    ).pipe(Effect.provideContext(context)),
+  );
+  const discoveryToolApps = yield* Effect.cached(
+    Effect.flatMap(sdk, (executor) =>
+      appListOf(executor)({ ids: permittedToolAppIds(policy), owner: organization.owner }).pipe(
+        Effect.flatMap(visibleApps),
+      ),
+    ).pipe(Effect.provideContext(context)),
+  );
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const discoveryAccounts = yield* Effect.cached(
     Effect.flatMap(discoveryApps, (apps) => callerLinkedAccounts(apps.map((app) => app.id))).pipe(
       Effect.provideContext(context),
     ),
   );
-  /**
-   * The caller's access to every app the request lists for discovery, their links to them and
-   * the apps' links, read in one statement once per request, when discovery first needs it, so
-   * discovery does not check each app in a statement of its own. Each app is still decided on its
-   * own from it, as its own reads would decide it. Undefined when the read did not answer: each
-   * app then reads for itself.
-   */
   const discoveryAccess = yield* Effect.cached(
     Effect.gen(function* () {
       const apps = (yield* discoveryApps).filter((app) => permitsApp(policy, app.id));
@@ -185,6 +198,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.provideContext(context),
     ),
   );
+<<<<<<< HEAD
   /**
    * What search needs for the apps of one search batch: each app's selection decided from
    * {@link discoveryAccess}, then the SDK's reads for the target of every app that selected
@@ -192,6 +206,14 @@ export const hostedMcpBackend = Effect.gen(function* () {
    * Only the batch's apps are read: a search must not wait on another app's rows, which a slow or
    * locked listing can hold. Undefined when the access read did not answer.
    */
+=======
+  const accessFromDiscovery = (app: AppId) =>
+    Effect.map(discoveryAccess, (read) =>
+      read === undefined || !read.apps.some((listed) => listed.id === app)
+        ? undefined
+        : { access: read.access.find((policy) => policy.app === app) },
+    );
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const searchReadsFor = (batch: ReadonlySet<AppId>) =>
     Effect.gen(function* () {
       const read = yield* discoveryAccess;
@@ -233,10 +255,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.provideContext(context),
     );
   type SearchReads = Effect.Success<ReturnType<typeof searchReadsFor>>;
-  /**
-   * Each app's search batch reads, made once per batch, when the first of its apps needs them. An
-   * app belongs to the first batch that names it; a later batch naming it again reads the rest.
-   */
   const searchBatches = new Map<AppId, Effect.Effect<SearchReads>>();
   const searchReads = (app: AppId, batch: ReadonlyArray<AppId> | undefined) =>
     Effect.gen(function* () {
@@ -250,14 +268,8 @@ export const hostedMcpBackend = Effect.gen(function* () {
           members.add(member);
           searchBatches.set(member, reads);
         }
-      // Another read of the same batch may have claimed this app while the reads were made.
       return yield* searchBatches.get(app) ?? reads;
     });
-  /**
-   * An operation resolves the caller's links narrowed to the grant's targets, so a plain user
-   * requirement whose links the grant does not target fails as `AccountRequired`. When the caller
-   * did link an account for it, the grant refused that account: report that instead.
-   */
   const explained = (error: AccountRequired) =>
     Effect.gen(function* () {
       if (error.scope !== "user" || user === undefined) return error;
@@ -287,19 +299,18 @@ export const hostedMcpBackend = Effect.gen(function* () {
         (error) => Effect.flatMap(explained(error), Effect.fail),
       ),
     );
-  /** Event subscriptions belong to the request's grant and act for its user. */
   const subscriber = Effect.gen(function* () {
     if (grant === undefined || user === undefined) return yield* new OrganizationForbidden();
     return { principal: grant, subject: user };
   });
-  /** The app is this organization's, visible to the caller, and theirs to use. */
-  const eventApp = (app: AppId) =>
+  const requireUsableApp = (app: AppId) =>
     Effect.gen(function* () {
       yield* authorizeApp(app);
       if (!(yield* discoveryApps).some((candidate) => candidate.id === app))
         return yield* new AppNotFound({ app });
       yield* requireAppAccess(app, "use");
     });
+<<<<<<< HEAD
   /** The caller's linked accounts for one app, as `listAccounts` lists them. */
   const accountsOf = (input: McpTargetInput) =>
     Effect.gen(function* () {
@@ -338,6 +349,30 @@ export const hostedMcpBackend = Effect.gen(function* () {
     });
 
   /** Check the call as discovery would, then make it with the caller's resolved accounts. */
+=======
+  const admitted = (
+    app: AppId,
+    read: Effect.Success<typeof SelectionReadAhead>,
+    fold: Effect.Success<typeof FoldReadAhead>,
+  ) =>
+    Effect.gen(function* () {
+      if (refusedElicitations.has(app)) return yield* new AppNotFound({ app });
+      if (
+        read === undefined ||
+        read.app !== app ||
+        read.owner !== organization.owner ||
+        !Result.isSuccess(read.current) ||
+        fold === undefined ||
+        fold.app !== app ||
+        fold.user !== user ||
+        fold.organization !== organization.organization ||
+        !Exit.isSuccess(fold.result)
+      )
+        return yield* requireUsableApp(app);
+      if (policyPins(policy, "", app) === undefined) yield* authorizeApp(app);
+      if (!fold.result.value.access.canUse) return yield* new AppNotFound({ app });
+    });
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const startCall = (
     input: Parameters<McpBackend<Error>["callTool"]>[0],
     options?: ToolInvocationOptions,
@@ -345,8 +380,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
     Effect.gen(function* () {
       const owner = yield* currentOwner;
       const executor = yield* sdk;
-      // Under a read-only rule the grant check evaluates the app before the call reaches here,
-      // so an app read made beside authentication would be older than that evaluation.
       const ahead = yield* SelectionReadAhead;
       const read =
         ahead !== undefined && !requiresToolMetadata(policy.tools, input.app) ? ahead : undefined;
@@ -359,11 +392,20 @@ export const hostedMcpBackend = Effect.gen(function* () {
       );
       yield* recordCallDetails({ version, accounts, ...(kind === undefined ? {} : { kind }) });
       const call = executor.tools.call({ ...input, version, accounts, kind }, options);
-      // The check has finished: the call may read its state and recheck its accounts at once.
       return yield* (yield* ConcurrentStatements) !== undefined
         ? call.pipe(Effect.provideService(InvocationSelection, { app: input.app, owner, accounts }))
         : call;
     });
+  const recordedCall = <E, R>(
+    input: Parameters<McpBackend<Error>["callTool"]>[0],
+    work: Effect.Effect<ToolCallResult, E, R>,
+  ) =>
+    Effect.gen(function* () {
+      const execution = yield* CurrentMcpExecution;
+      const logged = yield* loggedToolCall(yield* caller(execution), input, true, work);
+      if (logged.reference !== undefined) (yield* ToolCallRecorded)?.(logged.reference);
+      return yield* logged.exit;
+    }).pipe((work) => observe("callTool", work));
   const backend = {
     findEventSubscription: (key) =>
       Effect.gen(function* () {
@@ -375,10 +417,8 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.gen(function* () {
         const { principal, subject } = yield* subscriber;
         const { target } = input;
-        // A saved subscription can name an app the caller no longer sees; to them it has no event.
-        // A selection of every app is the organization's; each delivery checks its app.
         if (target.app !== null)
-          yield* eventApp(target.app).pipe(
+          yield* requireUsableApp(target.app).pipe(
             Effect.catchTag("AppNotFound", () => Effect.fail(new EventNotFound({ kind: "event" }))),
           );
         return yield* (yield* sdk).events.subscribe({
@@ -405,8 +445,14 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.gen(function* () {
         const owner = yield* currentOwner;
         const executor = yield* sdk;
-        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input);
-        // A tool whose permission cannot be confirmed cannot receive input.
+        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input).pipe(
+          Effect.tapErrorTag("OrganizationForbidden", () =>
+            Effect.sync(() => refusedElicitations.add(input.app)),
+          ),
+          Effect.tapErrorTag("AppNotFound", () =>
+            Effect.sync(() => refusedElicitations.add(input.app)),
+          ),
+        );
         yield* authorizeTool({ ...input, version, accounts }).pipe(
           Effect.mapError(() => new ElicitationFailed({ reason: "forbidden" })),
         );
@@ -434,6 +480,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         }),
         (work) => observe("listApps", work, "read"),
       ),
+<<<<<<< HEAD
     listAccounts: (input) => observe("listAccounts", accountsOf(input), "read"),
     listAccountsEach: (input) =>
       observe(
@@ -443,6 +490,33 @@ export const hostedMcpBackend = Effect.gen(function* () {
         }),
         "read",
       ),
+=======
+    listAccounts: (input) =>
+      Effect.gen(function* () {
+        yield* authorizeApp(input.app);
+        const discovered = yield* accessFromDiscovery(input.app);
+        if (discovered === undefined) yield* requireAppAccess(input.app, "use");
+        else if (discovered.access === undefined || !discovered.access.canUse)
+          return yield* new OrganizationForbidden();
+        const app = (yield* discoveryApps).find((app) => app.id === input.app);
+        if (app === undefined) return yield* new AppNotFound({ app: input.app });
+        const requirements =
+          input.version === undefined || input.version === app.activeVersion
+            ? app.requirements
+            : (yield* (yield* sdk).apps.version({
+                owner: organization.owner,
+                app: app.id,
+                version: input.version,
+              })).requirements;
+        return linkedRequirements(
+          requirements.accounts,
+          "user",
+          (yield* discoveryAccounts)
+            .filter((account) => account.app === app.id)
+            .map((link) => ({ requirement: link.requirement, account: link })),
+        );
+      }).pipe((work) => observe("listAccounts", work, "read")),
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     listTools: (input, options) =>
       observe(
         "listTools",
@@ -485,19 +559,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       ),
     searchTools: (input) => observe("searchTools", searchTools(input), "read"),
     callTool: (input, options?: ToolInvocationOptions) =>
-      Effect.gen(function* () {
-        const execution = yield* CurrentMcpExecution;
-        const logged = yield* loggedToolCall(
-          yield* caller(execution),
-          input,
-          true,
-          grantRefusal(startCall(input, options)),
-        );
-        // The agent is told the call's reference beside its outcome.
-        if (logged.reference !== undefined) (yield* ToolCallRecorded)?.(logged.reference);
-        return yield* logged.exit;
-      }).pipe((work) => observe("callTool", work)),
-    // The call's reference was given when the call paused; the resume reports its outcome only.
+      recordedCall(input, grantRefusal(startCall(input, options))),
     resumeInvocation: (request, response, options?: ToolInvocationOptions) =>
       loggedToolResume(
         request.requestId,
@@ -523,5 +585,53 @@ export const hostedMcpBackend = Effect.gen(function* () {
         (work) => observe("resumeInvocation", work),
       ),
   } satisfies McpBackend<Error>;
-  return backend;
+  const extension = yield* McpBackendExtension;
+  if (extension === undefined) return backend;
+  return extension(backend, {
+    executor: sdk,
+    pins: (app) => Effect.succeed(policyPins(policy, grant ?? "", app)),
+    caller: Effect.gen(function* () {
+      if (user === undefined) return yield* new OrganizationForbidden();
+      return {
+        user: { id: user },
+        organization: { id: organization.organization },
+        role: organization.role,
+      };
+    }),
+    admit: (app) =>
+      Effect.gen(function* () {
+        const read = yield* SelectionReadAhead;
+        const fold = yield* FoldReadAhead;
+        return yield* admitted(app, read, fold).pipe(Effect.provideContext(context));
+      }),
+    unversioned: (app) =>
+      Effect.map(SelectionReadAhead, (read) =>
+        read !== undefined &&
+        read.app === app &&
+        read.owner === organization.owner &&
+        Result.isSuccess(read.current)
+          ? read.current.success.activeVersion === null
+          : undefined,
+      ),
+    authorizeCall: (app, tool) =>
+      authorizeTool(
+        {
+          app,
+          tool: tool.name,
+          accounts: (() => {
+            const pins = policyPins(policy, "", app);
+            return pins === undefined
+              ? { app: {} }
+              : { app: {}, user: { pinned: pins.accounts.map((id) => AccountId.make(id)) } };
+          })(),
+        },
+        tool,
+      ).pipe(Effect.asVoid, Effect.provideContext(context)),
+    recordCall: (input, work) => recordedCall(input, work),
+    recordResume: (requestId, work) =>
+      loggedToolResume(requestId, work).pipe(
+        Effect.flatMap(({ exit }) => exit),
+        (logged) => observe("resumeInvocation", logged),
+      ),
+  });
 });

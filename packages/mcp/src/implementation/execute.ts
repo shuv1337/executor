@@ -1,4 +1,3 @@
-/** Build a live catalog and execute code against configured apps. */
 import { CodeMode, Namespace, Tool, ToolError, toolError } from "@opencode-ai/codemode";
 import { parse, tokTypes, tokenizer, type Token } from "acorn";
 import {
@@ -9,6 +8,9 @@ import {
   approvalRequired,
   ToolListingTimedOut,
   ToolSearchStale,
+  ToolSearchAccountsNotLinked,
+  ToolSearchListPartial,
+  ToolSearchPartUnavailable,
   ToolSearchUnavailable,
   resolveLinkedAccounts,
   AccountChoiceUnsupported,
@@ -40,7 +42,7 @@ import {
 import { nearest } from "./suggestions.ts";
 import { withOperationSpan } from "./telemetry.ts";
 import type { McpAppAccounts } from "../contracts/targets.ts";
-import { ToolCallRecorded, type McpBackend } from "../contracts/backend.ts";
+import { ToolCallRecorded, type McpBackend, type PerTool } from "../contracts/backend.ts";
 import { accountSummary, accountsKey, discoveryAccounts } from "./accounts.ts";
 import {
   AppAccountRequired,
@@ -68,7 +70,6 @@ import {
 
 type Catalog = Record<string, Record<string, Tool.Tool>>;
 
-/** Keywords that only document a schema; they never change which values it accepts. */
 const annotations = new Set([
   "description",
   "title",
@@ -78,7 +79,6 @@ const annotations = new Set([
   "readOnly",
   "writeOnly",
 ]);
-/** Keywords that also judge `null`, so they cannot sit beside a `null` type unchanged. */
 const nullConstraints = new Set([
   "$ref",
   "$defs",
@@ -96,13 +96,6 @@ const nullConstraints = new Set([
 const isNullSchema = (schema: Tool.JsonSchema) =>
   schema.type === "null" && Object.keys(schema).length === 1;
 
-/**
- * Optional and nullable values arrive as `anyOf: [value, { type: "null" }]`. The signature
- * renderer documents only a property's own keywords, so the value's pattern, bounds, format and
- * description would be lost. `{ ...value, type: [value.type, "null"] }` accepts the same values,
- * because each remaining keyword of the value applies only to its own type, and it renders the
- * same TypeScript type with those constraints in its documentation.
- */
 function documentedNullable(schema: Tool.JsonSchema): Tool.JsonSchema {
   const { anyOf, oneOf, ...rest } = schema;
   const members = anyOf === undefined ? oneOf : oneOf === undefined ? anyOf : undefined;
@@ -116,17 +109,9 @@ function documentedNullable(schema: Tool.JsonSchema): Tool.JsonSchema {
     !Object.keys(rest).every((key) => annotations.has(key))
   )
     return schema;
-  // The property's own documentation describes this use of the value, so it takes precedence.
   return { ...value, ...rest, type: [value.type, "null"] };
 }
 
-/**
- * Effect emits a property's documentation as `allOf: [{ description }]` when the property also
- * has constraints JSON Schema cannot express. A member holding only annotations accepts every
- * value, so moving its keywords onto the schema accepts the same values and puts the
- * documentation where the signature renderer reads it. Members whose keywords the schema
- * already has stay in `allOf`.
- */
 function documentedAllOf(schema: Tool.JsonSchema): Tool.JsonSchema {
   const { allOf, ...rest } = schema;
   if (allOf === undefined) return schema;
@@ -142,9 +127,6 @@ function documentedAllOf(schema: Tool.JsonSchema): Tool.JsonSchema {
 }
 const documented = (schema: Tool.JsonSchema) => documentedNullable(documentedAllOf(schema));
 
-// Equivalent JSON Schema normalizations: the upstream signature renderer only renders index
-// signatures when additionalProperties is a schema, rather than true, and documents only a
-// property's own keywords.
 function renderableSchema(input: Tool.JsonSchema): Tool.JsonSchema {
   return documented({
     ...input,
@@ -179,10 +161,6 @@ function renderableSchema(input: Tool.JsonSchema): Tool.JsonSchema {
         }),
   });
 }
-/**
- * Rendered `$defs` entries by definition. A kept listing's tools share one object per distinct
- * definition, so each renders once, and listings are never mutated. A boolean schema is no key.
- */
 const renderedDefinitions = new WeakMap<Tool.JsonSchema, Tool.JsonSchema>();
 const renderedDefinition = (schema: Tool.JsonSchema) => {
   if (typeof schema !== "object" || schema === null) return renderableSchema(schema);
@@ -194,8 +172,6 @@ const renderedDefinition = (schema: Tool.JsonSchema) => {
 };
 
 const reserved = ["__proto__", "prototype", "constructor"];
-// Codemode treats dots as namespace separators. Leave ordinary names readable;
-// only escape characters needed to distinguish inaccessible/reserved segments.
 function toolPath(name: string): string {
   return name
     .split(".")
@@ -206,7 +182,6 @@ function toolPath(name: string): string {
     })
     .join(".");
 }
-/** The tool name a path below a target names: `toolPath` undone. */
 const toolName = (path: string) =>
   path
     .split(".")
@@ -223,7 +198,6 @@ function listTools<E extends Error>(
   backend: McpBackend<E>,
   app: AppId,
   accounts: AppAccounts,
-  /** Records each page as progress. */
   paged: Effect.Effect<void>,
 ) {
   return Effect.gen(function* () {
@@ -231,14 +205,10 @@ function listTools<E extends Error>(
       backend
         .listTools(
           { app, accounts, version, cursor, limit: 2_000 },
-          // The catalog's watcher owns the pre-program wait bound. A dynamic namespace is governed
-          // by CodeMode's execution deadline and must be allowed to join a listing already running.
-          // Discovery keeps every page, so one page reads the listing once.
           { refreshStale: false, unboundedPages: true },
         )
         .pipe(Effect.tap(() => paged));
     let page = yield* list();
-    // Later pages are pinned to the first page's version.
     const version = page.version;
     const tools: AppTool[] = [...page.items];
     while (page.next !== undefined) {
@@ -249,13 +219,6 @@ function listTools<E extends Error>(
   });
 }
 
-/**
- * Projections of kept tool listings. The SDK serves every page of a kept listing from the same
- * item objects, so a projection keyed by those objects lives exactly as long as the listing and
- * is not recomputed while the listing is reused. A listing evaluated again has new objects, and
- * nothing here outlives the listing it was derived from. Schemas are rendered only for tools a
- * program can call and tools a search or describe returns; ranking reads none of them.
- */
 const renderedSchemas = new WeakMap<
   AppTool,
   { readonly input: Tool.JsonSchema; readonly output: Tool.JsonSchema | undefined }
@@ -273,44 +236,30 @@ const renderSchemas = (tool: AppTool) =>
     return rendered;
   });
 type RenderedSchemas = Effect.Success<ReturnType<typeof renderSchemas>>;
-/** An app as paths and results name it. Search results list each app once instead of labelling every tool with it. */
 type Place = {
   readonly id: AppId;
   readonly slug: string;
-  /** Canonical path below `tools`: the app's slug. */
   readonly path: string;
   readonly app: string;
-  /** The labels of the linked accounts its calls use. */
   readonly accounts?: string;
 };
-/** A loaded app, whose tools a program can call. */
 type Target = Place & {
-  /** The app's routers by router path. The root router has path "". */
   readonly routers: ReadonlyMap<string, ToolRouter>;
-  /**
-   * The version its tools were listed from. Calls name no version: the host runs each on the
-   * app's active version when the call starts, so a deploy earlier in the same program, or since
-   * the app was loaded, is the one called.
-   */
   readonly version: VersionId;
-  /** The caller's linked accounts, which each call resolves its accounts from. */
   readonly linked: McpAppAccounts;
 };
-/** One callable tool of a loaded app. */
 type Entry = {
-  /** Canonical path below `tools`. */
   readonly path: string;
   readonly tool: AppTool;
   readonly target: Target;
+  readonly exact?: true;
 };
-/** An app whose current listing is kept as search rows. */
 type SearchTarget = Place & {
   readonly listing: ToolSearchListing;
-  /** The accounts the listing was read with. */
   readonly listed: AppAccounts;
+  readonly indexedAt?: string | undefined;
 };
 
-/** CodeMode's signature for the schemas given, `(input: ...): Promise<...>`, without a path. */
 const signatureOf = (
   input: Tool.JsonSchema,
   output: Tool.JsonSchema | typeof Schema.Json | undefined,
@@ -325,11 +274,6 @@ const signatureOf = (
     : Effect.succeed(described.signature.slice("tools.t".length));
 };
 
-/**
- * CodeMode's multi-line type on one line without its documentation comments. Its renderer puts
- * each comment on lines of its own and ends every member with a comma; a comma before a closing
- * brace is dropped outside string literals.
- */
 const singleLine = (pretty: string) => {
   const lines: Array<string> = [];
   let comment = false;
@@ -358,10 +302,6 @@ const singleLine = (pretty: string) => {
   return result;
 };
 
-/**
- * A tool's input type on one line, before any cut. CodeMode renders a tool without output as
- * `(input: <type>): Promise<void>`, or `(): Promise<void>` when its input is empty.
- */
 const inputTypes = new WeakMap<RenderedSchemas, string>();
 const inputType = (schemas: RenderedSchemas) =>
   Effect.gen(function* () {
@@ -379,7 +319,6 @@ const inputType = (schemas: RenderedSchemas) =>
     inputTypes.set(schemas, computed);
     return computed;
   });
-/** A tool's whole signature, `(input: ...): Promise<...>`, with its documentation. */
 const signatures = new WeakMap<RenderedSchemas, string>();
 const signature = (schemas: RenderedSchemas) =>
   Effect.gen(function* () {
@@ -392,7 +331,6 @@ const signature = (schemas: RenderedSchemas) =>
 
 const cut = (text: string, characters: number) =>
   text.length <= characters ? text : `${text.slice(0, characters - 1)}…`;
-/** The first line of a tool's description, or its title when it has none. */
 const summary = (tool: AppTool) =>
   cut(
     tool.description
@@ -404,13 +342,11 @@ const summary = (tool: AppTool) =>
     defaultSearchLimits.descriptionChars,
   );
 
-/** An app's namespace, as results list it once. */
 const targetNamespace = (target: Place): SearchNamespace => ({
   path: CodeMode.toolExpression(target.path),
   app: target.app,
   ...(target.accounts === undefined ? {} : { accounts: target.accounts }),
 });
-/** The namespaces a tool's path sits in: its app, and its router when that has a title. */
 const namespacesOf = (
   target: Place,
   router: ToolRouter | undefined,
@@ -426,20 +362,13 @@ const namespacesOf = (
         },
       ]),
 ];
-/** The router an entry's tool is listed under. */
 const routerOf = (entry: Entry) =>
   entry.tool.router === undefined ? undefined : entry.target.routers.get(entry.tool.router);
 const encoder = new TextEncoder();
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 
-/** One `.name` or `["name"]` member of a tool expression. */
 const expressionMember =
   /^(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\])/;
-/**
- * The canonical path of a name an agent passes: a tool expression such as
- * `tools["my-app"].issues` becomes `my-app.issues`, and `tools` alone
- * becomes "". Other names are already canonical paths.
- */
 const canonical = (name: string) => {
   const trimmed = name.trim();
   if (trimmed !== "tools" && !trimmed.startsWith("tools.") && !trimmed.startsWith("tools["))
@@ -454,22 +383,17 @@ const canonical = (name: string) => {
   }
   return segments.join(".");
 };
-/** Whether a canonical path lies in a canonical namespace. */
 const within = (path: string, namespace: string) =>
   path === namespace || path.startsWith(`${namespace}.`);
 
-/** Loads the apps named (or every app) and returns their tools in path order. */
 type Described<E> = (
   names: ReadonlyArray<string> | "all",
 ) => Effect.Effect<ReadonlyArray<Entry>, E>;
-/** Makes the apps named (or every app) searchable and returns their targets in path order. */
 type Searchable<E> = (
   names: ReadonlyArray<string> | "all",
 ) => Effect.Effect<ReadonlyArray<SearchTarget>, E>;
-/** Reports targets whose listing search no longer keeps, and searches without them from then. */
 type Lost = (targets: ReadonlyArray<SearchTarget>) => Effect.Effect<void>;
 
-/** Where a ranked tool sits: its target and its canonical path below `tools`. */
 type Found = { readonly target: SearchTarget; readonly path: string };
 
 /**
@@ -492,7 +416,6 @@ const rank = <E extends Error>(
   Effect.gen(function* () {
     const namespace = input.namespace === undefined ? "" : canonical(input.namespace);
     const { offset, limit } = input;
-    // A target inside the namespace is searched whole; one the namespace lies in, below it.
     const targets = (yield* searchable(namespace === "" ? "all" : [namespace])).flatMap(
       (target): ReadonlyArray<{ target: SearchTarget; below: string | undefined }> =>
         namespace === "" || within(target.path, namespace)
@@ -508,11 +431,13 @@ const rank = <E extends Error>(
         listing: target.listing,
         app: target.id,
         accounts: target.listed,
+        ...(target.indexedAt === undefined ? {} : { target: target.indexedAt }),
         labels: [target.app, target.slug, target.accounts ?? ""],
         scopes: scope(target),
         ...(below === undefined ? {} : { below }),
       }));
     const query = (input.query ?? "").trim();
+<<<<<<< HEAD
     // Full paths and tool expressions take precedence. Only dotted identifiers get a relative
     // candidate: a leaf word or prose must keep the backend's ranked-list behavior.
     const paths = [canonical(query)];
@@ -538,19 +463,37 @@ const rank = <E extends Error>(
       });
       if (exact.items.length > 0) break;
     }
+=======
+    const path = canonical(query);
+    const named = targets
+      .filter(({ target }) => path.startsWith(`${target.path}.`))
+      .reduce<SearchTarget | undefined>(
+        (best, { target }) =>
+          best === undefined || target.path.length > best.path.length ? target : best,
+        undefined,
+      );
+    const name = named === undefined ? undefined : toolName(path.slice(named.path.length + 1));
+    const exact = !Schema.is(ToolName)(name)
+      ? undefined
+      : yield* search({
+          targets: searched((target) => [
+            { readOnly: false, names: target === named ? [name] : [] },
+          ]),
+          query: "",
+          offset: 0,
+          limit: 1,
+        });
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const ranked =
       exact !== undefined && exact.items.length > 0
         ? { items: offset === 0 ? exact.items : [], remaining: 0, missing: exact.missing }
         : yield* search({ targets: searched(() => []), query, offset, limit });
-    // A listing this execution found and search no longer keeps is reported, so its app's
-    // absence from the page is never mistaken for an app without matches.
     yield* lost(
       ranked.missing.flatMap((index) => {
         const target = targets[index]?.target;
         return target === undefined ? [] : [target];
       }),
     );
-    // Each app has one target, so no item is listed under another.
     const items = ranked.items.flatMap(
       (found): ReadonlyArray<{ found: ToolSearchItem; first: Found }> => {
         const target = targets[found.target]?.target;
@@ -562,11 +505,6 @@ const rank = <E extends Error>(
     return { items, remaining: ranked.remaining + ranked.items.length - items.length };
   });
 
-/**
- * Add ranked items to a page in rank order until the next would take it past its byte budget, so a
- * page stays concise; it always holds at least one match. Each item is rendered only when it is
- * reached.
- */
 const fill = <A, B, E>(
   ranked: ReadonlyArray<A>,
   budget: number,
@@ -586,11 +524,6 @@ const fill = <A, B, E>(
     return items;
   });
 
-/**
- * One page of `tools.search`: exact callable paths, one-line descriptions and input types, with
- * each app and titled router listed once. `remaining` and `next` count from the last item the
- * page holds.
- */
 const searchPage = <E extends Error>(
   searchable: Searchable<E>,
   lost: Lost,
@@ -627,7 +560,6 @@ const searchPage = <E extends Error>(
               ? { inputTruncated: true as const }
               : {}),
           };
-          // Each namespace is listed once, with the first item in it, and counts toward that item.
           const listed = new Set(page.flatMap(({ added }) => added.map((space) => space.path)));
           const added = new Map<string, SearchNamespace>();
           for (const space of namespacesOf(first.target, found.router))
@@ -648,6 +580,7 @@ const searchPage = <E extends Error>(
     };
   });
 
+<<<<<<< HEAD
 /**
  * The app a search names, by its namespace or by a query that is a tool path, when the caller can
  * use no app by that slug. Executor keeps no record of an app after it is removed and lists only
@@ -686,6 +619,8 @@ const missingAppNotice = (
  * own `search()` documents: each tool's expression, whole description and signature. Only the
  * tools on the page have their signatures rendered; `rendered` counts them.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const globalSearchPage = <E extends Error>(
   searchable: Searchable<E>,
   lost: Lost,
@@ -719,11 +654,11 @@ const globalSearchPage = <E extends Error>(
     return { items, remaining, next: remaining > 0 ? { offset: offset + items.length } : null };
   });
 
-/**
- * Full detail for exact tool paths. A path that names no tool is reported with the paths in its
- * app that are fewest edits away.
- */
-const describeTools = <E>(described: Described<E>, paths: ReadonlyArray<string>) =>
+const describeTools = <E>(
+  described: Described<E>,
+  full: (entry: Entry) => Effect.Effect<Entry>,
+  paths: ReadonlyArray<string>,
+) =>
   Effect.gen(function* () {
     const named = paths.map(canonical);
     const entries = yield* described(named.filter((path) => path !== ""));
@@ -731,6 +666,17 @@ const describeTools = <E>(described: Described<E>, paths: ReadonlyArray<string>)
     const items: Array<(typeof DescribeResult.Type.items)[number]> = [];
     const namespaces = new Map<string, SearchNamespace>();
     const missing: Array<(typeof DescribeResult.Type.missing)[number]> = [];
+    const requested = [...new Set(named)].flatMap((name) => {
+      const entry = byPath.get(name);
+      return entry === undefined ? [] : [entry];
+    });
+    const wholes = new Map(
+      yield* Effect.forEach(
+        requested,
+        (entry) => Effect.map(full(entry), (whole) => [entry.path, whole] as const),
+        { concurrency: 8 },
+      ),
+    );
     for (const [index, path] of paths.entries()) {
       const name = named[index] ?? "";
       const entry = byPath.get(name);
@@ -745,10 +691,11 @@ const describeTools = <E>(described: Described<E>, paths: ReadonlyArray<string>)
         missing.push({ path, matches: closest.map((match) => CodeMode.toolExpression(match)) });
         continue;
       }
+      const whole = wholes.get(entry.path) ?? entry;
       items.push({
-        path: CodeMode.toolExpression(entry.path),
-        description: entry.tool.description,
-        signature: yield* signature(yield* renderSchemas(entry.tool)),
+        path: CodeMode.toolExpression(whole.path),
+        description: whole.tool.description,
+        signature: yield* signature(yield* renderSchemas(whole.tool)),
       });
       for (const space of namespacesOf(entry.target, routerOf(entry)))
         namespaces.set(space.path, space);
@@ -756,23 +703,16 @@ const describeTools = <E>(described: Described<E>, paths: ReadonlyArray<string>)
     return { items, namespaces: [...namespaces.values()], missing };
   });
 
-/**
- * The apps a program names, which discovery loads before it runs, and why it may reach others.
- * Every tool path starts at the `tools` global, so a program whose uses of `tools` are all static
- * members, such as `tools.github` or `tools["my-app"]`, names only those apps (`static`). Any other
- * use (`tools[name]`, `Object.keys(tools)`, passing `tools` around) can reach any app (`dynamic`),
- * and so can source that does not tokenize (`parse`; CodeMode then reports its parse error). The
- * program loads such an app when it first reaches it. A program that names apps statically and
- * uses CodeMode's global `search()` is `search`: the search ranks in the backend and loads nothing.
- */
 export type Reach = {
   readonly apps: ReadonlySet<string>;
+  readonly named: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly called: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly opaque: ReadonlySet<string>;
   readonly reason: "static" | "search" | "dynamic" | "parse";
 };
-export const programReach = (code: string) =>
+export const programReach = (code: string, names = true) =>
   Effect.try({
     try: () =>
-      // Acorn's declarations omit the token value it sets: cooked identifier and string text.
       Array.from(
         (parse(code, {
           ecmaVersion: "latest",
@@ -796,13 +736,58 @@ export const programReach = (code: string) =>
       const member = (index: number) =>
         at(index).type === tokTypes.dot || at(index).type === tokTypes.questionDot;
       const apps = new Set<string>();
+      const named = new Map<string, Set<string>>();
+      const called = new Map<string, Set<string>>();
+      const opaque = new Set<string>();
+      const chainAfter = (app: string, index: number) => {
+        const segments: Array<string> = [];
+        let cursor = index;
+        for (;;) {
+          const next = at(cursor + 1);
+          if (member(cursor) && (next.type === tokTypes.name || next.type.keyword !== undefined)) {
+            if (next.value === undefined) break;
+            segments.push(next.value);
+            cursor += 2;
+            continue;
+          }
+          if (
+            at(cursor).type === tokTypes.bracketL &&
+            next.type === tokTypes.string &&
+            next.value !== undefined &&
+            at(cursor + 2).type === tokTypes.bracketR
+          ) {
+            segments.push(next.value);
+            cursor += 3;
+            continue;
+          }
+          break;
+        }
+        if (segments.length > 0 && at(cursor).type === tokTypes.parenL)
+          called.set(app, (called.get(app) ?? new Set()).add(segments.join(".")));
+        else opaque.add(app);
+      };
+      const nameAfter = (app: string, index: number) => {
+        if (!names) return;
+        chainAfter(app, index);
+        const dotted = at(index + 1);
+        const bracketed = at(index + 2);
+        const name =
+          member(index) && (dotted.type === tokTypes.name || dotted.type.keyword !== undefined)
+            ? dotted.value
+            : at(index).type === tokTypes.bracketL &&
+                bracketed.type !== tokTypes.eof &&
+                at(index + 1).type === tokTypes.string &&
+                bracketed.type === tokTypes.bracketR
+              ? at(index + 1).value
+              : undefined;
+        if (name !== undefined) named.set(app, (named.get(app) ?? new Set()).add(name));
+      };
       let searched = false;
       let dynamic = false;
       for (const [index, token] of tokens.entries()) {
         if (token.type !== tokTypes.name || member(index - 1)) continue;
         if (token.value === "search") searched = true;
         if (token.value !== "tools") continue;
-        // tools.slug and tools?.slug; property names may be keywords.
         const name = at(index + 2);
         if (
           member(index + 1) &&
@@ -810,9 +795,9 @@ export const programReach = (code: string) =>
           (name.type === tokTypes.name || name.type.keyword !== undefined)
         ) {
           apps.add(name.value);
+          nameAfter(name.value, index + 3);
           continue;
         }
-        // tools["slug"] and tools?.["slug"]
         const open = at(index + 1).type === tokTypes.questionDot ? index + 2 : index + 1;
         const key = at(open + 1);
         if (
@@ -822,37 +807,39 @@ export const programReach = (code: string) =>
           at(open + 2).type === tokTypes.bracketR
         ) {
           apps.add(key.value);
+          nameAfter(key.value, open + 3);
           continue;
         }
         dynamic = true;
       }
-      return { apps, reason: dynamic ? "dynamic" : searched ? "search" : "static" };
+      return {
+        apps,
+        named,
+        called,
+        opaque,
+        reason: dynamic ? "dynamic" : searched ? "search" : "static",
+      };
     }),
-    Effect.orElseSucceed((): Reach => ({ apps: new Set(), reason: "parse" })),
+    Effect.orElseSucceed((): Reach => ({
+      apps: new Set(),
+      named: new Map(),
+      called: new Map(),
+      opaque: new Set(),
+      reason: "parse",
+    })),
   );
 
 type ListedApp = Pick<App, "id" | "name" | "slug">;
-/**
- * One app's discovery: why it failed, that a requirement has no linked account (it then exposes
- * no tools), or what was read with the accounts discovery lists it with.
- */
 type Discovered<A> =
   | { readonly kind: "failed"; readonly error: string }
   | { readonly kind: "unlinked" }
   | { readonly kind: "loaded"; readonly linked: McpAppAccounts; readonly value: A };
 
-/**
- * Discover apps on demand within one execution. Listing apps is cheap; listing an app's accounts
- * and tools can mean evaluating thousands of definitions or reaching an upstream server, so each
- * app is discovered at most once and only when the program or its search needs it. The backend
- * may serve a tool listing it kept from an earlier execution; its rendered schemas and search
- * projections are then reused too. Everything else is per execution.
- */
 function catalog(
   backend: McpBackend<Error>,
   progress: ExecutionProgress,
-  /** Completes at the execution deadline; dynamic loads must stop in the program phase. */
   programDeadline: Effect.Effect<void>,
+  programNames: ReadonlyMap<string, ReadonlySet<string>> = new Map(),
 ) {
   return Effect.gen(function* () {
     const {
@@ -861,20 +848,16 @@ function catalog(
       discoveryIdleMs,
     } = defaultMcpRuntimeLimits;
     const slots = yield* Semaphore.make(concurrency);
-    // Every failure this catalog reports names the trace of the request driving it then.
     const site = (operation: FailureSite["operation"]): FailureSite => ({
       operation,
       reference: progress.reference,
     });
-    // Listings share one app runtime, so how long one takes depends on the others. Discovery
-    // gives up on an app only when no listing has completed for a while, not on a per-app clock.
     let progressed = yield* Clock.currentTimeMillis;
     const settled = Clock.currentTimeMillis.pipe(
       Effect.map((now) => {
         progressed = now;
       }),
     );
-    /** Listings each app is running, when it started its first, and when it was given up on. */
     const running = new Map<AppId, number>();
     const started = new Map<AppId, number>();
     const stopped = new Map<AppId, number>();
@@ -886,7 +869,6 @@ function catalog(
       stops.set(app, created);
       return created;
     };
-    /** Give up on an app: its running listings stop and its queued ones fail without running. */
     const stop = (app: AppId) =>
       Effect.gen(function* () {
         if (stopped.has(app)) return;
@@ -896,12 +878,8 @@ function catalog(
       });
     const timedOut = (app: AppId, at: number) =>
       new AppDiscoveryTimedOut({ app, elapsedMs: at - (started.get(app) ?? at) });
-    // The agent reads a failed listing in the response; it reports as the same REST read would.
-    // Discovery giving up on an app is its own wait bound, not a failure: the listing keeps running.
     const unloaded = (error: Error) =>
       Schema.is(AppDiscoveryTimedOut)(error) ? Effect.void : recordFailure(progress, error);
-    // A listing holds a permit while it runs and stops with the rest of its app. Once an app is
-    // given up on, its queued listings fail without running.
     const discover = <A, E, R>(name: string, app: AppId, work: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         const queued = yield* Clock.currentTimeMillis;
@@ -936,21 +914,11 @@ function catalog(
     for (const app of apps) counts.set(app.slug, (counts.get(app.slug) ?? 0) + 1);
     const unique = (app: ListedApp) => Schema.is(AppSlug)(app.slug) && counts.get(app.slug) === 1;
     const tools: Catalog = Object.create(null);
-    /**
-     * Why an app, or a target or router of it, is unavailable, as each reader found it: discovery
-     * loading its tools for the program and describe, search keeping its rows, and a search or
-     * describe that named an app exposing no tools. Each reader keeps its own entries, so one
-     * never hides another's; the same failure found twice is reported once.
-     */
     const failures = new Map<AppId, Array<typeof UnavailableApp.Type>>();
     const searchFailures = new Map<AppId, Array<typeof UnavailableApp.Type>>();
     const revealed = new Map<AppId, Array<typeof UnavailableApp.Type>>();
-    // Tool path prefixes that expose no tools in this execution, and those that do. A call is
-    // attributed to the longest matching prefix, so a typo inside a loaded namespace stays unknown.
     const namespaces: Namespaces = new Map();
-    /** The version each loaded namespace's tools came from. */
     const loadedFrom = new Map<string, VersionId>();
-    /** The app and accounts each loaded app's tools were listed with. */
     const loadedWith = new Map<string, { readonly app: AppId; readonly accounts: AppAccounts }>();
     const unavailableOf = (app: AppId) => {
       const seen = new Set<string>();
@@ -966,12 +934,6 @@ function catalog(
       });
     };
     const unavailableApps = () => apps.flatMap((app) => unavailableOf(app.id));
-    /**
-     * Report an app that exposes no tools, such as one that needs an account, once a search or
-     * describe names it; otherwise its empty result would look like an app with no tools. A call
-     * already reports why in its error, and unnamed apps stay quiet: most members never set up
-     * most of their organization's account apps.
-     */
     const reveal = (entry: typeof UnavailableApp.Type) =>
       Effect.sync(() => {
         const app = apps.find((candidate) => candidate.id === entry.app);
@@ -982,21 +944,13 @@ function catalog(
         shown.push(entry);
         progress.unavailableApps = unavailableApps();
       });
-    /** Each loaded app's tools, for describe and for the program's catalog. */
     const listed = new Map<string, ReadonlyArray<Entry>>();
-    /** Each searchable app's target. */
+    const loadedTargets = new Map<string, Target>();
     const indexed = new Map<string, ReadonlyArray<SearchTarget>>();
-    /**
-     * Call an entry's tool with the caller's linked accounts, as a program's call and a direct
-     * call both do. Calls no longer choose accounts: one that passes `$accounts` is refused before
-     * it runs, unless the tool declares `$accounts` as its own input.
-     */
     const call =
       (entry: Entry) =>
       (input: unknown): Effect.Effect<Json, ToolError> =>
         Effect.gen(function* () {
-          // The host's reference for this call, once it recorded it, for the call's own report
-          // and for the error the program catches; the error's message is unchanged.
           const recorded = yield* callRecorder(progress);
           return yield* Schema.decodeUnknownEffect(Json)(input).pipe(
             Effect.mapError(() => toolError("Tool arguments must be JSON")),
@@ -1010,7 +964,6 @@ function catalog(
                 const accounts = yield* resolveLinkedAccounts({
                   app: entry.target.id,
                   version: entry.target.version,
-                  // The host fills app requirements from the app links.
                   appLinks: {},
                   userLinks: entry.target.linked,
                 });
@@ -1019,13 +972,13 @@ function catalog(
                     app: entry.target.id,
                     accounts,
                     tool: entry.tool.name,
-                    kind: entry.tool.readOnly === true ? "query" : "mutation",
+                    ...(entry.exact === true
+                      ? {}
+                      : { kind: entry.tool.readOnly === true ? "query" : "mutation" }),
                     input,
                   })
                   .pipe(Effect.provideService(ToolCallRecorded, recorded.record));
                 if (result.status !== "completed") return yield* approvalRequired(result);
-                // The tool's result says it failed, as an MCP server's `isError` does. The program
-                // still gets the whole result; the call is reported as a failure.
                 if (result.toolError === true) yield* toolReportedError(progress);
                 return result.value;
               }).pipe(
@@ -1041,7 +994,6 @@ function catalog(
             ),
           );
         });
-    /** The program's own tool for an entry, built when the program's catalog takes its app. */
     const program = (entry: Entry) =>
       renderSchemas(entry.tool).pipe(
         Effect.map((schemas) =>
@@ -1054,6 +1006,7 @@ function catalog(
         ),
       );
 
+<<<<<<< HEAD
     /**
      * Each app's linked accounts as one operation for many apps listed them, and the apps it was
      * asked for. An app whose own listing started first keeps that one.
@@ -1061,6 +1014,8 @@ function catalog(
     const listedAtOnce = new Map<AppId, Result.Result<McpAppAccounts, Error>>();
     const askedAtOnce = new Set<AppId>();
     /** Each app's linked accounts, listed at most once per execution. A failure is recorded once. */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const accountsOf = new Map(
       yield* Effect.forEach(apps, (app) =>
         Effect.cached(
@@ -1073,6 +1028,7 @@ function catalog(
         ).pipe(Effect.map((linked) => [app.id, linked] as const)),
       ),
     );
+<<<<<<< HEAD
     /**
      * List the accounts of the apps a search or describe is about to discover in one operation,
      * instead of one each. Listing accounts reads only the product, never an app, so it cannot
@@ -1097,6 +1053,8 @@ function catalog(
      * Read something of an app with the accounts discovery lists it with, recording why it has
      * nothing.
      */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const discoverApp = <A>(
       app: ListedApp,
       name: string,
@@ -1118,8 +1076,6 @@ function catalog(
               Effect.map((value): Discovered<A> => ({ kind: "loaded", linked, value })),
               Effect.catch((error) =>
                 Effect.gen(function* () {
-                  // This app's listing has run for longer than discovery waits, or recently
-                  // timed out. Give up on the app now, as discovery would after waiting.
                   if (Schema.is(ToolListingTimedOut)(error)) yield* stop(app.id);
                   yield* unloaded(error);
                   return { kind: "failed", error: diagnostic(error, site("discover")) } as const;
@@ -1152,8 +1108,6 @@ function catalog(
           ? []
           : [
               {
-                // The app's own router failed only for some of its accounts: its tools stay
-                // callable, so the failure is reported without closing the app's namespace.
                 namespace: router.path === "" ? undefined : `${app.slug}.${toolPath(router.path)}`,
                 entry: {
                   app: app.id,
@@ -1168,11 +1122,6 @@ function catalog(
               },
             ],
       );
-    /**
-     * An app whose requirement has no account the caller linked exposes no tools. A call into it
-     * fails with that reason, and a search or describe that names it lists it (see `reveal`).
-     * Unnamed, it stays quiet: most members never set up most of their organization's apps.
-     */
     const accountRequired = (app: ListedApp) => ({
       app: app.id,
       name: app.name,
@@ -1203,8 +1152,6 @@ function catalog(
         loadedFrom.set(namespace, catalog.version);
         const accounts = discoveryAccounts(linked);
         if (accounts !== undefined) loadedWith.set(namespace, { app: app.id, accounts });
-        // A router that could not list its tools is reported like an app, at its own namespace,
-        // so a call into it explains why instead of reporting an unknown tool.
         for (const { namespace, entry } of routerFailures(app, catalog.version, catalog.routers)) {
           failed.push(entry);
           if (namespace !== undefined) namespaces.set(namespace, entry);
@@ -1215,6 +1162,7 @@ function catalog(
           version: catalog.version,
           linked,
         };
+        loadedTargets.set(app.slug, described);
         listed.set(
           app.slug,
           catalog.tools.map((tool) => ({
@@ -1225,11 +1173,6 @@ function catalog(
         );
       });
 
-    /**
-     * Keep a search's target and why it is unavailable, beside what discovery found when it
-     * loaded the app: an app that loaded can still fail to keep its search rows. A search names
-     * only the app's own namespace, which `reveal` reads, and only when discovery has not.
-     */
     const projectSearch = (app: ListedApp, discovered: Discovered<SearchableTools>) =>
       Effect.sync(() => {
         const failed: Array<typeof UnavailableApp.Type> = [];
@@ -1243,7 +1186,6 @@ function catalog(
           const { linked, value: searchable } = discovered;
           for (const { entry } of routerFailures(app, searchable.version, searchable.routers))
             failed.push(entry);
-          // The app's earlier tools are still searched; this says why they may be out of date.
           if (searchable.stale !== undefined)
             failed.push({
               app: app.id,
@@ -1257,10 +1199,51 @@ function catalog(
                 site("discover"),
               ),
             });
+          if (searchable.unlinkedAccounts !== undefined)
+            failed.push({
+              app: app.id,
+              name: app.name,
+              reason: diagnostic(
+                new ToolSearchAccountsNotLinked({
+                  app: app.id,
+                  names: searchable.unlinkedAccounts.names,
+                  url: searchable.unlinkedAccounts.url,
+                }),
+                site("discover"),
+              ),
+            });
+          for (const part of searchable.unavailableParts ?? [])
+            failed.push({
+              app: app.id,
+              name: app.name,
+              reason: diagnostic(
+                new ToolSearchPartUnavailable({
+                  app: app.id,
+                  prefix: part.prefix,
+                  kind: part.kind,
+                  cause: part.message,
+                }),
+                site("discover"),
+              ),
+            });
+          if (searchable.partialList !== undefined)
+            failed.push({
+              app: app.id,
+              name: app.name,
+              reason: diagnostic(
+                new ToolSearchListPartial({
+                  app: app.id,
+                  listed: searchable.partialList.listed,
+                  held: searchable.partialList.held,
+                }),
+                site("discover"),
+              ),
+            });
           found.push({
             ...placeOf(app, linked),
             listing: searchable.listing,
             listed: searchable.accounts,
+            ...(searchable.target === undefined ? {} : { indexedAt: searchable.target }),
           });
         }
         const whole = failed[0];
@@ -1272,8 +1255,6 @@ function catalog(
     const reported = Effect.sync(() => {
       progress.unavailableApps = unavailableApps();
     });
-    // Each app is discovered at most once, by whichever of the program or a describe needs it
-    // first, and made searchable at most once, by the first search that reaches it.
     const discovered = yield* Effect.forEach(apps, (app) =>
       Effect.cached(
         discoverApp(app, "mcp.discovery.tools", (accounts) =>
@@ -1284,6 +1265,7 @@ function catalog(
         ),
       ).pipe(Effect.map((load) => ({ app, load }))),
     );
+<<<<<<< HEAD
     /** Each app's search target as one operation for many apps read it from kept rows. */
     const keptAtOnce = new Map<AppId, Discovered<SearchableTools>>();
     const searchedAtOnce = new Set<AppId>();
@@ -1329,6 +1311,8 @@ function catalog(
      * and no earlier search had, so the backend reads a search's apps together and never with an
      * app only another search reaches.
      */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const searchBatches = new Map<AppId, ReadonlyArray<AppId>>();
     const claimSearchBatch = (selected: ReadonlyArray<{ readonly app: ListedApp }>) =>
       Effect.sync(() => {
@@ -1337,6 +1321,7 @@ function catalog(
       });
     const searchedApps = yield* Effect.forEach(apps, (app) =>
       Effect.cached(
+<<<<<<< HEAD
         Effect.suspend(() => {
           const kept = keptAtOnce.get(app.id);
           return kept !== undefined
@@ -1353,16 +1338,23 @@ function catalog(
                 ),
               );
         }).pipe(
+=======
+        discoverApp(app, "mcp.discovery.search", (accounts) =>
+          backend.searchableTools(
+            { app: app.id, accounts },
+            {
+              reportRunningAfterMillis: discoveryWaitMs,
+              refreshStale: false,
+              searchBatch: searchBatches.get(app.id) ?? [app.id],
+            },
+          ),
+        ).pipe(
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           Effect.flatMap((result) => projectSearch(app, result)),
           Effect.andThen(reported),
         ),
       ).pipe(Effect.map((load) => ({ app, load }))),
     );
-    /**
-     * Wait for the selected apps. After `discoveryWaitMs`, once no listing has completed for
-     * `discoveryIdleMs`, give up on every selected app still running a listing, however many
-     * there are. Apps still queued then start, with a new idle period.
-     */
     const load = (
       selected: ReadonlyArray<{ readonly app: ListedApp; readonly load: Effect.Effect<void> }>,
     ) =>
@@ -1390,8 +1382,6 @@ function catalog(
           watch,
         );
       });
-    /** Dynamic namespaces run while CodeMode has the program turn. Discovery's idle stop is only
-     * for pre-program reads; CodeMode's deadline interrupts this load in the program phase. */
     const loadForProgram = (
       selected: ReadonlyArray<{ readonly app: ListedApp; readonly load: Effect.Effect<void> }>,
     ) =>
@@ -1399,13 +1389,11 @@ function catalog(
         Effect.forEach(selected, ({ load }) => load, { concurrency: "unbounded", discard: true }),
         programDeadline.pipe(Effect.andThen(Effect.interrupt)),
       );
-    /** The apps the canonical names lie in, or every app. */
     const named = <A extends { readonly app: ListedApp }>(
       all: ReadonlyArray<A>,
       names: ReadonlyArray<string> | "all",
     ) =>
       names === "all" ? all : all.filter(({ app }) => names.some((name) => within(name, app.slug)));
-    /** Report an app a search or describe names that exposes no tools. */
     const revealNamed = (selected: ReadonlyArray<{ readonly app: ListedApp }>) =>
       Effect.forEach(
         selected,
@@ -1420,10 +1408,6 @@ function catalog(
     const byPath = <A extends { readonly path: string }>(left: A, right: A) =>
       left.path < right.path ? -1 : left.path > right.path ? 1 : 0;
 
-    /**
-     * The tools of every app the canonical names lie in, once those apps are loaded. A name is an
-     * app slug, a router below it, or a tool path. Entries are in path order.
-     */
     const described = (names: ReadonlyArray<string> | "all") =>
       Effect.gen(function* () {
         const selected = named(discovered, names);
@@ -1439,10 +1423,6 @@ function catalog(
         });
         return entries;
       }).pipe(withOperationSpan("mcp.describe.discovery"));
-    /**
-     * Report targets whose listing search no longer keeps, as discovery reports a target it could
-     * not load, and leave them out of later searches.
-     */
     const lost: Lost = (targets) =>
       Effect.sync(() => {
         if (targets.length === 0) return;
@@ -1468,10 +1448,6 @@ function catalog(
         }
         progress.unavailableApps = unavailableApps();
       });
-    /**
-     * The searchable targets of every app the canonical names lie in, in path order. Searching
-     * ranks their rows in the backend; no listing is loaded here unless its rows are missing.
-     */
     const searchable = (names: ReadonlyArray<string> | "all") =>
       Effect.gen(function* () {
         const selected = named(searchedApps, names);
@@ -1491,15 +1467,45 @@ function catalog(
     const reachable = (names: ReadonlySet<string>) =>
       discovered.filter(({ app }) => names.has(app.slug));
     const slugs = new Set(apps.map((app) => app.slug));
-    /** Build the catalog of the loaded apps among `selected`, which the program can call. */
     const callable = (selected: ReadonlyArray<(typeof discovered)[number]>) =>
       Effect.forEach(
         selected,
         ({ app }) =>
           Effect.gen(function* () {
-            const found = listed.get(app.slug);
-            if (!unique(app) || found === undefined || app.slug in tools) return;
+            const listedEntries = listed.get(app.slug);
+            if (!unique(app) || listedEntries === undefined || app.slug in tools) return;
             const prefix = app.slug.length + 1;
+            const target = loadedTargets.get(app.slug);
+            const wanted = [...(programNames.get(app.slug) ?? [])].filter(
+              (name) => !listedEntries.some((entry) => entry.path === `${app.slug}.${name}`),
+            );
+            const unlistedEntries =
+              target === undefined ||
+              wanted.length === 0 ||
+              backend.acceptsUnlistedTools === undefined ||
+              !(yield* backend
+                .acceptsUnlistedTools(target.id)
+                .pipe(Effect.orElseSucceed(() => false)))
+                ? []
+                : wanted.flatMap((name): Array<Entry> => {
+                    const tool = toolName(name);
+                    return Schema.is(ToolName)(tool)
+                      ? [
+                          {
+                            path: `${app.slug}.${name}`,
+                            tool: {
+                              name: tool,
+                              description: "",
+                              inputSchema: {},
+                              app: target.id,
+                              version: target.version,
+                            },
+                            target,
+                          },
+                        ]
+                      : [];
+                  });
+            const found = [...listedEntries, ...unlistedEntries];
             tools[app.slug] = Object.fromEntries(
               yield* Effect.forEach(found, (entry) =>
                 program(entry).pipe(
@@ -1510,13 +1516,6 @@ function catalog(
           }),
         { discard: true },
       );
-    /**
-     * The program's namespace of each app whose tools it does not hold yet. The app is discovered
-     * and its tools built when the program first reaches it: calls one of its tools, or lists its
-     * keys, however it names it. Discovery, its wait and its unavailable-app reporting are the
-     * same as for an app the program names; an app that does not load leaves no namespace, so a
-     * call into it reports why as before. Listing the keys of `tools` lists apps and loads none.
-     */
     const lazy = yield* Effect.forEach(discovered, (selected) =>
       Effect.cached(
         Effect.gen(function* () {
@@ -1531,7 +1530,6 @@ function catalog(
         }).pipe(withOperationSpan("mcp.discovery.namespace")),
       ).pipe(Effect.map((open) => ({ app: selected.app, open }))),
     );
-    /** Namespaces for the program over every app it does not hold, each loaded on first use. */
     const namespacesOnUse = (provide: <A, E>(effect: Effect.Effect<A, E>) => Effect.Effect<A, E>) =>
       Object.fromEntries(
         lazy.flatMap(({ app, open }) =>
@@ -1540,75 +1538,142 @@ function catalog(
             : [],
         ),
       );
+    const exactEntry = (path: string) =>
+      Effect.gen(function* () {
+        if (backend.acceptsUnlistedTools === undefined) return undefined;
+        const app = apps.find(
+          (candidate) => unique(candidate) && path.startsWith(`${candidate.slug}.`),
+        );
+        if (app === undefined || app.activeVersion === null) return undefined;
+        if (!(yield* backend.acceptsUnlistedTools(app.id))) return undefined;
+        const name = toolName(path.slice(app.slug.length + 1));
+        if (!Schema.is(ToolName)(name)) return undefined;
+        const accounts = accountsOf.get(app.id);
+        if (accounts === undefined) return undefined;
+        const linked = yield* Effect.option(accounts);
+        if (Option.isNone(linked)) return undefined;
+        const version = app.activeVersion;
+        const target: Target = {
+          ...placeOf(app, linked.value),
+          routers: new Map(),
+          version,
+          linked: linked.value,
+        };
+        const tool: AppTool = { name, description: "", inputSchema: {}, app: app.id, version };
+        const entry: Entry = { path, tool, target, exact: true };
+        return entry;
+      });
+    const direct = (selected: ReadonlyArray<(typeof discovered)[number]>, reach: Reach) =>
+      Effect.gen(function* () {
+        if (backend.acceptsUnlistedTools === undefined) return new Set<AppId>();
+        if (reach.reason === "dynamic" || reach.reason === "parse") return new Set<AppId>();
+        const served = new Set<AppId>();
+        for (const { app } of selected) {
+          const wanted = reach.called.get(app.slug);
+          if (!unique(app) || reach.opaque.has(app.slug) || wanted === undefined) continue;
+          if (wanted.size === 0 || app.slug in tools) continue;
+          const entries: Array<Entry> = [];
+          for (const name of wanted) {
+            const entry = yield* exactEntry(`${app.slug}.${name}`);
+            if (entry === undefined) break;
+            entries.push(entry);
+          }
+          if (entries.length !== wanted.size) continue;
+          const prefix = app.slug.length + 1;
+          tools[app.slug] = Object.fromEntries(
+            yield* Effect.forEach(entries, (entry) =>
+              program(entry).pipe(Effect.map((tool) => [entry.path.slice(prefix), tool] as const)),
+            ),
+          );
+          namespaces.set(app.slug, "available");
+          served.add(app.id);
+        }
+        return served;
+      });
+    const full = (entry: Entry): Effect.Effect<Entry> => {
+      const describeTool = backend.describeTool;
+      if (describeTool === undefined || (entry.tool as AppTool & PerTool).perTool !== true)
+        return Effect.succeed(entry);
+      return describeTool({
+        app: entry.tool.app,
+        version: entry.tool.version,
+        tool: entry.tool.name,
+      }).pipe(
+        Effect.map((tool) =>
+          tool === undefined ? entry : { ...entry, tool: { ...tool, app: entry.tool.app } },
+        ),
+        Effect.orElseSucceed(() => entry),
+      );
+    };
     return {
       tools,
       namespaces,
       namespacesOnUse,
+      direct,
       load,
       callable,
       reachable,
       call,
       described,
+      full,
       searchable,
       lost,
       slugs,
       unavailableApps,
       unknownTool: (error: CodeMode.Diagnostic) => unknownTool(error, loadedFrom, slugs),
-      /**
-       * Have the app a program named an unknown tool of checked for new tools. Its listing is read
-       * as one that refreshes when it is past its freshness: the refresh runs the app, whose
-       * cached tool list, such as an MCP server's, refreshes in turn once it is stale, and a
-       * changed list makes every process list the app again. Nothing waits for that refresh.
-       */
+      exact: exactEntry,
+      unlisted: (path: string) =>
+        Effect.gen(function* () {
+          if (backend.acceptsUnlistedTools === undefined) return undefined;
+          const target = [...loadedTargets.values()].find((candidate) =>
+            path.startsWith(`${candidate.path}.`),
+          );
+          if (target === undefined) return undefined;
+          if (!(yield* backend.acceptsUnlistedTools(target.id))) return undefined;
+          const name = toolName(path.slice(target.path.length + 1));
+          if (!Schema.is(ToolName)(name)) return undefined;
+          const tool: AppTool = {
+            name,
+            description: "",
+            inputSchema: {},
+            app: target.id,
+            version: target.version,
+          };
+          const entry: Entry = { path, tool, target };
+          return entry;
+        }),
       recheck: (error: CodeMode.Diagnostic) => {
         const loaded = loadedWith.get(unknownPath(error)?.split(".")[0] ?? "");
         return loaded === undefined
           ? Effect.void
-          : backend.listTools({ app: loaded.app, accounts: loaded.accounts, limit: 1 }).pipe(
-              // A listing this read evaluates runs on as the host's background work, where
-              // there is one, after the answer stops waiting for it.
-              Effect.timeoutOption(recheckWaitMillis),
-              Effect.ignore,
-              Effect.withSpan("mcp.execute.recheck"),
-            );
+          : backend
+              .listTools({ app: loaded.app, accounts: loaded.accounts, limit: 1 })
+              .pipe(
+                Effect.timeoutOption(recheckWaitMillis),
+                Effect.ignore,
+                Effect.withSpan("mcp.execute.recheck"),
+              );
       },
     };
   });
 }
 
-/** How long an execute that named an unknown tool waits for the app's listing it rechecks. */
 const recheckWaitMillis = 2_000;
 
-/** Unavailable namespaces map to their reason; loaded ones are marked available. */
 type Namespaces = Map<string, typeof UnavailableApp.Type | "available">;
 
-/** What one execution has done so far, so a result assembled by its driver stays accurate. */
 export type ExecutionProgress = {
-  /** Calls admitted by the program, updated as each call starts and ends. */
   readonly calls: Array<{
     readonly name: string;
     outcome: McpToolCall["outcome"] | "running";
     durationMs?: number;
-    /** The call returned a result that says the tool failed (`toolError`), so it did not succeed. */
     toolError?: true;
-    /** The host's reference for the call, once it recorded it. */
     reference?: string;
   }>;
-  /** The call index each running tool fiber serves, so the driver can mark its approval wait. */
   readonly callFibers: Map<number, number>;
-  /** `program` once discovery has finished and program code may run. */
   phase: "discovery" | "program";
   unavailableApps: ReadonlyArray<typeof UnavailableApp.Type>;
-  /**
-   * Failures to report. The program outlives the request that started it, so the request driving
-   * it when they happen reports them, with its own reporter and trace.
-   */
   readonly failures: Array<Error>;
-  /**
-   * The trace of the request driving the program, the reference of each failure the program
-   * meets. Its driver sets it before the program runs again, so a failure after a resume names
-   * the resume that reports it, not the request that started the program.
-   */
   reference: string | undefined;
 };
 export const executionProgress = (reference: string | undefined): ExecutionProgress => ({
@@ -1623,10 +1688,6 @@ const recordFailure = (progress: ExecutionProgress, error: Error) =>
   Effect.sync(() => {
     progress.failures.push(error);
   });
-/**
- * Collect the host's reference for the call this fiber makes. The host reports it from whichever
- * fiber makes the call, so the call's index is read here, where the program's call runs.
- */
 const callRecorder = (progress: ExecutionProgress) =>
   Effect.map(Effect.fiberId, (fiber) => {
     const index = progress.callFibers.get(fiber);
@@ -1640,10 +1701,8 @@ const callRecorder = (progress: ExecutionProgress) =>
       reference: () => reference,
     };
   });
-/** A call's reference as its failure reports it, beside the error. */
 export const callLog = (reference: string | undefined): { callLog: CallLog } | {} =>
   reference === undefined ? {} : { callLog: { reference, note: callLogNote } };
-/** Mark the call this fiber makes as one whose result says its tool failed. */
 const toolReportedError = (progress: ExecutionProgress) =>
   Effect.map(Effect.fiberId, (fiber) => {
     const index = progress.callFibers.get(fiber);
@@ -1651,20 +1710,11 @@ const toolReportedError = (progress: ExecutionProgress) =>
     if (call !== undefined) call.toolError = true;
   });
 
-/** The canonical path CodeMode's UnknownTool diagnostic names. */
 const unknownPath = (error: CodeMode.Diagnostic) =>
   error.kind === "UnknownTool"
     ? /^(?:Unknown tool(?: namespace)? |Tool )'([^']*)'/.exec(error.message)?.[1]
     : undefined;
 
-/**
- * Why a loaded app, or a slug no app had, has no such tool. Each execute lists apps when it
- * starts and loads an app's tools when it first reaches it, so an app deployed or created by the
- * program itself shows its new tools only in the next execute. CodeMode's own suggestion, that
- * the tool may have been removed, sends agents looking for a cause that is not there. A typo
- * cannot be told apart from a tool deployed later, so it gets the same message, which ends by
- * sending the agent to search.
- */
 const unknownTool = (
   error: CodeMode.Diagnostic,
   loadedFrom: ReadonlyMap<string, VersionId>,
@@ -1684,15 +1734,10 @@ const unknownTool = (
   return undefined;
 };
 
-/**
- * A call into an app that failed to load is not an unknown tool: report why the app is unavailable.
- * CodeMode names the unresolved canonical path in its UnknownTool diagnostic.
- */
 const unavailableTarget = (error: CodeMode.Diagnostic, namespaces: Namespaces) => {
   const path = unknownPath(error);
   return path === undefined ? undefined : unavailableAt(path, namespaces);
 };
-/** The app or router a canonical path lies in, when it did not load. */
 const unavailableAt = (path: string, namespaces: Namespaces) => {
   const segments = path.split(".");
   for (let length = segments.length; length > 0; length--) {
@@ -1703,17 +1748,11 @@ const unavailableAt = (path: string, namespaces: Namespaces) => {
   return undefined;
 };
 
-/** Why a call into an app that did not load cannot run, as the agent reads it. */
 const unavailableMessage = (unavailable: typeof UnavailableApp.Type) =>
   unavailable.reason.startsWith("{")
     ? unavailable.reason
     : `${unavailable.name} could not be loaded in this execution (${unavailable.reason}); its tools cannot be called until it loads.`;
 
-/**
- * A snapshot for a result. A call still running when the execution ends is reported as
- * interrupted, and one whose result says its tool failed as a failure. A driver-assembled result
- * lists only calls whose start was recorded.
- */
 export const reportedCalls = (progress: ExecutionProgress): Array<McpToolCall> =>
   progress.calls.flatMap((call) => {
     if (call === undefined) return [];
@@ -1728,7 +1767,6 @@ export const reportedCalls = (progress: ExecutionProgress): Array<McpToolCall> =
         name: call.name,
         outcome,
         ...(call.durationMs === undefined ? {} : { durationMs: call.durationMs }),
-        // Successful calls need no reference.
         ...(call.reference === undefined || outcome === "success"
           ? {}
           : { reference: call.reference }),
@@ -1736,32 +1774,23 @@ export const reportedCalls = (progress: ExecutionProgress): Array<McpToolCall> =
     ];
   });
 
-/**
- * Added to a program failure that left other calls running: those calls were interrupted, and
- * calls that finished first did run.
- */
 const interruptedSiblingsNote =
   "Other tool calls were still running when the program stopped and were interrupted. toolCalls lists every call with its outcome: calls marked success did run.";
 
-/**
- * Added after that note only when a tool call's rejection stopped the program, as when one call
- * in a Promise.all rejects; a program that threw on its own gains nothing from it.
- */
 const settleSiblingsAdvice =
   "To keep the results of the calls that succeed when one fails, use Promise.allSettled or a .catch on each call.";
 
-/** The interrupted-calls note for a failure of this kind. */
 const interruptedNote = (kind: CodeMode.DiagnosticKind) =>
   kind === "ToolFailure"
     ? `${interruptedSiblingsNote} ${settleSiblingsAdvice}`
     : interruptedSiblingsNote;
 
-/** The phase a timed-out execution was in, so callers can tell slow discovery from a slow program. */
 export const timeoutMessage = (timeoutMs: number, phase: "discovery" | "program") =>
   phase === "discovery"
     ? `Execution timed out after ${timeoutMs}ms while loading app tools; no program code ran.`
     : `Execution timed out after ${timeoutMs}ms; earlier tool calls may have completed.`;
 
+<<<<<<< HEAD
 /** How the patched CodeMode starts the message of a program that spent `maxSteps`. */
 const stepBudgetMessage = "Execution exceeded its compute budget of ";
 
@@ -1770,11 +1799,10 @@ const stepBudgetMessage = "Execution exceeded its compute budget of ";
  * The driver waits this long for that result. If it does not arrive, the driver reports the
  * calls it recorded (without logs); the run's cleanup continues in the background either way.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const timeoutDeliveryMs = 1_000;
 
-// CodeMode's execution timeout sleeps for exactly `timeoutMs`. End that sleep at the host's
-// deadline, so CodeMode stops the program itself and returns the calls and logs it has so far.
-// Every other sleep keeps real time.
 const deadlineClock = (
   clock: Clock.Clock,
   timeoutMs: number,
@@ -1790,10 +1818,6 @@ const deadlineClock = (
     Duration.toMillis(duration) === timeoutMs ? deadline : clock.sleep(duration),
 });
 
-/**
- * One execution's work. The run supplies its brokered backend, its limits, a `deadline` that
- * completes when the execution's budget is spent, and the progress its driver reports from.
- */
 export type Program = (
   backend: McpBackend<Error>,
   limits: McpLimits,
@@ -1801,17 +1825,11 @@ export type Program = (
   progress: ExecutionProgress,
 ) => Effect.Effect<typeof ExecuteResult.Type>;
 
-/** Run one CodeMode program as an execution. */
 export const executeProgram =
   (code: string): Program =>
   (backend, limits, deadline, progress) =>
     runProgram(backend, limits, code, deadline, progress);
 
-/**
- * Internal interpreter entry. `deadline` completes when the execution's budget is spent; the
- * caller decides whether that is wall time or active time. Discovery stops at the deadline;
- * a running program is stopped by CodeMode so its admitted calls and logs are returned.
- */
 function runProgram(
   backend: McpBackend<Error>,
   limits: McpLimits,
@@ -1830,18 +1848,17 @@ function runProgram(
     });
     return Effect.gen(function* () {
       const clock = yield* Clock.Clock;
-      // Tools run on the real clock; only CodeMode's own timeout follows the deadline.
       const tools: McpBackend<Error> = {
         ...backend,
         callTool: (input, options) =>
           backend.callTool(input, options).pipe(Effect.provideService(Clock.Clock, clock)),
       };
-      // Discovery covers the apps the program names. The program loads any other app when it first
-      // reaches it, and search ranks in the backend without loading apps' tools.
-      const reach = yield* programReach(code);
+      const reach = yield* programReach(code, backend.acceptsUnlistedTools !== undefined);
       const loaded = yield* Effect.gen(function* () {
-        const discovered = yield* catalog(tools, progress, deadline);
-        const reachable = discovered.reachable(reach.apps);
+        const discovered = yield* catalog(tools, progress, deadline, reach.named);
+        const reached = discovered.reachable(reach.apps);
+        const served = yield* discovered.direct(reached, reach);
+        const reachable = reached.filter(({ app }) => !served.has(app.id));
         yield* Effect.annotateCurrentSpan({
           "executor.discovery.reachable": reachable.length,
           "executor.discovery.reach_reason": reach.reason,
@@ -1867,10 +1884,8 @@ function runProgram(
       }
       const prepared = loaded.value;
       progress.phase = "program";
-      // Discovery while the program runs is on the real clock, like tool calls.
       const real = <A, E>(effect: Effect.Effect<A, E>) =>
         effect.pipe(Effect.provideService(Clock.Clock, clock));
-      // Signatures the program's global `search()` rendered for its pages.
       let searchSignatures = 0;
       const search = Tool.make({
         description:
@@ -1893,26 +1908,22 @@ function runProgram(
           "Read the whole description and TypeScript signature, with input and output types, of tools at exact paths from tools.search.",
         input: DescribeInput,
         output: DescribeResult,
-        execute: ({ paths }) => real(describeTools(prepared.described, paths)),
+        execute: ({ paths }) => real(describeTools(prepared.described, prepared.full, paths)),
       });
       const runtime = CodeMode.make({
         tools: {
-          // Namespace loading must use CodeMode's deadline clock so a dynamic listing stall is
-          // reported as a program timeout. The backend wrapper still gives actual tool calls the
-          // real clock above.
           ...prepared.namespacesOnUse(<A, E>(effect: Effect.Effect<A, E>) => effect),
           ...prepared.tools,
           search,
           "search.describe": describe,
         },
-        // CodeMode's global `search()` ranks as `tools.search` does, instead of an index of every
-        // tool's signature.
         search: (input) =>
           real(
             globalSearchPage(prepared.searchable, prepared.lost, tools.searchTools, input, () => {
               searchSignatures += 1;
             }),
           ),
+<<<<<<< HEAD
         // No output limit: the program's value and logs come back whole.
         limits: {
           timeoutMs: limits.timeoutMs,
@@ -1920,6 +1931,9 @@ function runProgram(
           maxSteps: limits.maxSteps,
         },
         // Both hooks run on the fiber that makes the call.
+=======
+        limits: { timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls },
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         onToolCallStart: ({ index, name }) =>
           Effect.map(Effect.fiberId, (fiber) => {
             progress.calls[index] = { name, outcome: "running" };
@@ -1930,7 +1944,6 @@ function runProgram(
             progress.callFibers.delete(fiber);
             const call = progress.calls[index];
             if (call === undefined) return;
-            // A call interrupted while it waited for approval was never resumed.
             if (!(outcome === "interrupted" && call.outcome === "awaiting-approval"))
               call.outcome = outcome;
             call.durationMs = durationMs;
@@ -1942,7 +1955,6 @@ function runProgram(
           Effect.provideService(Clock.Clock, deadlineClock(clock, limits.timeoutMs, deadline)),
           Effect.flatMap(Schema.decodeUnknownEffect(CodeMode.Result)),
         );
-      // CodeMode records a call before its start hook runs; report every admitted call in order.
       result.toolCalls.forEach(({ name }, index) => {
         progress.calls[index] ??= { name, outcome: "interrupted" };
       });
@@ -1996,12 +2008,15 @@ function runProgram(
               },
             };
       if (timedOut) yield* Effect.annotateCurrentSpan("executor.timeout.phase", "program");
+<<<<<<< HEAD
       if (stepsSpent)
         yield* Effect.annotateCurrentSpan({
           "executor.timeout.phase": "program",
           "executor.timeout.budget": "steps",
         });
       // Signatures cost CPU per tool; a program renders them only for its global `search()` pages.
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       yield* Effect.annotateCurrentSpan(
         "executor.codemode.signatures_rendered",
         runtime.signaturesRendered() + searchSignatures,
@@ -2023,16 +2038,11 @@ function runProgram(
   });
 }
 
-/**
- * The program's uncaught failure as agents read it: a failed tool's properties are not passed on
- * whole; its reference becomes the failure's `callLog`, beside the unchanged message.
- */
 const programFailure = ({ properties, ...error }: CodeMode.Diagnostic) => ({
   ...error,
   ...(error.kind === "ToolFailure" ? callLog(properties?.["reference"]) : {}),
 });
 
-/** A failed direct call, in the shape every outcome of a batch shares. */
 const callFailure = (
   path: string,
   kind: CodeMode.DiagnosticKind,
@@ -2047,11 +2057,6 @@ const callFailure = (
   ...callLog(reference),
 });
 
-/**
- * Call tools by exact path without a program. Each call runs the same catalog tool a program
- * would call, through the run's backend, so approvals and tool input pause and resume as they do
- * for execute. Calls run concurrently and fail independently, and each result comes back whole.
- */
 export function callTools(input: typeof CallInput.Type): Program {
   return (backend, limits, deadline, progress) =>
     Effect.suspend(() => {
@@ -2075,11 +2080,19 @@ export function callTools(input: typeof CallInput.Type): Program {
         );
       const named = requests.map(({ path }) => canonical(path));
       return Effect.gen(function* () {
-        // Discovery loads only the apps the calls name.
         const loaded = yield* Effect.gen(function* () {
           const discovered = yield* catalog(backend, progress, deadline);
-          const entries = yield* discovered.described(named.filter((path) => path !== ""));
-          return { discovered, entries };
+          const exact = yield* Effect.forEach(named, (path) =>
+            path === "" ? Effect.succeed(undefined) : discovered.exact(path),
+          );
+          const listedNames = named.filter(
+            (path, index) => path !== "" && exact[index] === undefined,
+          );
+          const entries =
+            listedNames.length === 0 && named.some((path) => path !== "")
+              ? []
+              : yield* discovered.described(listedNames);
+          return { discovered, entries, exact };
         }).pipe(
           withOperationSpan("mcp.catalog"),
           Effect.map(Option.some),
@@ -2089,13 +2102,13 @@ export function callTools(input: typeof CallInput.Type): Program {
           yield* Effect.annotateCurrentSpan("executor.timeout.phase", "discovery");
           return failure("TimeoutExceeded", timeoutMessage(limits.timeoutMs, "discovery"));
         }
-        const { discovered, entries } = loaded.value;
+        const { discovered, entries, exact } = loaded.value;
         const byPath = new Map(entries.map((entry) => [entry.path, entry]));
         progress.phase = "program";
         const run = (request: typeof CallRequest.Type, index: number) =>
           Effect.gen(function* () {
             const path = named[index] ?? "";
-            const entry = byPath.get(path);
+            const entry = exact[index] ?? byPath.get(path) ?? (yield* discovered.unlisted(path));
             if (entry === undefined) {
               const unavailable = unavailableAt(path, discovered.namespaces);
               if (unavailable !== undefined)
@@ -2136,7 +2149,6 @@ export function callTools(input: typeof CallInput.Type): Program {
                         path: name,
                         ok: true,
                         value,
-                        // A value that says the tool failed is a failure the host recorded.
                         ...(progress.calls[index]?.toolError === true
                           ? callLog(progress.calls[index]?.reference)
                           : {}),
@@ -2193,17 +2205,12 @@ export function callTools(input: typeof CallInput.Type): Program {
     });
 }
 
-/**
- * Read the caller's catalog outside any program, for the search and describe tools. Discovery
- * failures are reported as they are for a program; a failure to list apps fails the request.
- */
 const readCatalog = <A>(
   backend: McpBackend<Error>,
   read: (discovered: Effect.Success<ReturnType<typeof catalog>>) => Effect.Effect<A, Error>,
 ) =>
   Effect.gen(function* () {
     const progress = executionProgress(yield* failureReference);
-    // No program runs, so no program deadline stops a load.
     return yield* catalog(backend, progress, Effect.never).pipe(
       Effect.flatMap((discovered) =>
         read(discovered).pipe(Effect.map((value) => ({ value, discovered }))),
@@ -2230,7 +2237,6 @@ const readCatalog = <A>(
     );
   });
 
-/** The search tool: one ranked page of the caller's catalog, as tools.search returns it. */
 export const searchCatalog = (backend: McpBackend<Error>, input: typeof SearchInput.Type) =>
   readCatalog(backend, (discovered) =>
     searchPage(
@@ -2247,8 +2253,7 @@ export const searchCatalog = (backend: McpBackend<Error>, input: typeof SearchIn
     })),
   );
 
-/** The describe tool: full signatures for exact paths, as tools.search.describe returns them. */
 export const describeCatalog = (backend: McpBackend<Error>, input: typeof DescribeInput.Type) =>
-  readCatalog(backend, (discovered) => describeTools(discovered.described, input.paths)).pipe(
-    Effect.map(({ value }) => value),
-  );
+  readCatalog(backend, (discovered) =>
+    describeTools(discovered.described, discovered.full, input.paths),
+  ).pipe(Effect.map(({ value }) => value));

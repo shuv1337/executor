@@ -1,4 +1,3 @@
-/** Product metadata commits with SDK resources using the same SQL transaction context. */
 import {
   AccountConnectionRefused,
   AccountConnectionTargetChanged,
@@ -40,45 +39,29 @@ type AppCreation =
 const AppCreation = Context.Reference<AppCreation>("hosted/AppCreation", {
   defaultValue: () => ({ kind: "member" }),
 });
-/** The member who owns a new account: the connecting member unless a system installer names one. */
 type AccountCreation =
   | { readonly kind: "member" }
   | { readonly kind: "attributed"; readonly user: string };
 const AccountCreation = Context.Reference<AccountCreation>("hosted/AccountCreation", {
   defaultValue: () => ({ kind: "member" }),
 });
-/**
- * A copy a data step makes of `from`, such as for a profile with other accounts, is shared exactly
- * as `from` is: the same creator, audience and groups.
- */
 export const copiedAppCreation =
   (from: AppId) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provideService(AppCreation, { kind: "copy", from }));
-/** Only the explicit system installer may create an unattributed organization app. */
 export const organizationAppCreation = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(Effect.provideService(AppCreation, { kind: "system" }));
-/**
- * An account a system installer saves for a named member, who owns it, such as a managed per-user
- * key. Every account is personal.
- */
 export const personalAccountCreation =
   (user: string) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     effect.pipe(Effect.provideService(AccountCreation, { kind: "attributed", user }));
 
-/**
- * Who may use a stored OAuth client: the audience an administrator chose when registering it, or
- * everyone for a client Executor registered automatically or a data step moved, which has no
- * creator.
- */
 type OAuthClientCreation =
   | { readonly kind: "member"; readonly audience: typeof AppAudience.Type }
   | { readonly kind: "system" };
 const OAuthClientCreation = Context.Reference<OAuthClientCreation>("hosted/OAuthClientCreation", {
   defaultValue: () => ({ kind: "system" }),
 });
-/** The audience is recorded with the client's access record, in the client's transaction. */
 export const oauthClientAudience =
   (audience: typeof AppAudience.Type) =>
   <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -91,10 +74,6 @@ const organizationOf = (owner: OwnerId) =>
       )
     : Effect.fail(new StorageError());
 
-/**
- * The rows that let a subject use these apps now, as a member: exactly one for each app they may
- * use.
- */
 const appsUse = (
   sql: SqlClient.SqlClient,
   input: {
@@ -106,18 +85,23 @@ const appsUse = (
       on m."organizationId" = p.organization_id and m."userId" = ${input.actor}
       where ${sql.in("p.id", input.ids)} and p.organization_id = ${input.organization}
       and ((p.audience = 'private' and p.creator_id = m."userId") or p.audience = 'everyone'
+<<<<<<< HEAD
         or (p.audience = 'groups' and (p.creator_id = m."userId" or m.role = 'owner'
           or exists(select 1 from hosted_app_groups g
             join hosted_group_members gm on gm.group_id = g.group_id
             where g.app_id = p.id and gm.member_id = m.id))))`;
 
 /** The same membership policy for one app. */
+=======
+        or (p.audience = 'groups' and exists(select 1 from hosted_app_groups g
+          join hosted_group_members gm on gm.group_id = g.group_id
+          where g.app_id = p.id and gm.member_id = m.id)))`;
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const appUse = (
   sql: SqlClient.SqlClient,
   input: { readonly id: AppId; readonly organization: OrganizationId; readonly actor: string },
 ) => appsUse(sql, { ids: [input.id], organization: input.organization, actor: input.actor });
 
-/** Whether a subject is a member who may use the app now, as any of its operations requires. */
 export const actorUsesApp = (
   sql: SqlClient.SqlClient,
   input: { readonly id: AppId; readonly owner: OwnerId; readonly actor: string },
@@ -128,16 +112,13 @@ export const actorUsesApp = (
     return rows.length === 1;
   }).pipe(Effect.catchTag("SqlError", () => new StorageError()));
 
-/** What the account checks read of an account: its ID and the owner the SDK resolved it under. */
 type AccountOwner = Pick<Account, "id" | "owner">;
-// An account outside an organization is never authorized; it is refused in its turn.
 const organizationAccounts = <A extends AccountOwner>(accounts: readonly A[]) =>
   accounts.filter(
     (account) =>
       account.owner.startsWith("organization:") &&
       Schema.is(OrganizationId)(account.owner.slice("organization:".length)),
   );
-/** The accounts the user owns and may still use as a member, with the owner each belongs to. */
 const accountAccess = (sql: SqlClient.SqlClient, accounts: readonly AccountOwner[], user: string) =>
   sql`select p.account_id as id, 'organization:' || p.organization_id as owner
         from hosted_account_access p
@@ -161,20 +142,18 @@ const AppRecheck = Schema.Struct({
   accounts: Schema.fromJsonString(Schema.Array(AllowedAccount)),
   appLinks: Schema.fromJsonString(Schema.Array(CheckedUse)),
 });
-/** {@link AppRecheck} for several apps: the row of each app the actor may use, and each app link. */
 const AppsRecheck = Schema.Struct({
   access: Schema.fromJsonString(Schema.Array(AppId)),
   accounts: AppRecheck.fields.accounts,
   appLinks: AppRecheck.fields.appLinks,
 });
-// Each account must still belong to the owner the invocation resolved it under.
 const allowedOf = (accounts: readonly AccountOwner[], allowed: ReadonlyArray<AllowedAccount>) => {
   const owners = new Map(accounts.map((account) => [account.id, account.owner]));
   return new Set(allowed.filter((row) => owners.get(row.id) === row.owner).map((row) => row.id));
 };
-/** An app requirement's account, as the SDK asks it to be checked. */
 type AppUse = Parameters<ResourceLifecycle["appResolving"]>[2][number];
 const useKey = (requirement: string, account: AccountId) => JSON.stringify([requirement, account]);
+<<<<<<< HEAD
 const checkedUses = (
   app: AppId,
   rows: readonly (typeof CheckedUse.Type)[],
@@ -197,6 +176,8 @@ const useRows = (
  * The accounts that passed every check asked of them: each user account by `users`, and each of an
  * account's app requirements by `uses`. An account in both lists must pass both.
  */
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const passedEvery = (
   accounts: readonly AccountOwner[],
   appUses: readonly AppUse[],
@@ -217,15 +198,8 @@ const passedEvery = (
     ),
   );
 };
-/** An empty JSON list, for a check with nothing to read. */
 const noRows = "'[]'::text";
 
-/**
- * Capture the host client, not a transaction or actor; both resolve on each resource write.
- * Hooks link webhook sources through the executor they belong to, in its tracked transaction
- * when called outside one, so they read it only once it exists. Pass the result to
- * `createExecutor` as `hooks`, then hand the created executor to `attach`.
- */
 export const hostedResourceLifecycle = Effect.gen(function* () {
   const created: { executor?: Executor; requireVerifiedEmail?: boolean | undefined } = {};
   const executor = Effect.suspend(() =>
@@ -305,9 +279,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             linked.map((link) => ({ requirement: link.requirement, account: link.id })),
           ),
         ),
-      // Called outside resource transactions; the handover serializes with link and unlink. The
-      // source's new actor or its removal is saved intent; reconcile it once committed. A caller
-      // that supplies a wake gets it; background resolution leaves it to the next poll.
       sourceActorLost: (input) =>
         Effect.flatMap(webhooks, (sources) =>
           transaction(sourceActorLost(sql, sources, input)),
@@ -319,6 +290,7 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           ),
         ),
       appLinks: (input) =>
+<<<<<<< HEAD
         Effect.gen(function* () {
           const links = yield* checkedAppLinkedAccounts(sql, input.app);
           yield* checkRequirementAppLinks(input.app, input.requirements, links, input.source);
@@ -335,6 +307,42 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         Effect.gen(function* () {
           const check = yield* appRecheck({ app, accounts, appUses });
           const rows = yield* sql`select ${check.columns}`;
+=======
+        appLinkedAccounts(sql, [input.app]).pipe(
+          Effect.map((linked) =>
+            linked.map((link) => ({ requirement: link.requirement, account: link.id })),
+          ),
+        ),
+      appResolving: (app, accounts, appUses) =>
+        Effect.gen(function* () {
+          const user = yield* CurrentUserId;
+          const organization = yield* organizationOf(app.owner);
+          const owned = user === undefined ? [] : organizationAccounts(accounts);
+          const uses = appUses.filter((use) => use.account.owner === app.owner);
+          const access =
+            user === undefined
+              ? sql`select p.id from hosted_app_access p
+                  where p.id = ${app.id} and p.organization_id = ${organization}`
+              : appUse(sql, { id: app.id, organization, actor: user });
+          const users =
+            user === undefined || owned.length === 0
+              ? sql.literal(noRows)
+              : sql`(select coalesce(json_agg(allowed), '[]'::json)::text
+                  from (${accountAccess(sql, owned, user)}) allowed)`;
+          const linkRows =
+            uses.length === 0
+              ? sql.literal(noRows)
+              : sql`(select coalesce(json_agg(json_build_object('requirement', l.requirement,
+                    'id', a.id)), '[]'::json)::text
+                  from ${usableAppLinks(sql, [app.id])}
+                    and ${sql.in(
+                      "l.account",
+                      uses.map((use) => use.account.id),
+                    )})`;
+          const rows = yield* sql`select
+            (select count(*)::int from (${access}) access) as access,
+            ${users} as accounts, ${linkRows} as "appLinks"`;
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           const checked = (yield* Schema.decodeUnknownEffect(Schema.Array(AppRecheck))(rows))[0];
           if (checked === undefined) return yield* new StorageError();
           return yield* check.passed(checked);
@@ -344,9 +352,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             SchemaError: () => new StorageError(),
           }),
         ),
-      // `appResolving` for every app a search reads, in one statement: the rows that let the actor
-      // use each app, the actor's use of every user account the apps run with, and the app links
-      // of every app requirement's account. Each app passes or is refused as it would be alone.
       appsResolving: (owner, apps) =>
         Effect.gen(function* () {
           if (apps.length === 0) return [];
@@ -355,7 +360,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           const ids = [...new Set(apps.map((app) => app.id))];
           const owned =
             user === undefined ? [] : organizationAccounts(apps.flatMap((app) => app.accounts));
-          // An app account is the app owner's; one resolved under another owner is refused.
           const usesOf = (app: (typeof apps)[number]) =>
             app.appUses.filter((use) => use.account.owner === owner);
           const used = apps.filter((app) => usesOf(app).length > 0);
@@ -383,6 +387,7 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             ${users} as accounts, ${linkRows} as "appLinks"`;
           const checked = (yield* Schema.decodeUnknownEffect(Schema.Array(AppsRecheck))(rows))[0];
           if (checked === undefined) return yield* new StorageError();
+<<<<<<< HEAD
           return yield* Effect.forEach(apps, (app) =>
             Effect.gen(function* () {
               // Exactly one row lets the actor use the app, as `appResolving` requires.
@@ -401,6 +406,19 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
                     checked.accounts,
                   ),
                   new Set(links.map((row) => useKey(row.requirement, row.id))),
+=======
+          return apps.map((app): Result.Result<ReadonlySet<AccountId>, StorageError> => {
+            if (checked.access.filter((id) => id === app.id).length !== 1)
+              return Result.fail(new StorageError());
+            const uses = usesOf(app);
+            return Result.succeed(
+              passedEvery(
+                app.accounts,
+                app.appUses,
+                allowedOf(
+                  user === undefined ? [] : organizationAccounts(app.accounts),
+                  checked.accounts,
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                 ),
               );
             }),
@@ -411,12 +429,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             SchemaError: () => new StorageError(),
           }),
         ),
-      // Removing what the app registered needs no app access. User accounts are checked by the
-      // registration's actor's use; an app-account registration has none. An app account passes
-      // when the app could still use it if linked: it belongs to the app's organization under a
-      // valid access record and its owner is still a member. No current app link is
-      // required, since unlinking is what removes its registrations. A departed member's personal
-      // account is refused, as resolving it is, and its registrations wait for manual removal.
       removalResolving: (app, accounts, appUses) =>
         Effect.gen(function* () {
           const user = yield* CurrentUserId;
@@ -486,7 +498,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           if (user === undefined) return yield* new StorageError();
           const owned = organizationAccounts(accounts);
           if (owned.length === 0) return new Set<AccountId>();
-          // The SDK resolved each account with its owner; only the product's policy is checked here.
           const rows = yield* accountAccess(sql, owned, user);
           return allowedOf(
             owned,
@@ -502,11 +513,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         Effect.gen(function* () {
           const user = yield* CurrentUserId;
           if (user === undefined) return yield* new StorageError();
-          // The SDK supplies the connection's reconnect target and the app requirement it links
-          // to, so the product checks its own access rows only. Whether the requirement's scope
-          // lets this member complete it is checked by `appAccountConnected`, under the app's
-          // lock, against the version the SDK completes against. A member who lost the access
-          // the connection needs, such as ownership of the account it reconnects, is refused.
           const refused = new AccountConnectionRefused(connection.target);
           const reconnect = connection.reconnectAccount;
           const rows = yield* sql`select c.connection_id from hosted_connection_access c
@@ -544,7 +550,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           yield* sql`insert into hosted_app_access (id, organization_id, creator_id, audience)
         values (${app.id}, ${organization}, ${creator}, ${intent.kind === "member" ? "private" : "everyone"})`;
         }).pipe(Effect.catchTag("SqlError", () => new StorageError())),
-      // Renewal mints keys with Better Auth's key plugin, so it loads only after a refusal.
       secretsRejected: (input) =>
         Effect.promise(() => import("./managed-executor-key.ts")).pipe(
           Effect.flatMap(({ renewManagedExecutorKey }) =>
@@ -587,8 +592,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             OrganizationForbidden: () => new StorageError(),
           }),
         ),
-      // Whichever way a sign-in resolved the client, the caller must be in its audience now. A client
-      // without an access record, or a caller who is no longer a member, is refused.
       oauthClientResolving: (client) =>
         Effect.gen(function* () {
           const user = yield* CurrentUserId;
@@ -603,11 +606,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
               where g.client_id = p.client_id and gm.member_id = m.id)))`;
           return rows.length === 1;
         }).pipe(Effect.catchTag("SqlError", () => new StorageError())),
-      // Clients one owner held the same credentials in for one server become one. Whoever could use
-      // any of them may use the survivor: the union of their audiences, when one audience says it.
-      // Everyone, if any was everyone's; otherwise the union of their groups; otherwise one person's
-      // private client. A private client with groups, or two people's private clients, cannot be
-      // one audience without widening or narrowing who may use it, so the step leaves them.
       oauthClientsMerging: ({ survivor, merged, apply }) =>
         Effect.gen(function* () {
           const organization = yield* organizationOf(survivor.owner);
@@ -624,7 +622,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           where organization_id = ${organization} and ${sql.in("client_id", ids)}`).map(
             (row) => row.group_id,
           );
-          // Clients without a record are usable by nobody, so they add nobody.
           if (rows.length === 0) return true;
           const privates = new Set(
             rows.filter((row) => row.audience === "private").map((row) => row.creator_id),
@@ -669,16 +666,8 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         where p.account_id = ${account.id} and p.organization_id = ${organization}
         and p.personal_user_id = ${user} for update`;
           if (policy.length !== 1) return yield* new StorageError();
-          // An app uses an app link for every caller: it must be unlinked first. The route refuses
-          // with the apps that link it; this refuses an app link made since. The access row's lock
-          // above makes a concurrent link wait: inserting a link takes a key share lock on the
-          // account row, which deleting the account then holds exclusively.
           yield* sql`select id from executor_accounts where id = ${account.id} for update`;
           if ((yield* appLinkApps(sql, account.id)).length > 0) return yield* new StorageError();
-          // Unlink the account's user links now, before the SDK removes its webhook sources: link,
-          // unlink and app removal all take links before sources, so leaving this to the account
-          // row's cascade would take them in the opposite order and deadlock with removing an app
-          // that links the account. Deleting the SDK account removes its access policy and grants.
           yield* sql`delete from hosted_app_account_links where account = ${account.id}`;
         }).pipe(Effect.catchTag("SqlError", () => new StorageError())),
       appRemoving: (app) =>
@@ -686,22 +675,12 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           Effect.asVoid,
           Effect.catchTag("SqlError", () => new StorageError()),
         ),
-      // An account connected for a user requirement is linked for its connecting member; one for
-      // an app requirement is linked for everyone. This runs under the app's lock, with the scope the
-      // active version gives the requirement now; `connectionCompleting` ran before the lock,
-      // so a version activated since may have changed it. The connection must have been
-      // started for this scope, or its target changed; and by its completing member, who for a
-      // user requirement may use the app, and for an app requirement manages the app and may use
-      // the account, now that the account's access record exists. Otherwise the member is refused.
-      // Managing an account is not using it.
       appAccountConnected: (input) =>
         Effect.gen(function* () {
           const user = yield* CurrentUserId;
           if (user === undefined) return yield* new StorageError();
           const target = { app: input.app, requirement: input.requirement };
           const organization = yield* organizationOf(input.account.owner);
-          // A system-created app has no creator, so the comparison is null; `is true` keeps the
-          // selected predicate a boolean.
           const authority =
             input.scope === "app"
               ? sql`(m.role in ('owner','admin') or a.creator_id = m."userId") is true`
@@ -771,11 +750,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
   });
   return {
     hooks,
-    /**
-     * Let the hooks reach the executor they were created for. `requireVerifiedEmail` is what the
-     * host's member setup requires of a managed key's member (default true), which renewing one
-     * requires too.
-     */
     attach: (instance: Executor, options?: { readonly requireVerifiedEmail?: boolean }) =>
       Effect.sync(() => {
         created.executor = instance;

@@ -1,12 +1,7 @@
-/** A loopback service whose answers an app must read as the service's own, beside a port nothing listens on. */
 import { Effect } from "effect";
 import { createServer, type Server } from "node:http";
 import { refusingPort } from "./ports.ts";
 
-/**
- * The body `/brotli` sends with `Content-Encoding: br`: a valid Brotli stream of the text
- * "synthetic brotli payload", so a runtime that decoded it would hand the app that text.
- */
 export const brotliBody = Buffer.from(
   "1b1700f8456f78bdee17294a883d42a29044f7053784926c2383861f",
   "hex",
@@ -29,21 +24,22 @@ const close = (server: Server) =>
     server.close(() => resume(Effect.void));
   });
 
-/** Start the service, and find a port that refuses connections, for the case scope. */
 export const egressUpstream = Effect.gen(function* () {
   const server = createServer((request, response) => {
     switch (request.url) {
       case "/fail":
         response.writeHead(500, { "content-type": "application/json" });
         return response.end(JSON.stringify({ error: "synthetic outage" }));
-      // A service that sends Executor's mark; its answer must still reach the app.
       case "/forged":
         response.writeHead(502, { "x-executor-unreachable": encodeURIComponent("forged") });
         return response.end("service answer");
+<<<<<<< HEAD
       // The service drops the connection after reading the request, as a reset (ECONNRESET) does.
       case "/reset":
         return request.socket.destroy();
       // Sent whatever the request accepts, as a hostile service would.
+=======
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       case "/brotli":
         response.writeHead(200, { "content-type": "text/plain", "content-encoding": "br" });
         return response.end(brotliBody);

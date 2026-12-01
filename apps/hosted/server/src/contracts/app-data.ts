@@ -1,8 +1,12 @@
 import { ConnectionAccountUnlinked } from "./app-accounts.ts";
 import { withLegacyKeys } from "@executor-js/utils/legacy-keys";
 import { RequiredAction } from "./authorization.ts";
+<<<<<<< HEAD
 /** Authored app operations, scoped to an explicit hosted organization and configured app. */
 import { appDataErrors, AppDataSnapshot, AppId, VersionId, Json } from "@executor-js/sdk/core";
+=======
+import { AppDataErrors, AppDataSnapshot, AppId, VersionId, Json } from "@executor-js/sdk/core";
+>>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
@@ -27,7 +31,6 @@ const errors = [
   ConnectionKeyRefused,
 ] as const;
 const prefix = "/api/organizations/:organization/apps/:app/data";
-/** Members may query; mutations follow hosted execution's administrator policy. */
 export const HostedAppData = HttpApiGroup.make("appData")
   .add(
     HttpApiEndpoint.post("query", `${prefix}/query`, {

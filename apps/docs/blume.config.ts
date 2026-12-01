@@ -1,12 +1,11 @@
 import type { AstroIntegration } from "astro";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 import { defineConfig } from "blume";
-import { appOrigin, siteOrigin } from "@executor-js/marketing/site-origin";
+import { parseSiteOrigin, siteOrigin } from "@executor-js/marketing/site-origin";
 import { assetsInlineLimit } from "@executor-js/marketing/script-assets";
 import { releaseCommandMarkdown } from "./release-commands.ts";
 import { release } from "../../scripts/releases/config.ts";
 
-/** A variable family in local files, one upright and one italic face. */
 const localFamily = (name: string, file: string) => ({
   name,
   variants: [
@@ -17,28 +16,18 @@ const localFamily = (name: string, file: string) => ({
 const geist = localFamily("Geist", "geist-latin");
 const geistMono = localFamily("Geist Mono", "geist-mono-latin");
 
-// Analytics settings come from the deployment, never from this file. The Site
-// build command in apps/hosted/cloud/src/main.ts binds the PostHog stack
-// outputs into the environment of `bun run hosted:cloud:site:build`, which
-// runs the marketing, documentation and dashboard builds in turn, so the
-// documentation reads the same variables the marketing build does. They are
-// absent locally and on a stage without PostHog, and then nothing is emitted.
 const analyticsKey = process.env.PUBLIC_POSTHOG_KEY;
-// The first-party ingest path: a retained random path under /api/ that the
-// Worker rewrites onto PostHog. It is deliberately origin-relative, so one
-// build serves every stage. PostHog's own host is never contacted directly.
 const analyticsPath = process.env.PUBLIC_POSTHOG_PATH ?? "";
 if (analyticsKey && !/^\/api\/[a-f0-9]{16}$/.test(analyticsPath))
   throw new Error("PostHog proxy path is missing from this build");
 const environment = process.env.PUBLIC_EXECUTOR_ENVIRONMENT ?? "";
+const cloudMcpOrigin = "https://mcp.executor.sh";
+const mcpOrigin = parseSiteOrigin(
+  process.env.EXECUTOR_MCP_ORIGIN,
+  "EXECUTOR_MCP_ORIGIN",
+  cloudMcpOrigin,
+);
 
-// Blume's PostHog adapter emits the official loader and `posthog.init`, and
-// takes only a key and a host. The rest of the ingest settings this product
-// uses — the neutral /push delivery hop, no autocapture, no session replay,
-// and the properties every surface registers — are applied here, by extending
-// the configuration the loader has queued but not yet handed to the library.
-// The loader fetches the library asynchronously, so this inline script always
-// runs first and the settings are in place for the initial page view.
 const analyticsSettings = `(function(){
   var queued = window.posthog && window.posthog._i && window.posthog._i[0];
   if (!queued) return;
@@ -82,10 +71,6 @@ const analyticsSettings = `(function(){
   });
 })();`;
 
-// The documentation is prerendered and merged into the cloud Worker's asset
-// directory under /docs, beside the marketing site and the dashboard.
-// `deployment.base` moves the whole site under that path, so pages link to
-// each other by their bare route and Blume rewrites the base in.
 const errors: AstroIntegration = {
   name: "executor-docs-errors",
   hooks: {
@@ -112,8 +97,6 @@ export default defineConfig({
   description: "Connect your accounts once, then use them from the dashboard or any MCP client.",
   content: { root: "content" },
   seo: { og: { logo: "/executor-og-logo.svg" } },
-  // Blume injects this in production builds only, so `blume dev` and any
-  // build without the deployment's variables stay clean.
   ...(analyticsKey === undefined
     ? {}
     : {
@@ -123,21 +106,18 @@ export default defineConfig({
         },
       }),
   deployment: { output: "static", site: siteOrigin, base: "/docs" },
-  redirects: [{ from: "/concepts/apps-and-deployments", to: "/concepts/apps-and-versions" }],
-  // The marketing site uses the same faces and the same colours in both modes,
-  // following the system setting, so both halves of the public origin read as
-  // one product.
+  redirects: [
+    {
+      from: "/concepts/apps-and-deployments",
+      to: "/concepts/apps-and-versions",
+    },
+  ],
   theme: {
     accent: { light: "#111111", dark: "#ededed" },
     mode: "system",
     radius: "md",
-    // Geist and Geist Mono as Google Fonts serves them (the Latin subset), kept in
-    // fonts/ so a build never downloads them. See fonts/README.md.
     fonts: { display: geist, body: geist, mono: geistMono },
   },
-  // Agent readability is the reason for Blume: llms.txt, llms-full.txt and a
-  // .md variant of every page. Ask AI and the hosted MCP server need server
-  // output and are a follow-up; see README.md.
   ai: {
     markdownComponents: {
       ReleaseCommand: ({ props }) => releaseCommandMarkdown(props.product),
@@ -149,17 +129,49 @@ export default defineConfig({
       details: [
         "## When to use Executor",
         "",
-        "Executor holds the credentials for services you already use and turns them into tools.",
-        "Reach for it when an agent needs to call a real service without holding the credential:",
-        "connect an account once, then call the app through one MCP endpoint at `<origin>/mcp`.",
-        `The hosted origin is \`${appOrigin}\`. Executor also runs locally and self-hosted.`,
+        "Executor stores credentials for services you already use and turns them into tools.",
+        "Connect an account once, then call the app through one MCP endpoint.",
+        `For Executor Cloud, connect to \`${cloudMcpOrigin}/mcp\`.`,
+        ...(mcpOrigin === cloudMcpOrigin
+          ? []
+          : [`This build uses the MCP endpoint \`${mcpOrigin}/mcp\`.`]),
+        "For a local or self-hosted instance, use that instance's origin followed by `/mcp`.",
       ].join("\n"),
     },
   },
   navigation: {
     sidebar: [
-      { label: "Getting started", items: ["/", "/connect-an-account"] },
-      { label: "Agents and MCP", items: ["/mcp", "/mcp-clients", "/api-keys"] },
+      {
+        label: "Getting started",
+        items: ["/", "/quickstart", "/where-to-run", "/connect-an-account"],
+      },
+      {
+        label: "Agents and MCP",
+        items: [
+          "/mcp",
+          "/mcp/code-mode",
+          "/mcp/approval-modes",
+          "/mcp/scoped-connections",
+          "/mcp/events",
+          "/mcp-clients",
+          "/api-keys",
+        ],
+      },
+      {
+        label: "Apps",
+        items: [
+          "/apps",
+          "/apps/add",
+          "/apps/tools",
+          "/apps/versions",
+          "/apps/source-and-git",
+          "/apps/share-and-copy",
+          "/apps/publish",
+          "/apps/executor-app",
+        ],
+      },
+      { label: "Automation", items: ["/workflows", "/schedules", "/webhooks", "/approvals"] },
+      { label: "Skills", items: ["/skills"] },
       {
         label: "Concepts",
         items: [
@@ -169,10 +181,65 @@ export default defineConfig({
           "/concepts/organizations-and-access",
         ],
       },
-      { label: "Build", items: ["/author-an-app"] },
       {
-        label: "Run Executor yourself",
-        items: ["/run/cli", "/run/self-host", "/run/tracing", "/run/usage-analytics"],
+        label: "Build an app",
+        items: [
+          "/build",
+          "/build/tools",
+          "/build/accounts",
+          "/build/import",
+          "/build/storage",
+          "/build/ui",
+          "/build/input-and-approvals",
+          "/build/skills",
+          "/build/upgrades",
+          "/desktop-apps",
+        ],
+      },
+      { label: "Desktop app", items: ["/desktop", "/desktop/troubleshooting"] },
+      { label: "Cloud", items: ["/cloud/sso"] },
+      {
+        label: "CLI and local",
+        items: [
+          "/run/cli",
+          "/run/cli/background-server",
+          "/run/cli/from-a-shell",
+          "/run/cli/upgrade",
+        ],
+      },
+      {
+        label: "Self-host",
+        items: [
+          "/run/self-host",
+          "/run/self-host/deploy",
+          "/run/self-host/sign-in-and-sso",
+          "/run/self-host/oauth-clients",
+          "/run/self-host/storage-and-updates",
+          "/run/tracing",
+          "/run/usage-analytics",
+        ],
+      },
+      {
+        label: "Organizations, accounts and Cloud",
+        items: [
+          "/organizations/members",
+          "/organizations/groups",
+          "/organizations/settings",
+          "/cloud/billing",
+          "/account",
+          "/activity",
+          "/security/credentials",
+        ],
+      },
+      {
+        label: "Reference",
+        items: [
+          "/reference/cli",
+          "/reference/self-host-env",
+          "/reference/mcp",
+          "/reference/skills",
+          "/changelog",
+        ],
       },
     ],
   },
