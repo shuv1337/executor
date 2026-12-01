@@ -268,7 +268,6 @@ export const hostedAppSessions = (
         if (!Schema.is(AppUiSession)(session) || !sameTarget(session.target, target))
           return yield* refuse("wrong_resource", new UiUnauthorized());
         const login = yield* parent(session.parent, session.user);
-<<<<<<< HEAD
         // The serving host checks current membership together with app/account
         // permissions. A second lookup here adds no authority to that decision.
         return {
@@ -278,11 +277,6 @@ export const hostedAppSessions = (
             ? { impersonatedBy: login.impersonatedBy }
             : {}),
         };
-=======
-        return typeof login.impersonatedBy === "string"
-          ? { userId: session.user, impersonatedBy: login.impersonatedBy }
-          : { userId: session.user };
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       }),
   });
 };

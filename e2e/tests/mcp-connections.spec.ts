@@ -398,7 +398,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           ok: true,
           value: { code: "AccountChoiceUnsupported", status: 400 },
         });
-<<<<<<< HEAD
         // A member who can use the app cannot save a connection that runs as the owner's own
         // account: it is refused for the account and nothing is linked for the member.
         const access = `${path}/access`;
@@ -421,8 +420,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         expect(yield* linkedAccountIds(actors.member, path)).toEqual([]);
         // Another account linked in place of the connection's is outside the connection: the
         // call is refused and nothing is substituted.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         yield* linkAccount(actors.owner, path, "service", personal);
         expect(yield* linkedAccountIds(actors.owner, path)).toEqual([personal]);
         const other = yield* run(

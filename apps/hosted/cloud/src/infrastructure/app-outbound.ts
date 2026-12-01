@@ -111,7 +111,6 @@ export const appCredentialOutbound = Effect.gen(function* () {
     ],
   });
   const environment = yield* Cloudflare.WorkerEnvironment;
-<<<<<<< HEAD
   const { resourceOrigins, roles } = yield* cloudHosts.pipe(Effect.orDie);
   const hostOrigins = [
     ...resourceOrigins.api,
@@ -121,8 +120,6 @@ export const appCredentialOutbound = Effect.gen(function* () {
     ...(Option.isSome(roles) ? [roles.value.origins.app] : []),
   ];
   // The runner and this Worker's outbound entrypoint share it; app code never receives it.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const secret = yield* (yield* Random("AppCredentialKey")).text;
   const key = secret.pipe(Effect.flatMap((value) => credentialKey(Redacted.value(value))));
   const reportErrors = yield* cloudSentry;
@@ -196,11 +193,8 @@ export const appCredentialOutbound = Effect.gen(function* () {
                 ? {}
                 : { callerConnection: props.value.callerConnection }),
               key: sealing,
-<<<<<<< HEAD
               hostOrigins,
               // Cloud's own origin is public, so it needs no exemption.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
               egress: { refusePrivateAddresses: !privateFetch, selfOrigin: undefined },
               send: (request) =>
                 send(request).catch((error: unknown) => {

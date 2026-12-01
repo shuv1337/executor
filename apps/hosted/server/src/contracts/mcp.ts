@@ -43,7 +43,6 @@ export const McpAccess = Schema.Struct({
 });
 export type McpAccess = typeof McpAccess.Type;
 
-<<<<<<< HEAD
 /** The connection to bind to nested requests, independent of its public address. */
 export const mcpCallerConnection = (access: McpAccess) =>
   access.verifiedConnection ??
@@ -53,8 +52,6 @@ export const mcpCallerConnection = (access: McpAccess) =>
  * The grant an MCP request authenticated with. Event subscriptions belong to it, so revoking the
  * grant stops them. Unset outside MCP requests.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const CurrentMcpGrant = Context.Reference<GrantId | undefined>("hosted/CurrentMcpGrant", {
   defaultValue: () => undefined,
 });
@@ -168,7 +165,6 @@ export interface McpConnectionStore {
   readonly agents: (
     owner: ConnectionOwner,
   ) => Effect.Effect<readonly ConnectedAgent[], AuthenticationUnavailable>;
-<<<<<<< HEAD
   /**
    * Mint a key bound to one of the owner's standing connections. It expires, works only at the
    * connection's MCP URL, and is deleted when the connection is revoked.
@@ -200,8 +196,6 @@ export interface McpConnectionStore {
    * Revoke one of the owner's grants and delete its access and refresh tokens. Succeeds with the
    * stored grant's ID once every step is stored.
    */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly revokeAgent: (
     owner: ConnectionOwner,
     id: GrantId,

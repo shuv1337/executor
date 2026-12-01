@@ -269,7 +269,6 @@ export const ResumeInput = Schema.Struct({
   requestId: InteractionId,
   response: ElicitationResponse,
 });
-<<<<<<< HEAD
 /** The resume tool's advertised parameters; see `AdvertisedInteractionId`. */
 export const ResumeToolInput = Schema.Struct({
   requestId: AdvertisedInteractionId,
@@ -280,8 +279,6 @@ export const ResumeToolInput = Schema.Struct({
  * threshold. Ask it to show execution results inline up to its 500,000-character ceiling; a larger
  * result still reaches it whole, saved to a file.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const ExecutionResultMeta = { "anthropic/maxResultSizeChars": 500_000 };
 
 export const ResumeTool = McpTool.make("resume", {

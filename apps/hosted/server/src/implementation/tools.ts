@@ -97,7 +97,6 @@ export const searchableTools = <E = never>(
       ),
     };
   });
-<<<<<<< HEAD
 /**
  * {@link searchableTools} for many targets, from search rows already kept: the apps this request
  * checked, their links read at once, and the rows and their checks read at once. A target it does
@@ -147,8 +146,6 @@ export const searchableKept = (
  * Rank the tools of listings `searchableTools` kept for this request's caller, with each target
  * narrowed to the tools discovery would list. A target the policy no longer permits has none.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const searchTools = (input: Parameters<Executor["tools"]["search"]>[0]) =>
   Effect.gen(function* () {
     const policy = yield* CurrentPolicy;
@@ -261,7 +258,6 @@ const dashboardRun = Effect.gen(function* () {
   if (user === undefined) return yield* new Forbidden();
   return dashboardIssuer(user);
 });
-<<<<<<< HEAD
 /** The issuer of a person's own dashboard run; only that person's dashboard reads or answers it. */
 export const dashboardIssuer = (user: string) => ToolApprovalIssuer.make(`dashboard:${user}`);
 /**
@@ -277,8 +273,6 @@ export const savePageRun = (input: Parameters<Executor["tools"]["call"]>[0], use
  * tool failed.
  */
 
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const runTool = (input: Parameters<Executor["tools"]["call"]>[0]) =>
   Effect.gen(function* () {
     const { exit, reference } = yield* loggedToolCall(

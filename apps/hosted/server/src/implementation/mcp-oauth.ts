@@ -1,5 +1,4 @@
 import { ApiKeyId } from "../contracts/api-keys.ts";
-<<<<<<< HEAD
 import {
   apiKeys,
   browserPersonalTokenAccess,
@@ -12,24 +11,14 @@ import {
   type ConnectionId,
   GrantId,
   type GrantPolicy,
-=======
-import { browserPersonalTokenAccess, apiKeyAccess, requirePinnedOrganization } from "./api-keys.ts";
-import {
-  ApprovalMode,
-  ConnectionId,
-  GrantId,
   desktopResource,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   mcpOAuthResources,
 } from "@executor-js/mcp-auth";
 
 import type { BetterAuthPlugin, GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
-<<<<<<< HEAD
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-=======
 import { desktopSessions } from "./desktop-sessions.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Effect, Option, Schema } from "effect";
 import {
   grantOAuthPlugins,
@@ -168,7 +157,6 @@ export const PatGrant = Schema.Struct({
   token: ApiKeyId,
   organization: OrganizationId,
   mode: ApprovalMode,
-<<<<<<< HEAD
   /** The scoped connection whose URL the PAT was used at; its policy narrows the PAT's. */
   connection: Schema.optionalKey(ConnectionIdSchema),
   /**
@@ -176,9 +164,6 @@ export const PatGrant = Schema.Struct({
    * new connection; a grant ID from the revoked one must not resolve to it.
    */
   generation: Schema.optionalKey(Schema.Number),
-=======
-  connection: Schema.optionalKey(ConnectionId),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 });
 const patGrantPrefix = "pat:";
 export const patGrantOf = (id: string) =>
@@ -203,7 +188,6 @@ const parsePatGrant = (id: GrantId) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PatGrant))),
     Effect.mapError(() => new APIError("UNAUTHORIZED")),
   );
-<<<<<<< HEAD
 /** A stored connection as the browser page reads it; its policy may arrive as JSON text or as JSON. */
 const StoredConnection = Schema.Struct({
   userId: Schema.String,
@@ -278,8 +262,6 @@ const isoTime = (value: unknown) => {
   return date === undefined || Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
 /** Stable metadata identifies the PAT/organization/mode partition; it is never a credential. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const projectPatAccess = (
   ctx: GenericEndpointContext,
   identity: Effect.Success<ReturnType<typeof apiKeyAccess>>,
@@ -582,7 +564,16 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
     authenticate: (ctx) => oauth.authenticate(ctx, "desktop"),
     bindSession: oauth.bindSession,
   });
-  return [...oauth.plugins, hosted, desktop] as const;
+  // A desktop bearer may read its account. The fork's personal key management
+  // still accepts unpinned keys, so a desktop grant cannot mint a browser session.
+  return [
+    ...oauth.plugins,
+    hosted,
+    {
+      ...desktop,
+      endpoints: { readDesktopAccount: desktop.endpoints.readDesktopAccount },
+    },
+  ] as const;
 };
 
 export const mcpBrowserGrantError = (cause: unknown) =>

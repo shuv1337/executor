@@ -315,22 +315,8 @@ layer(HostedLive, { excludeTestServices: true })("Executor app's managed key", (
           kind: "query",
           input: {},
         });
-<<<<<<< HEAD
         // A regular member may still hold the key. A call that names no kind may write, so
         // it is not repeated: it fails once, saying access was restored.
-=======
-        yield* setRole("member");
-        for (const attempt of ["first", "second"]) {
-          const refused = yield* call;
-          expect(refused.status, `${attempt}: ${JSON.stringify(refused.body)}`).toBe(502);
-          const failure = yield* Schema.decodeUnknownEffect(Refused)(refused.body);
-          expect(failure.account.id).toBe(account);
-          expect(failure.upstream.code).toBe("Unauthorized");
-          expect(failure.upstream.message).toBe(replaceKeySentence);
-          expect(yield* managedKeys(actors.admin, organization)).toEqual([]);
-        }
-        yield* setRole("admin");
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const renewing = yield* api.request(actors.admin, "POST", `${path}/tools/call`, {
           tool: "context.get",
           input: {},

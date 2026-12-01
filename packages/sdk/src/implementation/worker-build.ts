@@ -75,7 +75,6 @@ const EsbuildFailure = Schema.Struct({
 });
 const shownCompileErrors = 5;
 
-<<<<<<< HEAD
 /** Keep the compiler's own errors and the first failing location for the deployer. */
 const compileFailure = (cause: unknown, dependency: RuntimeBuildFailed | undefined) => {
   const diagnostics = safeRegistryBuildFailure(dependency);
@@ -86,11 +85,6 @@ const compileFailure = (cause: unknown, dependency: RuntimeBuildFailed | undefin
         message: describeBuildCause(cause),
         ...diagnostics,
       }),
-=======
-const compileFailure = (cause: unknown) =>
-  Option.match(Schema.decodeUnknownOption(EsbuildFailure)(cause), {
-    onNone: () => new RuntimeBuildFailed({ stage: "compile", message: describeBuildCause(cause) }),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     onSome: (failure) => {
       const errors = failure.errors.map(({ text, location }) => ({
         text,

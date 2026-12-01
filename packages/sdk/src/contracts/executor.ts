@@ -36,14 +36,16 @@ import type {
   ToolSearchPage,
   ToolSearchUnavailable,
 } from "./tools.ts";
-<<<<<<< HEAD
-import type { AccountScope, App, AppLinkCreatorNotAuthorized, AppRequirements } from "./apps.ts";
-=======
-import type { AccountScope, App, AppRequirements, PlainApp } from "./apps.ts";
+import type {
+  AccountScope,
+  App,
+  AppLinkCreatorNotAuthorized,
+  AppRequirements,
+  PlainApp,
+} from "./apps.ts";
 
 /** The app a host-only checked operation read, as `beforeWrite` sees it. */
 export type AppBeforeWrite = Pick<App, "id" | "owner" | "name" | "activeVersion">;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import type {
   AppVersionChanged,
   BuildMemoryExceeded,
@@ -660,19 +662,14 @@ export type PromiseExecutor = Promisify<
     | "apps"
     | "publications"
   > & {
-<<<<<<< HEAD
     readonly tools: Omit<
       Executor["tools"],
       "approval" | "searchable" | "searchableKept" | "search"
     >;
-    readonly apps: Omit<Executor["apps"], "copyAs" | "build" | "deployReplacing">;
-=======
-    readonly tools: Omit<Executor["tools"], "approval" | "searchable" | "search">;
     readonly publications: Omit<Executor["publications"], "publishChecked">;
     readonly apps: Omit<
       Executor["apps"],
       "copyAs" | "build" | "deployReplacing" | "deployChecked" | "removeChecked" | "copyChecked"
     >;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   }
 >;

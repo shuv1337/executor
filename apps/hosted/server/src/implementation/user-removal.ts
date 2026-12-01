@@ -103,12 +103,8 @@ export const removeUser = Effect.gen(function* () {
     for (const { account } of planned.accounts.filter(
       (entry) => entry.organization === organization.id,
     )) {
-<<<<<<< HEAD
       // Leaving already stops the account serving its apps; deleting it removes those links.
       if (yield* removeAppLinksOf(executor, sql, organization.id, account))
-=======
-      if (yield* removeAppLinksOf(executor, sql, account))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         yield* Effect.serviceOption(ScheduleWakeup).pipe(
           Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (wake) => wake })),
         );

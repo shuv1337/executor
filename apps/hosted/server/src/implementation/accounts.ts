@@ -267,11 +267,8 @@ const checkExecutorKey = (owner: OwnerId, app: AppId, fields: Redacted.Redacted<
       .pipe(
         Effect.catchTags({
           Unauthorized: () => new ExecutorKeyRefused({ reason: "token" }),
-<<<<<<< HEAD
           ConnectionKeyRefused: () => new ExecutorKeyRefused({ reason: "token" }),
           // The name of one of the member's own organizations is the usual mistake; say so.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           OrganizationForbidden: () =>
             Effect.gen(function* () {
               const user = yield* CurrentUserId;

@@ -232,7 +232,6 @@ export const requestedMcpOrganization = (url: URL): OrganizationReference | unde
   return Option.getOrUndefined(reference);
 };
 
-<<<<<<< HEAD
 /**
  * Ordinary OAuth serves its recorded consent, not the URL's suggested connection. PATs
  * take their scope from the address. An attached connection must match verified authority.
@@ -289,11 +288,6 @@ const authenticateMcpAddress = (
     if (refusal !== undefined) return yield* new GrantForbidden({ refusal });
     return access;
   });
-=======
-export const mcpAccessRefusal = (access: McpAccess, address: McpAddress) =>
-  grantRefusal(access.grant) ??
-  (Option.isSome(patGrantOf(access.grant.id)) ? unrecordedRefusal(address) : undefined);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
 export const mcpSessionKey = ({ userId, clientId, access, grant }: McpAccess) =>
   JSON.stringify([userId, clientId, access.organization, grant.id]);
@@ -335,7 +329,6 @@ export const dispatchHostedMcp = <E, R>(
     headers.delete("x-executor-organization");
     const caller = callerSpanAttributes(access.access.organization, access.userId);
     yield* Effect.annotateCurrentSpan(caller);
-<<<<<<< HEAD
     // The recheck reads the mode this URL spells out, as the request's own authentication did.
     const current = Effect.annotateCurrentSpan(caller).pipe(
       Effect.andThen(
@@ -348,14 +341,11 @@ export const dispatchHostedMcp = <E, R>(
         )
           // A recheck is for this organization and user from its start, so one refused or failed
           // before its statement answers still names them.
-=======
-    const named = namedApprovalMode(new URL(request.url, authentication.origin));
-    const current = Effect.annotateCurrentSpan(caller).pipe(
-      Effect.andThen(
-        authentication
-          .authenticate(headers, named, access.access.organization)
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           .pipe(Effect.annotateSpans(caller)),
+      ),
+      Effect.filterOrFail(
+        (fresh) => mcpSessionKey(fresh) === mcpSessionKey(access),
+        () => new McpUnauthorized(),
       ),
       Effect.flatMap(scoped),
       Effect.provideContext(services),
@@ -473,7 +463,27 @@ export const dispatchHostedMcp = <E, R>(
       bundleSkills: (input, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.bundleSkills(input, options))),
       readSkill: (input) => current.pipe(Effect.flatMap((fresh) => fresh.readSkill(input))),
-
+      resumeLostQuestion: (caller, requestId) =>
+        Effect.gen(function* () {
+          const recover = current.pipe(
+            Effect.flatMap(
+              (fresh) => fresh.resumeLostQuestion?.(caller, requestId) ?? Effect.succeed(undefined),
+            ),
+          );
+          const lost = yield* recover;
+          if (lost?.status !== "call") return lost;
+          return {
+            ...lost,
+            answer: (response, options) =>
+              recover.pipe(
+                Effect.flatMap((live) =>
+                  live?.status === "call"
+                    ? live.answer(response, options)
+                    : Effect.fail(new McpUnauthorized()),
+                ),
+              ),
+          } satisfies typeof lost;
+        }),
       authorizeElicitation: (input) =>
         current.pipe(
           Effect.flatMap((fresh) => fresh.authorizeElicitation(input)),

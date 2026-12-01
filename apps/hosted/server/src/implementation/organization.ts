@@ -165,7 +165,6 @@ const refuseRemoved = (organization: OrganizationId) =>
     ),
   );
 
-<<<<<<< HEAD
 /** The connection's tools, no wider than the credential's own selection. */
 const narrowToConnection = (grant: ToolSelection, policy: ConnectionPolicy): ToolSelection => {
   const bound: ToolSelection = { kind: "tools", apps: [...connectionPermissions(policy)] };
@@ -209,8 +208,6 @@ const scopedAuthority = (userId: string, organization: string, policy: Authoriza
   });
 
 /** Access resolves only the explicit route ID or slug. Shared session preferences never participate. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const withOrganizationRequest = <E, R>(
   response: (
     namespace: Effect.Effect<string, AuthenticationUnavailable | OrganizationForbidden>,
@@ -223,6 +220,10 @@ export const withOrganizationRequest = <E, R>(
     const api = yield* BearerAuthentication;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const headers = new Headers(request.headers);
+    // App management can replace source; a connection's permission to run
+    // selected tools does not authorize replacing their implementation.
+    if (also.tools === true && headers.has(callerConnectionHeader))
+      return yield* refuse("insufficient_scope", new OrganizationForbidden());
     const params = yield* HttpRouter.params;
     const reference = yield* Schema.decodeUnknownEffect(OrganizationReference)(
       params.organization,
@@ -236,12 +237,11 @@ export const withOrganizationRequest = <E, R>(
       const grant = yield* api.authenticate(headers, reference, also);
       yield* recordCaller(grant.access.organization, grant.userId);
       yield* refuseRemoved(grant.access.organization);
-<<<<<<< HEAD
       const scoped = yield* scopedAuthority(grant.userId, grant.access.organization, grant.policy);
-      if (!permitsAction(scoped.policy, action))
-=======
-      if (grant.desktop !== true && !permitsAction(grant.policy, action))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+      const required =
+        action ??
+        (grant.desktop && also.desktop && request.method === "GET" ? "discover" : undefined);
+      if (!permitsAction(scoped.policy, required))
         return yield* refuse("insufficient_scope", new OrganizationForbidden());
       if (params.app !== undefined) {
         const app = yield* Schema.decodeUnknownEffect(AppId)(params.app).pipe(
@@ -258,7 +258,6 @@ export const withOrganizationRequest = <E, R>(
         Effect.tapCause(ErrorReporter.report),
         Effect.provideService(CurrentPolicy, scoped.policy),
         Effect.provideService(CurrentCallerConnectionRevision, scoped.connectionRevision),
-
         Effect.provideService(CurrentOrganization, grant.access),
         Effect.provideService(CurrentOrganizationNamespace, scope),
         Effect.provideService(CurrentUserId, grant.userId),

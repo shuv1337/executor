@@ -1,8 +1,5 @@
-<<<<<<< HEAD
 /** Members manage their own connections and connected agents; apps and accounts use the same access checks as calls. */
 import { isToolSelectionSubset } from "@executor-js/authorization";
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import {
   ConnectionAccessInvalid,
   ConnectionId,
@@ -13,26 +10,18 @@ import {
   type ConnectionPolicy,
 } from "@executor-js/mcp-auth/connections";
 import { mcpResource } from "@executor-js/mcp-auth";
-<<<<<<< HEAD
+import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
 import {
   callerConnectionHeader,
   CurrentCaller,
-=======
-import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
-import {
   NewFormatAppAccounts,
   accountNeeds,
   hasDeclaredAccounts,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   type App,
   type Executor,
   type OwnerId,
 } from "@executor-js/sdk/core";
-<<<<<<< HEAD
 import { Effect, Option, Schema } from "effect";
-=======
-import { Effect } from "effect";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { HttpApiBuilder } from "effect/http-api";
 import { HttpServerRequest } from "effect/http";
 import { HostedApi } from "../contracts/api.ts";
@@ -43,16 +32,13 @@ import { CurrentOrganization, OrganizationForbidden } from "../contracts/organiz
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { checkAccounts, currentOwner, usableApp } from "./access.ts";
 import { addLink, linkedAccounts, lockedChange } from "./app-accounts.ts";
-<<<<<<< HEAD
 import {
   currentResourceAuthority,
   policyDatabase,
+  requireAccountOwner,
   requireAccountOwnerAs,
 } from "./resource-policy.ts";
 
-=======
-import { policyDatabase, requireAccountOwner, requireAccountOwnerAs } from "./resource-policy.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { audited } from "./security-audit.ts";
 
 const owner = Effect.gen(function* () {
@@ -62,7 +48,6 @@ const owner = Effect.gen(function* () {
   return { userId, resource: organization.organization };
 });
 
-<<<<<<< HEAD
 /**
  * Who may change connections through this request. Any current member manages their own, from a
  * browser session or from a bearer that RequireOrganization accepted for `manage` (an API key or a
@@ -160,8 +145,6 @@ const callerAudit = Effect.gen(function* () {
  * user requirements is linked to each one its provider fills, as linking it from the app would: a
  * plain requirement's previous link is replaced.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const resolveApp = (
   executor: Executor,
   organizationOwner: OwnerId,
@@ -178,13 +161,15 @@ const resolveApp = (
       }),
     );
     if (hasDeclaredAccounts(app)) {
+      const needs = accountNeeds(app).filter((need) => need.scope === "user");
+      if (needs.length > 0 && input.runsAs.some((target) => target.kind === "app"))
+        return yield* invalid("target");
       const links = appsHostAgentAccounts(executor);
       if (links === undefined) {
         if (input.runsAs.some((target) => target.kind !== "app"))
           return yield* new NewFormatAppAccounts({ app: app.id });
         return input;
       }
-      const needs = accountNeeds(app).filter((need) => need.scope === "user");
       yield* Effect.forEach(input.runsAs, (target) =>
         Effect.gen(function* () {
           if (target.kind === "app") return;
@@ -343,7 +328,6 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
         )
         .handle("update", ({ params, payload }) =>
           Effect.gen(function* () {
-<<<<<<< HEAD
             const caller = yield* callingConnection(auth);
             yield* requireCallingScope(caller);
             const current = yield* owner;
@@ -351,10 +335,6 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
               (connection) => connection.id === params.connection,
             );
             if (found === undefined)
-=======
-            const existing = yield* auth.connections.list(yield* owner);
-            if (!existing.some((connection) => connection.id === params.connection))
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
               return yield* new ConnectionNotFound({ connection: params.connection });
             yield* requireCallingScope(caller, found.policy);
             yield* requireCallingScope(caller, { apps: payload.apps });

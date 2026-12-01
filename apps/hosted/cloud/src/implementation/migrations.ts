@@ -123,7 +123,6 @@ export const migrateV1ImportMap = Effect.gen(function* () {
   yield* sql`create index if not exists private_v1_import_map_org on private_v1_import_map (v1_org_id)`;
 }).pipe(Effect.mapError(migrationFailed("product")));
 
-<<<<<<< HEAD
 /**
  * A failed retry may keep the v2 id an earlier attempt saved. Imported rows still require one.
  * The previous check required every non-imported row to have no id, so a failure erased it and
@@ -143,8 +142,6 @@ export const migrateV1ImportFailedKeepsId = Effect.gen(function* () {
  * that writes v2 writes it; a dry run writes only its report. Additive: the running server never
  * reads it.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const migrateV1ImportOrgs = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`create table if not exists private_v1_import_org (
@@ -229,40 +226,6 @@ export const migrateSetupSkipAssignments = Effect.gen(function* () {
   )`;
 }).pipe(Effect.mapError(migrationFailed("product")));
 
-<<<<<<< HEAD
-/** Apply Better Auth and product migrations, then close both database pools. */
-export const migrateCloudDatabase = Effect.scoped(
-  Effect.gen(function* () {
-    const setup = yield* cloudAuthSetup;
-    // The pinned driver does not include regclass (OID 2205), which Effect's
-    // migrator uses to find its journal. Its binary representation is an OID.
-    const types = PgTypes.makeRegistry();
-    types.register(2205, {
-      decode: (bytes) => PgTypes.decode(bytes, PgTypes.OID.oid, 1),
-      encode: (value) => PgTypes.encode(value, PgTypes.OID.oid),
-    });
-    const cloudMigrations = Effect.gen(function* () {
-      const registry = yield* makeRegistryStorage(yield* organizationPublishers);
-      yield* registry.migrate.pipe(Effect.mapError(migrationFailed("product")));
-      yield* migrateProductSteps("private_cloud_migrations", {
-        "1_baseline": migrateOnboarding.pipe(Effect.andThen(migrateWelcomeEmails)),
-        "2_billing_seats": migrateBillingSeats,
-        "3_app_domain_records": migrateAppDomainRecords,
-        "4_organization_removal_starts": migrateOrganizationRemovalStarts,
-        "5_v1_import_map": migrateV1ImportMap,
-        "6_setup_assignments": migrateSetupAssignments,
-        "7_v1_import_orgs": migrateV1ImportOrgs,
-        "8_v1_session_handoffs": migrateV1SessionHandoffs,
-        "9_v1_import_allowed": migrateV1ImportAllowed,
-        "10_setup_skip_assignments": migrateSetupSkipAssignments,
-        "11_v1_import_billing": migrateV1ImportBilling,
-        "12_v1_import_displacement": migrateV1ImportDisplacement,
-        "13_v1_import_into": migrateV1ImportInto,
-        "14_v1_import_failed_keeps_id": migrateV1ImportFailedKeepsId,
-        "15_v1_import_into_integrations": migrateV1ImportIntoIntegrations,
-        "16_v1_legacy_urls": migrateV1LegacyUrls,
-        "17_v1_captured_api_keys": migrateV1CapturedApiKeys,
-=======
 export const migrateCloudDatabaseFor = (place: { readonly development: boolean }) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -272,7 +235,6 @@ export const migrateCloudDatabaseFor = (place: { readonly development: boolean }
       types.register(2205, {
         decode: (bytes) => PgTypes.decode(bytes, PgTypes.OID.oid, 1),
         encode: (value) => PgTypes.encode(value, PgTypes.OID.oid),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       });
       const cloudMigrations = Effect.gen(function* () {
         const registry = yield* makeRegistryStorage(yield* organizationPublishers);
@@ -291,9 +253,10 @@ export const migrateCloudDatabaseFor = (place: { readonly development: boolean }
           "11_v1_import_billing": migrateV1ImportBilling,
           "12_v1_import_displacement": migrateV1ImportDisplacement,
           "13_v1_import_into": migrateV1ImportInto,
-          "14_v1_import_into_integrations": migrateV1ImportIntoIntegrations,
-          "15_v1_legacy_urls": migrateV1LegacyUrls,
-          "16_v1_captured_api_keys": migrateV1CapturedApiKeys,
+          "14_v1_import_failed_keeps_id": migrateV1ImportFailedKeepsId,
+          "15_v1_import_into_integrations": migrateV1ImportIntoIntegrations,
+          "16_v1_legacy_urls": migrateV1LegacyUrls,
+          "17_v1_captured_api_keys": migrateV1CapturedApiKeys,
         });
       });
       yield* migrateHostedDatabase(setup.options, cloudMigrations).pipe(

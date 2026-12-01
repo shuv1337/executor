@@ -9,7 +9,6 @@ export const isManagedKey = (key: {
     | undefined;
 }) => key.metadata?.executorApp === true && key.metadata.organization !== undefined;
 export const ApiKeyId = Schema.NonEmptyString.pipe(Schema.brand("ApiKeyId"));
-<<<<<<< HEAD
 /**
  * Stored key scope. A recorded organization pins the key to that organization;
  * a key without one authorizes every organization the user belongs to. A recorded connection
@@ -20,10 +19,6 @@ export const ApiKeyMetadata = Schema.Struct({
   organization: Schema.optional(OrganizationId),
   connection: Schema.optional(ConnectionId),
   /** Set only on a key the product minted for the Executor app; servers before it ignore it. */
-=======
-export const ApiKeyMetadata = Schema.Struct({
-  organization: Schema.optional(OrganizationId),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   executorApp: Schema.optional(Schema.Literal(true)),
 });
 export type ApiKeyMetadata = typeof ApiKeyMetadata.Type;

@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 /** Pending tool calls are encrypted; consumption clears their payload before external work. */
 import { approvalElicitation, ApprovedBy, Caller, type ApprovalResponse } from "apps/contracts";
-=======
-import { approvalElicitation, type ApprovalResponse } from "apps/contracts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Clock, Effect, Redacted, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 
@@ -234,12 +230,8 @@ export function makeToolApprovals(
         if (input.response.action === "cancel")
           return { status: "cancelled" as const, requestId: input.requestId };
         const payload = yield* decrypt(consumed.original);
-<<<<<<< HEAD
         // The consume commits before dispatch. A crash, interruption or lost response never makes it retryable.
         return yield* execute(payload.invocation, payload.originalInput, payload.caller);
-=======
-        return yield* execute(payload.invocation, payload.originalInput);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       }),
   };
 }

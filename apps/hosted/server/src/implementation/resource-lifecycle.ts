@@ -85,18 +85,12 @@ const appsUse = (
       on m."organizationId" = p.organization_id and m."userId" = ${input.actor}
       where ${sql.in("p.id", input.ids)} and p.organization_id = ${input.organization}
       and ((p.audience = 'private' and p.creator_id = m."userId") or p.audience = 'everyone'
-<<<<<<< HEAD
         or (p.audience = 'groups' and (p.creator_id = m."userId" or m.role = 'owner'
           or exists(select 1 from hosted_app_groups g
             join hosted_group_members gm on gm.group_id = g.group_id
             where g.app_id = p.id and gm.member_id = m.id))))`;
 
 /** The same membership policy for one app. */
-=======
-        or (p.audience = 'groups' and exists(select 1 from hosted_app_groups g
-          join hosted_group_members gm on gm.group_id = g.group_id
-          where g.app_id = p.id and gm.member_id = m.id)))`;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const appUse = (
   sql: SqlClient.SqlClient,
   input: { readonly id: AppId; readonly organization: OrganizationId; readonly actor: string },
@@ -153,7 +147,6 @@ const allowedOf = (accounts: readonly AccountOwner[], allowed: ReadonlyArray<All
 };
 type AppUse = Parameters<ResourceLifecycle["appResolving"]>[2][number];
 const useKey = (requirement: string, account: AccountId) => JSON.stringify([requirement, account]);
-<<<<<<< HEAD
 const checkedUses = (
   app: AppId,
   rows: readonly (typeof CheckedUse.Type)[],
@@ -176,8 +169,6 @@ const useRows = (
  * The accounts that passed every check asked of them: each user account by `users`, and each of an
  * account's app requirements by `uses`. An account in both lists must pass both.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const passedEvery = (
   accounts: readonly AccountOwner[],
   appUses: readonly AppUse[],
@@ -290,7 +281,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           ),
         ),
       appLinks: (input) =>
-<<<<<<< HEAD
         Effect.gen(function* () {
           const links = yield* checkedAppLinkedAccounts(sql, input.app);
           yield* checkRequirementAppLinks(input.app, input.requirements, links, input.source);
@@ -307,42 +297,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         Effect.gen(function* () {
           const check = yield* appRecheck({ app, accounts, appUses });
           const rows = yield* sql`select ${check.columns}`;
-=======
-        appLinkedAccounts(sql, [input.app]).pipe(
-          Effect.map((linked) =>
-            linked.map((link) => ({ requirement: link.requirement, account: link.id })),
-          ),
-        ),
-      appResolving: (app, accounts, appUses) =>
-        Effect.gen(function* () {
-          const user = yield* CurrentUserId;
-          const organization = yield* organizationOf(app.owner);
-          const owned = user === undefined ? [] : organizationAccounts(accounts);
-          const uses = appUses.filter((use) => use.account.owner === app.owner);
-          const access =
-            user === undefined
-              ? sql`select p.id from hosted_app_access p
-                  where p.id = ${app.id} and p.organization_id = ${organization}`
-              : appUse(sql, { id: app.id, organization, actor: user });
-          const users =
-            user === undefined || owned.length === 0
-              ? sql.literal(noRows)
-              : sql`(select coalesce(json_agg(allowed), '[]'::json)::text
-                  from (${accountAccess(sql, owned, user)}) allowed)`;
-          const linkRows =
-            uses.length === 0
-              ? sql.literal(noRows)
-              : sql`(select coalesce(json_agg(json_build_object('requirement', l.requirement,
-                    'id', a.id)), '[]'::json)::text
-                  from ${usableAppLinks(sql, [app.id])}
-                    and ${sql.in(
-                      "l.account",
-                      uses.map((use) => use.account.id),
-                    )})`;
-          const rows = yield* sql`select
-            (select count(*)::int from (${access}) access) as access,
-            ${users} as accounts, ${linkRows} as "appLinks"`;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           const checked = (yield* Schema.decodeUnknownEffect(Schema.Array(AppRecheck))(rows))[0];
           if (checked === undefined) return yield* new StorageError();
           return yield* check.passed(checked);
@@ -387,7 +341,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             ${users} as accounts, ${linkRows} as "appLinks"`;
           const checked = (yield* Schema.decodeUnknownEffect(Schema.Array(AppsRecheck))(rows))[0];
           if (checked === undefined) return yield* new StorageError();
-<<<<<<< HEAD
           return yield* Effect.forEach(apps, (app) =>
             Effect.gen(function* () {
               // Exactly one row lets the actor use the app, as `appResolving` requires.
@@ -406,19 +359,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
                     checked.accounts,
                   ),
                   new Set(links.map((row) => useKey(row.requirement, row.id))),
-=======
-          return apps.map((app): Result.Result<ReadonlySet<AccountId>, StorageError> => {
-            if (checked.access.filter((id) => id === app.id).length !== 1)
-              return Result.fail(new StorageError());
-            const uses = usesOf(app);
-            return Result.succeed(
-              passedEvery(
-                app.accounts,
-                app.appUses,
-                allowedOf(
-                  user === undefined ? [] : organizationAccounts(app.accounts),
-                  checked.accounts,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                 ),
               );
             }),

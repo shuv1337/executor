@@ -1,10 +1,6 @@
-<<<<<<< HEAD
 /** Self-host storage configuration shared by the database, retained builds and diagnostics. */
 import { AppUiBaseUrl, AppUiHostFormat } from "@executor-js/hosted-server/app-ui/contracts";
 import { OrganizationSlug } from "@executor-js/hosted-server/organization";
-=======
-import { AppUiBaseUrl } from "@executor-js/hosted-server/app-ui/contracts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Config, Effect, Option, Schema } from "effect";
 
 export const dataDirectory = Config.NonEmptyString("EXECUTOR_DATA_DIR").pipe(
@@ -22,7 +18,6 @@ export const appUiBaseUrl = (dashboardOrigin: string) =>
     return yield* Schema.decodeUnknownEffect(AppUiBaseUrl)(dashboard.origin);
   });
 
-<<<<<<< HEAD
 /** `nested` (default) needs a two-level wildcard certificate; `flat` fits a single `*.<base>` certificate. */
 export const appUiHostFormat = Config.schema(AppUiHostFormat, "EXECUTOR_APP_UI_HOST_FORMAT").pipe(
   Config.withDefault("nested" as const),
@@ -39,8 +34,6 @@ export const appUiDefaultOrganization = Config.schema(
  * dashboard origin reach the product without the network, so the bundled Executor app does not
  * need this. Operators opt in to let app code reach other private destinations.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const allowPrivateAppFetch = Config.Boolean("EXECUTOR_APPS_ALLOW_PRIVATE_FETCH").pipe(
   Config.withDefault(false),
 );

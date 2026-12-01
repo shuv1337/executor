@@ -47,7 +47,6 @@ export const credentialedRegistry = (redirectPath: string) =>
         });
         server.listen(0, "127.0.0.1", () => resume(Effect.succeed(server)));
       }),
-<<<<<<< HEAD
       (server) =>
         Effect.callback<void>((resume) => {
           server.close(() => resume(Effect.void));
@@ -64,16 +63,3 @@ export const credentialedRegistry = (redirectPath: string) =>
       secrets: [user, password, token],
     };
   });
-=======
-  );
-  const address = server.address();
-  if (address === null || typeof address === "string")
-    return yield* Effect.die("The credentialed registry has no port");
-  const host = `127.0.0.1:${address.port}`;
-  return {
-    url: `http://${user}:${password}@${host}/mirror?token=${token}`,
-    location: `http://${host}/mirror`,
-    secrets: [user, password, token],
-  };
-});
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53

@@ -1,4 +1,5 @@
 import { defaultKeyHasher } from "@better-auth/api-key";
+import { callerConnectionHeader } from "@executor-js/sdk/core";
 import {
   fullAuthority,
   selectedAuthority,
@@ -6,6 +7,7 @@ import {
 } from "@executor-js/authorization";
 import {
   ApprovalMode,
+  appMcpPath,
   ConnectionId,
   GrantId,
   GrantPolicy,
@@ -22,6 +24,7 @@ import {
   connectionGrantPolicy,
 } from "@executor-js/mcp-auth/connections";
 import { Clock, Context, Effect, Option, Redacted, Schema } from "effect";
+import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { ApiKeyId, ApiKeyMetadata } from "../contracts/api-keys.ts";
 import {
@@ -564,7 +567,6 @@ const patAccess = (
     };
   });
 
-<<<<<<< HEAD
 const ConnectionRow = Schema.Struct({
   userId: Schema.String,
   resource: Schema.String,
@@ -622,8 +624,6 @@ export const patConnectionPolicy = (
   });
 
 /** MCP authority for an OAuth grant or a PAT, with live grant, connection and membership. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const mcpBearerAccess = (
   origins: HostedOAuthOrigins,
   request: BearerRequest & {
@@ -635,6 +635,18 @@ export const mcpBearerAccess = (
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const calling = request.headers.get(callerConnectionHeader);
+    if (calling !== null && calling !== request.connection)
+      return yield* forbidden("connection_key", "wrong_resource");
+    const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+    if (Option.isSome(http)) {
+      const url = new URL(http.value.url, origins.origin);
+      if (
+        appMcpPath(url.pathname) !== undefined &&
+        (url.searchParams.has("connection") || url.searchParams.has("elicitation_mode"))
+      )
+        return yield* unauthorized("wrong_resource");
+    }
     const token = bearer(request.headers);
     if (token === undefined) return yield* noBearer(request.headers);
     if (!isApiKey(token)) {
@@ -651,14 +663,11 @@ export const mcpBearerAccess = (
       });
     }
     const key = yield* patAccess(sql, token, request, unknownKeys);
-<<<<<<< HEAD
     // A connection key works only at its own connection's URL.
     if (key.connection !== undefined && request.connection !== key.connection)
       return yield* forbidden("connection_key", "wrong_resource");
 
     // A PAT without an explicit mode uses automatic at the plain URL.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const mode = request.mode ?? "automatic";
     // At a connection's URL a PAT runs with that connection's narrower policy, as its OAuth grants
     // do, when the connection is its user's own and stands. Otherwise the PAT keeps its unscoped
@@ -761,6 +770,15 @@ export const apiBearerAccess = (
   const presentedKey = token !== undefined && isApiKey(token);
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    if (request.tools === true) {
+      // Git reconstructs Authorization from Basic auth; it cannot enforce a calling connection.
+      const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+      if (
+        (Option.isNone(http) || http.value.headers[callerConnectionHeader] !== undefined) &&
+        !request.headers.has(callerConnectionHeader)
+      )
+        return yield* forbidden("connection_key", "wrong_resource");
+    }
     if (token === undefined) return yield* noBearer(request.headers);
     const access: Omit<ApiBearerAccess, "organizationSlug"> & {
       readonly organizationSlug: string | null;
@@ -771,7 +789,6 @@ export const apiBearerAccess = (
             (key) => key.connection === undefined,
             () => forbidden("connection_key", "wrong_resource"),
           ),
-
           Effect.map((key) => ({
             userId: key.userId,
             email: key.email,
@@ -784,11 +801,7 @@ export const apiBearerAccess = (
       : yield* oauthAccess(
           sql,
           origins,
-          [
-            "api",
-            ...(request.desktop === true ? (["desktop"] as const) : []),
-            ...(request.tools === true ? (["mcp"] as const) : []),
-          ],
+          request.desktop === true ? ["api", "desktop"] : ["api"],
           token,
           request,
         ).pipe(
@@ -796,7 +809,6 @@ export const apiBearerAccess = (
             userId: grant.userId,
             email: grant.email,
             grant: { id: grant.grant.id },
-
             access: grant.access,
             ...(grant.kind === "desktop"
               ? { policy: desktopAuthority, desktop: true as const }

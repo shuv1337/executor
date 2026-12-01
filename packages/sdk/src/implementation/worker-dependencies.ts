@@ -109,12 +109,8 @@ export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerH
           if (name === undefined || !Object.hasOwn(dependencies, name)) return undefined;
           const version = dependencies[name];
           if (version === undefined) return undefined;
-<<<<<<< HEAD
           await installImport(name, version);
           // Let the existing resolver apply package exports, conditions, and asset handling.
-=======
-          await Effect.runPromiseWith(context)(install(name, version));
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           return undefined;
         });
       },

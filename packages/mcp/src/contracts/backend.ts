@@ -28,12 +28,8 @@ import type {
   Tool,
   VersionId,
 } from "@executor-js/sdk/core";
-<<<<<<< HEAD
-import { Context, type Effect, type Result } from "effect";
-=======
 import type { ElicitationHandler, ElicitationResponse } from "apps/contracts";
-import { Context, type Effect } from "effect";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+import { Context, type Effect, type Result } from "effect";
 
 export interface PerTool {
   readonly perTool?: true | undefined;
@@ -86,7 +82,6 @@ export interface McpBackend<E extends Error> {
     },
   ) => Effect.Effect<ReadonlyArray<Pick<App, "id" | "name" | "slug" | "activeVersion">>, E>;
   readonly listAccounts: (input: McpTargetInput) => Effect.Effect<McpAppAccounts, E>;
-<<<<<<< HEAD
   /**
    * `listAccounts` for the active version of each app, in one operation, with each app's outcome
    * in order: what `listAccounts` returns or fails with for it. Discovery lists every app it
@@ -96,8 +91,6 @@ export interface McpBackend<E extends Error> {
     readonly apps: ReadonlyArray<AppId>;
   }) => Effect.Effect<ReadonlyArray<Result.Result<McpAppAccounts, E>>, E>;
   /** Authorize the app and its selected accounts before evaluating each catalog page. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly listTools: (
     input: Parameters<Executor["tools"]["list"]>[0],
     options?: ToolListOptions,
@@ -106,7 +99,6 @@ export interface McpBackend<E extends Error> {
     input: Parameters<Executor["tools"]["searchable"]>[0],
     options?: ToolListOptions,
   ) => Effect.Effect<SearchableTools, E>;
-<<<<<<< HEAD
   /**
    * `searchableTools` for many targets in one operation, serving only search rows already kept and
    * current, after the same checks, read for every target at once. A target it does not serve is
@@ -122,8 +114,6 @@ export interface McpBackend<E extends Error> {
    * scopes to the tools the caller may discover, as `listTools` filters them, before ranking, so
    * pages and counts never include hidden tools; never widen them.
    */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly searchTools: (
     input: Parameters<Executor["tools"]["search"]>[0],
   ) => Effect.Effect<ToolSearchPage, E>;

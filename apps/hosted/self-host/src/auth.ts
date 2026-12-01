@@ -33,19 +33,14 @@ import {
   authEndpointTemplates,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
-<<<<<<< HEAD
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
-=======
 import { appGrant, bindAppGrant } from "@executor-js/apps-host/mcp-grants";
 import { appGrantPlugin } from "@executor-js/mcp-auth/app-grants";
 import { appsPlatformOn } from "@executor-js/sdk/core";
-import { Context, Effect, Layer, Option, Redacted } from "effect";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { AuthDatabase } from "./contracts/database.ts";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
-<<<<<<< HEAD
 const rateLimitBody = Schema.fromJsonString(
   Schema.Struct({
     message: Schema.String,
@@ -59,8 +54,6 @@ const oauthRateLimitPaths = new Set([
 ]);
 
 /** Initialize auth before listening; the database owns persistent users and sessions. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const selfHostAuth = Effect.gen(function* () {
   const settings = yield* selfHostAuthSettings;
   const database = yield* AuthDatabase;

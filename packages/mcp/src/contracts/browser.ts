@@ -18,13 +18,10 @@ export {
 };
 
 export const BrowserSessionId = Schema.NonEmptyString.check(Schema.isMaxLength(512));
-<<<<<<< HEAD
 /** Caller-owned MCP approval modes whose person-only requests link to the browser approval page. */
 export const BrowserApprovalMode = Schema.Literals(["model", "automatic"]);
 export type BrowserApprovalMode = typeof BrowserApprovalMode.Type;
 /** Product-neutral address within the authenticated host's MCP session partition. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const BrowserApprovalAddress = Schema.Struct({
   requestId: InteractionId,
   sessionId: BrowserSessionId,

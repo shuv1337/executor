@@ -164,15 +164,12 @@ export const makeExecutions = (
     const runs = new Set<Run>();
     const closing = new Set<Run>();
     const requests = new Map<InteractionId, Pending>();
-<<<<<<< HEAD
     /** The person who answered a request on the browser page, kept until the answer is used. */
     const browserApprovers = new Map<InteractionId, ApprovedBy>();
     /**
      * Why each recently pending request stopped being pending, kept for its caller only, so a late
      * resume learns whether it was answered, expired or ended rather than only that it is gone.
      */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const ended = new Map<
       InteractionId,
       { readonly caller: string; readonly reason: Ended; readonly until: number }
@@ -563,12 +560,10 @@ export const makeExecutions = (
                     Effect.flatMap((result): Effect.Effect<ToolCallResult, Error> =>
                       result.status === "completed"
                         ? Effect.succeed(result)
-<<<<<<< HEAD
                         : // A tool that requires a person is asked, even when the client confirmed the call.
-                          run.approval === "client" && result.human !== true
-=======
-                        : run.approval === "client" && !run.insisted.has(result.requestId)
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+                          run.approval === "client" &&
+                            result.human !== true &&
+                            !run.insisted.has(result.requestId)
                           ? approveNow(run, backend, operation, result)
                           : Effect.succeed(offer(run, result)),
                     ),
@@ -722,7 +717,6 @@ export const makeExecutions = (
           yield* Deferred.succeed(pending.browserAnswer, response);
           return { status: "answered" };
         }),
-<<<<<<< HEAD
       /** Who answered a request on the browser page; read once, by the resume that uses the answer. */
       browserApprover: (id: InteractionId) =>
         Effect.sync(() => {
@@ -731,8 +725,6 @@ export const makeExecutions = (
           return approver;
         }),
       /** Wait without claiming the program. Cancellation or a polling deadline leaves the interaction intact. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       browserAnswer: (caller: string, id: InteractionId, pollMs: number) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);

@@ -158,7 +158,6 @@ const registry = (
   );
 };
 
-<<<<<<< HEAD
 /**
  * A second origin that serves `bytes` at every path and counts requests. The gate must never
  * ask it for an SDK the builder registry advertises elsewhere.
@@ -197,9 +196,6 @@ const check = (
   selfHost = false,
   packageDirectory?: string,
 ) =>
-=======
-const check = (url: string, flag: Flag, env: Readonly<Record<string, string>> = {}) =>
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   Effect.gen(function* () {
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     const child = yield* processes.spawn(

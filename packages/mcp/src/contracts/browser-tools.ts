@@ -24,13 +24,9 @@ export const BrowserExecutionResult = Schema.Union([
 ]);
 export type BrowserExecutionResult = typeof BrowserExecutionResult.Type;
 
-<<<<<<< HEAD
 /** The agent can collect a browser answer, but cannot supply or replace it. */
 export const BrowserResumeInput = Schema.Struct({ requestId: AdvertisedInteractionId });
 /** Execute with browser-based delivery of every pending interaction. */
-=======
-export const BrowserResumeInput = Schema.Struct({ requestId: InteractionId });
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const BrowserExecuteTool = McpTool.make("execute", {
   description:
     "Run a JavaScript program over Executor apps, for work where one result feeds another call or a large result should be filtered before it reaches you; for one or a few independent calls, use call instead. Find tools with the search tool or tools.search inside the program, and full signatures with describe or tools.search.describe({ paths }). The server instructions are the Executor app's entry skill; if your client did not show them, read it with skills({app:'executor',name:'executor'}). Never ask the user for secrets in chat; accounts connect through Executor's secure links. If approval-required or input-required is returned, show the user approvalUrl and call resume with requestId only; the user answers in their browser. Never submit the decision yourself or rerun the program to continue it. Earlier effects are not rolled back. Send feedback with the Executor app's feedback.submit tool when Executor gets in your way or something works especially well.",

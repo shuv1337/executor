@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { RecordedMessage } from "@executor-js/utils/recorded-message";
 import { hostApiChangingCode } from "../contracts/host-api.ts";
 
-<<<<<<< HEAD
 /**
  * How the platform's network failed a send, matched from its rejection's message, which is never
  * kept. Cloudflare and workerd reject with fixed texts: "Network connection lost." when a connection is
@@ -43,8 +42,6 @@ export const networkFailure = (
  * catch the rejection. `failure` says how the network failed, from a closed set, and `reference` is
  * workerd's opaque error reference, which an operator can find in the host's logs.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export class NetworkUnreachable extends Schema.TaggedError<NetworkUnreachable>()(
   "NetworkUnreachable",
   {

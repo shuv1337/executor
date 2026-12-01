@@ -229,7 +229,6 @@ layer(HostedLive, { excludeTestServices: true })("App egress failures", (it) => 
             message: `Transport error (GET ${upstream.closedOrigin}/) (caused by TypeError: ${networkMessage})`,
           });
         }
-<<<<<<< HEAD
         // A service that resets the connection after the request arrived (ECONNRESET) is a lost
         // connection too. The message names the failure, never the host.
         const reset = yield* failed(
@@ -239,8 +238,6 @@ layer(HostedLive, { excludeTestServices: true })("App egress failures", (it) => 
         unsentTraces.push(yield* latestTrace);
         expect(reset.failure).toEqual(rejected);
         // The isolates still answer with the service's own responses afterwards.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         expect(
           yield* answered(yield* facet("tampered", { url: `${upstream.origin}/fail` })),
         ).toMatchObject({ status: 500, unreachable: null });

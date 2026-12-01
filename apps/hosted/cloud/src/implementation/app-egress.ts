@@ -4,12 +4,8 @@ import { NetworkFailure, networkFailure } from "@executor-js/sdk/workerd";
 
 export class AppEgressFailed extends Schema.TaggedError<AppEgressFailed>()("AppEgressFailed", {
   stage: Schema.Literals(["send", "outbound"]),
-<<<<<<< HEAD
   /** A known failure of the platform's network, matched from the rejection's message. */
   failure: NetworkFailure,
-=======
-  failure: Schema.Literals(["connection_lost", "internal", "subrequest_limit", "other"]),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 }) {
   override get message() {
     return this.stage === "send"
@@ -21,22 +17,6 @@ export class AppEgressFailed extends Schema.TaggedError<AppEgressFailed>()("AppE
   }
 }
 
-<<<<<<< HEAD
 /** The fixed category of a rejection, shared with the app's own `NetworkUnreachable`. */
 export const egressFailure = (stage: AppEgressFailed["stage"], error: unknown) =>
   new AppEgressFailed({ stage, failure: networkFailure(error).failure });
-=======
-export const egressFailure = (stage: AppEgressFailed["stage"], error: unknown) => {
-  const message = error instanceof Error ? error.message : "";
-  return new AppEgressFailed({
-    stage,
-    failure: /^network connection lost/i.test(message)
-      ? "connection_lost"
-      : /^internal error/i.test(message)
-        ? "internal"
-        : /too many subrequests/i.test(message)
-          ? "subrequest_limit"
-          : "other",
-  });
-};
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53

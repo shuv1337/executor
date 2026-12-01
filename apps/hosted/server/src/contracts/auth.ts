@@ -55,7 +55,6 @@ export const Unauthorized = UserFacingError.define({
       : signInRequired,
 });
 export type Unauthorized = typeof Unauthorized.Type;
-<<<<<<< HEAD
 /** A key bound to one scoped MCP connection was sent to the Executor API, which never accepts it. */
 export const ConnectionKeyRefused = UserFacingError.define({
   tag: "ConnectionKeyRefused",
@@ -72,8 +71,6 @@ export const ConnectionKeyRefused = UserFacingError.define({
 /** Parsed ConnectionKeyRefused failure. */
 export type ConnectionKeyRefused = typeof ConnectionKeyRefused.Type;
 /** Cookie-authenticated writes must come from this deployment's browser origin. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const Forbidden = UserFacingError.define({
   tag: "Forbidden",
   status: 403,
@@ -135,15 +132,11 @@ export class BearerAuthentication extends Context.Service<
     readonly authenticate: (
       headers: Headers,
       organization?: OrganizationReference,
-<<<<<<< HEAD
+      options?: AlsoAccepted,
     ) => Effect.Effect<
       ApiAccess,
       Unauthorized | OrganizationForbidden | ConnectionKeyRefused | AuthenticationUnavailable
     >;
-=======
-      options?: AlsoAccepted,
-    ) => Effect.Effect<ApiAccess, Unauthorized | OrganizationForbidden | AuthenticationUnavailable>;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   }
 >()("hosted/BearerAuthentication") {}
 

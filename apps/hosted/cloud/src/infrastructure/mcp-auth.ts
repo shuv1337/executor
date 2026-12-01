@@ -92,16 +92,11 @@ export const mcpAuthentication = (
           withSql(
             (isV1Forward(headers)
               ? v1ForwardAccess(v1Forward, { headers, mode, organization })
-<<<<<<< HEAD
               : mcpBearerAccess(origins, { headers, mode, organization, connection }, unknownKeys)
             ).pipe(
               // A request the edge rewrote from a v1 toolkit URL serves the caller's own copy.
               Effect.flatMap((access) => legacyToolkitAccess(headers, access)),
             ),
-=======
-              : mcpBearerAccess(origins, { headers, mode, organization }, unknownKeys)
-            ).pipe(Effect.flatMap((access) => legacyToolkitAccess(headers, access))),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           ).pipe(
             Effect.tap(({ access, userId }) => recordCaller(access.organization, userId)),
             Effect.withSpan("auth.authenticate"),

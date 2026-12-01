@@ -317,7 +317,6 @@ layer(HostedLive, { excludeTestServices: true })("Resource access", (it) => {
           (yield* api.request(actors.admin, "POST", `${prefix}/apps/${app.id}/tools/call`, call))
             .status,
         ).toBe(200);
-<<<<<<< HEAD
         // Anyone else loses use with their group membership: the admin, once out of sales.
         expect(
           (yield* api.request(actors.owner, "PATCH", `${prefix}/groups/${sales.id}`, {
@@ -333,8 +332,6 @@ layer(HostedLive, { excludeTestServices: true })("Resource access", (it) => {
         ).toBe(403);
         // The app list checks current membership with every app's policy, so an app shared with
         // everyone after a member is removed stays hidden from that member.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const listed = (actor: Session) => api.request(actor, "GET", `${prefix}/apps`);
         const listedIds = (actor: Session) =>
           Effect.flatMap(listed(actor), (response) =>

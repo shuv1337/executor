@@ -13,7 +13,6 @@ export const ElicitationRequestId = Schema.String.pipe(
 );
 export const InteractionId = Schema.Union([ApprovalRequestId, ElicitationRequestId]);
 export type InteractionId = typeof InteractionId.Type;
-<<<<<<< HEAD
 /**
  * A request ID as MCP `resume` advertises it: a plain string, with no `pattern` and no `anyOf`.
  *
@@ -30,8 +29,6 @@ export const AdvertisedInteractionId = Schema.String;
  * The running call that asked. A call without accounts, such as one to an account-free app, omits
  * the accounts key: pending interactions are MCP results, and JSON has no undefined.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const InteractionTool = Schema.Struct({
   app: AppId,
   tool: ToolName,

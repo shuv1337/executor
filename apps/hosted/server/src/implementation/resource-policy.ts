@@ -220,7 +220,6 @@ export const appLinkRows = (sql: SqlClient.SqlClient, apps: readonly AppId[]) =>
 export const linkedAccountJson = `json_build_object('app', l.app, 'requirement', l.requirement,
   'id', a.id, 'provider', a.provider, 'label', a.label, 'description', a.description)`;
 
-<<<<<<< HEAD
 /** Null when usable; otherwise a private audit key for this link and creator membership state. */
 export const creatorRefusal = (sql: SqlClient.SqlClient) =>
   sql`case when ${creatorMayUseAppLink(sql)} then null else
@@ -231,8 +230,6 @@ export const checkedAppLinkJson = (sql: SqlClient.SqlClient) =>
     jsonb_build_object('creatorRefusal', ${creatorRefusal(sql)}))`;
 
 /** One account linked to an app requirement, which the caller or the app may still use. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const LinkedAccount = Schema.Struct({
   app: AppId,
   requirement: Schema.String,
@@ -242,14 +239,11 @@ export const LinkedAccount = Schema.Struct({
   description: Schema.NullOr(Schema.String),
 });
 export type LinkedAccount = typeof LinkedAccount.Type;
-<<<<<<< HEAD
 export const CheckedAppLink = Schema.Struct({
   ...LinkedAccount.fields,
   creatorRefusal: Schema.NullOr(Schema.String),
 });
 /** Usable user links and app links checked against creator authority, oldest first. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const AppAccountReads = Schema.Struct({
   user: Schema.Array(LinkedAccount),
   app: Schema.Array(CheckedAppLink),
@@ -359,7 +353,6 @@ export const resourceAuthorityForAppsWithLinks = (
     Effect.catchTags({ SqlError: () => new StorageError(), SchemaError: () => new StorageError() }),
   );
 
-<<<<<<< HEAD
 /**
  * {@link resourceAuthorityForLinks} for several apps, in one statement: the caller's access to
  * each app with a policy, with the caller's links to it and its app links. An app without a policy
@@ -435,8 +428,6 @@ export const resourceAuthorityForLinksOfApps = (
  * The accounts among `accounts` that `actor` owns, read together. Every account is personal: only
  * its owner, while still a member, may read, use or manage it; administrators have no bypass.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const ownedAccountIds = (accounts: readonly AccountId[], actor: ResourceAuthority) =>
   Effect.gen(function* () {
     if (accounts.length === 0) return new Set<AccountId>();
@@ -572,7 +563,6 @@ export const requireAccountOwnerAs = (actor: ResourceAuthority, account: Account
     if (!(yield* ownedAccountIds([account], actor)).has(account))
       return yield* new OrganizationForbidden();
   });
-<<<<<<< HEAD
 /**
  * What lets an actor link an account to an app's own requirement for everyone: `owner` for their
  * own account, `app_link` for an account an administrator reuses from another app's link.
@@ -696,8 +686,6 @@ export const requireAppLinkableAs = (
     return authority;
   });
 /** Missing or denied policies are omitted; storage failures remain visible rather than empty lists. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const visibleAccounts = (accounts: readonly Account[]) =>
   Effect.flatMap(currentResourceAuthority, (actor) => visibleAccountsAs(actor, accounts));
 export const visibleAccountsAs = (actor: ResourceAuthority, accounts: readonly Account[]) =>
@@ -708,15 +696,11 @@ export const visibleAccountsAs = (actor: ResourceAuthority, accounts: readonly A
     );
     return accounts.filter((account) => owned.has(account.id));
   });
-<<<<<<< HEAD
 /**
  * The usable apps of a list, each with the caller's access to it. Membership and every policy are
  * read in one statement ({@link resourceAuthorityForApps}); an empty list still checks membership.
  */
 export const visibleAppAccesses = (apps: readonly App[]) =>
-=======
-export const visibleApps = (apps: readonly App[]) =>
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   Effect.gen(function* () {
     const organization = (yield* CurrentOrganization).organization;
     const user = yield* CurrentUserId;
@@ -737,13 +721,10 @@ export const visibleApps = (apps: readonly App[]) =>
       return policy === undefined ? [] : [{ app, access: policy }];
     });
   });
-<<<<<<< HEAD
 /** Normal app lists contain usable apps, not every app that an admin can manage. */
 export const visibleApps = (apps: readonly App[]) =>
   Effect.map(visibleAppAccesses(apps), (visible) => visible.map(({ app }) => app));
 /** {@link visibleApps} for an actor already resolved in this operation. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const visibleAppsAs = (actor: ResourceAuthority, apps: readonly App[]) =>
   Effect.gen(function* () {
     const policies = yield* applicationAccesses(

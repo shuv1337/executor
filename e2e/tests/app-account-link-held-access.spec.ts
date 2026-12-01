@@ -225,7 +225,6 @@ layer(HostedLive, { excludeTestServices: true })("App account link held access",
         expect(linked.status, JSON.stringify(linked.body)).toBe(200);
         expect(yield* appLinks).toEqual([["service", first]]);
 
-<<<<<<< HEAD
         // The owner links their account again. Its owner may unlink an account from any app, so
         // the admin's unlinks below are of the owner's account, which needs edit access.
         const relinked = yield* send(owner, "PUT", linkPath(second));
@@ -233,8 +232,6 @@ layer(HostedLive, { excludeTestServices: true })("App account link held access",
         expect(yield* appLinks).toEqual([["service", second]]);
 
         // Demoted while its unlink waits, the admin no longer edits the app: the link stays.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const kept = yield* held(
           "app-access",
           app,

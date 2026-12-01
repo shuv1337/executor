@@ -3,12 +3,8 @@ import { boundCallerConnection, snapshot as invocation } from "./tools.ts";
 import { appProviderFailure } from "./provider-error.ts";
 import { AppSkills, ProviderError } from "apps/contracts";
 import { AppEvaluationFailed, evaluationFailure } from "../contracts/tools.ts";
-<<<<<<< HEAD
 import { AppNotDeployed, sharesRuntime } from "../contracts/apps.ts";
 /** Skill reads project one authorized runtime catalog, or a retained pre-capability folder. */
-=======
-import { AppNotDeployed } from "../contracts/apps.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Effect, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 import { Digest } from "effect/crypto";

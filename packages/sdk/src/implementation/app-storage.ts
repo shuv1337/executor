@@ -1,9 +1,5 @@
-<<<<<<< HEAD
 /** Configured-app data dispatch. Platform storage never holds authored rows. */
 import { Effect, Schema, Stream } from "effect";
-=======
-import { Effect, Result, Schema, Stream } from "effect";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import type { WorkflowHostControls } from "apps/contracts";
 import { Json } from "../contracts/shared.ts";
 import { HostOperationNotFound, HostToolApprovalRequired } from "apps/contracts";

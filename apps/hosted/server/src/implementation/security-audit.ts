@@ -53,7 +53,6 @@ export const recordSecurityAudit = (event: SecurityAuditEvent) =>
     yield* Effect.logInfo("security.audit").pipe(Effect.annotateLogs(annotations));
   });
 
-<<<<<<< HEAD
 /**
  * Telemetry is best effort. Keep a bounded, per-process/isolate set of recently reported link
  * states, not a permission cache. Repeated calls for one refusal do not each emit a record.
@@ -98,8 +97,6 @@ export const recordAppLinkCreatorRefusal = (link: {
  * `detail` function is read once the action ends, so it can name what the action resolved before
  * it was refused, never what the request named.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const audited =
   <A>(
     action: SecurityAuditAction,

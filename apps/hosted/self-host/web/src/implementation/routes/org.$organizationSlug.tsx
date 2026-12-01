@@ -31,7 +31,6 @@ function OrganizationLayout() {
   );
 }
 
-<<<<<<< HEAD
 /** The shell, with the update block above the links once an owner's or admin's server has one. */
 function SelfHostShell({
   children,
@@ -40,9 +39,6 @@ function SelfHostShell({
   readonly children: ReactNode;
   readonly allowCreateOrganization: boolean;
 }) {
-=======
-function SelfHostShell({ children }: { readonly children: ReactNode }) {
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const update = useSelfHostUpdate();
   return (
     <DashboardShell

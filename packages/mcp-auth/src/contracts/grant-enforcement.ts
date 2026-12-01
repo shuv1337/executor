@@ -24,15 +24,12 @@ export const GrantRefusal = Schema.Union([
   Schema.Struct({ reason: Schema.Literal("api") }),
   Schema.Struct({ reason: Schema.Literal("passThrough"), app: McpApp }),
   Schema.Struct({ reason: Schema.Literal("connection"), connection: ConnectionId }),
-<<<<<<< HEAD
   /** A host-attached connection is invalid or the credential cannot honor it. */
   Schema.Struct({ reason: Schema.Literal("calling_connection") }),
   /**
    * Its tools need browser approval, which its approval mode cannot ask for. Consent and
    * narrowing refuse this, so only a grant narrowed before narrowing did holds it.
    */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   Schema.Struct({ reason: Schema.Literal("approval"), mode: ApprovalMode }),
   Schema.Struct({ reason: Schema.Literal("app"), app: AppId }),
   Schema.Struct({
@@ -221,11 +218,15 @@ export type GrantForbidden = typeof GrantForbidden.Type;
 
 export const passThroughNarrowing = (policy: GrantPolicy, app: string, slug: string) => {
   if (policy.kind === "all") return undefined;
+  if (policy.approval === "browser")
+    return "This connection requires browser approval, which the app's own MCP server cannot enforce.";
   const entry = policy.apps.find((permission) => permission.app === app);
   if (entry === undefined) return `This credential's grant does not include the app "${slug}".`;
   if (entry.tools.kind !== "all")
     return `This credential's grant is narrowed to some of "${slug}"'s tools. Its own MCP server serves all of them, so it needs a grant for all of the app's tools.`;
   if (entry.targets !== undefined)
     return `This credential's grant is narrowed to some of the accounts "${slug}" runs as. Its own MCP server chooses its accounts itself, so it needs a grant without that limit.`;
+  if (entry.events?.kind === "selected")
+    return `This credential's grant limits events for "${slug}". Its own MCP server needs a grant without that limit.`;
   return undefined;
 };

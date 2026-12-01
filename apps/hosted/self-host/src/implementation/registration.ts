@@ -1,13 +1,5 @@
-<<<<<<< HEAD
 /** Atomic setup and invitation redemption over Better Auth's transaction adapter. */
 import { getCurrentAdapter, runWithTransaction } from "@better-auth/core/context";
-=======
-import {
-  defineRequestState,
-  getCurrentAdapter,
-  runWithTransaction,
-} from "@better-auth/core/context";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import type {
   BetterAuthOptions,
   BetterAuthPlugin,
@@ -71,26 +63,10 @@ const isSsoCallback = (ctx: GenericEndpointContext) =>
   ctx.path === "/callback/:id" && ctx.params?.id === "sso";
 const notMember = "Your account is not a member of this instance.";
 
-<<<<<<< HEAD
 /**
  * Invitations are the only way in after setup. SSO signs in people who already belong to an
  * organization; it never creates an account or a membership.
  */
-=======
-const instanceOrganization = (ctx: GenericEndpointContext) =>
-  Effect.gen(function* () {
-    const adapter = yield* adapterFor(ctx);
-    const organizations = yield* call(() => adapter.findMany({ model: "organization", limit: 2 }));
-    if (organizations.length !== 1) {
-      const message = "The instance must have exactly one organization. Contact its administrator.";
-      return yield* isSsoCallback(ctx)
-        ? refuseSso(SsoRefusal.instanceNotReady, message)
-        : deny(message);
-    }
-    return yield* decode(Organization, organizations[0]);
-  });
-
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSettings>) =>
   ({
     user: {
@@ -138,51 +114,10 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
                   select: ["id"],
                 }),
               );
-<<<<<<< HEAD
               if (member === null)
                 return yield* isSsoCallback(ctx)
                   ? refuseSso(SsoRefusal.notMember, notMember)
                   : deny(notMember);
-=======
-              if (member === null) {
-                if (!isSsoCallback(ctx) || settings.sso === null)
-                  return yield* deny("Your account is not a member of this instance.");
-                if (!(yield* call(() => admittedSsoUser.get())))
-                  return yield* refuseSso(
-                    SsoRefusal.notMember,
-                    "Your account is not a member of this instance.",
-                  );
-                const user = yield* call(() =>
-                  adapter.findOne({
-                    model: "user",
-                    where: [{ field: "id", value: session.userId }],
-                  }),
-                ).pipe(Effect.flatMap((value) => decode(User, value)));
-                const domain = user.email.toLowerCase().split("@")[1];
-                if (!user.emailVerified)
-                  return yield* refuseSso(
-                    SsoRefusal.emailUnverified,
-                    "The identity provider did not verify this email address.",
-                  );
-                if (!domain || !settings.sso.allowedDomains.includes(domain))
-                  return yield* refuseSso(
-                    SsoRefusal.domainNotAllowed,
-                    "Use an account from an approved SSO domain.",
-                  );
-                yield* call(() =>
-                  adapter.create({
-                    model: "member",
-                    data: {
-                      organizationId: org.id,
-                      userId: user.id,
-                      role: "member",
-                      createdAt: new Date(),
-                    },
-                  }),
-                );
-              }
-              return { data: { ...session, activeOrganizationId: org.id } };
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
             }),
           ),
       },

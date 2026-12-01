@@ -92,15 +92,11 @@ const proxiedRedirectOrigins = async (
   try {
     statePackage = await decryptJson(derivePurposeKey(secret, "oauth-proxy-package"), state);
   } catch {
-<<<<<<< HEAD
     // The plugin uses this same key. A normal sign-in token is not a package, so the
     // callback continues. Anything else that will not decrypt is refused: the plugin
     // must not be left to follow a target this guard could not read.
     if (regularSignInState.test(state)) return undefined;
     throw badState("OAuth proxy state cannot be read.");
-=======
-    return undefined;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   }
   if (!isProxyStatePackage(statePackage)) throw badState("OAuth proxy state cannot be read.");
   const stateCookie = (statePackage as { stateCookie: unknown }).stateCookie;

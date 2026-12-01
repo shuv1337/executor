@@ -25,7 +25,6 @@ export const ConnectionPolicy = Schema.Struct({
   ),
 });
 export type ConnectionPolicy = typeof ConnectionPolicy.Type;
-<<<<<<< HEAD
 
 /** The same stored policy compares and fingerprints alike, independent of JSON key order. */
 export const canonicalConnectionPolicy = (policy: ConnectionPolicy): string =>
@@ -35,8 +34,6 @@ export const canonicalConnectionPolicy = (policy: ConnectionPolicy): string =>
       : item,
   );
 /** A live connection owned by the current user in one organization (or the local instance). */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const Connection = Schema.Struct({
   id: ConnectionId,
   name: ConnectionName,

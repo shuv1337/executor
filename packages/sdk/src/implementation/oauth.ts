@@ -2979,14 +2979,9 @@ export const makeOAuth = (
     lifecycle === undefined || !Arr.isReadonlyArrayNonEmpty(accounts)
       ? Effect.succeed(undefined)
       : lifecycle.accountsResolving(accounts);
-<<<<<<< HEAD
   /** Fail unless the product still authorizes every one of `accounts` in `current`. */
   const enforced = <E>(
     current: Effect.Effect<ReadonlySet<AccountId> | undefined, E>,
-=======
-  const enforced = (
-    current: Effect.Effect<ReadonlySet<AccountId> | undefined, StorageError>,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     accounts: readonly StoredAccount[],
   ) =>
     Effect.flatMap(current, (allowed) =>

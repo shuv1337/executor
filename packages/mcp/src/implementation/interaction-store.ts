@@ -1,4 +1,3 @@
-<<<<<<< HEAD:packages/mcp/src/implementation/interaction-store.ts
 /**
  * Keeps the host's record of the requests it issued in synchronous metadata storage, so a
  * resume after a restart learns what became of its request: answered, expired, ended
@@ -22,10 +21,6 @@
  */
 import type { InteractionEnd, InteractionRecords } from "../contracts/execute.ts";
 import type { McpMetadataStorage } from "../contracts/storage.ts";
-=======
-import type { InteractionEnd, InteractionRecords } from "@executor-js/mcp";
-import type * as Cloudflare from "alchemy/Cloudflare";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-interaction-store.ts
 import { Duration, Schema } from "effect";
 
 const prefix = "mcp-request:";

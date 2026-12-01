@@ -53,7 +53,6 @@ const Who = Schema.Struct({
   extra: Schema.Array(Schema.String),
   mail: Schema.String,
 });
-<<<<<<< HEAD
 /** Another app whose one app requirement takes the team provider, reporting the account it runs with. */
 const teamAppSource = `import { defineApp, defineProvider, secrets, query, object, string, router, type QueryContext } from "apps";
 const team = ${teamProvider};
@@ -64,8 +63,6 @@ const who = query({ input: object({}) }, async (ctx: QueryContext<typeof require
 }));
 export default defineApp(requirements, async () => ({ tools: router({ who }) }));`;
 /** An app whose one key requirement is in `scope`. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const scopedKeyApp = (
   scope: "app" | "user",
 ) => `import { defineApp, defineProvider, secrets, object, string, router } from "apps";
@@ -273,15 +270,11 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         expect(
           yield* refused(yield* link(actors.owner, "team", ownerMail), 422, "RequirementMismatch"),
         ).toMatchObject({ requirement: "team", scope: "app", reason: "provider" });
-<<<<<<< HEAD
         // The admin manages the app but does not own the owner's personal account. It is already
         // linked here for everyone, so the admin may link it to another requirement of the app, as
         // the app already runs with it; they still cannot read the account itself.
         yield* ok(yield* link(actors.admin, "extra", first));
         yield* ok(yield* unlink(actors.admin, "extra", first));
-=======
-        expect((yield* link(actors.admin, "extra", first)).status).toBe(403);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
         const deleting = yield* api.request(actors.owner, "DELETE", `${prefix}/accounts/${first}`);
         expect(deleting.status, JSON.stringify(deleting.body)).toBe(409);

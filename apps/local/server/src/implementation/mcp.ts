@@ -31,6 +31,7 @@ import {
 import { annotateSkillRead, executorIntro } from "@executor-js/app-templates/executor";
 import {
   ElicitationFailed,
+  callerConnectionHeader,
   resolveLinkedAccounts,
   type AppId,
   type VersionId,
@@ -52,7 +53,6 @@ import { appGrant } from "@executor-js/apps-host/mcp-grants";
 import { Context, Effect, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-<<<<<<< HEAD
 /** The user requirements' linked accounts; the app's are its app links, never shown to agents. */
 const linkedAccountsOf = (
   sql: SqlClient.SqlClient,
@@ -69,8 +69,6 @@ const linkedAccountsOf = (
  * Operations as the grant checked them: they run with exactly the accounts their input names.
  * Reached only through {@link localMcpBackend}, which fills those accounts first.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal: string) =>
   ({
     findEventSubscription: (key) => executor.events.find({ ...key, principal }),
@@ -89,20 +87,10 @@ const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal:
     bundleSkills: (input, options) => executor.skills.bundle(input, options),
     readSkill: (input) => executor.skills.read(input),
     authorizeElicitation: () => Effect.void,
-<<<<<<< HEAD
-    listApps: (input = {}) => executor.apps.list(input),
+    listApps: (input = {}) => appListOf(executor)(input),
     listAccounts: (input) => linkedAccountsOf(sql, executor, input),
     listAccountsEach: (input) =>
       Effect.forEach(input.apps, (app) => Effect.result(linkedAccountsOf(sql, executor, { app }))),
-=======
-    listApps: (input = {}) => appListOf(executor)(input),
-    listAccounts: (input) =>
-      executor.apps.get({ app: input.app }).pipe(
-        Effect.flatMap((app) => appVersion(executor, app, input.version)),
-        Effect.flatMap((version) => versionRequirementAccounts(sql, executor, version)),
-        Effect.map((accounts) => accounts.userLinks),
-      ),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     listTools: (input, options) => executor.tools.list(input, options),
     searchableTools: (input, options) => executor.tools.searchable(input, options),
     searchableKept: (inputs) => Effect.succeed(inputs.map(() => undefined)),
@@ -115,11 +103,11 @@ const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal:
 export const localMcpBackend = <G extends Error>(
   sql: SqlClient.SqlClient,
   executor: Executor,
-  principal: string,
+  initial: Grant,
   current: Effect.Effect<Grant, G>,
 ): McpBackend<Error | G | GrantForbidden> => {
   const restricted = restrictMcpBackend<Error, G>(
-    grantedBackend(sql, executor, principal),
+    grantedBackend(sql, executor, initial.id),
     current,
   );
   const accounts = (version: Effect.Success<ReturnType<typeof appVersion>>) =>
@@ -167,9 +155,34 @@ export const localMcpBackend = <G extends Error>(
     callTool: (input, options) =>
       resolved(input, false).pipe(Effect.flatMap((input) => restricted.callTool(input, options))),
   };
-  return appsHostPlane(executor) === undefined
-    ? local
-    : appsHostBackend(executor, local, localAppsHostCalls(current));
+  if (
+    appsHostPlane(executor) === undefined ||
+    initial.policy.kind !== "all" ||
+    initial.target.kind !== "mcp" ||
+    initial.target.connection !== undefined
+  )
+    return local;
+  const extended = appsHostBackend(executor, local, {
+    ...localAppsHostCalls(current),
+    admit: () =>
+      Effect.flatMap(current, (grant) =>
+        grant.policy.kind === "all" &&
+        grant.target.kind === "mcp" &&
+        grant.target.connection === undefined
+          ? Effect.void
+          : Effect.fail(new GrantForbidden({ refusal: { reason: "calling_connection" } })),
+      ),
+  });
+  const guarded = restrictMcpBackend(extended, current);
+  return {
+    ...extended,
+    ...(guarded.eventDefinitions === undefined
+      ? {}
+      : { eventDefinitions: guarded.eventDefinitions }),
+    ...(guarded.resumeLostQuestion === undefined
+      ? {}
+      : { resumeLostQuestion: guarded.resumeLostQuestion }),
+  };
 };
 
 export const localMcp = (
@@ -289,6 +302,9 @@ export const localMcp = (
     });
     const authorized = (authorization: string | undefined, headers: Headers, address: McpAddress) =>
       Effect.gen(function* () {
+        const calling = headers.get(callerConnectionHeader);
+        if (calling !== null && calling !== address.connection)
+          return yield* new GrantForbidden({ refusal: { reason: "calling_connection" } });
         if (localBearer(config, authorization)) {
           const refusal = unrecordedRefusal(address);
           if (refusal !== undefined) return yield* new GrantForbidden({ refusal });
@@ -299,6 +315,11 @@ export const localMcp = (
           } satisfies Grant;
         }
         const grant = (yield* oauth.authenticate(headers)).grant;
+        if (
+          calling !== null &&
+          (grant.target.kind !== "mcp" || grant.target.connection !== calling)
+        )
+          return yield* new GrantForbidden({ refusal: { reason: "calling_connection" } });
         const refusal = grantRefusal(grant);
         if (refusal !== undefined) return yield* new GrantForbidden({ refusal });
         return grant;
@@ -319,7 +340,7 @@ export const localMcp = (
         address,
       );
       const grant = yield* current;
-      const backend = localMcpBackend(sql, executor, grant.id, current);
+      const backend = localMcpBackend(sql, executor, grant, current);
       return yield* host.http.pipe(
         Effect.provideService(RequestBackend, backend),
         Effect.provideService(Caller, grant.id),
@@ -369,6 +390,13 @@ export const localMcp = (
     const routeSlug = Effect.map(HttpRouter.RouteContext, (route) => route.params.slug ?? "");
     const appMcp = Effect.gen(function* () {
       const request = yield* localRequest(config.port, config.browserOrigin);
+      const url = new URL(request.url, oauth.origin);
+      if (url.searchParams.has("connection") || url.searchParams.has("elicitation_mode"))
+        return oauth.invalidAddress;
+      if (request.headers[callerConnectionHeader] !== undefined)
+        return yield* refusedMcpRequest(
+          new GrantForbidden({ refusal: { reason: "calling_connection" } }),
+        );
       const slug = yield* routeSlug;
       if (!Schema.is(AppSlug)(slug))
         return HttpServerResponse.jsonUnsafe(
@@ -411,7 +439,7 @@ export const localMcp = (
           events:
             grant === undefined
               ? undefined
-              : eventsHandler(localMcpBackend(sql, executor, grant.id, Effect.succeed(grant))),
+              : eventsHandler(localMcpBackend(sql, executor, grant, Effect.succeed(grant))),
         }),
       );
     }).pipe(

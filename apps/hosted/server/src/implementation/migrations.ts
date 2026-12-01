@@ -138,7 +138,6 @@ export const migrateHostedSchemas = (
       try: () => migrations.runMigrations(),
       catch: migrationFailed("auth"),
     });
-<<<<<<< HEAD
     // Auth owns an independent connection and commits only additive changes. Do not hold the
     // single PGlite connection while it runs. All product layouts, including the host's registry,
     // then commit together: a rejected registry must not strand the old image on a newer SDK.
@@ -154,10 +153,4 @@ export const migrateHostedSchemas = (
         yield* storage.migrate.pipe(Effect.mapError(migrationFailed("product")));
       }),
     );
-=======
-    yield* storage.migrateTables.pipe(Effect.mapError(migrationFailed("product")));
-    yield* hostedProductMigrations;
-    yield* additional;
-    yield* storage.migrate.pipe(Effect.mapError(migrationFailed("product")));
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   });

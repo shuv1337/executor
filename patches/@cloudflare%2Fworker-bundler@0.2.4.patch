@@ -21,11 +21,7 @@ index fa559109c179700e47dd94029abea7d76a00fb50..aa562a81a15e168b321e063ce668d85f
    list(prefix?: string): string[];
    flush(): Promise<void>;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-<<<<<<< HEAD
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..59a61ecae3bd0f291169e4ee1009eebfc8c5330d 100644
-=======
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..1022f6dc22534117ec74a921f5728f078c8993c0 100644
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+index 53dd55f4cd0292a11050505c4824afe0cac15d33..0498063618ed7803a4f76f450ed7a5e871d42f4f 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
 @@ -331,6 +331,8 @@ declare function handleAssetRequest(
@@ -37,8 +33,7 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..1022f6dc22534117ec74a921f5728f07
    /**
     * Input files — keys are paths relative to project root, values are file contents.
     * Accepts a plain object (which is wrapped in an InMemoryFileSystem automatically)
-<<<<<<< HEAD
-@@ -495,10 +497,29 @@ interface InstallResult {
+@@ -495,10 +497,42 @@ interface InstallResult {
     * Warnings encountered during installation
     */
    warnings: string[];
@@ -52,9 +47,6 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..1022f6dc22534117ec74a921f5728f07
 +    status?: number;
 +  };
  }
-=======
-@@ -499,6 +501,29 @@ interface InstallResult {
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
  //#endregion
  //#region src/installer.d.ts
  interface InstallOptions {
@@ -159,11 +151,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  		installWarnings.push(...installResult.warnings);
  	}
 diff --git a/dist/installer-DDvaMqav.js b/dist/installer-DDvaMqav.js
-<<<<<<< HEAD
-index 5ed55da1726ab87d1c11932262f972cf39c3dd45..5b1f8d0bc35f62009f0c687c1fd897644edf21b8 100644
-=======
-index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98627b699f 100644
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a5f16787a 100644
 --- a/dist/installer-DDvaMqav.js
 +++ b/dist/installer-DDvaMqav.js
 @@ -49,21 +49,72 @@ function isTextFile(path) {
@@ -243,12 +231,8 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  //#endregion
  //#region src/installer-python.ts
  const PYODIDE_VERSION = "v0.27.5";
-<<<<<<< HEAD
-@@ -381,7 +432,11 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
-=======
-@@ -380,8 +422,75 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -380,8 +431,75 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @param options - Installation options
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
  * @returns Metadata about the installation
  */
 +/** What one install may use: packages, downloaded bytes, unpacked bytes, entries in one tarball, and the bytes of one package's metadata. */
@@ -324,11 +308,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  	const result = {
  		installed: [],
  		warnings: []
-<<<<<<< HEAD
-@@ -407,14 +462,19 @@ async function installDependencies(fileSystem, options = {}) {
-=======
-@@ -407,14 +516,23 @@ async function installDependencies(fileSystem, options = {}) {
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+@@ -407,14 +525,23 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
  		const installedPackages = /* @__PURE__ */ new Set();
  		const inProgress = /* @__PURE__ */ new Map();
@@ -354,11 +334,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-<<<<<<< HEAD
-@@ -422,28 +482,55 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
-=======
-@@ -422,28 +540,45 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+@@ -422,28 +549,57 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  	const existing = inProgress.get(name);
  	if (existing) return existing;
@@ -367,9 +343,6 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
 +		let failedVersion;
  		try {
 -			const metadata = await fetchPackageMetadata(name, registry);
--			const version = resolveVersion(versionRange, metadata);
--			if (!version) {
--				result.warnings.push(`Could not resolve version for ${name}@${versionRange}`);
 +			// npm permits HTTP tarballs, including pinned framework dependencies.
 +			// Read their manifest from the archive; do not execute package scripts.
 +			if (/^https?:\/\//.test(versionRange)) {
@@ -387,11 +360,15 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
 +				for (const [filePath, content] of Object.entries(packageFiles)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
 +				result.installed.push(`${name}@${manifest.version}`);
 +				if (transitive) await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installDependency(depName, depVersion)));
- 				return;
- 			}
++				return;
++			}
 +			failedVersion = versionRange;
 +			const metadata = await fetchPackageMetadata(name, registry, network);
-+			const version = resolveVersion(versionRange, metadata);
+ 			const version = resolveVersion(versionRange, metadata);
+-			if (!version) {
+-				result.warnings.push(`Could not resolve version for ${name}@${versionRange}`);
+-				return;
+-			}
 +			if (!version) throw new InstallFailure("no version in the registry matches its declared range");
 +			failedVersion = version;
  			const versionMetadata = metadata.versions[version];
@@ -429,11 +406,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  		}
  	})();
  	inProgress.set(name, installPromise);
-<<<<<<< HEAD
-@@ -453,104 +540,128 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
-=======
-@@ -453,104 +588,133 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+@@ -453,104 +609,133 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  		inProgress.delete(name);
  	}
  }
@@ -453,16 +426,10 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
 -	if (!response.ok) {
 -		const hint = response.status === 404 ? " (package not found — check the name in package.json or set the `registry` option if it lives on a private registry)" : "";
 -		throw new Error(`Registry returned ${response.status} ${response.statusText} for "${name}" at ${url}${hint}`);
-<<<<<<< HEAD
 +	const { response, registryStatus } = await fetchFrom(url, { headers: { Accept: "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" } }, DEFAULT_TIMEOUT_MS, network);
 +	if (response.status === 404) throw new InstallFailure(`the registry at ${registry} has no such package (HTTP 404)`, registryStatus);
 +	if (!response.ok) throw new InstallFailure(`the registry at ${registry} answered HTTP ${response.status}`, registryStatus);
-=======
-+	const response = await fetchFrom(url, { headers: { Accept: "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" } }, DEFAULT_TIMEOUT_MS, network);
-+	if (response.status === 404) throw new InstallFailure(`the registry at ${registry} has no such package (HTTP 404)`);
-+	if (!response.ok) throw new InstallFailure(`the registry at ${registry} answered HTTP ${response.status}`);
 +	const body = network?.budget === void 0 ? void 0 : await boundedBody(response, network.budget.limits.metadataBytes, network.budget);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 +	let metadata;
 +	try {
 +		metadata = body === void 0 ? await response.json() : JSON.parse(new TextDecoder().decode(body));
@@ -486,6 +453,16 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  	const versions = Object.keys(metadata.versions);
  	return semver.maxSatisfying(versions, range) ?? void 0;
  }
+-/**
+-* Fetch and extract package files from npm tarball.
+-*/
+-async function fetchPackageFiles(name, metadata) {
+-	const tarballUrl = metadata.dist?.tarball;
+-	if (!tarballUrl) throw new Error(`Registry metadata for ${name}@${metadata.version} is missing \`dist.tarball\` — the registry response is likely malformed or the version was unpublished.`);
+-	const response = await fetchWithTimeout(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2);
+-	if (!response.ok) throw new Error(`Failed to fetch tarball for ${name}@${metadata.version}: ${response.status} ${response.statusText} (${tarballUrl})`);
+-	const buffer = await response.arrayBuffer();
+-	return extractTarball(new Uint8Array(buffer));
 +/** Tarballs one install unpacks at once. */
 +const TARBALL_EXTRACT_CONCURRENCY = 3;
 +/** Run at most `limit` calls of `task` at once; later calls wait in order. */
@@ -502,22 +479,17 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
 +			waiting.shift()?.();
 +		}
 +	};
-+}
+ }
  /**
- * Fetch and extract package files from npm tarball.
+-* Extract files from a gzipped tarball.
++* Fetch and extract package files from npm tarball.
 +*
 +* `buildInputsOnly` keeps only files a bundle can read: no source maps, type
 +* declarations or package documentation. `network` chooses each hop's fetch
 +* (see `fetchFrom`); without it every hop uses the global fetch.
- */
--async function fetchPackageFiles(name, metadata) {
++*/
 +async function fetchPackageFiles(name, metadata, options = {}) {
- 	const tarballUrl = metadata.dist?.tarball;
--	if (!tarballUrl) throw new Error(`Registry metadata for ${name}@${metadata.version} is missing \`dist.tarball\` — the registry response is likely malformed or the version was unpublished.`);
--	const response = await fetchWithTimeout(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2);
--	if (!response.ok) throw new Error(`Failed to fetch tarball for ${name}@${metadata.version}: ${response.status} ${response.statusText} (${tarballUrl})`);
--	const buffer = await response.arrayBuffer();
--	return extractTarball(new Uint8Array(buffer));
++	const tarballUrl = metadata.dist?.tarball;
 +	if (typeof tarballUrl !== "string") throw new InstallFailure("the registry's metadata names no tarball");
 +	const { response, registryStatus } = await fetchFrom(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2, options.network ?? {
 +		registryOrigin: void 0,
@@ -539,24 +511,23 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
 +	const fileName = lower.split("/").pop() ?? "";
 +	if (["readme", "changelog", "license", "licence"].some((doc) => fileName.startsWith(doc))) return false;
 +	return isTextFile(path);
- }
- /**
--* Extract files from a gzipped tarball.
++}
++/**
 +* Extract files from a gzipped tarball stream.
  *
  * npm packages are distributed as .tgz files (gzipped tar).
  * Package contents are usually enclosed by one archive directory, which is
 -* removed by `parseTar` so returned paths are relative to the package root.
--*/
++* removed so returned paths are relative to the package root. The archive is
++* read one entry at a time: neither the compressed nor the unpacked archive is
++* held whole, and skipped entries are discarded as they arrive.
+ */
 -async function extractTarball(data) {
 -	return parseTar(await decompress(data));
 -}
 -/**
 -* Decompress gzip data using DecompressionStream.
-+* removed so returned paths are relative to the package root. The archive is
-+* read one entry at a time: neither the compressed nor the unpacked archive is
-+* held whole, and skipped entries are discarded as they arrive.
- */
+-*/
 -async function decompress(data) {
 -	const ds = new DecompressionStream("gzip");
 -	const writer = ds.writable.getWriter();
@@ -643,11 +614,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..2ade1ae15fc76e87303e09f0466c1d98
  	}
  	const archiveRoot = findSharedTarRootDirectory(regularFilePaths);
  	const files = {};
-<<<<<<< HEAD
-@@ -560,6 +671,70 @@ function parseTar(data) {
-=======
-@@ -560,6 +724,70 @@ function parseTar(data) {
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+@@ -560,6 +745,70 @@ function parseTar(data) {
  	}
  	return files;
  }

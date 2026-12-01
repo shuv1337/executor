@@ -9,14 +9,9 @@ import { Api, body, type Session } from "../support/api.ts";
 import { Browser } from "../support/browser.ts";
 import { appsManifest } from "../support/apps-release.ts";
 import { HostedLive, TestLive, withCase, withHostedCase } from "../support/case.ts";
-<<<<<<< HEAD
 import { App, Organization, Resource } from "../support/contracts.ts";
 import { connectionsPath } from "../support/app-accounts.ts";
-import { Evidence } from "../support/evidence.ts";
-=======
-import { App } from "../support/contracts.ts";
 import { Evidence, Telemetry, type DeliveredSpan } from "../support/evidence.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { McpClient } from "../support/mcp-client.ts";
 import { McpOAuth } from "../support/mcp-oauth.ts";
 import {
@@ -77,7 +72,6 @@ return [{ name: "slow-guide", description: "Synthetic slow instructions.", files
 const sha256 = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const uris = (skills: ReadonlyArray<Skill>) => skills.map((skill) => skill.uri);
 
-<<<<<<< HEAD
 /** Report only whether the runtime bound the request, never the connection ID or a credential. */
 const connectionProbe = Effect.gen(function* () {
   const server = createServer((request, response) => {
@@ -165,8 +159,6 @@ const expectSkillRefused = (client: ConnectedSkills, base: string) =>
   });
 
 /** Read every file of each skill and check what the client verified against the entry. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const readEveryFile = (
   client: Effect.Success<ReturnType<(typeof McpSkillsClient.Service)["connect"]>>,
   skills: ReadonlyArray<Skill>,

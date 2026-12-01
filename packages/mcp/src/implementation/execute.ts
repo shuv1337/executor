@@ -437,7 +437,6 @@ const rank = <E extends Error>(
         ...(below === undefined ? {} : { below }),
       }));
     const query = (input.query ?? "").trim();
-<<<<<<< HEAD
     // Full paths and tool expressions take precedence. Only dotted identifiers get a relative
     // candidate: a leaf word or prose must keep the backend's ranked-list behavior.
     const paths = [canonical(query)];
@@ -463,27 +462,6 @@ const rank = <E extends Error>(
       });
       if (exact.items.length > 0) break;
     }
-=======
-    const path = canonical(query);
-    const named = targets
-      .filter(({ target }) => path.startsWith(`${target.path}.`))
-      .reduce<SearchTarget | undefined>(
-        (best, { target }) =>
-          best === undefined || target.path.length > best.path.length ? target : best,
-        undefined,
-      );
-    const name = named === undefined ? undefined : toolName(path.slice(named.path.length + 1));
-    const exact = !Schema.is(ToolName)(name)
-      ? undefined
-      : yield* search({
-          targets: searched((target) => [
-            { readOnly: false, names: target === named ? [name] : [] },
-          ]),
-          query: "",
-          offset: 0,
-          limit: 1,
-        });
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const ranked =
       exact !== undefined && exact.items.length > 0
         ? { items: offset === 0 ? exact.items : [], remaining: 0, missing: exact.missing }
@@ -580,7 +558,6 @@ const searchPage = <E extends Error>(
     };
   });
 
-<<<<<<< HEAD
 /**
  * The app a search names, by its namespace or by a query that is a tool path, when the caller can
  * use no app by that slug. Executor keeps no record of an app after it is removed and lists only
@@ -619,8 +596,6 @@ const missingAppNotice = (
  * own `search()` documents: each tool's expression, whole description and signature. Only the
  * tools on the page have their signatures rendered; `rendered` counts them.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const globalSearchPage = <E extends Error>(
   searchable: Searchable<E>,
   lost: Lost,
@@ -1006,7 +981,6 @@ function catalog(
         ),
       );
 
-<<<<<<< HEAD
     /**
      * Each app's linked accounts as one operation for many apps listed them, and the apps it was
      * asked for. An app whose own listing started first keeps that one.
@@ -1014,8 +988,6 @@ function catalog(
     const listedAtOnce = new Map<AppId, Result.Result<McpAppAccounts, Error>>();
     const askedAtOnce = new Set<AppId>();
     /** Each app's linked accounts, listed at most once per execution. A failure is recorded once. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const accountsOf = new Map(
       yield* Effect.forEach(apps, (app) =>
         Effect.cached(
@@ -1028,7 +1000,6 @@ function catalog(
         ).pipe(Effect.map((linked) => [app.id, linked] as const)),
       ),
     );
-<<<<<<< HEAD
     /**
      * List the accounts of the apps a search or describe is about to discover in one operation,
      * instead of one each. Listing accounts reads only the product, never an app, so it cannot
@@ -1053,8 +1024,6 @@ function catalog(
      * Read something of an app with the accounts discovery lists it with, recording why it has
      * nothing.
      */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const discoverApp = <A>(
       app: ListedApp,
       name: string,
@@ -1265,7 +1234,6 @@ function catalog(
         ),
       ).pipe(Effect.map((load) => ({ app, load }))),
     );
-<<<<<<< HEAD
     /** Each app's search target as one operation for many apps read it from kept rows. */
     const keptAtOnce = new Map<AppId, Discovered<SearchableTools>>();
     const searchedAtOnce = new Set<AppId>();
@@ -1311,8 +1279,6 @@ function catalog(
      * and no earlier search had, so the backend reads a search's apps together and never with an
      * app only another search reaches.
      */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     const searchBatches = new Map<AppId, ReadonlyArray<AppId>>();
     const claimSearchBatch = (selected: ReadonlyArray<{ readonly app: ListedApp }>) =>
       Effect.sync(() => {
@@ -1321,7 +1287,6 @@ function catalog(
       });
     const searchedApps = yield* Effect.forEach(apps, (app) =>
       Effect.cached(
-<<<<<<< HEAD
         Effect.suspend(() => {
           const kept = keptAtOnce.get(app.id);
           return kept !== undefined
@@ -1338,18 +1303,6 @@ function catalog(
                 ),
               );
         }).pipe(
-=======
-        discoverApp(app, "mcp.discovery.search", (accounts) =>
-          backend.searchableTools(
-            { app: app.id, accounts },
-            {
-              reportRunningAfterMillis: discoveryWaitMs,
-              refreshStale: false,
-              searchBatch: searchBatches.get(app.id) ?? [app.id],
-            },
-          ),
-        ).pipe(
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           Effect.flatMap((result) => projectSearch(app, result)),
           Effect.andThen(reported),
         ),
@@ -1790,7 +1743,6 @@ export const timeoutMessage = (timeoutMs: number, phase: "discovery" | "program"
     ? `Execution timed out after ${timeoutMs}ms while loading app tools; no program code ran.`
     : `Execution timed out after ${timeoutMs}ms; earlier tool calls may have completed.`;
 
-<<<<<<< HEAD
 /** How the patched CodeMode starts the message of a program that spent `maxSteps`. */
 const stepBudgetMessage = "Execution exceeded its compute budget of ";
 
@@ -1799,8 +1751,6 @@ const stepBudgetMessage = "Execution exceeded its compute budget of ";
  * The driver waits this long for that result. If it does not arrive, the driver reports the
  * calls it recorded (without logs); the run's cleanup continues in the background either way.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const timeoutDeliveryMs = 1_000;
 
 const deadlineClock = (
@@ -1923,7 +1873,6 @@ function runProgram(
               searchSignatures += 1;
             }),
           ),
-<<<<<<< HEAD
         // No output limit: the program's value and logs come back whole.
         limits: {
           timeoutMs: limits.timeoutMs,
@@ -1931,9 +1880,6 @@ function runProgram(
           maxSteps: limits.maxSteps,
         },
         // Both hooks run on the fiber that makes the call.
-=======
-        limits: { timeoutMs: limits.timeoutMs, maxToolCalls: limits.maxToolCalls },
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         onToolCallStart: ({ index, name }) =>
           Effect.map(Effect.fiberId, (fiber) => {
             progress.calls[index] = { name, outcome: "running" };
@@ -2008,15 +1954,12 @@ function runProgram(
               },
             };
       if (timedOut) yield* Effect.annotateCurrentSpan("executor.timeout.phase", "program");
-<<<<<<< HEAD
       if (stepsSpent)
         yield* Effect.annotateCurrentSpan({
           "executor.timeout.phase": "program",
           "executor.timeout.budget": "steps",
         });
       // Signatures cost CPU per tool; a program renders them only for its global `search()` pages.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       yield* Effect.annotateCurrentSpan(
         "executor.codemode.signatures_rendered",
         runtime.signaturesRendered() + searchSignatures,

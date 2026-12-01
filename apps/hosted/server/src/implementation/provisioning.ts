@@ -1,4 +1,3 @@
-<<<<<<< HEAD
 /** Host-owned lifecycle jobs. No browser session, secrets, or live request enters the queue. */
 import {
   BuildStage,
@@ -9,9 +8,6 @@ import {
   safeRegistryOrigin,
   StorageError,
 } from "@executor-js/sdk/core";
-=======
-import { StorageError } from "@executor-js/sdk/core";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 import { Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { traceFailure } from "@executor-js/telemetry/failed-span";
@@ -36,7 +32,6 @@ export const ProvisioningJob = Schema.Union([
   }),
 ]);
 const Manager = Schema.Struct({ userId: Schema.String, name: Schema.String });
-<<<<<<< HEAD
 /**
  * The part of a failure a background log may name. Messages, stacks, URLs and headers never enter
  * it: a registry is reduced to its origin, so an operator's credentials and path stay out.
@@ -90,8 +85,6 @@ const failureCause = (error: unknown): FailureCause => {
   };
 };
 /** A safe failure projection for background logs and workflow retries. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export class ProvisioningFailed extends Schema.TaggedError<ProvisioningFailed>()(
   "ProvisioningFailed",
   { cause: Schema.optional(FailureCause) },

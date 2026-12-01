@@ -131,7 +131,6 @@ export const FoldReadAhead = Context.Reference<
     }
   | undefined
 >("hosted/FoldReadAhead", { defaultValue: () => undefined });
-<<<<<<< HEAD
 /**
  * An app and the caller's access to it, both read earlier in the same request, such as by the app
  * list MCP discovery reads ({@link visibleAppAccesses}). A check given one still decides with this
@@ -145,8 +144,6 @@ export interface CheckedApp {
  * The app read an MCP tool call made beside its authentication recheck, for the call it is about
  * to make. Unset everywhere else.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const SelectionReadAhead = Context.Reference<SelectionReads | undefined>(
   "hosted/SelectionReadAhead",
   { defaultValue: () => undefined },
@@ -187,7 +184,6 @@ const usableAppWithLinks = (
       fold.user === user &&
       fold.app === app
         ? yield* fold.result
-<<<<<<< HEAD
         : accountless && known !== undefined && user !== undefined
           ? // This request read the caller's membership and the app's policy with the app; the
             // check below still decides with them.
@@ -208,19 +204,6 @@ const usableAppWithLinks = (
                 ),
               )
             : yield* resourceAuthorityForLinks(organization, user, app);
-=======
-        : Result.isSuccess(current) &&
-            Object.keys(current.success.requirements.accounts).length === 0
-          ? yield* resourceAuthorityForApp(organization, user, app).pipe(
-              Effect.flatMap(({ actor, access }) =>
-                Effect.map(policyDatabase, (sql) => ({
-                  access,
-                  accounts: appAccountReads(sql, { subject: actor.user, app }),
-                })),
-              ),
-            )
-          : yield* resourceAuthorityForLinks(organization, user, app);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     if (!access.canUse) return yield* new OrganizationForbidden();
     return { app: yield* Effect.fromResult(current), linked: accounts };
   });

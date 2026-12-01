@@ -78,7 +78,6 @@ export type SupervisorWakeReason = "build" | "app";
 
 export interface AppRunnerHost {
   readonly loader: Pick<WorkerLoader, "get">;
-<<<<<<< HEAD
   /**
    * The network an app's isolates use for global `fetch`, bound to that app. It opens the
    * credential handles the runner seals with `credentialKey`; see credential-handles.ts. Bound to
@@ -90,9 +89,6 @@ export interface AppRunnerHost {
     callerConnection?: string,
   ) => Fetcher;
   /** Seals the secret fields of providers that declare hosts. App code never holds it. */
-=======
-  readonly outbound: (app: string, hostApi: HostApiCheck | undefined) => Fetcher;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly credentialKey: Effect.Effect<CryptoKey>;
   readonly data: (app: string) => AppDataHost;
   readonly waitUntil: (task: Promise<unknown>) => void;
@@ -354,7 +350,6 @@ export const appWorker = (
     | "caller"
   >,
 ) =>
-<<<<<<< HEAD
   // Requirement names are unique across scopes, so one record names the account set.
   facetIdentity(
     invocation.build,
@@ -369,14 +364,6 @@ export const appWorker = (
       const identity = [selection, invocation.hostApi?.revision, calling]
         .filter((part) => part !== undefined && part !== "")
         .join(":");
-=======
-  facetIdentity(invocation.build, Object.fromEntries(scopedSlots(invocation.accounts))).pipe(
-    Effect.map((selection) => {
-      const identity =
-        invocation.hostApi === undefined
-          ? selection
-          : `${selection}:${invocation.hostApi.revision}`;
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
       return {
         identity,
         mode: runsInFacet(invocation) ? ("facet" as const) : ("worker" as const),
@@ -388,7 +375,6 @@ export const appWorker = (
 export const runsInFacet = (invocation: Pick<AppInvocation, "database" | "command">) =>
   invocation.database && dataOperations.has(invocation.command.operation);
 
-<<<<<<< HEAD
 /** A scoped invocation cannot read publisher entries made with different authority. */
 const invocationCache = (invocation: AppInvocation) => {
   const base = appCacheNamespace(invocation.build, invocation.hostApi);
@@ -404,8 +390,6 @@ const invocationCache = (invocation: AppInvocation) => {
  * earlier bundle reads every field as a real value, so it gets accounts as they are, and an
  * invocation of it with a managed account fails without reaching it.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 const bundleAccounts = (
   protocol: AppProtocol,
   app: string,

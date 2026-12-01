@@ -561,11 +561,8 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
         const api = yield* Api,
           actors = yield* Actors,
           mcp = yield* McpClient;
-<<<<<<< HEAD
         const cloud = (yield* Target).metadata.target === "cloud";
         // A temporary organization, so renaming it moves no other scenario's slug.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         const slug = `pat-rename-${randomUUID().slice(0, 8)}`,
           renamed = `${slug}-renamed`;
         const created = yield* api.request(actors.owner, "POST", "/api/auth/organization/create", {

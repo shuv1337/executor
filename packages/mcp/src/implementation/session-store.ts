@@ -1,4 +1,3 @@
-<<<<<<< HEAD:packages/mcp/src/implementation/session-store.ts
 /**
  * Keeps a host's MCP protocol sessions in synchronous metadata storage, so a session
  * outlives idle eviction or a deploy: the next request restores it instead of answering
@@ -24,10 +23,6 @@
  */
 import type { ElicitationMode } from "../contracts/elicitation.ts";
 import type { McpMetadataStorage } from "../contracts/storage.ts";
-=======
-import type { ElicitationMode } from "@executor-js/mcp";
-import type * as Cloudflare from "alchemy/Cloudflare";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-session-store.ts
 import { Clock, Duration, Effect, Schema } from "effect";
 import { McpSchema, type McpServer } from "effect/ai";
 
@@ -49,15 +44,12 @@ type Loaded =
   | { readonly _tag: "missing" | "expired" | "invalid" }
   | { readonly _tag: "restored"; readonly session: unknown };
 
-<<<<<<< HEAD:packages/mcp/src/implementation/session-store.ts
 /** Forget only protocol sessions for this caller when the host reclaims a client slot. */
 export const discardMcpSessions = (kv: McpMetadataStorage) => {
   for (const [key] of kv.list({ prefix })) kv.delete(key);
 };
 
 /** One store per elicitation mode: a session belongs to the mode that opened it. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53:apps/hosted/cloud/src/infrastructure/mcp-session-store.ts
 export const mcpSessionStore =
   (kv: McpMetadataStorage) =>
   (mode: ElicitationMode): McpServer.SessionStore => {

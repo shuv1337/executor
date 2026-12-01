@@ -589,7 +589,6 @@ export interface CredentialOutbound {
   readonly key: CryptoKey;
   readonly egress: AppEgress;
   readonly send: (request: Request) => Promise<Response>;
-<<<<<<< HEAD
   /**
    * The MCP connection this invocation arrived on. The runner binds it into the app's network,
    * which is fixed when the Worker loads, so each connection has its own Worker. Requests to this
@@ -599,8 +598,6 @@ export interface CredentialOutbound {
   /** Public host routes that serve the product even when there is no self service binding. */
   readonly hostOrigins?: readonly string[];
   /** The host API revision the invocation's cache belongs to; see `hostApiDocument`. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   readonly hostApi?: HostApiCheck;
 }
 
@@ -697,7 +694,6 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     ...[...requestHeaders].flatMap(([, value]) => handlesWithin(value)),
     ...(body?.complete === true ? handlesIn(body.text) : []),
   ]);
-<<<<<<< HEAD
   if (found.size === 0) {
     // The default User-Agent is already on `requestHeaders`. Stamp the connection this Worker
     // was loaded for onto that same copy: a scoped key still cannot widen by omitting User-Agent.
@@ -717,21 +713,6 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     return send(sent).then(unmarked);
   }
   // TRACE asks the service to send the request back, credentials included.
-=======
-  if (found.size === 0)
-    return send(
-      new Request(
-        request,
-        body === undefined
-          ? { headers: requestHeaders }
-          : {
-              headers: requestHeaders,
-              body: body.complete ? body.text : body.stream,
-              ...(body.complete ? {} : { duplex: "half" }),
-            },
-      ),
-    ).then(unmarked);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   if (request.method.toUpperCase() === "TRACE")
     return networkRefusalResponse(
       new NetworkRefused({

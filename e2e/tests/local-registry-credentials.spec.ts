@@ -66,7 +66,6 @@ export default defineApp({}, { tools: router({
             const failed = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(BuildFailed))(
               deployed.text,
             );
-<<<<<<< HEAD
             for (const secret of registry.secrets)
               expect(deployed.text, "the failure omits the registry's credentials").not.toContain(
                 secret,
@@ -82,11 +81,6 @@ export default defineApp({}, { tools: router({
             expect(failed.message).toContain(registry.location);
             expect(failed.message).toContain("HTTP 404");
           }
-=======
-          expect(failed.stage).toBe("compile");
-          expect(failed.message).toContain(`Installing ${missingPackage}@1.0.0 failed`);
-          expect(failed.message).toContain(registry.location);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         }),
       ),
     120_000,

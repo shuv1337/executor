@@ -39,12 +39,7 @@ import { cloudDatabaseConnection } from "./database.ts";
 import { cloudObjectDatabase, ObjectDatabase } from "./object-database.ts";
 import { ObjectRequests, objectRequest } from "./served-request.ts";
 import { interactionFaults } from "./mcp-interaction-faults.ts";
-<<<<<<< HEAD
-=======
-import { mcpInteractionStore } from "./mcp-interaction-store.ts";
-import { mcpSessionStore } from "./mcp-session-store.ts";
 import { mcpAppsHost } from "./product-services.ts";
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 
 const holdMillis = 30_000;
 

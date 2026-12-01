@@ -201,7 +201,6 @@ const callerRequirements = (version: AppVersion, links?: CallerLinks) =>
     };
   });
 
-<<<<<<< HEAD
 /**
  * A connection pinned only to accounts cannot run with zero matching user links, even for
  * many(). Check before resolving plain requirements too, and before MCP's accountless shortcut.
@@ -231,8 +230,6 @@ export const requireConnectionAccounts = (app: AppId, linked: LinkedAccounts) =>
  * caller's user links; the newest of a plain requirement, every one of a many() one. The caller's
  * grant must permit every user account the operation uses; app accounts follow app access.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const versionAccounts = (version: AppVersion, links?: CallerLinks) =>
   Effect.gen(function* () {
     const requirements = yield* callerRequirements(version, links);
@@ -280,7 +277,6 @@ const lockLinks = (sql: SqlClient.SqlClient, app: AppId) =>
 export const lockAppLinks = (sql: SqlClient.SqlClient, app: AppId) =>
   lockLinks(sql, app).pipe(Effect.catchTag("SqlError", () => new StorageError()));
 
-<<<<<<< HEAD
 /**
  * Serialize, in the caller's transaction, with every reuse of an app link in the organization (see
  * {@link lockedChange}) and every removal of an account's app links ({@link removeAppLinksOf}).
@@ -302,8 +298,6 @@ export const lockAppLinkReuse = (sql: SqlClient.SqlClient, organization: string)
  * use. With `unlink`, `account` is the account the change unlinks, and owning it stands in for edit
  * access. The change gets the checked actor, for any further check of its own under the lock.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const lockedChange = <A, E, R>(
   executor: Executor,
   input: {
@@ -338,13 +332,10 @@ export const lockedChange = <A, E, R>(
     );
   });
 
-<<<<<<< HEAD
 const ownsAccountAs = (actor: ResourceAuthority, account: AccountId) =>
   Effect.map(ownedAccountIds([account], actor), (owned) => owned.has(account));
 
 /** One link: `subject` null for an app link, else the member it is linked for. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export interface LinkKey {
   readonly app: AppId;
   readonly requirement: string;

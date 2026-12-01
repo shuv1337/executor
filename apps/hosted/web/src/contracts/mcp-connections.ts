@@ -42,7 +42,6 @@ export const saveMcpConnectionAtom = Atom.family((organization: OrganizationRefe
     }),
   ),
 );
-<<<<<<< HEAD
 /** One connection's keys in one organization. */
 class ConnectionKeysKey extends Data.Class<{
   readonly organization: OrganizationReference;
@@ -90,8 +89,6 @@ export const revokeMcpConnectionKeyAtom = Atom.family((organization: Organizatio
   ),
 );
 /** Remove the row only after the server revoked the connection and its grants. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const revokeMcpConnectionAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.runtime.fn((connection: ConnectionId, get) =>
     Effect.flatMap(HostedClient, (client) =>

@@ -141,7 +141,6 @@ const withLink = (
         .pipe(Effect.map((approvalUrl) => ({ ...result, approvalUrl })))
     : Effect.succeed(result);
 
-<<<<<<< HEAD
 /** Resume tools advertise a plain string (`AdvertisedInteractionId`); decode the typed ID here. */
 const interactionId = (requestId: string) =>
   Schema.decodeUnknownEffect(InteractionId)(requestId).pipe(
@@ -149,8 +148,6 @@ const interactionId = (requestId: string) =>
   );
 
 /** Build protocol state and its browser accessors together. Hosts authorize browser calls separately from MCP. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const makeMcp = (options: McpOptions) =>
   Effect.gen(function* () {
     const executions = yield* makeExecutions(
@@ -346,20 +343,16 @@ export const makeMcp = (options: McpOptions) =>
                       call: (input) =>
                         caller.pipe(
                           Effect.flatMap(({ id }) =>
-<<<<<<< HEAD
                             executions
-                              .execute(id, options.backend, callTools(input), "result", approval)
+                              .execute(
+                                id,
+                                options.backend,
+                                callTools(input),
+                                "result",
+                                approval,
+                                "path" in input.calls ? "call" : "calls",
+                              )
                               .pipe(Effect.flatMap(personLink)),
-=======
-                            executions.execute(
-                              id,
-                              options.backend,
-                              callTools(input),
-                              "result",
-                              approval,
-                              "path" in input.calls ? "call" : "calls",
-                            ),
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                           ),
                           observeExecution("mcp.call"),
                         ),

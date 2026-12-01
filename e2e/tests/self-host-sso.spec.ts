@@ -230,11 +230,8 @@ layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
       Effect.gen(function* () {
         const browser = yield* Browser;
         const { idp, origin } = yield* startSsoInstance("valid");
-<<<<<<< HEAD
         const invitation = yield* invite(origin, "member@sso.example.test");
         // Keys are fetched on first use and then cached, so the key redirect comes first.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
         yield* idp.configure("jwks-redirect@sso.example.test", "jwks-redirect");
         yield* expectRejectedSignIn(origin, "Signing keys redirected to cleartext");
         yield* idp.configure("token-redirect@sso.example.test", "token-redirect");

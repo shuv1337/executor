@@ -15,7 +15,6 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { localRequest, requestOrigin, sessionCookie, type LocalAuth } from "./auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
 
-<<<<<<< HEAD
 const ApprovalQuery = Schema.Struct({
   sessionId: BrowserSessionId,
   grantId: GrantId,
@@ -23,8 +22,6 @@ const ApprovalQuery = Schema.Struct({
 });
 
 /** Local endpoints share the execution manager with /mcp while retaining separate cookie/Origin checks. */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const localMcpApproval = (
   approvals: BrowserApprovals,
   auth: LocalAuth,
@@ -87,7 +84,7 @@ export const localMcpApproval = (
               accounts: invocationAccounts(view.request.invocation),
             }
           : view.request.tool;
-      const allowed = yield* localMcpBackend(sql, executor, grant.id, Effect.succeed(grant))
+      const allowed = yield* localMcpBackend(sql, executor, grant, Effect.succeed(grant))
         .authorizeElicitation(tool)
         .pipe(
           Effect.as(true),

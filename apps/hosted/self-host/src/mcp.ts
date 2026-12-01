@@ -39,16 +39,10 @@ import { mcpClientLimits } from "./contracts/config.ts";
 import { SelfHostMcpStorage } from "./contracts/mcp-storage.ts";
 
 const maxSessions = 256;
-<<<<<<< HEAD
 /** Every client that could make room owns work: a request in flight or a paused program. */
-=======
-const idleMillis = Duration.toMillis(Duration.minutes(30));
-
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 class McpClientsFull extends Schema.TaggedError<McpClientsFull>()("McpClientsFull", {}) {}
 
 export const selfHostMcp = Effect.gen(function* () {
-<<<<<<< HEAD
   const storage = yield* SelfHostMcpStorage;
   const clock = yield* Clock.Clock;
   const idleMillis = yield* Config.schema(
@@ -56,8 +50,6 @@ export const selfHostMcp = Effect.gen(function* () {
     "EXECUTOR_MCP_SESSION_IDLE_MS",
   ).pipe(Config.withDefault(30 * 60_000));
   // Decoded as McpLimits, so a budget that is not a positive integer stops startup.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const limits = yield* Schema.decodeUnknownEffect(McpLimits)({
     ...defaultMcpLimits,
     timeoutMs: yield* Config.Number("EXECUTOR_MCP_TIMEOUT_MS").pipe(
@@ -68,12 +60,13 @@ export const selfHostMcp = Effect.gen(function* () {
     ),
   });
   const bound = yield* mcpClientLimits;
-<<<<<<< HEAD
+  const appsHost = yield* appsPlatformOn;
   // Each client keeps what its callers' last tool calls read (CallStateCache).
   const build = (key: string) => {
     const records = callerMcpStorage(storage, key);
     return Effect.map(
       makeHostedMcp(
+        appsHost,
         undefined,
         limits,
         mcpSessionStore(records),
@@ -87,15 +80,6 @@ export const selfHostMcp = Effect.gen(function* () {
   // A handler outlives the request that opened it, so it is built in the server's context.
   const context =
     yield* Effect.context<Exclude<Effect.Services<ReturnType<typeof build>>, Scope.Scope>>();
-=======
-  const appsHost = yield* appsPlatformOn;
-  const build = Effect.map(
-    makeHostedMcp(appsHost, undefined, limits, undefined, undefined, maxSessions),
-    (handler) => ({ ...handler, calls: new Map<string, CallState>() }),
-  );
-  type Handler = Effect.Success<typeof build>;
-  const context = yield* Effect.context<Exclude<Effect.Services<typeof build>, Scope.Scope>>();
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
   const server = yield* Effect.scope;
 
   interface Client {

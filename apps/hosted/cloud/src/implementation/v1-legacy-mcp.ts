@@ -236,7 +236,6 @@ export const legacyMcp = <E, R>(
       : response;
   });
 
-<<<<<<< HEAD
 /**
  * The access a request rewritten from a v1 toolkit URL has: the caller's own copy of the toolkit.
  * An OAuth grant must be the copy's own, which a grant made for the URL is; another is refused as
@@ -244,15 +243,6 @@ export const legacyMcp = <E, R>(
  * among them, is narrowed to the copy's policy, with a grant ID of its own so its sessions stay
  * apart from the token's full ones. Without the header the access is unchanged.
  */
-=======
-const ConnectionRow = Schema.Struct({
-  userId: Schema.String,
-  resource: Schema.NullOr(Schema.String),
-  policy: Schema.String,
-  revoked: Schema.Boolean,
-});
-
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export const legacyToolkitAccess = (headers: Headers, access: McpAccess) =>
   Effect.gen(function* () {
     const header = headers.get(legacyToolkitHeader);
@@ -288,12 +278,18 @@ export const legacyToolkitAccess = (headers: Headers, access: McpAccess) =>
         Effect.fail(new McpUnauthorized()),
       );
     }
+    if (pat.value.connection !== undefined && pat.value.connection !== copy.value)
+      return yield* refuse;
     const mode = target.kind === "mcp" ? target.mode : "model";
     return McpAccess.make({
       ...access,
       connectionRevision: scope.value.revision,
       grant: {
-        id: patGrantId({ ...pat.value, connection: copy.value }),
+        id: patGrantId({
+          ...pat.value,
+          connection: copy.value,
+          generation: scope.value.generation,
+        }),
         policy: scope.value.policy,
         target: { kind: "mcp", mode, connection: copy.value },
       },

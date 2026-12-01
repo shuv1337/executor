@@ -111,12 +111,8 @@ export const selfHostAuthOptions = (
   discovery: typeof SsoDiscovery.Type | null,
   observers: GrantObservers = {},
 ) => {
-<<<<<<< HEAD
-  const base = authOptions(settings, ipAddressHeaders);
-  const root = selfHostRoot();
-=======
   const base = authOptions(settings, ipAddressHeaders, observers);
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
+  const root = selfHostRoot();
   return {
     ...base,
     emailAndPassword: { enabled: true, disableSignUp: true },

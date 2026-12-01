@@ -237,7 +237,6 @@ export function snapshot(
   });
 }
 
-<<<<<<< HEAD
 /** Run resumed work as the stored requester, when the request saved one. */
 const asRequester = <A, E, R>(requester: Caller | undefined, work: Effect.Effect<A, E, R>) =>
   requester === undefined
@@ -300,8 +299,6 @@ const withOrganization = <C extends Caller>(caller: C, owner: string): C =>
  * The actor's app recheck run beside the snapshot's reads, before the call's own app and accounts
  * were read: the app, actor and accounts it ran for, and its outcome.
  */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
 export interface RecheckAhead {
   readonly app: { readonly id: AppId; readonly owner: OwnerId };
   readonly actor: string | undefined;
@@ -1461,7 +1458,6 @@ export const makeTools = (
           ...(found.stale === undefined ? {} : { stale: found.stale }),
         };
       }).pipe(Effect.withSpan("sdk.tools.searchable")),
-<<<<<<< HEAD
     /**
      * `searchable` for many targets, from rows already kept: each target's app and accounts are
      * read for every target at once, and the rows and checks as `Listings.searchableKept` reads
@@ -1563,8 +1559,6 @@ export const makeTools = (
      * Describe the declared operations that have schedules. Current builds skip dynamic
      * tool discovery, which can compile a large catalog in the shared app runtime.
      */
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     scheduled: (input: Parameters<Executor["tools"]["list"]>[0]) =>
       Effect.gen(function* () {
         const {
@@ -1627,12 +1621,8 @@ export const makeTools = (
         const parsed = yield* Schema.decodeUnknownEffect(ToolInputs.call)(input).pipe(
           Effect.mapError(() => new RequestInvalid()),
         );
-<<<<<<< HEAD
         // Round-trip before any async lookup: later caller mutations cannot change the dispatched or saved arguments.
         const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Json))(
-=======
-        const args = yield* Schema.encodeEffect(Schema.fromJsonString(Json))(
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
           parsed.input === undefined ? {} : parsed.input,
         ).pipe(Effect.mapError(() => new RequestInvalid()));
         const inputBytes = new TextEncoder().encode(encoded).byteLength;
@@ -1786,7 +1776,6 @@ export const makeTools = (
         .pipe(
           Effect.mapError(() => new RequestInvalid()),
           Effect.flatMap((input) =>
-<<<<<<< HEAD
             Effect.gen(function* () {
               // Without an approver from the product, the resumer approved it by answering.
               const resumer = (yield* CurrentCaller) ?? fallbackCaller(yield* CurrentActor);
@@ -1816,122 +1805,6 @@ export const makeTools = (
                     app: saved.app,
                     version: saved.version,
                     accounts: invocationAccounts(saved),
-=======
-            approvals.resume(input, options?.issuer, (saved, originalInput) =>
-              Effect.gen(function* () {
-                const checked = yield* snapshot(db, {
-                  app: saved.app,
-                  version: saved.version,
-                  accounts: invocationAccounts(saved),
-                }).pipe(
-                  Effect.withSpan("sdk.invocation.snapshot"),
-                  Effect.flatMap((state) =>
-                    invocation(state, saved.tool, saved.kind, saved.input).pipe(
-                      Effect.map((current) => ({ state, current })),
-                    ),
-                  ),
-                  Effect.result,
-                );
-                if (Result.isFailure(checked) && !isContextChange(checked.failure)) {
-                  yield* Effect.annotateCurrentSpan({
-                    "executor.outcome": "failed",
-                    "error.type": checked.failure._tag,
-                  });
-                  return {
-                    status: "failed",
-                    requestId: input.requestId,
-                    reason: "execution-failed",
-                    error: checked.failure,
-                    context: "unconfirmed",
-                  } satisfies ToolResumeResult;
-                }
-                if (
-                  Result.isFailure(checked) ||
-                  !Schema.toEquivalence(ToolInvocation)(saved, checked.success.current)
-                ) {
-                  return {
-                    status: "failed",
-                    requestId: input.requestId,
-                    reason: "context-changed",
-                  } satisfies ToolResumeResult;
-                }
-                const { state } = checked.success;
-                return yield* Effect.gen(function* () {
-                  yield* Effect.annotateCurrentSpan({
-                    "executor.app.id": saved.app,
-                    "executor.deployment.id": saved.version,
-                    "executor.build.id": state.version.build,
-                    "executor.tool.name": saved.tool,
-                    "executor.approval.id": input.requestId,
-                  });
-                  const context = yield* resolve(state, resolveAccount).pipe(
-                    Effect.withSpan("sdk.accounts.resolve"),
-                  );
-                  let enteredApp = false;
-                  const appCode = appEntries(() => {
-                    enteredApp = true;
-                  }, 1);
-                  const read = yield* readOf(state, saved.tool, saved.kind);
-                  const declaredRead = yield* declaredReadOf(state, saved.tool, saved.kind);
-                  return yield* Effect.gen(function* () {
-                    const kind = yield* kindOf(state, context, saved.tool, saved.kind);
-                    let toolError = false;
-                    const execute = (context: InvocationContext) =>
-                      Effect.suspend(() => {
-                        toolError = false;
-                        return runtime.call({
-                          app: saved.app,
-                          ...(workflows === undefined
-                            ? {}
-                            : { workflowControls: workflows(state) }),
-                          build: state.version.build,
-                          hostApi: listings.hostApi(state.version),
-                          database: ownsDatabase(state.version.requirements),
-                          ...context,
-                          tool: saved.tool,
-                          ...(kind === undefined ? {} : { kind }),
-                          input: originalInput,
-                          approval: { tool: saved.tool, input: saved.input },
-                          ...(options?.elicitation === undefined
-                            ? {}
-                            : { elicitation: options.elicitation }),
-                        });
-                      }).pipe(
-                        Effect.provideService(ToolResultObservation, {
-                          failed: () => {
-                            toolError = true;
-                          },
-                        }),
-                        Effect.result,
-                      );
-                    const { result, renewal } = yield* executeRenewing(
-                      state,
-                      context,
-                      read,
-                      execute,
-                    );
-                    if (Result.isFailure(result)) {
-                      yield* observeFailure(failureSource(result.failure));
-                      return yield* Effect.fail(
-                        toolCallFailure(
-                          { app: saved.app, version: saved.version, tool: saved.tool },
-                          state,
-                          renewal,
-                        )(result.failure),
-                      );
-                    }
-                    const value = result.success;
-                    if (toolError)
-                      yield* Effect.annotateCurrentSpan({
-                        "executor.outcome": "failed",
-                        "error.type": "McpToolError",
-                      });
-                    return {
-                      status: "completed" as const,
-                      value,
-                      ...(toolError ? { toolError: true as const } : {}),
-                    };
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                   }).pipe(
                     Effect.withSpan("sdk.invocation.snapshot"),
                     Effect.flatMap((state) =>
@@ -1941,7 +1814,6 @@ export const makeTools = (
                     ),
                     Effect.result,
                   );
-<<<<<<< HEAD
                   // A failed read shows nothing about the context: only an answer that differs does.
                   if (Result.isFailure(checked) && !isContextChange(checked.failure)) {
                     yield* Effect.annotateCurrentSpan({
@@ -1950,12 +1822,6 @@ export const makeTools = (
                     });
                     return {
                       status: "failed",
-=======
-                }).pipe(
-                  Effect.catch((error) =>
-                    Effect.succeed({
-                      status: "failed" as const,
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
                       requestId: input.requestId,
                       reason: "execution-failed",
                       error: checked.failure,

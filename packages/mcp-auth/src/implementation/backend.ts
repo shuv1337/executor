@@ -74,8 +74,19 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
     const ids = named(accounts);
     return refuse(ids.length === 0 ? appRefusal(policy, app) : accountsRefusal(policy, app, ids));
   };
+  const checkCatalog = (policy: AuthorizationPolicy, app: AppId, accounts?: AppAccounts) =>
+    Effect.gen(function* () {
+      yield* appCheck(policy, app, accounts);
+      // The app-host metadata request carries the member, but not the account selection.
+      if (
+        permittedTargets(policy.tools, app) !== undefined &&
+        hostPicksAccounts !== undefined &&
+        (yield* hostPicksAccounts(app))
+      )
+        return yield* refuse(targetRefusal(app, named(accounts)));
+    });
   const checkApp = (app: AppId, accounts: AppAccounts | undefined) =>
-    authority.pipe(Effect.flatMap((policy) => appCheck(policy, app, accounts)));
+    authority.pipe(Effect.flatMap((policy) => checkCatalog(policy, app, accounts)));
   const permittedPage = (policy: AuthorizationPolicy, app: AppId, page: ToolPage): ToolPage => ({
     ...page,
     items: page.items.filter((tool) => discoversTool(policy, { app, tool })),
@@ -247,10 +258,42 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
       ? {}
       : {
           describeTool: (input: Parameters<typeof describeTool>[0]) =>
-            Effect.flatMap(checkSelectedApp(input.app), () => describeTool(input)),
+            Effect.gen(function* () {
+              const policy = yield* authority;
+              yield* checkCatalog(policy, input.app);
+              const tool = yield* describeTool(input);
+              return tool !== undefined &&
+                tool.name === input.tool &&
+                discoversTool(policy, { app: input.app, tool })
+                ? tool
+                : undefined;
+            }),
         }),
-    ...(resumeLostQuestion === undefined ? {} : { resumeLostQuestion }),
-    ...(eventDefinitions === undefined ? {} : { eventDefinitions }),
+    ...(resumeLostQuestion === undefined
+      ? {}
+      : {
+          resumeLostQuestion: (caller: string, id: Parameters<typeof resumeLostQuestion>[1]) =>
+            Effect.flatMap(current, (grant) =>
+              grant.policy.kind === "all"
+                ? resumeLostQuestion(caller, id)
+                : Effect.succeed(undefined),
+            ),
+        }),
+    ...(eventDefinitions === undefined
+      ? {}
+      : {
+          eventDefinitions: () =>
+            Effect.gen(function* () {
+              const policy = yield* authority;
+              if (policy.tools.kind === "all") return yield* eventDefinitions();
+              const apps = yield* backend.listApps({ ids: permittedAppIds(policy) });
+              const visible = new Map(apps.map((app) => [app.slug as string, app.id]));
+              return (yield* eventDefinitions()).filter((event) => {
+                const app = visible.get(event.slug);
+                return app !== undefined && permitsEvent(policy, app, event.name);
+              });
+            }),
+        }),
     ...(hostPicksAccounts === undefined ? {} : { hostPicksAccounts }),
     findEventSubscription: (key) => backend.findEventSubscription(key),
     subscribeEvent: (input) =>
@@ -345,7 +388,6 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           ),
         };
       }),
-<<<<<<< HEAD
     // A target `searchableTools` would refuse is left to it, which reports why.
     searchableKept: (inputs) =>
       Effect.gen(function* () {
@@ -378,8 +420,6 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
         });
       }),
     // A target the grant no longer permits keeps its place with no tools, so result indexes hold.
-=======
->>>>>>> 3cecd7141d0a84a485ef2ea5db8eebeabc8c4a53
     searchTools: (input) =>
       Effect.gen(function* () {
         const policy = yield* authority;
