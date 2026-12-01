@@ -21,6 +21,7 @@
         "delete /v1/apps/{app}/webhooks/{subscription}",
         "get /api/app-publications",
         "get /api/app-publications/published",
+        "get /api/app-publications/source",
         "get /api/apps",
         "get /api/apps/{app}/authoring",
         "get /api/apps/{app}/commits/{commit}/display/file",
@@ -79,7 +80,7 @@
         "put /dashboard/api/apps/{app}/accounts/user/{requirement}/{account}",
         "put /v1/apps/{app}/webhook-sources/{account}"
       ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec.",
+      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
       "fields": [
         {
           "name": "check on a completed connection's state",
@@ -144,6 +145,7 @@
         "get /api/organizations/{organization}/accounts/{account}",
         "get /api/organizations/{organization}/app-publications",
         "get /api/organizations/{organization}/app-publications/published",
+        "get /api/organizations/{organization}/app-publications/source",
         "get /api/organizations/{organization}/apps",
         "get /api/organizations/{organization}/apps/{app}",
         "get /api/organizations/{organization}/apps/{app}/access",
@@ -157,6 +159,7 @@
         "get /api/organizations/{organization}/apps/{app}/deployments/{version}/display/file",
         "get /api/organizations/{organization}/apps/{app}/git",
         "get /api/organizations/{organization}/apps/{app}/history",
+        "get /api/organizations/{organization}/apps/{app}/icon",
         "get /api/organizations/{organization}/apps/{app}/schedules",
         "get /api/organizations/{organization}/apps/{app}/schedules/definitions",
         "get /api/organizations/{organization}/apps/{app}/skill-bundle",
@@ -256,7 +259,7 @@
         "put /api/organizations/{organization}/apps/{app}/webhook-sources/{account}/config",
         "put /api/organizations/{organization}/mcp-connections/{connection}"
       ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec.",
+      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
       "fields": [
         {
           "name": "check on a completed connection's state",
@@ -323,6 +326,7 @@
         "get /api/organizations/{organization}/accounts/{account}",
         "get /api/organizations/{organization}/app-publications",
         "get /api/organizations/{organization}/app-publications/published",
+        "get /api/organizations/{organization}/app-publications/source",
         "get /api/organizations/{organization}/apps",
         "get /api/organizations/{organization}/apps/{app}",
         "get /api/organizations/{organization}/apps/{app}/access",
@@ -336,6 +340,7 @@
         "get /api/organizations/{organization}/apps/{app}/deployments/{version}/display/file",
         "get /api/organizations/{organization}/apps/{app}/git",
         "get /api/organizations/{organization}/apps/{app}/history",
+        "get /api/organizations/{organization}/apps/{app}/icon",
         "get /api/organizations/{organization}/apps/{app}/schedules",
         "get /api/organizations/{organization}/apps/{app}/schedules/definitions",
         "get /api/organizations/{organization}/apps/{app}/skill-bundle",
@@ -442,7 +447,7 @@
         "put /api/organizations/{organization}/apps/{app}/webhook-sources/{account}/config",
         "put /api/organizations/{organization}/mcp-connections/{connection}"
       ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec.",
+      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
       "fields": [
         {
           "name": "check on a completed connection's state",
@@ -1250,7 +1255,8 @@
         "get /api/framework/release": "0d69d3c77efde145697a5dcaf48beec0dfad349d47d7f1c68da037004569dfc2",
         "get /api/framework/search": "7b88996e67ee4c6fecf8ce3752456a9b920e87f320481dd36279325e573e79d3",
         "get /api/framework/describe": "6992b81b93e993c3d6c99a56e3586007b6cc4b68e0ffc2a76c3afeb969ab6f4b",
-        "post /v1/feedback": "3d15a371704cbaf47835a9e4ad61b9cc3a2efee58e64d18e297ea7eab9c5c6bd"
+        "post /v1/feedback": "3d15a371704cbaf47835a9e4ad61b9cc3a2efee58e64d18e297ea7eab9c5c6bd",
+        "get /api/app-publications/source": "79ddae9e22e5f228d2ebf1858db2459439b6bf3b839a713890c40db4197efa68"
       },
       "schemas": {
         "RequestInvalidEncoded": "5f245edadc1d4055dad90bddd275608a45d144ed23982b2a7cdc27510ec37430",
@@ -1372,7 +1378,7 @@
         "get /api/organizations/{organization}/apps/{app}/source/display": "45a57bb4863ebc05a80a30554ade4a9288f694b71720e44bf7edad46a61fb2ad",
         "get /api/organizations/{organization}/apps/{app}/versions/{version}/display/file": "17627903e72519376aafa6ae58eb41cf3e83f3f677fb4d1eb85d9f8d4ddf4f13",
         "get /api/organizations/{organization}/apps/{app}/deployments/{version}/display/file": "22031ae21727a244dd92a1bc4668bd9cdbc7d7b65096cb590a57b2acf4ffd732",
-        "post /api/organizations/{organization}/apps/{app}/activate": "72743210983d7b81026b2498d9a93e0ca65748dfc659caa6262abd2201735c78",
+        "post /api/organizations/{organization}/apps/{app}/activate": "c2997497992e244fa30724413fa83f19318237de345d740a735e23fa10b557a5",
         "patch /api/organizations/{organization}/apps/{app}/name": "597577052f66d8e8a0a0a4f0a0aa9aa6359150ab280c2dca10febcd3d33c69a1",
         "get /api/organizations/{organization}/apps/{app}/skill-bundle": "02f15fe029c7b22612fa049de4e66e146ce0a0d290394bd3fa400e238855a314",
         "get /api/organizations/{organization}/apps/{app}/skills": "f123d70cce0b6b35e1dfca0ffe21ceda142a1bca57b110f1a49460df0856c7bb",
@@ -1457,11 +1463,12 @@
         "get /api/organizations/{organization}/framework/search": "6ffb2468ec27a8f4e3054ec72a72ce2a4eb2ba60116405010bf3364e455e6583",
         "get /api/organizations/{organization}/framework/describe": "cfda1336ae1ce68c6e4639849c956eebf95af76245068a1a3bd3941b1b537048",
         "get /api/organizations/{organization}/apps/{app}/ui": "ac5b13fbf7613989df63d8da68e2f8bf1cdc590ccf57998ce001d8eb0cc35dba",
-        "get /api/organizations/{organization}/apps/{app}/icon": "448a1161be46ac2192e49e4190b354f91b0939e450c137e6452c41ab9e890138",
+        "get /api/organizations/{organization}/apps/{app}/icon": "ae3c1f1efed4f2fb2a3c82d28c6df464e3a96d91f67175b9db64041a90c7f1ee",
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{account}": "fb0dd7ba172a6724243468531afcc781018d752958f5bc754efc7b236de5f3ee",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys": "de4db85f410f2553db5163f67044fd4980207a536f2072dab9c763e6d833d5e9",
         "get /api/organizations/{organization}/mcp-connections/{connection}/keys": "67aeb05722a50ff3c2b51d654a96c4da6e520e8b26dbe047aebcf7e8c5eb6433",
-        "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec"
+        "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec",
+        "get /api/organizations/{organization}/app-publications/source": "fb2a69de308f1b85e789b0474c75600f453362c4538285ecf7100ecaf7044dca"
       },
       "schemas": {
         "RequestInvalidEncoded": "5f245edadc1d4055dad90bddd275608a45d144ed23982b2a7cdc27510ec37430",
@@ -1648,7 +1655,7 @@
         "get /api/organizations/{organization}/apps/{app}/source/display": "45a57bb4863ebc05a80a30554ade4a9288f694b71720e44bf7edad46a61fb2ad",
         "get /api/organizations/{organization}/apps/{app}/versions/{version}/display/file": "17627903e72519376aafa6ae58eb41cf3e83f3f677fb4d1eb85d9f8d4ddf4f13",
         "get /api/organizations/{organization}/apps/{app}/deployments/{version}/display/file": "22031ae21727a244dd92a1bc4668bd9cdbc7d7b65096cb590a57b2acf4ffd732",
-        "post /api/organizations/{organization}/apps/{app}/activate": "72743210983d7b81026b2498d9a93e0ca65748dfc659caa6262abd2201735c78",
+        "post /api/organizations/{organization}/apps/{app}/activate": "c2997497992e244fa30724413fa83f19318237de345d740a735e23fa10b557a5",
         "patch /api/organizations/{organization}/apps/{app}/name": "597577052f66d8e8a0a0a4f0a0aa9aa6359150ab280c2dca10febcd3d33c69a1",
         "get /api/organizations/{organization}/apps/{app}/skill-bundle": "02f15fe029c7b22612fa049de4e66e146ce0a0d290394bd3fa400e238855a314",
         "get /api/organizations/{organization}/apps/{app}/skills": "f123d70cce0b6b35e1dfca0ffe21ceda142a1bca57b110f1a49460df0856c7bb",
@@ -1733,7 +1740,7 @@
         "get /api/organizations/{organization}/framework/search": "6ffb2468ec27a8f4e3054ec72a72ce2a4eb2ba60116405010bf3364e455e6583",
         "get /api/organizations/{organization}/framework/describe": "cfda1336ae1ce68c6e4639849c956eebf95af76245068a1a3bd3941b1b537048",
         "get /api/organizations/{organization}/apps/{app}/ui": "ac5b13fbf7613989df63d8da68e2f8bf1cdc590ccf57998ce001d8eb0cc35dba",
-        "get /api/organizations/{organization}/apps/{app}/icon": "448a1161be46ac2192e49e4190b354f91b0939e450c137e6452c41ab9e890138",
+        "get /api/organizations/{organization}/apps/{app}/icon": "ae3c1f1efed4f2fb2a3c82d28c6df464e3a96d91f67175b9db64041a90c7f1ee",
         "get /api/organizations/{organization}/billing": "05d752c230215db77e8d5ec41ded4ff6f6065cc775fcb3d946ce6f5e0b5bca99",
         "get /api/organizations/{organization}/billing/member-limit": "5ce2dafa014d28a78672e13f7160a55c249574ba99cb44c34c8a7846656ae1e2",
         "post /api/organizations/{organization}/billing/checkout": "b2de7a1b44a2c44c9ba0f4a46b0c4df0261cb837e4506ec3c8d5ecc4648b2950",
@@ -1750,7 +1757,8 @@
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{account}": "fb0dd7ba172a6724243468531afcc781018d752958f5bc754efc7b236de5f3ee",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys": "de4db85f410f2553db5163f67044fd4980207a536f2072dab9c763e6d833d5e9",
         "get /api/organizations/{organization}/mcp-connections/{connection}/keys": "67aeb05722a50ff3c2b51d654a96c4da6e520e8b26dbe047aebcf7e8c5eb6433",
-        "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec"
+        "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec",
+        "get /api/organizations/{organization}/app-publications/source": "fb2a69de308f1b85e789b0474c75600f453362c4538285ecf7100ecaf7044dca"
       },
       "schemas": {
         "RequestInvalidEncoded": "5f245edadc1d4055dad90bddd275608a45d144ed23982b2a7cdc27510ec37430",
