@@ -1,10 +1,3 @@
-/**
- * Gate self-host deployment on the exact SDK served by its builder registry.
- * --publish explicitly applies today's policy to a compiled package, including historical builds,
- * then publishes its unchanged archive. npm does not run prepublishOnly for tarball publication.
- * A listed version is never republished. HTTP reads use the builder's anonymous registry access;
- * npm publication uses the operator's existing npmrc, never credentials supplied by this script.
- */
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Effect, FileSystem, Path, Result, Schema } from "effect";
@@ -32,25 +25,16 @@ const args = process.argv.slice(2);
 const publish = args.includes("--publish");
 const packageIndex = args.indexOf("--package");
 const packageDirectory = packageIndex < 0 ? staged : args[packageIndex + 1];
-/** At most the builder's own hop limit (10), so the gate never passes a chain the builder refuses. */
+
 const redirectLimit = 5;
-/**
- * The redirects the app builder follows (`patches/@cloudflare%2Fworker-bundler@0.2.4.patch`). It
- * treats any other 3xx as a failed download, so the gate returns that answer as the archive too.
- */
+
 const followedRedirects: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
 
-/** The origin of an absolute URL, or `undefined` when the text is not one. */
 const originOf = (url: string) => {
   const parsed = Url.fromString(url);
   return Result.isSuccess(parsed) ? parsed.success.origin : undefined;
 };
 
-/**
- * GET the SDK tarball without reaching an origin the builder refuses. `fetch` follows redirects
- * by default, so a same-origin URL could land anywhere; each hop is requested with manual
- * redirects and refused unless it stays on `origin`, the builder registry's own.
- */
 const downloadFromRegistry = (url: string, origin: string) =>
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
@@ -110,8 +94,7 @@ NodeRuntime.runMain(
       return yield* new AppsReleaseMismatch({
         message: "The advertised framework.release and staged SDK versions differ.",
       });
-    // This check is deliberate, even for tarballs built before private publication was supported.
-    // Never use --ignore-scripts to evade an old package's policy.
+
     const policy = yield* processes.exitCode(
       ChildProcess.make(
         "node",
@@ -135,7 +118,7 @@ NodeRuntime.runMain(
     let response = yield* lookup();
     if (response.status === 404 && publish) {
       yield* response.text;
-      // The private mode only publishes fork versions. Public release automation is separate.
+
       if (!/^0\.0\.\d+-beta\.\d+\.shuv\.\d+$/.test(version))
         return yield* new AppsReleaseMismatch({
           message: "Private publication requires a .shuv.M fork version.",

@@ -1,4 +1,3 @@
-/** Real self-host feedback requests wait for the operator's HTTP receiver. */
 import { expect, layer } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Deferred, Effect, Fiber, FileSystem, Layer, Schema } from "effect";
@@ -102,7 +101,7 @@ const exercise = (analyticsOff: boolean) =>
       },
     });
     expect(Number.isNaN(Date.parse(requests[0]!.payload.submittedAt))).toBe(false);
-    // Without a GitHub repository the notification says nothing about an issue.
+
     expect(requests[0]!.payload.body).not.toContain("Issue:");
     hold = false;
     yield* Deferred.succeed(release, undefined);
@@ -110,7 +109,6 @@ const exercise = (analyticsOff: boolean) =>
     expect(accepted.status).toBe(200);
     expect(accepted.body).toEqual({ status: "accepted" });
 
-    // Exercise the actual Executor app route as an agent does, not just the hosted endpoint.
     const { app } = yield* managementApp(actors.owner);
     const called = yield* api.request(actors.owner, "POST", `${root}/apps/${app.id}/tools/call`, {
       tool: "feedback.submit",
@@ -141,7 +139,6 @@ const exercise = (analyticsOff: boolean) =>
       expect(requests).toHaveLength(5);
     }
 
-    // Empty URL is the same as unset; a secret alone must not enable delivery.
     yield* serverControl("stop");
     yield* serverControl("environment", 200, { EXECUTOR_FEEDBACK_WEBHOOK_URL: "" });
     yield* serverControl("start");

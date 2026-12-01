@@ -21,7 +21,6 @@ const ApprovalQuery = Schema.Struct({
   mode: Schema.optionalKey(BrowserApprovalMode),
 });
 
-/** Local endpoints share the execution manager with /mcp while retaining separate cookie/Origin checks. */
 export const localMcpApproval = (
   approvals: BrowserApprovals,
   auth: LocalAuth,
@@ -60,7 +59,7 @@ export const localMcpApproval = (
             target: { kind: "mcp" as const, mode: address.mode ?? ("browser" as const) },
           }
         : (yield* oauth.browserGrant(headers, query.grantId)).grant;
-    // Browser-mode links name an MCP session; person-only caller-mode links name a grant and mode.
+
     const permitted =
       address.mode === undefined
         ? permitsBrowserApproval(grant)
@@ -108,7 +107,6 @@ export const localMcpApproval = (
     );
   }).pipe(
     Effect.catchTags({
-      // Pairing was checked above; an unresolvable grant is forbidden.
       LocalMcpUnauthorized: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
       LocalMcpAuthUnavailable: () => Effect.succeed(HttpServerResponse.empty({ status: 503 })),
       AppNotFound: () => Effect.succeed(HttpServerResponse.jsonUnsafe({ status: "unavailable" })),

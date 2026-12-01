@@ -1,4 +1,3 @@
-/** Atomic setup and invitation redemption over Better Auth's transaction adapter. */
 import { getCurrentAdapter, runWithTransaction } from "@better-auth/core/context";
 import type {
   BetterAuthOptions,
@@ -63,10 +62,6 @@ const isSsoCallback = (ctx: GenericEndpointContext) =>
   ctx.path === "/callback/:id" && ctx.params?.id === "sso";
 const notMember = "Your account is not a member of this instance.";
 
-/**
- * Invitations are the only way in after setup. SSO signs in people who already belong to an
- * organization; it never creates an account or a membership.
- */
 export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSettings>) =>
   ({
     user: {
@@ -77,7 +72,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
               if (ctx?.path === "/self-host/setup" || ctx?.path === "/self-host/register") return;
               if (!ctx || !isSsoCallback(ctx) || settings.sso === null)
                 return yield* deny("Create the first account through setup, or use an invitation.");
-              // A provider problem is explained before the missing membership is.
+
               if (!user.emailVerified)
                 return yield* refuseSso(
                   SsoRefusal.emailUnverified,

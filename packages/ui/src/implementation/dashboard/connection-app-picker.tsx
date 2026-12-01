@@ -109,7 +109,6 @@ export function selectionIssue(choices: AppChoices, selection: ConnectionApp): s
   return undefined;
 }
 
-/** Saving can repair a selection whose accounts are still usable but no longer linked. */
 export const selectionUnlinked = (choices: AppChoices, selection: ConnectionApp) =>
   choices.needsAccount &&
   selection.targets.length > 0 &&
@@ -120,7 +119,6 @@ export const selectionUnlinked = (choices: AppChoices, selection: ConnectionApp)
     ),
   );
 
-/** One dense row per app. Controls appear only once the app is included. */
 export function ConnectionAppRow({
   choices,
   selection,
@@ -141,8 +139,7 @@ export function ConnectionAppRow({
   const id = useId();
   const { app } = choices;
   const issue = selection === undefined ? undefined : selectionIssue(choices, selection);
-  // Saved accounts can still be available to choose after their app link was removed.
-  // Saving relinks them, so this is a status/recovery hint, not a validation blocker.
+
   const unlinked = selection !== undefined && selectionUnlinked(choices, selection);
   const replaced = unlinked
     ? choices.options.filter(

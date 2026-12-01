@@ -89,10 +89,8 @@ const forwarder = Effect.gen(function* () {
         span.value.traceId !== traceId
       )
         return yield* enqueue(batch, traceId, source);
-      // The app's spans belong to the caller's trace and follow its tail decision. Logs are never
-      // sampled, so they and the count of dropped records leave now.
+
       if (batch.traces.length > 0) {
-        // A tail decision is made where a span ends, outside any fiber; queue with this call's services.
         const context = yield* Effect.context<never>();
         sampler.whenRecorded(span.value, () => {
           Effect.runForkWith(context)(

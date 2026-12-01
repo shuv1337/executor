@@ -388,7 +388,7 @@ const beforeTheApp = [
   "Unauthorized",
   "Forbidden",
   "OrganizationForbidden",
-  // Fork connection authorization and pinned-link checks refuse before app code runs.
+
   "ConnectionKeyRefused",
   "ConnectionAccountUnlinked",
   "AuthenticationUnavailable",
@@ -404,14 +404,6 @@ const beforeTheApp = [
   "ToolListingTimedOut",
 ];
 
-/**
- * Executor's own failures, which the call route can report before the host hands the call to the
- * app's code or after it, such as saving the approval request a write's policy asked for. After
- * it, they record that the call may have written (`mcpExecuteApprovalSaveFailed`).
- * `AppLinkCreatorNotAuthorized` comes from the product's recheck of a reused app account, which
- * runs where resolving the call's accounts does: before the hand-off, after the catalog read's
- * hand-off, and again when an account's credentials are renewed during the call.
- */
 const eitherSide = ["StorageError", "CredentialsError", "AppLinkCreatorNotAuthorized"];
 
 const forgedReplies = {
@@ -1095,10 +1087,9 @@ layer(HostedLive, { excludeTestServices: true })("Hosted MCP execute failures", 
         );
         expect(foreign).toMatchObject({ requestId: pending, reason: "not-found" });
         expect(foreign.message).not.toContain("already answered");
-        // `not-found` also answers a mistyped ID or a missing record, so it must not claim that the
-        // request was issued here or that a program existed.
+
         expect(foreign.message).not.toContain("no longer holds this program");
-        // Nor does it list the first grant's open request among its own.
+
         expect(foreign.pending).toEqual([]);
 
         for (const [label, requestId] of [

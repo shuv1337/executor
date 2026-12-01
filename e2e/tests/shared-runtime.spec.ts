@@ -1,10 +1,3 @@
-/**
- * An app that declares `sharedRuntime` runs every caller's calls in one warm runtime: its app
- * Worker and, with a database, its data facet are named by build alone. Each call still carries its
- * own accounts, caller, approver and per-caller cache, so concurrent calls from different people
- * never see each other's. Only module scope is shared, which the fixture shows by remembering the
- * last marker it saw. An app that does not declare it keeps a runtime for each account selection.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -18,10 +11,6 @@ import { Telemetry } from "../support/evidence.ts";
 import { appsManifest, firstMigration } from "../support/apps-release.ts";
 import { connectionsPath } from "../support/app-accounts.ts";
 
-/**
- * Each call reports the isolate that ran it, the last marker that isolate's module saw, and what
- * the call itself received. `record` also writes its marker to the app's database.
- */
 const source = (options: {
   readonly name: string;
   readonly shared: boolean;
@@ -92,7 +81,7 @@ const Completed = Schema.Struct({
   execution: Schema.Struct({ ok: Schema.Literal(true), value: Schema.Unknown }),
 });
 type Tags = Readonly<Record<string, string>>;
-/** What started for a call that names the runtime: the app Worker, the facet or its Worker. */
+
 const startedRuntime = (tags: Tags) =>
   (tags["executor.runtime.started"] ?? "")
     .split(",")
@@ -105,7 +94,6 @@ const fixture = Effect.gen(function* () {
     telemetry = yield* Telemetry;
   const prefix = `/api/organizations/${actors.organization.id}`;
 
-  /** Deploy the fixture app, open it to everyone and let `users` each link their own account. */
   const deploy = (options: { readonly shared: boolean; readonly sql: boolean }) =>
     Effect.gen(function* () {
       const name = `Shared runtime ${randomUUID().slice(0, 8)}`;
@@ -133,7 +121,6 @@ const fixture = Effect.gen(function* () {
       return { app, path, name };
     });
 
-  /** Connect `actor`'s own account from the app, which links it for them. */
   const link = (actor: Session, path: string, label: string) =>
     Effect.gen(function* () {
       const marker = `${label}-${randomUUID()}`,
@@ -159,7 +146,6 @@ const fixture = Effect.gen(function* () {
       return { marker, token, account };
     });
 
-  /** One person: their MCP agent over a personal access token, and their dashboard session. */
   const person = (actor: Session, label: string, app: typeof App.Type, path: string) =>
     Effect.gen(function* () {
       const issued = yield* api.request(actor, "POST", "/api/auth/api-key/create", {
@@ -195,10 +181,10 @@ const fixture = Effect.gen(function* () {
             { signal },
           ),
         );
-      /** A call through the person's agent. */
+
       const agent = (step: string, tool: string) =>
         execute(step, tool).pipe(Effect.flatMap(completed));
-      /** An approval-gated call the person's own agent approves. */
+
       const approved = (step: string) =>
         Effect.gen(function* () {
           const paused = yield* Schema.decodeUnknownEffect(Pending)(
@@ -217,7 +203,7 @@ const fixture = Effect.gen(function* () {
             ),
           );
         });
-      /** A call from the person's dashboard session. */
+
       const dashboard = (tool: string) =>
         api.request(actor, "POST", `${path}/tools/call`, { tool, input: {} }).pipe(
           Effect.tap((response) =>
@@ -229,7 +215,6 @@ const fixture = Effect.gen(function* () {
     });
   type Person = Effect.Success<ReturnType<typeof person>>;
 
-  /** Every result carries its own caller's account, subject, approver and cached value. */
   const expectOwn = (
     results: ReadonlyArray<{
       readonly who: Person;
@@ -248,11 +233,10 @@ const fixture = Effect.gen(function* () {
       expect(result.approvedBy, `${who.label}'s approver`).toBe(approved ? subject : null);
       expect(result.cached, `${who.label}'s cache`).toBe(`${subject}|${who.marker}`);
     }
-    // Each person is a distinct caller.
+
     expect(new Set(subjects.values()).size).toBe(subjects.size);
   };
 
-  /** The tags of `app`'s MCP tool calls of `tool`, once `count` of them say what started. */
   const toolCalls = (app: typeof App.Type, tool: string, count: number) =>
     telemetry.spans("mcp.tool.call", { app: app.id }).pipe(
       Effect.map((found) =>
@@ -272,7 +256,6 @@ const fixture = Effect.gen(function* () {
   return { actors, deploy, person, expectOwn, toolCalls };
 });
 
-/** Calls per person in the concurrent round, alternating between people. */
 const perPerson = 12;
 
 layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
@@ -290,13 +273,9 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
               carol = yield* person(actors.owner, "carol", app, path);
             const people = [alice, bob, carol];
 
-            // One call starts the runtime; every later call, from anyone, finds it warm.
             const warm = yield* alice.agent("alice warms the runtime", "warm");
             yield* toolCalls(app, "warm", 1);
 
-            // Interleaved calls from three people at once: agents and the dashboard, reads,
-            // database writes, and an approval each person's own agent answers while the others'
-            // calls run.
             const plan = Array.from({ length: perPerson }, (_, round) =>
               people.map((who) => ({
                 who,
@@ -326,8 +305,6 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
             );
             expectOwn(results);
 
-            // They all ran in the one isolate the first call started, and its module scope is
-            // shared: some call found another person's marker there.
             expect(new Set(results.map(({ result }) => result.isolate))).toEqual(
               new Set([warm.isolate]),
             );
@@ -337,7 +314,6 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
               ),
             ).toBe(true);
 
-            // No call after the first started an app Worker or a data facet.
             const agentCalls = (tool: string) =>
               plan.filter((call) => call.via === "agent" && call.tool === tool).length;
             const observed = [
@@ -348,7 +324,6 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
             expect(observed.flatMap(startedRuntime)).toEqual([]);
 
             if (sql) {
-              // Every person's writes committed, each with its own marker.
               const notes = yield* body(
                 Schema.Array(Schema.String),
                 yield* Effect.flatMap(Api, (api) =>
@@ -386,15 +361,14 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
             yield* toolCalls(app, "warm", 1);
             const second = yield* alice.agent("alice calls again", "warm");
             expect(second.isolate).toBe(first.isolate);
-            // Bob's selection has its own runtime.
+
             const other = yield* bob.agent("bob calls", "probe");
             expect(other.isolate).not.toBe(first.isolate);
             if (sql) {
-              // His database call replaced Alice's facet with one of his own.
               const [call] = yield* toolCalls(app, "probe", 1);
               expect(startedRuntime(call!)).toContain("facet");
             }
-            // Concurrent calls still carry their own caller's context, each in its own runtime.
+
             const results = yield* Effect.all(
               Array.from({ length: 4 }, (_, round) =>
                 [alice, bob].map((who) =>
@@ -410,8 +384,7 @@ layer(HostedLive, { excludeTestServices: true })("Shared runtime", (it) => {
               { who: bob, result: other, approved: false },
               ...results,
             ]);
-            // A host that unloads a replaced facet starts it again, so only the two people's
-            // isolates are compared: none is shared, and no module scope crosses selections.
+
             const isolates = (who: typeof alice) =>
               new Set(
                 results.filter((call) => call.who === who).map(({ result }) => result.isolate),

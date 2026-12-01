@@ -156,7 +156,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
         readonly database: boolean;
         readonly sharedRuntime: boolean;
         readonly observeRevision?: (revision: number) => void;
-        /** The MCP connection this call arrived on, including when `caller` is not sent. */
+
         readonly callerConnection?: string;
         readonly callerConnectionRevision?: string;
       } & HostContext,
@@ -174,8 +174,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
           );
           const build = input.build;
           const run = yield* InvocationRun;
-          // Bound beside `caller`: a build that does not declare callerIdentity never receives
-          // `caller`, and the connection id on it would otherwise never reach the outbound.
+
           const callerConnection = input.callerConnection ?? input.caller?.provenance?.connectionId;
           const invocation: AppInvocation = {
             app: input.app,
@@ -440,8 +439,6 @@ export const appRuntime = (host: AppRuntimeHost) =>
         ).pipe(traced("checkAccount", app(input))),
       migrate: (input) =>
         dispatch(
-          // Migrations run the build's SQL files only, so they read no cache or API. Named by build
-          // alone either way: a migration runs without accounts.
           {
             ...input,
             hostApi: undefined,

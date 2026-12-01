@@ -24,12 +24,9 @@ export const GrantRefusal = Schema.Union([
   Schema.Struct({ reason: Schema.Literal("api") }),
   Schema.Struct({ reason: Schema.Literal("passThrough"), app: McpApp }),
   Schema.Struct({ reason: Schema.Literal("connection"), connection: ConnectionId }),
-  /** A host-attached connection is invalid or the credential cannot honor it. */
+
   Schema.Struct({ reason: Schema.Literal("calling_connection") }),
-  /**
-   * Its tools need browser approval, which its approval mode cannot ask for. Consent and
-   * narrowing refuse this, so only a grant narrowed before narrowing did holds it.
-   */
+
   Schema.Struct({ reason: Schema.Literal("approval"), mode: ApprovalMode }),
   Schema.Struct({ reason: Schema.Literal("app"), app: AppId }),
   Schema.Struct({

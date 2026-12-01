@@ -151,8 +151,6 @@ export const authorCache = (
         );
       },
       forCaller: () => {
-        // The subject the invocation acts for: an agent shares its user's entries, and work
-        // without a caller has its own. Discovery has no caller to scope to.
         if (caller === undefined) throw new CacheError({ reason: "invalid" });
         return scoped({ caller: caller.subject }, callerSignal, services);
       },

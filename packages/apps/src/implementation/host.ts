@@ -602,7 +602,7 @@ function dispatch(
       const files = yield* Schema.decodeUnknownEffect(Schema.Array(SkillFile))(
         context.files ?? [],
       ).pipe(Effect.mapError(() => new HostDeclarationInvalid()));
-      // The host's verified identity. Frozen, so app code cannot rewrite who called it.
+
       const caller =
         context.caller === undefined
           ? undefined
@@ -619,7 +619,7 @@ function dispatch(
                 Effect.mapError(() => new HostInputInvalid()),
               ),
             );
-      // Counts cache commands, so a skill read can tell whether its loader used the app cache.
+
       let cacheCommands = 0;
       const hostCache = context.cache ?? unavailableCache;
       const fetching = yield* fetchLifetime(signal, hostCache.background);
@@ -759,7 +759,7 @@ function dispatch(
                   files,
                   fetch: yield* appInvocationFetch(signal),
                   signal,
-                  // A step runs as the workflow's run: its host-sent caller, never an approver.
+
                   caller,
                   approvedBy: undefined,
                   runId: execution.runId,

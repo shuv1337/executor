@@ -23,7 +23,7 @@ import {
   visibleAppAccesses,
   requireAppAccess,
 } from "./resource-policy.ts";
-/** Hosted catalog and execution policy for the shared MCP engine; no HTTP transport or credentials. */
+
 import {
   CurrentMcpExecution,
   ToolCallRecorded,
@@ -132,10 +132,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       );
     });
   const refusedElicitations = new Set<AppId>();
-  // A single metadata snapshot feeds this request's catalog: the apps, with the caller's membership
-  // and access to each read in the same statement. Discovery's listings check each app with that
-  // access instead of reading it again; each call still checks the app and resolves the caller's
-  // accounts again. Never retained beyond this request.
+
   const discoveryChecked = yield* Effect.cached(
     Effect.flatMap(sdk, (executor) =>
       appListOf(executor)({ ids: permittedAppIds(policy), owner: organization.owner }).pipe(
@@ -144,17 +141,17 @@ export const hostedMcpBackend = Effect.gen(function* () {
     ).pipe(Effect.provideContext(context)),
   );
   const discoveryApps = Effect.map(discoveryChecked, (checked) => checked.map(({ app }) => app));
-  // A tool permission is an app permission, so the tool apps are among the apps.
+
   const toolAppIds = permittedToolAppIds(policy);
   const discoveryToolApps = Effect.map(discoveryApps, (apps) =>
     toolAppIds === undefined ? apps : apps.filter((app) => toolAppIds.includes(app.id)),
   );
-  /** The app and the caller's access, as this request's discovery read them. */
+
   const checkedApp = (app: AppId) =>
     Effect.map(discoveryChecked, (checked) => checked.find((entry) => entry.app.id === app));
-  /** {@link checkedApp} for a listing, which reads the app itself when discovery could not. */
+
   const listedApp = (app: AppId) => Effect.orElseSucceed(checkedApp(app), () => undefined);
-  // Resolve linked account labels once per request, even when discovery fans out over apps.
+
   const discoveryAccounts = yield* Effect.cached(
     Effect.flatMap(discoveryApps, (apps) => callerLinkedAccounts(apps.map((app) => app.id))).pipe(
       Effect.provideContext(context),
@@ -172,13 +169,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.provideContext(context),
     ),
   );
-  /**
-   * What search needs for the apps of one search batch: each app's selection decided from
-   * {@link discoveryAccess}, then the SDK's reads for the target of every app that selected
-   * (`PrefetchHost.searchable`), a fixed number of statements however many apps the batch has.
-   * Only the batch's apps are read: a search must not wait on another app's rows, which a slow or
-   * locked listing can hold. Undefined when the access read did not answer.
-   */
+
   const searchReadsFor = (batch: ReadonlySet<AppId>) =>
     Effect.gen(function* () {
       const read = yield* discoveryAccess;
@@ -298,18 +289,16 @@ export const hostedMcpBackend = Effect.gen(function* () {
       if (!fold.result.value.access.canUse) return yield* new AppNotFound({ app });
     });
 
-  /** The caller's linked accounts for one app, as `listAccounts` lists them. */
   const accountsOf = (input: McpTargetInput) =>
     Effect.gen(function* () {
       yield* authorizeApp(input.app);
-      // Discovery lists only apps the caller may use, read with their membership in this
-      // request; an app it does not list is checked again, so a refusal precedes not found.
+
       const app = (yield* checkedApp(input.app))?.app;
       if (app === undefined) {
         yield* requireAppAccess(input.app, "use");
         return yield* new AppNotFound({ app: input.app });
       }
-      // A read pinned to a retained version resolves that version's requirements.
+
       const requirements =
         input.version === undefined || input.version === app.activeVersion
           ? app.requirements
@@ -318,7 +307,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
               app: app.id,
               version: input.version,
             })).requirements;
-      // Only user requirements take the caller's links; without one, none are read.
+
       const linked = Object.values(requirements.accounts).some(
         (required) => required.scope === "user",
       )
@@ -335,7 +324,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
       return accounts;
     });
 
-  /** Check the call as discovery would, then make it with the caller's resolved accounts. */
   const startCall = (
     input: Parameters<McpBackend<Error>["callTool"]>[0],
     options?: ToolInvocationOptions,
@@ -521,8 +509,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       ),
   } satisfies McpBackend<Error>;
   const extension = yield* McpBackendExtension;
-  // The new host carries a member identity, but not the connection/revision on
-  // outbound calls. Keep scoped requests on the runtime that enforces that bind.
+
   if (
     extension === undefined ||
     policy.tools.kind !== "all" ||

@@ -158,7 +158,6 @@ export default defineApp({}, async () => ({ tools: router({
           ...Array.from({ length: 6 }, (_, n) => `${root}.graph.list${n}`),
         ].sort();
 
-        // Both public discovery entry points resolve the relative path, despite noisy list tools.
         for (const namespace of [app.slug, root]) {
           for (const query of ["tenants.list", `${app.slug}.tenants.list`, exactPath]) {
             const page = yield* full({ namespace, query, limit: 5 });
@@ -193,8 +192,6 @@ export default defineApp({}, async () => ({ tools: router({
         expect(executed.execution.value.remaining).toBe(0);
         expect(executed.execution.value.next).toBeNull();
 
-        // Bare words and prose still rank every match, even when a leaf has that exact name.
-        // An absent dotted path also falls back to that same ranked, paginated search.
         for (const [namespace, query, expected] of [
           [`${app.slug}.tenants`, "list", tenantPaths],
           [`${app.slug}.tenants`, "history", tenantPaths],
@@ -212,7 +209,7 @@ export default defineApp({}, async () => ({ tools: router({
           expect(rest.remaining).toBe(0);
           expect(rest.next).toBeNull();
         }
-        // Neither a full path nor a relative candidate can escape the nested router's `below`.
+
         for (const query of ["tenants.list", `${app.slug}.tenants.list`, exactPath]) {
           const page = yield* full({ namespace: `${app.slug}.graph`, query, limit: 100 });
           expect(page.items.map((item) => item.path).sort()).toEqual(
@@ -222,8 +219,6 @@ export default defineApp({}, async () => ({ tools: router({
           expect(page.next).toBeNull();
         }
 
-        // An identifier-only app slug can name both a full path and a relative router.
-        // Distinct tools at both paths make reversing the candidate order observable.
         const precedenceName = `precedence${randomUUID().slice(0, 8)}`;
         const precedenceDeployed = yield* operator.send(
           "POST",

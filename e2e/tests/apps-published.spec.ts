@@ -62,11 +62,11 @@ const registry = (
     readonly cachedMs?: number;
     readonly ownMissing?: number;
     readonly ownBytes?: Uint8Array;
-    /** The tarball URL the version's metadata advertises, instead of the registry's own. */
+
     readonly tarball?: string;
-    /** The archive's own URL answers this redirect instead of an archive. */
+
     readonly redirect?: string;
-    /** The redirect's status; 302 when not given. */
+
     readonly redirectStatus?: number;
   } = {},
 ) => {
@@ -78,7 +78,7 @@ const registry = (
   let firstArchiveRequest: number | undefined;
   let cachedUntil = 0;
   const tarball = `/apps/-/apps-${version}.tgz`;
-  /** Where a same-origin redirect can send the archive request; it serves the origin's answer. */
+
   const moved = `/apps/-/moved/apps-${version}.tgz`;
   const origin = (): Archive => {
     if (Array.isArray(archive)) return archive[Math.min(originRequests, archive.length - 1)]!;
@@ -158,10 +158,6 @@ const registry = (
   );
 };
 
-/**
- * A second origin that serves `bytes` at every path and counts requests. The gate must never
- * ask it for an SDK the builder registry advertises elsewhere.
- */
 const otherOrigin = (bytes: Uint8Array) => {
   let requests = 0;
   const server = createServer((_request, response) => {
@@ -185,10 +181,6 @@ const otherOrigin = (bytes: Uint8Array) => {
   );
 };
 
-/**
- * Run the check with `flag` against `url` and return its exit code and combined output. The
- * release check passes no flag; the production deploy's flags refuse another registry.
- */
 const check = (
   url: string,
   flag: Flag,
@@ -256,7 +248,7 @@ layer(NodeServices.layer)("apps release check", (it) => {
         expect(run.log).toContain(npm.url());
         expect(run.log).toContain(outside.url());
       }
-      // The gate refuses before it asks the other origin for the archive.
+
       expect(outside.requests()).toBe(0);
       const same = yield* registry(version, integrity, [{ status: 200, bytes: local }]);
       const pass = yield* check(same.url(), "", {}, true);
@@ -269,8 +261,7 @@ layer(NodeServices.layer)("apps release check", (it) => {
     Effect.gen(function* () {
       const { version, local } = yield* archives;
       const integrity = integrityOf(local);
-      // The builder follows 301, 302, 303, 307 and 308 and treats any other 3xx as a failed
-      // download, so a same-origin 300 or 304 carrying a Location must not pass the gate.
+
       for (const [redirectStatus, succeeds] of [
         [300, false],
         [304, false],

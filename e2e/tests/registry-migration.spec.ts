@@ -1,4 +1,3 @@
-/** Upgrade failures must leave the supported old product layout usable. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Actors } from "../support/actors.ts";
@@ -60,7 +59,7 @@ layer(HostedLive, { excludeTestServices: true })("Registry upgrades", (it) => {
           expect(decoded.publication).toEqual({ name, commit });
           return [...decoded.files].sort((left, right) => left.path.localeCompare(right.path));
         });
-        // Every published path and content byte, not just the README, must survive the upgrade.
+
         const publishedFiles = yield* readFiles;
         expect(publishedFiles).toEqual(
           expect.arrayContaining([
@@ -69,13 +68,12 @@ layer(HostedLive, { excludeTestServices: true })("Registry upgrades", (it) => {
             expect.objectContaining({ path: "package.json" }),
           ]),
         );
-        // Read the version a fresh current server actually installed, without importing SDK internals.
+
         const [currentSdk] = yield* legacyStorage([
           { sql: `SELECT value FROM private_executor_settings WHERE key = 'version'` },
         ]);
         expect(currentSdk).toHaveLength(1);
-        // Reconstruct the supported prior schemas on the stopped runner-owned database. Both
-        // historical scopes can legitimately retain one owner's same label in layout 1.
+
         yield* legacyStorage([
           {
             sql: `CREATE TABLE executor_public_scopes (scope varchar(80) PRIMARY KEY, owner varchar(255) NOT NULL)`,

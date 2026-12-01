@@ -1,4 +1,3 @@
-/** The packaged Go host and workerd, with private data and scoped process ownership. */
 import { randomBytes } from "node:crypto";
 import { createServer, request as nodeRequest } from "node:http";
 import { Config, Effect, FileSystem, Path, Schedule, Stream } from "effect";
@@ -8,7 +7,6 @@ import { freePort } from "./ports.ts";
 import { driver } from "./platform.ts";
 import { fullTracing } from "./trace-sampling.ts";
 
-/** Two synthetic visitors behind one actual TCP proxy. It replaces inbound IP assertions. */
 export const nativeClientProxy = (upstream: string) =>
   Effect.gen(function* () {
     const server = yield* Effect.acquireRelease(
@@ -56,10 +54,6 @@ export const nativeClientProxy = (upstream: string) =>
     return { first: `http://127.0.0.1:${port}/first`, second: `http://127.0.0.1:${port}/second` };
   });
 
-/**
- * One request to the collector's private Unix socket. The packaged host does not publish a TCP
- * port for the collector.
- */
 export const collectorRequest = (socketPath: string, requestPath: string, body?: string) =>
   Effect.tryPromise({
     try: () =>
@@ -116,7 +110,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
     const dataDirectory = `${directory}/data`;
     const motelDirectory = `${directory}/motel`;
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
-    // Logs survive failures. Product databases and secrets are never evidence.
+
     yield* Effect.addFinalizer(() =>
       fs.remove(dataDirectory, { recursive: true, force: true }).pipe(Effect.orDie),
     );
@@ -137,8 +131,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
           EXECUTOR_DATA_DIR: dataDirectory,
           EXECUTOR_MOTEL_DATA_DIR: motelDirectory,
           EXECUTOR_RUNTIME_DIR: runtime,
-          // Leave OTEL_EXPORTER_OTLP_* unset so the product uses its COLLECTOR binding. Setting an
-          // endpoint would export to that URL instead of the private Unix socket.
+
           ...fullTracing,
           ...environment,
         },
@@ -161,7 +154,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
       ),
       Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 100 }),
     );
-    // The host publishes the collector socket before it accepts product traffic.
+
     const collectorSocket = yield* fs.readFileString(`${dataDirectory}/.executor-telemetry`).pipe(
       Effect.map((text) => text.trim()),
       Effect.filterOrFail(

@@ -34,9 +34,7 @@ export function references(value: JsonValue, found = new Set<string>()): Set<str
  */
 export const bundler = (definitions: Readonly<Record<string, JsonObject>>) => {
   const direct = new Map<string, ReadonlySet<string>>();
-  // Operations often reach the same graph. Walk it once per ordered set of roots, and share
-  // the resulting $defs so catalog validation and encoding also visit it only once. This cache
-  // belongs to this bundler's immutable definitions, never to another revision or account.
+
   const closures = new Map<string, JsonObject | null>();
   return (schema: JsonObject): JsonObject => {
     const pending = [...references(schema)];

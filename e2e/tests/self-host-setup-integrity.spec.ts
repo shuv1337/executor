@@ -1,8 +1,3 @@
-/**
- * First setup creates the instance's only owner, organization and root record together. Callers
- * racing to set up a fresh instance leave exactly one of each, and a setup that fails partway
- * leaves nothing behind, so a retry starts from an empty instance.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { password } from "../support/actors.ts";
@@ -84,8 +79,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host setup integrity", (i
       context,
       Effect.gen(function* () {
         const api = yield* Api;
-        // The membership is the last row setup writes, after the user, account, organization
-        // and root record.
+
         yield* legacyStorage([
           {
             sql: `create function e2e_refuse_member() returns trigger language plpgsql as $$

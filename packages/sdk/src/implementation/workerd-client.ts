@@ -82,13 +82,8 @@ class HostCallbacks extends RpcTarget implements AppHostCallbacks {
   }
 }
 
-/**
- * How many times a run's body may start in a row without reaching a step or a sleep. Each such
- * start after the first was a restart after its process stopped mid-body, so the run fails
- * instead of stopping the process again.
- */
 export const workflowBodyStartLimit = 3;
-/** Authorized workflow callbacks shared by native loopback and Worker service bindings. */
+
 export const workerdHostHandler = (options: {
   readonly executor: Effect.Effect<Executor>;
   readonly blobs: BlobStorage;
@@ -96,8 +91,7 @@ export const workerdHostHandler = (options: {
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
     const provideBlobs = Effect.provideService(BlobStore, options.blobs);
-    // Starts of each run's body since it last reached a step or a sleep. The product outlives the
-    // app process, so these survive the restarts they count; a product restart only resets them.
+
     const unprogressed = new Map<string, number>();
     const hostOperation = (command: WorkflowHostCommand) =>
       Effect.gen(function* () {
@@ -107,8 +101,7 @@ export const workerdHostHandler = (options: {
           case "prepare": {
             const current = yield* host.get(command.run);
             if (current.status === "complete") return { state: "complete", output: current.output };
-            // A body that spins between steps stops its process; the engine then starts it again
-            // from the top, forever. Stop after a few starts that never reached a durable point.
+
             const starts = (unprogressed.get(command.run) ?? 0) + 1;
             unprogressed.set(command.run, starts);
             if (starts > workflowBodyStartLimit) {
@@ -233,8 +226,7 @@ export const connectedWorkerdApps = (blobs: BlobStorage, transport: WorkerdTrans
   Effect.gen(function* () {
     const provideBlobs = Effect.provideService(BlobStore, blobs);
     const rpc = transport.rpc;
-    // Every live query of an app shares one notification connection, closed when the last one
-    // ends. A late subscriber still sees the latest revision.
+
     const notifications = yield* RcMap.make({
       lookup: (app: string) =>
         Stream.broadcast(transport.changes(app), { capacity: 1, strategy: "sliding", replay: 1 }),

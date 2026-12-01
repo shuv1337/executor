@@ -12,7 +12,6 @@ import { useOrganizationRoute } from "../components/organization.tsx";
 import { MakeYourOwn, AddAppBack } from "../components/add-app.tsx";
 import { acknowledgeApp } from "../../contracts/apps.ts";
 
-/** Published apps and catalog apps install into the same organization-owned app records. */
 export function AddAppPage() {
   const atoms = useDashboardAtoms();
   useAtomMount(atoms.catalog);

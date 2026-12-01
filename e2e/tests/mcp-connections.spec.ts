@@ -103,7 +103,7 @@ layer(HostedLive, { excludeTestServices: true })("Scoped MCP connections", (it) 
         expect(connection.policy.apps).toEqual([
           { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "readOnly" } },
         ]);
-        // The fork lets a full-access agent manage connections, but not their agent grants.
+
         yield* browser.login(actors.owner);
         const full = yield* evidence.step(
           "Authorize the full-access URL for comparison",
@@ -398,8 +398,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           ok: true,
           value: { code: "AccountChoiceUnsupported", status: 400 },
         });
-        // A member who can use the app cannot save a connection that runs as the owner's own
-        // account: it is refused for the account and nothing is linked for the member.
+
         const access = `${path}/access`;
         const { revision } = yield* body(
           Schema.Struct({ revision: Schema.String }),
@@ -418,8 +417,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         expect(borrowed.status, JSON.stringify(borrowed.body)).toBe(400);
         expect(borrowed.body).toMatchObject({ _tag: "ConnectionAccessInvalid", reason: "account" });
         expect(yield* linkedAccountIds(actors.member, path)).toEqual([]);
-        // Another account linked in place of the connection's is outside the connection: the
-        // call is refused and nothing is substituted.
+
         yield* linkAccount(actors.owner, path, "service", personal);
         expect(yield* linkedAccountIds(actors.owner, path)).toEqual([personal]);
         const other = yield* run(
@@ -566,8 +564,7 @@ return { first, second };`,
           }),
         )(result.structuredContent);
         expect(execution.value.first).toBe("granted");
-        // The pinned account is no longer linked. Report setup recovery, not an organization
-        // permission failure, and never run with or name the replacement.
+
         expect(
           yield* Schema.decodeUnknownEffect(Schema.fromJsonString(TargetRefusal))(
             execution.value.second.refused,
@@ -1449,7 +1446,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           });
         const scoped = yield* save(`Scoped ${randomUUID().slice(0, 6)}`, [executorEntry]);
         const wide = yield* save(`Wide ${randomUUID().slice(0, 6)}`, [executorEntry, meshEntry]);
-        // Another member's connections stay unreachable, including an admin's.
+
         expect(
           (yield* api.request(actors.member, "POST", `${prefix}/mcp-connections/${wide.id}/keys`, {
             expiresInSeconds: 3600,
@@ -1478,7 +1475,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           Effect.gen(function* () {
             return yield* api.request(yield* api.session(), method, route, data, bearer);
           });
-        // The connection key is the bearer on the hosted API, with no Executor app self-call.
+
         for (const response of [
           yield* asKey("POST", `${prefix}/mcp-connections`, {
             id: randomUUID(),
@@ -1494,8 +1491,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           expect(response.body).toMatchObject({ _tag: "ConnectionKeyRefused" });
         }
 
-        // Warm the Executor app from an unscoped key first. A later scoped call must not reuse
-        // that worker's outbound, which has no calling connection.
         const issued = yield* api.request(actors.admin, "POST", "/api/auth/api-key/create", {
           name: "Admin full key",
         });
@@ -1579,7 +1574,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           error: { status: 403, code: "OrganizationForbidden" },
         });
 
-        // A connection that grants every tool of its apps can still narrow and mint inside it.
         const full = yield* save(`Full ${randomUUID().slice(0, 6)}`, [executorEntry, meshEntry]);
         const fullMinted = yield* api.request(
           actors.admin,
@@ -1613,7 +1607,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         );
         expect(mintedInside.ok, JSON.stringify(mintedInside)).toBe(true);
 
-        // Nested tools.call: the Executor app calls the API again. The connection must still bind.
         const nested = (step: string, app: string, body: unknown) =>
           run(key.key, scoped.id, step, invoke("tools.call", { path: { app }, body }));
         const nestedWiden = yield* nested("nestedWiden", executorApp.id, {

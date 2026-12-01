@@ -18,14 +18,14 @@ export {
 };
 
 export const BrowserSessionId = Schema.NonEmptyString.check(Schema.isMaxLength(512));
-/** Caller-owned MCP approval modes whose person-only requests link to the browser approval page. */
+
 export const BrowserApprovalMode = Schema.Literals(["model", "automatic"]);
 export type BrowserApprovalMode = typeof BrowserApprovalMode.Type;
-/** Product-neutral address within the authenticated host's MCP session partition. */
+
 export const BrowserApprovalAddress = Schema.Struct({
   requestId: InteractionId,
   sessionId: BrowserSessionId,
-  /** A request that requires a person; its program is the caller's, not a browser session's. */
+
   mode: Schema.optionalKey(BrowserApprovalMode),
 });
 export type BrowserApprovalAddress = typeof BrowserApprovalAddress.Type;
@@ -123,7 +123,7 @@ export interface BrowserApprovals {
     product: string,
     address: BrowserApprovalAddress,
     response: typeof ElicitationResponse.Type,
-    /** The signed-in person answering, recorded as the call's `approvedBy`. */
+
     approver?: ApprovedBy,
   ) => Effect.Effect<BrowserApprovalAcknowledgement, ElicitationResponseInvalid>;
 }

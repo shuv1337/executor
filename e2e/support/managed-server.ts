@@ -195,7 +195,7 @@ export const startManagedServer = (
             EXECUTOR_MOTEL_DATA_DIR: `${target.directory}/motel-data`,
           }
         : {}),
-      // With a trailing slash, as operators often write it: the host must not request `//apps`.
+
       ...(Option.isSome(npmRegistry)
         ? { EXECUTOR_NPM_REGISTRY: `${npmRegistry.value.replace(/\/+$/u, "")}/` }
         : {}),

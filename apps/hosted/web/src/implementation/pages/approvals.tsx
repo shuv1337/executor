@@ -40,10 +40,7 @@ export function ScheduledApprovalPage({ runId }: { readonly runId: string }) {
     </ScheduledApprovalFrame>
   );
 }
-/**
- * A mutation an app's own page asked for, saved as the signed-in person's own run. Only that
- * person's dashboard reads and answers it; the app's page learns only that it was settled.
- */
+
 export function AppApprovalPage({
   appId,
   requestId,

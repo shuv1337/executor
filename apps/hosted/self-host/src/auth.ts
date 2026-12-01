@@ -53,7 +53,6 @@ const oauthRateLimitPaths = new Set([
   "/api/auth/oauth2/token",
 ]);
 
-/** Initialize auth before listening; the database owns persistent users and sessions. */
 export const selfHostAuth = Effect.gen(function* () {
   const settings = yield* selfHostAuthSettings;
   const database = yield* AuthDatabase;
@@ -221,9 +220,7 @@ export const selfHostAuth = Effect.gen(function* () {
       try: () => auth.handler(web),
       catch: () => new AuthenticationUnavailable(),
     });
-    // Better Auth limits registration to five requests per minute. Its limiter
-    // runs before the OAuth plugin and returns a generic message plus its own
-    // cooldown header, which MCP clients cannot parse as an OAuth error.
+
     if (response.status === 429 && oauthRateLimitPaths.has(new URL(web.url).pathname)) {
       const parsed = yield* Effect.tryPromise({
         try: () => response.clone().text(),

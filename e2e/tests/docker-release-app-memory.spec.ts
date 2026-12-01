@@ -33,8 +33,7 @@ it.live(
     Effect.scoped(
       Effect.gen(function* () {
         const server = yield* releasedServer;
-        // The workerd process that compiles and loads apps: the app process, or the one shared
-        // process when app code runs with the product. The collector runs its own.
+
         const executable = server
           .exec(
             'for process in /proc/[0-9]*; do read name < "$process/comm"; [ "$name" = workerd ] || continue; case "$(cat "$process/cmdline")" in *apps.capnp*|*workerd.capnp*) cat "$process/smaps";; esac; done',

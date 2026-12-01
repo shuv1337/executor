@@ -53,7 +53,6 @@ import { appGrant } from "@executor-js/apps-host/mcp-grants";
 import { Context, Effect, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-/** The user requirements' linked accounts; the app's are its app links, never shown to agents. */
 const linkedAccountsOf = (
   sql: SqlClient.SqlClient,
   executor: Executor,
@@ -65,10 +64,6 @@ const linkedAccountsOf = (
     Effect.map((accounts) => accounts.userLinks),
   );
 
-/**
- * Operations as the grant checked them: they run with exactly the accounts their input names.
- * Reached only through {@link localMcpBackend}, which fills those accounts first.
- */
 const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal: string) =>
   ({
     findEventSubscription: (key) => executor.events.find({ ...key, principal }),

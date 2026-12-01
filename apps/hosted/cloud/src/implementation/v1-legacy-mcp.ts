@@ -236,13 +236,6 @@ export const legacyMcp = <E, R>(
       : response;
   });
 
-/**
- * The access a request rewritten from a v1 toolkit URL has: the caller's own copy of the toolkit.
- * An OAuth grant must be the copy's own, which a grant made for the URL is; another is refused as
- * unauthorized, so the client signs in for this URL. A personal access token, a captured v1 key
- * among them, is narrowed to the copy's policy, with a grant ID of its own so its sessions stay
- * apart from the token's full ones. Without the header the access is unchanged.
- */
 export const legacyToolkitAccess = (headers: Headers, access: McpAccess) =>
   Effect.gen(function* () {
     const header = headers.get(legacyToolkitHeader);

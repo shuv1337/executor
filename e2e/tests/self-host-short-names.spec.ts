@@ -1,10 +1,3 @@
-/**
- * A CLI released before publisher scopes states no wire revision and addresses an organization
- * listing by its short name, `@acme/notes` for `@acme.executor.community/notes`. Self-host serves
- * that listing only inside the caller's organization. This release's CLI states revision 1 and
- * sends the full name. A removal still needs the full name: a short name selects whichever
- * listing holds it when the request arrives, and a removal names no commit.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -114,7 +107,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host short names", (it) =
             return yield* body(Schema.Array(Publication), response);
           });
 
-        // The older client is shown the short name and sends it back. The answer uses that name.
         const releasedCatalog = yield* listings(yield* catalog(undefined, releasedClient));
         expect(releasedCatalog).toContainEqual({ name: shortName, commit });
         expect(releasedCatalog).not.toContainEqual({ name: fullName, commit });
@@ -128,7 +120,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host short names", (it) =
           files: expect.arrayContaining([{ path: "index.ts" }]),
         });
 
-        // This release states revision 1 and reads the name the organization publishes under.
         const currentCatalog = yield* listings(yield* catalog(undefined, currentClient));
         expect(currentCatalog).toContainEqual({ name: fullName, commit });
         expect(currentCatalog).not.toContainEqual({ name: shortName, commit });
@@ -141,7 +132,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host short names", (it) =
           publication: { name: fullName, commit },
         });
 
-        // Installing names the commit the client was shown, so the short name can be resolved.
         const copied = yield* api.request(
           actors.owner,
           "POST",
@@ -158,7 +148,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host short names", (it) =
             .pipe(Effect.asVoid, Effect.orDie),
         );
 
-        // A removal names no commit. The short name is refused and the listing stays.
         const refused = yield* api.request(
           actors.owner,
           "POST",

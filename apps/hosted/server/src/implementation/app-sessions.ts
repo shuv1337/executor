@@ -268,8 +268,7 @@ export const hostedAppSessions = (
         if (!Schema.is(AppUiSession)(session) || !sameTarget(session.target, target))
           return yield* refuse("wrong_resource", new UiUnauthorized());
         const login = yield* parent(session.parent, session.user);
-        // The serving host checks current membership together with app/account
-        // permissions. A second lookup here adds no authority to that decision.
+
         return {
           userId: session.user,
           email: session.email ?? null,

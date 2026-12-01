@@ -49,7 +49,7 @@ const Unavailable = Schema.Struct({
   requestId: Schema.String,
   reason: Schema.Literal("not-found"),
 });
-/** The synthetic approval id from issue #20. It is not a live request. */
+
 const syntheticApprovalId = "apr_00000000-0000-4000-8000-000000000001";
 
 const png =
@@ -141,7 +141,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP direct calls", (it) => {
           "search",
           "skills",
         ]);
-        // resume.requestId is a plain string. The handler decodes it as an interaction id.
+
         const resume = listed.tools.find((entry) => entry.name === "resume");
         const requestId = resume?.inputSchema.properties?.requestId;
         if (requestId === undefined) return yield* Effect.die("resume is not advertised");
@@ -219,7 +219,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP direct calls", (it) => {
           `"matches":[${JSON.stringify(echo)}`,
         );
 
-        // A real approval pauses the call. Approving it resumes that same apr_ id.
         const pending = yield* Schema.decodeUnknownEffect(Pending)(
           yield* tool("Call a tool that needs approval", "call", {
             calls: { path: review, input: { note: "ship it" } },

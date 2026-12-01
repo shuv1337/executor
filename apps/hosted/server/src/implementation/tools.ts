@@ -53,10 +53,6 @@ import {
   type CheckedApp,
 } from "./access.ts";
 
-/**
- * Discover the current account-dependent catalog with the caller's resolved accounts. `checked` is
- * the app and the caller's access to it, when this request has read them already.
- */
 export const listTools = (
   input: Parameters<Executor["tools"]["list"]>[0],
   options?: ToolListOptions,
@@ -97,11 +93,7 @@ export const searchableTools = <E = never>(
       ),
     };
   });
-/**
- * {@link searchableTools} for many targets, from search rows already kept: the apps this request
- * checked, their links read at once, and the rows and their checks read at once. A target it does
- * not serve is `undefined`: {@link searchableTools} reads it and reports why.
- */
+
 export const searchableKept = (
   inputs: ReadonlyArray<Parameters<Executor["tools"]["searchable"]>[0]>,
   selections: ReadonlyMap<AppId, { readonly app: App; readonly accounts: AppAccounts }>,
@@ -131,7 +123,7 @@ export const searchableKept = (
                 input,
                 {
                   ...searchable,
-                  // Failed routers list no tools, so the policy decides them without the catalog.
+
                   routers: searchable.routers.filter((router) =>
                     permitsRouter(policy, { app: input.app, path: router.path }, []),
                   ),
@@ -142,10 +134,7 @@ export const searchableKept = (
     );
     return inputs.map((input) => served.get(input));
   });
-/**
- * Rank the tools of listings `searchableTools` kept for this request's caller, with each target
- * narrowed to the tools discovery would list. A target the policy no longer permits has none.
- */
+
 export const searchTools = (input: Parameters<Executor["tools"]["search"]>[0]) =>
   Effect.gen(function* () {
     const policy = yield* CurrentPolicy;
@@ -237,7 +226,7 @@ export const callTool = (input: Parameters<Executor["tools"]["call"]>[0]) =>
           ? Effect.fail(approvalRequired(result))
           : Effect.succeed(result.value),
       ),
-      // A nested call refused by the calling connection remains a forbidden response.
+
       Effect.mapError((error) =>
         error._tag === "ToolCallFailed" &&
         error.response?.status === 403 &&
@@ -248,30 +237,17 @@ export const callTool = (input: Parameters<Executor["tools"]["call"]>[0]) =>
     );
   });
 
-/**
- * The signed-in person's own run from the dashboard. Its approval is saved with this issuer, so only
- * that person's dashboard can read or answer it. MCP, schedules and API calls save no issuer.
- */
 const dashboardRun = Effect.gen(function* () {
   yield* browserOnly;
   const user = yield* CurrentUserId;
   if (user === undefined) return yield* new Forbidden();
   return dashboardIssuer(user);
 });
-/** The issuer of a person's own dashboard run; only that person's dashboard reads or answers it. */
+
 export const dashboardIssuer = (user: string) => ToolApprovalIssuer.make(`dashboard:${user}`);
-/**
- * A gated mutation from an app's own page, saved as the signed-in person's own dashboard run with
- * the same checks as one. The page's request has no API credential and its caller is that person,
- * so the review and answer happen only on their dashboard, never on the app's origin.
- */
+
 export const savePageRun = (input: Parameters<Executor["tools"]["call"]>[0], user: string) =>
   startTool(input, { issuer: dashboardIssuer(user) });
-/**
- * The signed-in person is the runner, so a call that needs approval waits for their review. A run
- * that did not succeed carries the call's reference: on its error, or beside a value that says the
- * tool failed.
- */
 
 const runTool = (input: Parameters<Executor["tools"]["call"]>[0]) =>
   Effect.gen(function* () {

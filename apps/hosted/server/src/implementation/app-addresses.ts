@@ -1,4 +1,3 @@
-/** Address construction and parsing share one configured suffix and format; forwarding headers never select an app. */
 import { AppSlug, HttpUrl, type App } from "@executor-js/sdk/core";
 import { UiFailed } from "apps/ui/contracts";
 import { Effect, Option, Schema } from "effect";
@@ -13,18 +12,11 @@ import { OrganizationSlug } from "../contracts/organization.ts";
 const flatSeparator = "--";
 
 export interface AppAddressOptions {
-  /** `nested` (default) serves `<app>.<org>.<base>`; `flat` serves `<app>--<org>.<base>`. */
   readonly format?: AppUiHostFormat;
-  /**
-   * One organization whose apps live directly under the base (`<app>.<base>`). A single-tenant
-   * self-host drops the organization from every address this way; other organizations keep the
-   * format's shape. Every app still has exactly one address: the bare form is used whenever it
-   * parses back unambiguously, and the full form otherwise.
-   */
+
   readonly defaultOrganization?: OrganizationSlug | undefined;
 }
 
-/** Hosted app addresses resolve current names before authorizing immutable identities. */
 export const appAddresses = (
   dashboardOrigin: string,
   baseUrl: AppUiBaseUrl | undefined,
@@ -34,7 +26,7 @@ export const appAddresses = (
   const defaultOrganization = options.defaultOrganization;
   const base = baseUrl === undefined ? undefined : new URL(baseUrl);
   const dashboardHost = new URL(dashboardOrigin).host;
-  /** Whether an app in the default organization is addressed as `<app>.<base>`. */
+
   const bare = (app: string, slug: string) =>
     slug === defaultOrganization && (format === "nested" || !app.includes(flatSeparator));
   const labelsFor = (app: string, slug: string): ReadonlyArray<string> =>
@@ -61,7 +53,7 @@ export const appAddresses = (
       if (url.hostname.length > 253) return yield* new AppUiAddressInvalid({ reason: "too_long" });
       return HttpUrl.make(url.origin);
     });
-  /** The app and organization names under the base, or none unless the host is that app's one address. */
+
   const names = (labels: ReadonlyArray<string>): Option.Option<readonly [string, string]> => {
     const canonical = ([app, slug]: readonly [string, string]) =>
       labelsFor(app, slug).join(".") === labels.join(".")

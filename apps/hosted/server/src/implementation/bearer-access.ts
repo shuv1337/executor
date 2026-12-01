@@ -560,9 +560,9 @@ const patAccess = (
       id,
       access: { organization, owner: organizationOwner(organization), role },
       organizationSlug: membership?.slug ?? null,
-      /** The scoped connection this key is bound to, if it was minted for one. */
+
       connection: metadata?.connection,
-      /** When the key was minted, in epoch milliseconds. */
+
       createdAt: row.createdAt,
     };
   });
@@ -576,7 +576,6 @@ const ConnectionRow = Schema.Struct({
   updatedAt: Schema.Number,
 });
 
-/** Both the record generation and its stored policy enter the host-only cache identity. */
 export const mcpConnectionRevision = (
   generation: number,
   updatedAt: number,
@@ -588,13 +587,6 @@ export const mcpConnectionRevision = (
     catch: () => new AuthenticationUnavailable(),
   });
 
-/**
- * The policy a PAT gets at a scoped connection's URL: the connection's own, read on every use. Only
- * the connection's owner may use it, in the organization it was made for, while it stands. The PAT
- * has its user's full authority, so the connection can only narrow it. None when it does not stand.
- * Its generation is when the record was made: a revoked connection's ID can be used again, and
- * credentials and grant IDs from before then must not match the new record.
- */
 export const patConnectionPolicy = (
   sql: SqlClient.SqlClient,
   connection: ConnectionId,
@@ -623,12 +615,11 @@ export const patConnectionPolicy = (
     return Option.some({ policy: connectionGrantPolicy(decoded.value), generation, revision });
   });
 
-/** MCP authority for an OAuth grant or a PAT, with live grant, connection and membership. */
 export const mcpBearerAccess = (
   origins: HostedOAuthOrigins,
   request: BearerRequest & {
     readonly mode?: ApprovalMode | undefined;
-    /** The scoped connection the MCP URL names, if any. */
+
     readonly connection?: ConnectionId | undefined;
   },
   unknownKeys?: UnknownApiKeys,
@@ -663,15 +654,12 @@ export const mcpBearerAccess = (
       });
     }
     const key = yield* patAccess(sql, token, request, unknownKeys);
-    // A connection key works only at its own connection's URL.
+
     if (key.connection !== undefined && request.connection !== key.connection)
       return yield* forbidden("connection_key", "wrong_resource");
 
-    // A PAT without an explicit mode uses automatic at the plain URL.
     const mode = request.mode ?? "automatic";
-    // At a connection's URL a PAT runs with that connection's narrower policy, as its OAuth grants
-    // do, when the connection is its user's own and stands. Otherwise the PAT keeps its unscoped
-    // grant, which the URL's delivery check refuses and names the URL it serves.
+
     const scoped =
       request.connection === undefined
         ? Option.none()
@@ -681,8 +669,7 @@ export const mcpBearerAccess = (
             key.userId,
             key.access.organization,
           ).pipe(Effect.mapError(() => unavailable));
-    // A connection key dies with its connection: it has no unscoped grant to fall back on. A
-    // connection made again with a revoked one's ID is another connection, not the key's.
+
     if (
       key.connection !== undefined &&
       (Option.isNone(scoped) || key.createdAt < scoped.value.generation)
@@ -771,7 +758,6 @@ export const apiBearerAccess = (
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     if (request.tools === true) {
-      // Git reconstructs Authorization from Basic auth; it cannot enforce a calling connection.
       const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
       if (
         (Option.isNone(http) || http.value.headers[callerConnectionHeader] !== undefined) &&
@@ -784,7 +770,6 @@ export const apiBearerAccess = (
       readonly organizationSlug: string | null;
     } = isApiKey(token)
       ? yield* patAccess(sql, token, request, unknownKeys).pipe(
-          // The API never accepts a key bound to an MCP connection.
           Effect.filterOrFail(
             (key) => key.connection === undefined,
             () => forbidden("connection_key", "wrong_resource"),

@@ -645,8 +645,7 @@ export const liveOpenapiRouter = (options: OpenapiSourceOptions): RouterDeclarat
       const { manifest, batches, retained, retainedBytes } = yield* serialize(context).pipe(
         Effect.withSpan("app.openapi.serialize"),
       );
-      // Revision keys are immutable and independent. Await every write before
-      // publishing the manifest, without serializing their network round trips.
+
       yield* Effect.forEach(
         batches,
         ({ entries, bytes }, index) =>

@@ -181,7 +181,6 @@ NodeRuntime.runMain(
         if (failure !== undefined && !process.stdout.isTTY)
           yield* Console.log(encodeAppFailure(failure));
         yield* Effect.sync(() => {
-          // A call that needs approval exits 2, so scripts can tell it from a failure.
           process.exitCode = failure === undefined ? 1 : appFailureExitCode(failure);
         });
       });

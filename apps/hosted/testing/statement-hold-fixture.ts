@@ -1,15 +1,3 @@
-/**
- * Test host only: holds the next statement that checks a caller's access to one app, or the next
- * personal access token check an MCP tool call makes, until the scenario releases it, so a
- * scenario can change saved state while that check waits. It can instead hold a request just after
- * its check of the caller's access to one app or one account has answered, so a scenario can
- * revoke that access between the check and the write the request makes next. It can hold a kept
- * search page after SQL answers so a scenario can change the order cache before the read resumes.
- * It can instead fail the next read of account rows an MCP tool call makes, as a dropped
- * connection would, to see how the call handles a storage failure. PostgreSQL reads take no row
- * locks, so no lock on rows a scenario created can hold them; the test host holds the statement
- * before it reaches the database, or after its reply, instead. Production entry points never provide it.
- */
 import { Deferred, Effect, Layer, Option, Schema, type Tracer } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient, SqlError, type Statement } from "effect/sql";
@@ -22,7 +10,7 @@ const answeredChecks = {
   "app-access": "left join hosted_app_access p on",
   "account-access": "select p.account_id as account",
 } as const;
-/** The row lookup by ID in a kept-order page, not the ranking statement. */
+
 const keptOrderPage = "where s.id in (select value from json_array_elements_text(";
 const path = "/api/devtools/statement-hold";
 const Arm = Schema.Union([
@@ -31,7 +19,7 @@ const Arm = Schema.Union([
     after: Schema.Literals(["app-access", "account-access"]),
     id: Schema.NonEmptyString,
   }),
-  // Holds the next kept-order page after SQL answers; only tool search runs that statement.
+
   Schema.Struct({ after: Schema.Literal("kept-order") }),
   Schema.Struct({ authentication: Schema.Literal("tool-call") }),
   Schema.Struct({ fail: Schema.Literal("tool-call-accounts") }),
@@ -51,12 +39,12 @@ const inToolCall = Effect.map(Effect.currentParentSpan, (span) => {
 
 interface Hold {
   readonly app: string | undefined;
-  /** Hold the next answered check binding this ID, or the next answered kept-order page. */
+
   readonly after:
     | { readonly check: keyof typeof answeredChecks; readonly id: string }
     | { readonly check: "kept-order" }
     | undefined;
-  /** Hold the app's check only inside a tool call. */
+
   readonly toolCall: boolean;
   readonly failAccounts: boolean;
   readonly reached: Deferred.Deferred<void>;

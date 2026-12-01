@@ -108,7 +108,7 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
     const analytics = yield* selfHostAnalytics;
     const webhook = yield* selfHostFeedbackWebhook(auth.origin);
     const feedbackSink = analytics?.product ?? (yield* ProductAnalytics);
-    /** The operator's feedback receiver remains available when usage analytics are off. */
+
     const observed = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
       effect.pipe(
         Effect.provideService(

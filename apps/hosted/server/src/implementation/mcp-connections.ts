@@ -1,4 +1,3 @@
-/** Members manage their own connections and connected agents; apps and accounts use the same access checks as calls. */
 import { isToolSelectionSubset } from "@executor-js/authorization";
 import {
   ConnectionAccessInvalid,
@@ -48,14 +47,6 @@ const owner = Effect.gen(function* () {
   return { userId, resource: organization.organization };
 });
 
-/**
- * Who may change connections through this request. Any current member manages their own, from a
- * browser session or from a bearer that RequireOrganization accepted for `manage` (an API key or a
- * full API grant; MCP tokens never reach the API). A self-call from a scoped MCP connection is
- * limited to that connection's policy before this runs. The store returns and changes only that
- * member's connections. Bearer changes are logged with the caller and, when the host attached
- * one, the calling connection.
- */
 const manager = (
   action: "list" | "create" | "update" | "revoke" | "mint-key" | "list-keys" | "revoke-key",
   connection?: string,
@@ -63,7 +54,7 @@ const manager = (
   Effect.gen(function* () {
     const current = yield* owner;
     const person = yield* Effect.serviceOption(CurrentPrincipal);
-    // Minting and revoking a key record their own audit line for every caller, with the key.
+
     if (
       Option.isNone(person) &&
       (action === "create" || action === "update" || action === "revoke")
@@ -81,7 +72,6 @@ const manager = (
     return current;
   });
 
-/** The host-attached calling connection, or undefined when this request did not arrive on one. */
 const callingConnection = (auth: { readonly connections: McpConnectionStore }) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -98,27 +88,18 @@ const callingConnection = (auth: { readonly connections: McpConnectionStore }) =
     return found;
   });
 
-/**
- * A connection whose every app grants all of its tools and events may manage connections inside
- * that policy. Read-only and selected tool scopes do not: they have no `manage` authority.
- */
 const connectionMayManage = (policy: ConnectionPolicy) =>
   policy.apps.length > 0 &&
   policy.apps.every(
     (app) => app.tools.kind === "all" && (app.events === undefined || app.events.kind === "all"),
   );
 
-/** The next policy is no wider than the calling connection: apps, tools, events and runsAs. */
 const withinCallingConnection = (caller: ConnectionPolicy, next: ConnectionPolicy) =>
   isToolSelectionSubset(
     { kind: "tools", apps: connectionPermissions(caller) },
     { kind: "tools", apps: connectionPermissions(next) },
   );
 
-/**
- * Refuse a calling connection that cannot manage, and a change whose policy is wider than that
- * connection. No calling connection keeps the member's own full authority.
- */
 const requireCallingScope = (caller: Connection | undefined, next?: ConnectionPolicy) =>
   Effect.gen(function* () {
     if (caller === undefined) return;
@@ -127,7 +108,6 @@ const requireCallingScope = (caller: Connection | undefined, next?: ConnectionPo
       return yield* new OrganizationForbidden();
   });
 
-/** Caller kind and the host-attached connection, for the connection audit lines. */
 const callerAudit = Effect.gen(function* () {
   const caller = Option.getOrUndefined(yield* Effect.serviceOption(CurrentCaller));
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -140,11 +120,6 @@ const callerAudit = Effect.gen(function* () {
   };
 });
 
-/**
- * Check one app's runs-as targets. An account target the member has not linked to any of the app's
- * user requirements is linked to each one its provider fills, as linking it from the app would: a
- * plain requirement's previous link is replaced.
- */
 const resolveApp = (
   executor: Executor,
   organizationOwner: OwnerId,
@@ -235,8 +210,7 @@ const resolveApp = (
             AccountNotFound: () => Effect.fail(invalid("account")),
           }),
         );
-        // Group-shared accounts are usable by the group. A connection may run only as an account
-        // this member owns: their personal account.
+
         const actor = yield* currentResourceAuthority.pipe(
           Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
         );
@@ -288,12 +262,6 @@ const resolvePolicy = (apps: readonly ConnectionApp[]) =>
     };
   });
 
-/**
- * Membership is current. A request the host marked with a calling connection may create, update
- * and mint only within that connection's policy, and a narrowed connection without manage is
- * refused. Key lifetime stays inside the declared 5-second to 90-day bound.
- */
-
 export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
   HostedApi,
   "mcpConnections",
@@ -313,7 +281,6 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
         )
         .handle("create", ({ payload }) =>
           Effect.gen(function* () {
-            // Refuse a wider policy before linking any account for it.
             yield* requireCallingScope(yield* callingConnection(auth), { apps: payload.apps });
             const current = yield* manager("create", payload.id);
             const policy = yield* resolvePolicy(payload.apps);
@@ -370,8 +337,6 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
         )
         .handle("mintKey", ({ params, payload }) =>
           Effect.gen(function* () {
-            // Only the connection's owner: the store mints only for the caller's own standing
-            // connection, and reports any other as not found.
             const caller = yield* callingConnection(auth);
             yield* requireCallingScope(caller);
             if (caller !== undefined) {
@@ -414,7 +379,6 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
         )
         .handle("listKeys", ({ params }) =>
           Effect.gen(function* () {
-            // Only the connection's owner: the store reports any other connection as not found.
             const caller = yield* callingConnection(auth);
             yield* requireCallingScope(caller);
             if (caller !== undefined) {

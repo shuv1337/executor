@@ -44,10 +44,7 @@ export default defineApp({ app: { accounts: { team } } }, async () => ({
   tools: router({ tick }),
   schedules: { tick: userInterval({ minutes: 1 }, tick, {}) },
 }));`;
-/**
- * `tick` declared in one scope over the same requirements: an app account linked for everyone and
- * a user account each member links for themselves.
- */
+
 const scopeSource = (
   scope: "app" | "user",
 ) => `import { defineApp, defineProvider, secrets, mutation, ${scope}Interval, object, string, router } from "apps";
@@ -198,7 +195,6 @@ layer(HostedLive, { excludeTestServices: true })("App schedules", (it) => {
     withHostedCase(
       context,
       Effect.gen(function* () {
-        // `tick` starts as a user declaration that runs with the member's own key.
         const fixture = yield* appLinksFixture([
           { path: "index.ts", content: scopeSource("user") },
         ]);
@@ -224,12 +220,11 @@ layer(HostedLive, { excludeTestServices: true })("App schedules", (it) => {
         yield* connect(actors.owner, "app", "team", "team-key");
         const personal = yield* connect(actors.member, "user", "personal", "personal-key");
 
-        // A user declaration keeps the user scope without one: the member's own copy.
         const copy = yield* okBody(Settings, yield* configure(actors.member, { enabled: true }));
         expect(copy).toMatchObject({ actor: fixture.ids.member, enabled: true });
         expect((yield* okBody(Settings, yield* runNow(actors.member))).id).toBe(copy.id);
         yield* succeeded(1);
-        // Without their key the member's copy cannot be checked, so a redeploy keeps it.
+
         yield* ok(
           yield* api.request(
             actors.member,
@@ -238,8 +233,6 @@ layer(HostedLive, { excludeTestServices: true })("App schedules", (it) => {
           ),
         );
 
-        // `tick` becomes an app declaration. With nothing saved for the admin, configuring it
-        // without a scope follows the declaration to the app schedule.
         const redeployed = yield* api.request(actors.owner, "POST", `${path}/deploy`, {
           files: [{ path: "index.ts", content: scopeSource("app") }, appsManifest],
         });
@@ -250,24 +243,20 @@ layer(HostedLive, { excludeTestServices: true })("App schedules", (it) => {
         );
         expect(appSchedule).toMatchObject({ name: "tick", actor: null, enabled: true });
 
-        // Run now finds the app schedule by name, without and with a scope.
         expect((yield* okBody(Settings, yield* runNow(actors.owner))).id).toBe(appSchedule.id);
         yield* succeeded(2);
         expect((yield* okBody(Settings, yield* runNow(actors.admin, "app"))).id).toBe(
           appSchedule.id,
         );
         yield* succeeded(3);
-        // The admin has no copy of their own.
+
         yield* refused(yield* runNow(actors.admin, "user"), 404, "ScheduleNotFound");
 
-        // Only managers run or configure the app schedule, however it is named.
         expect((yield* runNow(actors.member, "app")).status).toBe(403);
         expect((yield* configure(actors.member, { enabled: false, scope: "app" })).status).toBe(
           403,
         );
 
-        // The member has both the app schedule and their kept copy under the name: without a
-        // scope both routes refuse to guess, and with one each acts on the schedule it names.
         yield* refused(yield* runNow(actors.member), 409, "ScheduleScopeRequired");
         yield* refused(
           yield* configure(actors.member, { enabled: false }),

@@ -53,7 +53,7 @@ const Who = Schema.Struct({
   extra: Schema.Array(Schema.String),
   mail: Schema.String,
 });
-/** Another app whose one app requirement takes the team provider, reporting the account it runs with. */
+
 const teamAppSource = `import { defineApp, defineProvider, secrets, query, object, string, router, type QueryContext } from "apps";
 const team = ${teamProvider};
 const requirements = { app: { accounts: { team } } };
@@ -62,7 +62,7 @@ const who = query({ input: object({}) }, async (ctx: QueryContext<typeof require
   token: ctx.app.accounts.team.fields.token,
 }));
 export default defineApp(requirements, async () => ({ tools: router({ who }) }));`;
-/** An app whose one key requirement is in `scope`. */
+
 const scopedKeyApp = (
   scope: "app" | "user",
 ) => `import { defineApp, defineProvider, secrets, object, string, router } from "apps";
@@ -92,7 +92,7 @@ const LogRecords = Schema.fromJsonString(
     ),
   }),
 );
-/** The audit attributes of the one `security.audit` record for `action` in a trace's logs. */
+
 const auditOf = (logs: string, action: string) => {
   const records = Schema.decodeUnknownSync(LogRecords)(logs).data.filter(
     (record) => record.body === "security.audit" && record.attributes["audit.action"] === action,
@@ -270,9 +270,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         expect(
           yield* refused(yield* link(actors.owner, "team", ownerMail), 422, "RequirementMismatch"),
         ).toMatchObject({ requirement: "team", scope: "app", reason: "provider" });
-        // The admin manages the app but does not own the owner's personal account. It is already
-        // linked here for everyone, so the admin may link it to another requirement of the app, as
-        // the app already runs with it; they still cannot read the account itself.
+
         yield* ok(yield* link(actors.admin, "extra", first));
         yield* ok(yield* unlink(actors.admin, "extra", first));
 
@@ -464,8 +462,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
               ),
             );
 
-        // The owner links their own team account for everyone to the fixture's app. A second app
-        // the admin can edit takes the same provider; nothing fills its requirement yet.
         const shared = yield* connect(actors.owner, "app", "team", "team-shared");
         const second = yield* fixture.another(
           teamAppSource.replace(
@@ -483,8 +479,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "AccountRequired",
         );
 
-        // The same admin's credential narrowed to the target cannot borrow authority from the
-        // source app outside its selection, for either listing or linking.
         const connection = yield* okBody(
           Resource,
           yield* api.request(actors.admin, "POST", `${prefix}/mcp-connections`, {
@@ -504,8 +498,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
             .request(actors.admin, "POST", `${prefix}/mcp-connections/${connection.id}/revoke`)
             .pipe(Effect.asVoid, Effect.orDie),
         );
-        // A host-attached calling connection narrows the session's policy exactly as it does
-        // for an agent's nested API calls. Connection keys themselves are MCP-only on this fork.
+
         const scoped: Session = {
           cookies: actors.admin.cookies,
           send: (method, path, data, headers) =>
@@ -522,9 +515,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "OrganizationForbidden",
         );
 
-        // The admin does not own the account, but it already serves an app they can edit, so they
-        // may choose it for the second app and link it there for everyone. Every caller then runs
-        // with it, and the admin still cannot read the account itself.
         expect(yield* choices(actors.admin, second)).toEqual([[shared, false]]);
         yield* ok(yield* appLink(actors.admin, second, shared));
         expect(yield* who(actors.member, second)).toEqual({ team: shared });
@@ -532,8 +522,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           (yield* api.request(actors.admin, "GET", `${prefix}/accounts/${shared}`)).status,
         ).not.toBe(200);
 
-        // Nothing else is opened: the admin cannot link the account for themselves, and an account
-        // of the owner's that serves no app for everyone is neither offered nor linkable.
         const userTeam = yield* fixture.another(teamUserSource);
         yield* refused(
           yield* linkAccountResponse(actors.admin, userTeam, "team", shared),
@@ -554,13 +542,8 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "OrganizationForbidden",
         );
 
-        // A member who cannot edit the second app cannot link to it either.
         yield* refused(yield* appLink(actors.member, second, shared), 403, "OrganizationForbidden");
 
-        // A member links their own account for everyone to an app they created. The admin reuses
-        // it for the second app, replacing its plain link. The account cannot be deleted while any
-        // app links it, but the member, who cannot edit the second app, may still stop it using
-        // their account, though not unlink another's.
         const created = yield* api.request(actors.member, "POST", `${prefix}/apps/deploy`, {
           name: `Member app ${randomUUID().slice(0, 8)}`,
           files: [{ path: "index.ts", content: teamAppSource }, appsManifest],
@@ -580,8 +563,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           yield* linkAccountResponse(actors.admin, second, "privateTeam", memberTeam, "app"),
         );
         expect(yield* who(actors.owner, second)).toEqual({ team: memberTeam });
-        // Consent must work even when the account owner cannot read the app or discover its
-        // requirement names. Only their own links' app ids leave the server.
+
         const access = yield* okBody(
           Schema.Struct({ revision: Schema.String }),
           yield* api.request(actors.owner, "GET", `${second}/access`),
@@ -617,7 +599,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         const unlinkOwned = (path: string, account: string) =>
           api.request(actors.member, "DELETE", `${path}/accounts/app/${account}`);
         yield* refused(yield* unlinkOwned(second, shared), 403, "OrganizationForbidden");
-        // An unrelated existing app and a nonexistent one give the same refusal.
+
         for (const path of [fixture.path, `${prefix}/apps/app_${randomUUID()}`])
           yield* refused(yield* unlinkOwned(path, memberTeam), 403, "OrganizationForbidden");
         expect(yield* ok(yield* unlinkOwned(second, memberTeam))).toEqual({
@@ -638,7 +620,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "AccountRequired",
         );
 
-        // Once the account serves no app the admin can edit, they cannot link it again.
         yield* ok(yield* appUnlink(actors.member, own, memberTeam));
         yield* refused(
           yield* appLink(actors.admin, second, memberTeam),
@@ -673,22 +654,16 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           return appPath;
         });
 
-        // The owner links their own account for everyone to the fixture's app. A member cannot
-        // link it to an app they created.
         const secret = yield* connect(actors.owner, "app", "team", "OWNER-SECRET-TOKEN");
         const m1 = yield* memberApp;
         yield* refused(yield* appLink(actors.member, m1, secret), 403, "OrganizationForbidden");
 
-        // Nor can an administrator put it there for them: the member edits that app, so its code
-        // could read the owner's credential. The account is not offered there either.
         yield* refused(yield* appLink(actors.admin, m1, secret), 403, "OrganizationForbidden");
         const offered = yield* api.request(actors.admin, "GET", `${m1}/accounts/app/team`);
         expect(
           (yield* okBody(LinkRequirement, offered)).accounts.map((entry) => entry.account.id),
         ).not.toContain(secret);
 
-        // So the member has nothing to chain from: linking it to a second app of theirs is
-        // refused, and that app's code never receives the owner's token.
         const m2 = yield* memberApp;
         yield* refused(yield* appLink(actors.member, m2, secret), 403, "OrganizationForbidden");
         const read = yield* api.request(actors.member, "POST", `${m2}/tools/call`, {
@@ -699,8 +674,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         yield* refused(read, 409, "AccountRequired");
         expect(JSON.stringify(read.body)).not.toContain("OWNER-SECRET-TOKEN");
 
-        // The administrator's unlink finds nothing in the member's app, and afterwards the member
-        // still cannot link the account to any app of theirs.
         yield* refused(yield* appUnlink(actors.admin, m1, secret), 404, "AccountNotFound");
         const m4 = yield* memberApp;
         yield* refused(yield* appLink(actors.member, m4, secret), 403, "OrganizationForbidden");
@@ -716,7 +689,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         const { api, actors, prefix, connect } = fixture;
         const appLink = (actor: Session, appPath: string, account: string) =>
           linkAccountResponse(actor, appPath, "team", account, "app");
-        /** An app with one plain team requirement that `actor` creates. */
+
         const deployAs = (actor: Session) =>
           Effect.gen(function* () {
             const created = yield* api.request(actor, "POST", `${prefix}/apps/deploy`, {
@@ -748,8 +721,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
             );
           });
 
-        // The member links their own account for everyone to an app they created, and the
-        // administrator reuses it in an app of their own, whose code then runs with it.
         const memberSource = yield* deployAs(actors.member);
         const started = yield* api.request(
           actors.member,
@@ -774,8 +745,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           token: "MEMBER-SECRET-TOKEN",
         });
 
-        // The owner links theirs for everyone to the fixture's app, while the member still
-        // created an app the administrator can edit.
         const secret = yield* connect(actors.owner, "app", "team", "OWNER-SECRET-TOKEN");
         const memberTarget = yield* deployAs(actors.member);
         yield* refused(
@@ -784,8 +753,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "OrganizationForbidden",
         );
 
-        // The member leaves. Their account stops serving every app, the administrator's included,
-        // and the administrator can no longer reuse it anywhere.
         yield* leaves(actors.member);
         yield* refused(yield* who(actors.admin, adminApp), 409, "AccountRequired");
         const otherAdminApp = yield* deployAs(actors.admin);
@@ -795,8 +762,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "OrganizationForbidden",
         );
 
-        // An app whose creator left still counts as theirs: invited back, they would edit it
-        // again, so the owner's account is neither offered there nor linked.
         const offered = yield* api.request(
           actors.admin,
           "GET",
@@ -811,7 +776,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           "OrganizationForbidden",
         );
         expect(yield* linkedAccountIds(actors.admin, memberTarget, "app")).toEqual([]);
-        // An app the administrator created still takes it.
+
         yield* ok(yield* appLink(actors.admin, otherAdminApp, secret));
         expect(yield* okBody(TeamWho, yield* who(actors.admin, otherAdminApp))).toEqual({
           team: secret,
@@ -886,7 +851,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         yield* serves;
         yield* role("member");
 
-        // The creator can still use their app, but not the reused account.
         const first = traced();
         const declined = yield* who(first.traceparent);
         expect(declined.status).toBe(409);
@@ -927,7 +891,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           account,
         );
 
-        // The account owner can make the link themselves without promoting the creator.
         yield* link(actors.owner);
         yield* serves;
         yield* role("admin");
@@ -968,7 +931,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         );
         const path = `${prefix}/apps/${created.id}`;
         yield* fixture.adopt(path);
-        // Keep the owner's access independent of the creator and their membership.
+
         const { revision } = yield* okBody(
           Schema.Struct({ revision: Schema.String }),
           yield* api.request(actors.admin, "GET", `${path}/access`),
@@ -985,7 +948,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
             kind: "query",
             input: {},
           });
-        // The admin reuses the owner's account in the app they created, then is demoted.
+
         yield* linkAccount(actors.admin, path, "team", account, "app");
         expect((yield* okBody(TeamWho, yield* who(actors.owner))).token === token).toBe(true);
         yield* ok(
@@ -997,8 +960,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         );
         yield* refused(yield* who(actors.owner), 409, "AppLinkCreatorNotAuthorized");
 
-        // The owner removes them from the organization before they delete their user, so the
-        // organization is no longer one of theirs when they do.
         yield* ok(
           yield* api.request(actors.owner, "POST", "/api/auth/organization/remove-member", {
             organizationId: actors.organization.id,
@@ -1007,8 +968,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         );
         yield* refused(yield* who(actors.owner), 409, "AppLinkCreatorNotAuthorized");
 
-        // Model a creator being nulled outside the deletion sweep (for example, a concurrent
-        // reuse committed after the sweep). The stored reuse must still be refused at use time.
         const locks = yield* cloudLocks;
         yield* locks.run({
           sql: "update hosted_app_access set creator_id = null where id = $1",
@@ -1020,7 +979,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           params: [created.id, ids.admin],
         });
 
-        // Deleting their user leaves the app without a creator; the reuse must not serve again.
         const removal = traced();
         const deleted = yield* api.request(actors.admin, "DELETE", "/api/user", undefined, {
           traceparent: removal.traceparent,
@@ -1048,7 +1006,6 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         });
         expect(logs.includes(token)).toBe(false);
 
-        // A creator-less app also refuses a fresh reuse of the same still-eligible source.
         const other = members.find(({ userId }) => userId === ids.member);
         if (other === undefined) return yield* Effect.die("The other member has no membership");
         yield* ok(
@@ -1063,7 +1020,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
           403,
           "OrganizationForbidden",
         );
-        // The account's owner can still link it to the app themselves.
+
         yield* linkAccount(actors.owner, path, "team", account, "app");
         expect((yield* okBody(TeamWho, yield* who(actors.owner))).token === token).toBe(true);
       }),
@@ -1076,8 +1033,7 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         const http = yield* HttpClient.HttpClient;
         const issuer = yield* oauthSetupIssuer;
         const telemetry = yield* Telemetry;
-        // The initial access token is already inside the renewal window. Settlement below lets
-        // the background source finish; the next explicit call still needs a refresh.
+
         yield* issuer.configure({ refreshTokens: true, expiresIn: 20 });
         const oauthSource = `import { defineApp, defineProvider, oauth2, query, object, router } from "apps";
 const service = defineProvider({ name: "Reuse refresh fixture", auth: { oauth: oauth2({ discover: ${JSON.stringify(`${issuer.origin}/mcp`)} }) } });
@@ -1210,7 +1166,7 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
         const fixture = yield* appLinksFixture([{ path: "index.ts", content: source }]);
         const { api, actors, prefix, path, app } = fixture;
         const telemetry = yield* Telemetry;
-        /** The trace's audit record for `action`, once it reached the collector. */
+
         const audit = (traceId: string, action: string) =>
           telemetry.logs(traceId).pipe(
             Effect.filterOrFail(
@@ -1222,8 +1178,6 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
           );
         const idOf = (appPath: string) => appPath.slice(appPath.lastIndexOf("/") + 1);
 
-        // Connecting from the app links the owner's new account for everyone: recorded once the
-        // save commits, as the owner's.
         const connected = traced();
         const started = yield* api.request(
           actors.owner,
@@ -1255,7 +1209,6 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
         });
         expect(connect.logs).not.toContain("AUDIT-OWNER-TOKEN");
 
-        // The administrator reuses it in another app: recorded as a reuse.
         const other = yield* fixture.another(teamAppSource);
         const reused = traced();
         yield* ok(
@@ -1275,7 +1228,6 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
           "audit.changed": "true",
         });
 
-        // A refused link names no app, and never the one the request named.
         const missing = `app_${randomUUID()}`;
         const refusal = traced();
         const denied = yield* api.request(
@@ -1292,7 +1244,6 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
         expect(failed.record).not.toHaveProperty("audit.target.id");
         expect(failed.logs).not.toContain(missing);
 
-        // An editor's unlink of someone else's account is recorded as the app manager's.
         const managed = traced();
         yield* ok(
           yield* api.request(
@@ -1310,7 +1261,6 @@ export default defineApp({ app: { accounts: { service } } }, async ({ app }) => 
           "audit.authority": "app_manager",
         });
 
-        // Its owner's unlink from every requirement of the other app is recorded as the owner's.
         const owned = traced();
         yield* ok(
           yield* api.request(actors.owner, "DELETE", `${other}/accounts/app/${secret}`, undefined, {

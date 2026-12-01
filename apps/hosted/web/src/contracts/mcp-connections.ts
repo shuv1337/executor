@@ -42,7 +42,7 @@ export const saveMcpConnectionAtom = Atom.family((organization: OrganizationRefe
     }),
   ),
 );
-/** One connection's keys in one organization. */
+
 class ConnectionKeysKey extends Data.Class<{
   readonly organization: OrganizationReference;
   readonly connection: ConnectionId;
@@ -53,11 +53,11 @@ const connectionKeysQuery = Atom.family((key: ConnectionKeysKey) =>
     acknowledgedQuery,
   ),
 );
-/** The keys bound to one connection, without their secrets. */
+
 export const mcpConnectionKeysAtom =
   (organization: OrganizationReference) => (connection: ConnectionId) =>
     connectionKeysQuery(new ConnectionKeysKey({ organization, connection }));
-/** Mint a key bound to one connection; the secret is returned only by this call. */
+
 export const mintMcpConnectionKeyAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.runtime.fn(({ connection, expiresInSeconds }: ConnectionKeyRequest, get) =>
     Effect.flatMap(HostedClient, (client) =>
@@ -72,7 +72,7 @@ export const mintMcpConnectionKeyAtom = Atom.family((organization: OrganizationR
     ),
   ),
 );
-/** Remove the key's row only after the server deleted it; the connection and other keys stay. */
+
 export const revokeMcpConnectionKeyAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.runtime.fn(({ connection, key }: ConnectionKeyRevoke, get) =>
     Effect.flatMap(HostedClient, (client) =>
@@ -88,7 +88,7 @@ export const revokeMcpConnectionKeyAtom = Atom.family((organization: Organizatio
     ),
   ),
 );
-/** Remove the row only after the server revoked the connection and its grants. */
+
 export const revokeMcpConnectionAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.runtime.fn((connection: ConnectionId, get) =>
     Effect.flatMap(HostedClient, (client) =>

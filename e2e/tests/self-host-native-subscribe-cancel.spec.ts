@@ -1,8 +1,3 @@
-/**
- * A browser that cancels its app subscriptions frees them on the packaged Go/workerd host: the
- * product closes its connections to the apps process and stops re-authorizing and re-running the
- * query. Live subscriptions to one app share one notification connection to the apps process.
- */
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { randomBytes } from "node:crypto";
@@ -22,7 +17,6 @@ import { lockedNpmRegistry } from "../support/npm-registry.ts";
 import { driver } from "../support/platform.ts";
 import { scenarios } from "../test-plan.ts";
 
-/** Subscriptions the browser opens and cancels. */
 const subscriptions = 6;
 
 interface Reply {
@@ -31,7 +25,6 @@ interface Reply {
   readonly text: string;
 }
 
-/** One request to the host's TCP listener under any Host, as a browser on an app address sends. */
 const send = (
   origin: string,
   options: {
@@ -85,10 +78,6 @@ const send = (
 const cookies = (reply: Reply) =>
   (reply.headers["set-cookie"] ?? []).map((cookie) => cookie.split(";")[0]!).join("; ");
 
-/**
- * An open subscription the test can cancel the way a browser does: by dropping the connection
- * once the first snapshot arrived.
- */
 const subscribe = (origin: string, host: string, cookie: string, version: string, trace: string) =>
   driver(
     "open an app subscription",
@@ -135,7 +124,6 @@ const subscribe = (origin: string, host: string, cookie: string, version: string
       }),
   );
 
-/** Counts every query the app runs, from the app's own fetch. */
 const queryCounter = Effect.acquireRelease(
   driver(
     "start the query counter",
@@ -207,7 +195,6 @@ it.live(
           return Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(reply.text);
         };
 
-        // The owner and an app with a database, whose query the page subscribes to.
         const setup = yield* send(host.origin, {
           host: dashboard,
           path: "/api/auth/self-host/setup",
@@ -272,7 +259,6 @@ it.live(
         );
         const appHost = new URL(location.url!).host;
 
-        // Sign in to the app the way a browser does: page, dashboard approval, callback.
         const visit = yield* send(host.origin, {
           host: appHost,
           path: "/",
@@ -305,7 +291,6 @@ it.live(
           Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
         )(context?.[1] ?? "").version;
 
-        // The product's connections to the apps process: the accepted ends of its apps socket.
         const product = yield* processes
           .lines(ChildProcess.make("pgrep", ["-f", "--", "--external-addr=apps=unix:"]))
           .pipe(
@@ -336,7 +321,7 @@ it.live(
               }).length,
           ),
         );
-        // Settle any connection a previous call left open, then take the idle count.
+
         yield* Effect.sleep("6 seconds");
         const idle = yield* appsConnections;
 
@@ -346,18 +331,17 @@ it.live(
           () => subscribe(host.origin, appHost, session, version, trace),
           { concurrency: "unbounded" },
         );
-        // Live subscriptions to one app share one notification connection, beside short calls.
+
         yield* Effect.sleep("2 seconds");
         const live = yield* appsConnections;
 
-        // The browser goes away.
         for (const { request: outgoing } of open) outgoing.destroy();
         const cancelledAt = Date.now();
-        // The product notices within a heartbeat or two.
+
         yield* Effect.sleep("12 seconds");
         const queriesAfterCancel = counter.hits();
         const connectionsAfterCancel = yield* appsConnections;
-        // A leaked subscription re-runs its query every 15 seconds and re-authorizes every 5.
+
         yield* Effect.sleep("20 seconds");
         const queriesLater = counter.hits();
         const connectionsLater = yield* appsConnections;
@@ -399,7 +383,7 @@ it.live(
           heartbeatsAfterCancel: heartbeats.afterCancel,
         };
         yield* Effect.log(`subscribe-cancel evidence ${JSON.stringify(evidence)}`);
-        // The product cancels only open-ended bodies, so the stream must name its media type.
+
         expect
           .soft(open[0]?.headers["content-type"]?.split(";")[0], "subscribe media type")
           .toBe("text/event-stream");

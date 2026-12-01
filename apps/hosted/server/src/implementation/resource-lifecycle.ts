@@ -90,7 +90,6 @@ const appsUse = (
             join hosted_group_members gm on gm.group_id = g.group_id
             where g.app_id = p.id and gm.member_id = m.id))))`;
 
-/** The same membership policy for one app. */
 const appUse = (
   sql: SqlClient.SqlClient,
   input: { readonly id: AppId; readonly organization: OrganizationId; readonly actor: string },
@@ -165,10 +164,7 @@ const useRows = (
   sql`(select coalesce(json_agg(json_build_object('app', l.app, 'requirement', l.requirement,
       'id', a.id, 'creatorRefusal', ${creatorRefusal(sql)})), '[]'::json)::text
     from ${appLinkRows(sql, apps)} and ${sql.in("l.account", accounts)})`;
-/**
- * The accounts that passed every check asked of them: each user account by `users`, and each of an
- * account's app requirements by `uses`. An account in both lists must pass both.
- */
+
 const passedEvery = (
   accounts: readonly AccountOwner[],
   appUses: readonly AppUse[],
@@ -211,10 +207,7 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         if (rows.length !== 1) return yield* new StorageError();
         return user;
       });
-    /**
-     * One `appResolving` check as the columns of a row, and how its row decides: the accounts that
-     * passed every check asked of them, or undefined when the actor may not use the app.
-     */
+
     const appRecheck = (check: {
       readonly app: { readonly id: AppId; readonly owner: OwnerId };
       readonly accounts: readonly AccountOwner[];
@@ -224,9 +217,9 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
         const { app, accounts, appUses } = check;
         const user = yield* CurrentUserId;
         const organization = yield* organizationOf(app.owner);
-        // The SDK resolved each account with its owner; only the product's policy is checked here.
+
         const owned = user === undefined ? [] : organizationAccounts(accounts);
-        // An app account is the app owner's; one resolved under another owner is refused.
+
         const uses = appUses.filter((use) => use.account.owner === app.owner);
         const access =
           user === undefined
@@ -288,11 +281,7 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             .filter((link) => link.creatorRefusal === null)
             .map((link) => ({ requirement: link.requirement, account: link.id }));
         }),
-      // The actor must be a member who may use the app now: a member removed from the app's
-      // groups stops running it, including schedules, webhook callbacks and workflow steps. The
-      // actor's use of its user accounts, and each app requirement's app link, are rechecked in
-      // the same statement. App-scope work has no actor: the app must still be its organization's, and
-      // it has no user accounts.
+
       appResolving: (app, accounts, appUses) =>
         Effect.gen(function* () {
           const check = yield* appRecheck({ app, accounts, appUses });
@@ -343,7 +332,6 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
           if (checked === undefined) return yield* new StorageError();
           return yield* Effect.forEach(apps, (app) =>
             Effect.gen(function* () {
-              // Exactly one row lets the actor use the app, as `appResolving` requires.
               if (checked.access.filter((id) => id === app.id).length !== 1)
                 return Result.fail<StorageError | AppLinkCreatorNotAuthorized>(new StorageError());
               const uses = usesOf(app);
@@ -663,8 +651,7 @@ export const hostedResourceLifecycle = Effect.gen(function* () {
             subject: input.scope === "app" ? null : user,
             linkedBy: user,
           }).pipe(Effect.mapError(() => new StorageError()));
-          // A connection completing for an app requirement links the new account for everyone,
-          // recorded once the account save that makes the link commits.
+
           if (input.scope === "app")
             yield* recordSecurityAuditOnCommit({
               action: "app_account.link",

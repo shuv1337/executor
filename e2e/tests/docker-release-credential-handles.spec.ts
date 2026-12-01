@@ -116,11 +116,6 @@ export default defineApp({ user: { accounts: { service } } }, {
   240_000,
 );
 
-/**
- * A provider shaped like a peer mesh's: a secret key placed as `Bearer {key}` in `authorization`
- * and as itself in `x-automation-key`, a `raw()` signing secret app code signs with, and `plain()`
- * fields. App code writes both headers itself and sends them with `ctx.fetch`.
- */
 const placedSource = (
   host: string,
 ) => `import { defineApp, defineProvider, header, object, plain, query, raw, router, secrets, string, t } from "apps";
@@ -184,12 +179,6 @@ const Echo = Schema.fromJsonString(
   Schema.Struct({ headers: Schema.Record(Schema.String, Schema.String) }),
 );
 
-// A method that declares placements gets placed (`exsec2_`) handles. The released image opens
-// them in its app outbound and sends the real key in exactly the headers the method places, over
-// HTTPS, in both app process topologies. An HMAC app code computes from a `raw()` field verifies.
-// The service's echo reaches app code with the key replaced by its handle again, so app code
-// reading an echo service such as httpbin sees handles even though the service got the key. The
-// key is never sent to an undeclared host, in another header or in a body.
 for (const appProcess of ["separate", "shared"] as const)
   it.live(
     `released image sends placed credential handles as their values (${appProcess} app process)`,
@@ -203,7 +192,7 @@ for (const appProcess of ["separate", "shared"] as const)
           const server = yield* releasedServerWith({
             environment: {
               EXECUTOR_APP_PROCESS: appProcess,
-              // The receiver is on this machine, which is a private address to the container.
+
               EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true",
               SSL_CERT_FILE: "/run/executor-e2e/receiver.pem",
             },
@@ -237,7 +226,6 @@ for (const appProcess of ["separate", "shared"] as const)
           const call = <S extends Schema.Top>(schema: S, tool: string, input: object) =>
             server.json(schema, `${path}/tools/call`, { tool, input });
 
-          // App code holds a placed handle for the key and real values for the other fields.
           const fields = yield* call(
             Schema.Struct({
               key: Schema.String,
@@ -283,8 +271,7 @@ for (const appProcess of ["separate", "shared"] as const)
             if (found === undefined) return expect.fail(`The receiver never got ${pathname}`);
             return found;
           };
-          // The receiver got the real key in both placed headers, written by app code or by the
-          // account's helper, and a signature over the body made with the real signing secret.
+
           const written = at("/written");
           expect(written.headers.authorization).toBe(`Bearer ${values.key}`);
           expect(written.headers["x-automation-key"]).toBe(values.key);
@@ -293,15 +280,14 @@ for (const appProcess of ["separate", "shared"] as const)
           );
           expect(at("/helper").headers.authorization).toBe(`Bearer ${values.key}`);
           expect(at("/helper").headers["x-automation-key"]).toBe(values.key);
-          // The echo returns to app code with the key as this invocation's handle, never as the
-          // value. Every invocation seals afresh, so it is not the handle `fields` returned.
+
           const echoed = yield* Schema.decodeUnknownEffect(Echo)(probe.written.text);
           expect(echoed.headers.authorization).toMatch(/^Bearer exsec2_[0-9a-f]+_$/);
           expect(echoed.headers["x-automation-key"]).toBe(
             echoed.headers.authorization?.slice("Bearer ".length),
           );
           expect(probe.written.text).not.toContain(values.key);
-          // Refused requests were never sent.
+
           expect(delivered.map((entry) => entry.path).toSorted()).toEqual(["/helper", "/written"]);
         }),
       ).pipe(Effect.provide(NodeServices.layer)),

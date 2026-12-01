@@ -242,16 +242,7 @@ const packageRuntime = Effect.gen(function* () {
     `tcmallocBackgroundReleaseBytesPerSecond=${8 * 1024 * 1024}`,
     "releaseMemoryAfterGc=true",
   ].join(",");
-  // `gc` lets each app bridge collect its isolate's garbage after a call; see worker-bridge.ts.
-  // workerd signals memory pressure whenever it creates an isolate, and V8 then drops the Liftoff
-  // code of every WebAssembly module in the process: the product's PGlite and the runner's esbuild.
-  // Each module compiles that code again on its next use into new code pages, while the dropped
-  // code's pages stay resident. Every deploy and every cold app load creates an isolate, so the
-  // process grew by about 9 MB for each app installed and never shrank. Keeping the code is bounded
-  // by the modules' size.
-  // Legacy app code runs in its own process by default. The product reaches it over private
-  // Unix sockets; the apps Worker calls the product's SelfOrigin and WorkflowCallbacks.
-  // The opt-in platform's apps-host Worker uses the product's in-process AppsHostControl binding.
+
   const header = `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
  memory=(${memory}),
@@ -339,7 +330,7 @@ const config :Workerd.Config = (
  sockets=[(name="apps",address="unix:/tmp/executor-apps.sock",http=(),service="apps")]
 );
 `;
-  // Retain dependency notices with the executable image, including the embedded engines.
+
   const packageDirectories = new Set<string>([pg + "/..", alchemyRoot]);
   for (const input of Object.keys(product.metafile.inputs)) {
     if (input.startsWith("(disabled):")) continue;
@@ -399,8 +390,7 @@ const config :Workerd.Config = (
     productConfig(true),
   );
   yield* fs.writeFileString(path.join(output, "apps.capnp"), appsConfig);
-  // Count real files once, including native assets, and reject any link back to
-  // the build tree. This budget covers both supported Linux architectures.
+
   const runtimeRoot = yield* fs.realPath(output);
   const counted = new Set<string>();
   const size = (file: string): Effect.Effect<number> =>

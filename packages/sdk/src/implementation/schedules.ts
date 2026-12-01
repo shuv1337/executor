@@ -122,10 +122,7 @@ export const makeSchedules = (
       Effect.provideService(CurrentActor, setting.actor ?? undefined),
       Effect.provideService(CurrentCaller, systemCaller("schedule", setting.actor ?? undefined)),
     );
-  /**
-   * What a schedule waits on: a plain requirement its actor links no account for, or a stored
-   * grant that must reconnect. Any other problem is left to the run, which reports it.
-   */
+
   const waitingOn = (setting: ScheduleSettings) =>
     accountsFor(setting).pipe(
       Effect.flatMap((accounts) => tools.accountNeedingReconnect({ app: setting.app, accounts })),
@@ -529,9 +526,7 @@ export const makeSchedules = (
         if (shared !== null && own !== null) return yield* new ScheduleScopeRequired();
         if (shared !== null) return "app" as const;
         if (own !== null) return "user" as const;
-        // Nothing saved: the declaration decides, evaluated with the accounts an app schedule
-        // runs with, so the caller's own links are not needed. Any failure but storage keeps the
-        // user scope, whose request then reports its own failure.
+
         return yield* definition({ ...named, actor: null }).pipe(
           Effect.as<AccountScope>("app"),
           Effect.catch((error) =>

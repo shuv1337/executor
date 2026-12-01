@@ -116,10 +116,10 @@ export const appCredentialOutbound = Effect.gen(function* () {
     ...resourceOrigins.api,
     ...resourceOrigins.mcp,
     ...(resourceOrigins.legacyMcp === undefined ? [] : [resourceOrigins.legacyMcp]),
-    // The app role serves the dashboard API even when browser pages run on deployment.
+
     ...(Option.isSome(roles) ? [roles.value.origins.app] : []),
   ];
-  // The runner and this Worker's outbound entrypoint share it; app code never receives it.
+
   const secret = yield* (yield* Random("AppCredentialKey")).text;
   const key = secret.pipe(Effect.flatMap((value) => credentialKey(Redacted.value(value))));
   const reportErrors = yield* cloudSentry;
@@ -194,7 +194,7 @@ export const appCredentialOutbound = Effect.gen(function* () {
                 : { callerConnection: props.value.callerConnection }),
               key: sealing,
               hostOrigins,
-              // Cloud's own origin is public, so it needs no exemption.
+
               egress: { refusePrivateAddresses: !privateFetch, selfOrigin: undefined },
               send: (request) =>
                 send(request).catch((error: unknown) => {

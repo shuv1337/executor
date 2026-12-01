@@ -27,8 +27,7 @@ export const localScheduleHandlers = (
           ),
         ),
       )
-      // The app schedule has no actor; the SDK refuses a declaration of the other scope. Without a
-      // scope, the saved schedule or else the declaration decides.
+
       .handle("configure", ({ params, payload: { scope, ...settings } }) =>
         Effect.gen(function* () {
           const resolved =

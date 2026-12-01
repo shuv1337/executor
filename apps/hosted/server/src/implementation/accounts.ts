@@ -268,7 +268,7 @@ const checkExecutorKey = (owner: OwnerId, app: AppId, fields: Redacted.Redacted<
         Effect.catchTags({
           Unauthorized: () => new ExecutorKeyRefused({ reason: "token" }),
           ConnectionKeyRefused: () => new ExecutorKeyRefused({ reason: "token" }),
-          // The name of one of the member's own organizations is the usual mistake; say so.
+
           OrganizationForbidden: () =>
             Effect.gen(function* () {
               const user = yield* CurrentUserId;
@@ -310,7 +310,7 @@ export const startOAuth = (
     yield* checkConnection(yield* ownedConnection(executor, owner, input.connection));
     const client = yield* connectionClient(executor, owner, input);
     const { client: _selected, ...rest } = input;
-    // A sign-in that needs no redirect completes here, linking the account as completion does.
+
     return yield* executor.accountConnections
       .startOAuth({
         ...rest,

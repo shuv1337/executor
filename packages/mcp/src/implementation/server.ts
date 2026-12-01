@@ -141,13 +141,11 @@ const withLink = (
         .pipe(Effect.map((approvalUrl) => ({ ...result, approvalUrl })))
     : Effect.succeed(result);
 
-/** Resume tools advertise a plain string (`AdvertisedInteractionId`); decode the typed ID here. */
 const interactionId = (requestId: string) =>
   Schema.decodeUnknownEffect(InteractionId)(requestId).pipe(
     Effect.mapError(() => new ElicitationResponseInvalid({ reason: "request-id" })),
   );
 
-/** Build protocol state and its browser accessors together. Hosts authorize browser calls separately from MCP. */
 export const makeMcp = (options: McpOptions) =>
   Effect.gen(function* () {
     const executions = yield* makeExecutions(
@@ -198,11 +196,7 @@ export const makeMcp = (options: McpOptions) =>
           searchCatalog(options.backend, input).pipe(withOperationSpan("mcp.search"));
         const describe = (input: Parameters<typeof describeCatalog>[1]) =>
           describeCatalog(options.backend, input).pipe(withOperationSpan("mcp.describe"));
-        /**
-         * In model or automatic mode, a request only a person may approve carries the browser page
-         * they approve it on. The agent shows it and resumes; the person's answer is used, never
-         * the agent's.
-         */
+
         const approvalMode = mode === "automatic" ? "automatic" : "model";
         const personLink = (result: McpExecutionResult): Effect.Effect<McpExecutionResult> =>
           result.status === "approval-required" && result.human === true && delivery !== undefined
@@ -363,7 +357,7 @@ export const makeMcp = (options: McpOptions) =>
                           Effect.flatMap(({ id }) =>
                             Effect.gen(function* () {
                               const requestId = yield* interactionId(input.requestId);
-                              // A person may have answered on the approval page; their answer wins.
+
                               const answered = yield* executions.browserAnswer(id, requestId, 0);
                               if (answered !== undefined) {
                                 const approver = yield* executions.browserApprover(requestId);
@@ -453,8 +447,7 @@ export const makeMcp = (options: McpOptions) =>
         ),
       );
     }).pipe(Effect.map(withSseHeartbeat));
-    // A caller-mode address names the caller's model or automatic programs, which only a
-    // person-required request links to; any other address names one browser-mode session.
+
     const addressed = (product: string, address: BrowserApprovalAddress) =>
       address.mode === undefined
         ? browserIdentity(product, address.sessionId)

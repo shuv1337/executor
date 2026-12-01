@@ -204,8 +204,6 @@ layer(HostedLive, { excludeTestServices: true })("App Git remotes", (it) => {
     { timeout: 240_000 },
   );
 
-  // Automation uses an API key instead of signing in: the CLI's helper hands Git the same key
-  // every other command uses.
   it.effect(scenarios.appGitApiKey.title, (context) =>
     withHostedCase(
       context,
@@ -225,7 +223,7 @@ layer(HostedLive, { excludeTestServices: true })("App Git remotes", (it) => {
           api.request(actors.owner, "DELETE", `${prefix}/${app.id}`).pipe(Effect.orDie),
         );
         const remote = `${hosts.edge}/git/${actors.organization.id}/${app.slug}.git`;
-        // Not signed in, Git gets no credential.
+
         expect((yield* tools.git(["ls-remote", remote])).code).not.toBe(0);
         const issued = yield* api.request(actors.owner, "POST", "/api/auth/api-key/create", {
           name: `Git key ${randomUUID().slice(0, 8)}`,
@@ -248,9 +246,6 @@ layer(HostedLive, { excludeTestServices: true })("App Git remotes", (it) => {
     ),
   );
 
-  // Git sends a stored credential from every helper before asking the next one, and stores what
-  // the CLI's helper returns in all of them, as Git's default macOS configuration does with the
-  // keychain. A copy kept past the access token's expiry is refused as a failed sign-in.
   it.effect(
     scenarios.appGitKeptCredentials.title,
     (context) =>

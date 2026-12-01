@@ -69,8 +69,7 @@ const appAccessOf = (found: typeof AppPolicy.Type, actor: ResourceAuthority) => 
     audience,
     revision: found.revision,
     canManage: actor.role !== "member" || found.creator === actor.user,
-    // A group audience always keeps its creator and the organization's owner, who could restore
-    // their own use by changing the audience anyway; narrowing an app must not lock them out.
+
     canUse:
       found.audience === "private"
         ? found.creator === actor.user
@@ -191,8 +190,6 @@ export const usableLinks = (
 export const usableAppLinks = (sql: SqlClient.SqlClient, apps: readonly AppId[]) =>
   sql`${appLinkRows(sql, apps)} and ${creatorMayUseAppLink(sql)}`;
 
-// Links inherited from the shared-account model can also have a different linker and owner.
-// Mark only explicit reuses, preserving every pre-PR link without changing the schema.
 export const reusedAppLinkPrefix = "reuse:";
 
 const creatorMayUseAppLink = (sql: SqlClient.SqlClient) =>
@@ -200,7 +197,6 @@ const creatorMayUseAppLink = (sql: SqlClient.SqlClient) =>
     or (target.creator_id is not null and target.creator_id = p.personal_user_id)
     or coalesce(creator_member.role in ('owner', 'admin'), false))`;
 
-/** Both usable and creator-refused links, excluding accounts whose owner left. */
 export const appLinkRows = (sql: SqlClient.SqlClient, apps: readonly AppId[]) =>
   sql`(select l.app, l.requirement, l.account, l.created_at, l.linked_by, app.owner
         from hosted_app_account_links l
@@ -220,7 +216,6 @@ export const appLinkRows = (sql: SqlClient.SqlClient, apps: readonly AppId[]) =>
 export const linkedAccountJson = `json_build_object('app', l.app, 'requirement', l.requirement,
   'id', a.id, 'provider', a.provider, 'label', a.label, 'description', a.description)`;
 
-/** Null when usable; otherwise a private audit key for this link and creator membership state. */
 export const creatorRefusal = (sql: SqlClient.SqlClient) =>
   sql`case when ${creatorMayUseAppLink(sql)} then null else
     json_build_array(l.created_at, creator_member.id, creator_member.xmin::text)::text end`;
@@ -229,7 +224,6 @@ export const checkedAppLinkJson = (sql: SqlClient.SqlClient) =>
   sql`(${sql.literal(linkedAccountJson)}::jsonb ||
     jsonb_build_object('creatorRefusal', ${creatorRefusal(sql)}))`;
 
-/** One account linked to an app requirement, which the caller or the app may still use. */
 export const LinkedAccount = Schema.Struct({
   app: AppId,
   requirement: Schema.String,
@@ -243,7 +237,7 @@ export const CheckedAppLink = Schema.Struct({
   ...LinkedAccount.fields,
   creatorRefusal: Schema.NullOr(Schema.String),
 });
-/** Usable user links and app links checked against creator authority, oldest first. */
+
 export const AppAccountReads = Schema.Struct({
   user: Schema.Array(LinkedAccount),
   app: Schema.Array(CheckedAppLink),
@@ -353,11 +347,6 @@ export const resourceAuthorityForAppsWithLinks = (
     Effect.catchTags({ SqlError: () => new StorageError(), SchemaError: () => new StorageError() }),
   );
 
-/**
- * {@link resourceAuthorityForLinks} for several apps, in one statement: the caller's access to
- * each app with a policy, with the caller's links to it and its app links. An app without a policy
- * in the organization is omitted; callers deny it, as `resourceAuthorityForLinks` would.
- */
 export const resourceAuthorityForLinksOfApps = (
   organization: OrganizationId,
   user: string | undefined,
@@ -366,7 +355,7 @@ export const resourceAuthorityForLinksOfApps = (
   Effect.gen(function* () {
     if (user === undefined) return yield* new OrganizationForbidden();
     const sql = yield* policyDatabase;
-    // The policy is `ap`: the link reads name their account policy `p`.
+
     const rows = yield* sql`select m.id, m.role, ap.id as app, ap.creator_id as creator,
     ap.audience, ap.revision,
     case when ap.id is null then null else
@@ -385,7 +374,7 @@ export const resourceAuthorityForLinksOfApps = (
     where m."organizationId" = ${organization} and m."userId" = ${user}`;
     const found = yield* Schema.decodeUnknownEffect(Schema.Array(MemberLinksPolicy))(rows);
     const first = found[0];
-    // Every row repeats the one membership; a second membership is ambiguous, as for one app.
+
     if (first === undefined || found.some((other) => other.id !== first.id))
       return yield* new OrganizationForbidden();
     const actor = { organization, user, member: first.id, role: first.role };
@@ -424,10 +413,6 @@ export const resourceAuthorityForLinksOfApps = (
     Effect.catchTags({ SqlError: () => new StorageError(), SchemaError: () => new StorageError() }),
   );
 
-/**
- * The accounts among `accounts` that `actor` owns, read together. Every account is personal: only
- * its owner, while still a member, may read, use or manage it; administrators have no bypass.
- */
 export const ownedAccountIds = (accounts: readonly AccountId[], actor: ResourceAuthority) =>
   Effect.gen(function* () {
     if (accounts.length === 0) return new Set<AccountId>();
@@ -563,10 +548,7 @@ export const requireAccountOwnerAs = (actor: ResourceAuthority, account: Account
     if (!(yield* ownedAccountIds([account], actor)).has(account))
       return yield* new OrganizationForbidden();
   });
-/**
- * What lets an actor link an account to an app's own requirement for everyone: `owner` for their
- * own account, `app_link` for an account an administrator reuses from another app's link.
- */
+
 export type AppLinkAuthority = "owner" | "app_link";
 const ReusableLink = Schema.Struct({
   account: AccountId,
@@ -577,30 +559,7 @@ const TargetEditors = Schema.Struct({
   creator: Schema.NullOr(Principal.fields.userId),
   role: Schema.NullOr(OrganizationRole),
 });
-/**
- * The accounts among `accounts` the actor may link to `app`'s own requirements for everyone, with
- * what lets them. An account's owner may link it anywhere they edit. An organization owner or
- * administrator may also reuse an account its owner already linked for everyone to an app they
- * can edit, whose owner is still a member: editing that app already lets them run code with the
- * account, so they gain no use of it.
- *
- * Reuse never reaches a member who could not already use the account: it is refused when the
- * target app's creator is a member other than the account's owner, since that member edits the
- * app and so could deploy code that reads the credential. A creator who has left the organization
- * counts as a member: invited back, they would edit the app again. An app without a creator takes
- * no reuse either: the system's apps and apps whose creator's user was deleted look the same, and
- * the latter may run code a demoted creator deployed. Members never reuse an account. At use
- * time the same creator rule applies: demotion, departure or a missing creator stops a reused
- * link serving, and promotion can restore it. Owner-made and legacy links do not depend on the
- * creator's role. The account stays its owner's; nobody else may use it directly or link it for
- * themselves.
- *
- * With `lock`, the app link rows a reuse relies on and the target's access row stay share-locked
- * until the transaction ends, so unlinking a source or changing the target's access waits for the
- * link. Source apps must also be readable and editable through this request's credential policy.
- * The owner's membership is not locked: leaving independently stops the account serving apps
- * through usableAppLinks.
- */
+
 export const appLinkableAccountsAs = (
   actor: ResourceAuthority,
   app: AppId,
@@ -659,7 +618,7 @@ export const appLinkableAccountsAs = (
   }).pipe(
     Effect.catchTags({ SqlError: () => new StorageError(), SchemaError: () => new StorageError() }),
   );
-/** The accounts of a list the request's actor may link to `app` for everyone. */
+
 export const appLinkableAccounts = (app: AppId, accounts: readonly Account[]) =>
   Effect.gen(function* () {
     const actor = yield* currentResourceAuthority;
@@ -670,10 +629,7 @@ export const appLinkableAccounts = (app: AppId, accounts: readonly Account[]) =>
     );
     return accounts.filter((account) => linkable.has(account.id));
   });
-/**
- * What lets the actor link this account to `app` for everyone, or `OrganizationForbidden` when
- * nothing does; see {@link appLinkableAccountsAs}.
- */
+
 export const requireAppLinkableAs = (
   actor: ResourceAuthority,
   app: AppId,
@@ -685,7 +641,7 @@ export const requireAppLinkableAs = (
     if (authority === undefined) return yield* new OrganizationForbidden();
     return authority;
   });
-/** Missing or denied policies are omitted; storage failures remain visible rather than empty lists. */
+
 export const visibleAccounts = (accounts: readonly Account[]) =>
   Effect.flatMap(currentResourceAuthority, (actor) => visibleAccountsAs(actor, accounts));
 export const visibleAccountsAs = (actor: ResourceAuthority, accounts: readonly Account[]) =>
@@ -696,10 +652,7 @@ export const visibleAccountsAs = (actor: ResourceAuthority, accounts: readonly A
     );
     return accounts.filter((account) => owned.has(account.id));
   });
-/**
- * The usable apps of a list, each with the caller's access to it. Membership and every policy are
- * read in one statement ({@link resourceAuthorityForApps}); an empty list still checks membership.
- */
+
 export const visibleAppAccesses = (apps: readonly App[]) =>
   Effect.gen(function* () {
     const organization = (yield* CurrentOrganization).organization;
@@ -721,10 +674,10 @@ export const visibleAppAccesses = (apps: readonly App[]) =>
       return policy === undefined ? [] : [{ app, access: policy }];
     });
   });
-/** Normal app lists contain usable apps, not every app that an admin can manage. */
+
 export const visibleApps = (apps: readonly App[]) =>
   Effect.map(visibleAppAccesses(apps), (visible) => visible.map(({ app }) => app));
-/** {@link visibleApps} for an actor already resolved in this operation. */
+
 export const visibleAppsAs = (actor: ResourceAuthority, apps: readonly App[]) =>
   Effect.gen(function* () {
     const policies = yield* applicationAccesses(

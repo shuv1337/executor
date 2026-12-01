@@ -1,4 +1,3 @@
-/** A lost runs-as link is account setup, not missing organization permission. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -207,7 +206,6 @@ export default defineApp({ user: { accounts: { service: service${cardinality ===
             expect(empty.body).toEqual([]);
           }
 
-          // The existing connection status shows the missing link and offers a working repair.
           yield* browser.login(actors.member);
           yield* browser.use("Open the connection needing an account", (page) =>
             page.goto(`/org/${actors.organization.slug}/connect/${connection.id}`),
@@ -229,7 +227,6 @@ export default defineApp({ user: { accounts: { service: service${cardinality ===
             (yield* run("Same connection recovers after relinking", call)).structuredContent,
           ).toMatchObject({ execution: { ok: true, value: [pinned] } });
 
-          // Other links neither repair nor leak into this connection. An unrestricted call works.
           yield* unlinkAccount(actors.member, path, "service", pinned);
           const other = yield* connect("Other private label");
           yield* checkMissing("other-linked");
@@ -250,7 +247,7 @@ export default defineApp({ user: { accounts: { service: service${cardinality ===
             page.getByText(relinkStatus, { exact: true }).waitFor(),
           );
           yield* browser.checkpoint("Relinking with another account already linked");
-          // Real app authorization still wins, even with the pinned link missing.
+
           yield* share("private");
           const forbidden = yield* api.request(session, "GET", `${path}/tools`, undefined, scoped);
           expect(forbidden.status, JSON.stringify(forbidden.body)).toBe(403);

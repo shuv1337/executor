@@ -1,8 +1,3 @@
-/**
- * Test host only: advances Effect's monotonic clock so a scenario can age a kept search order
- * while a read waits. Wall time, sleeps, and deadlines based on them use the live clock.
- * Production entry points never provide it.
- */
 import { Clock, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 

@@ -12,7 +12,7 @@ export const Viewer = Schema.Struct({
   userId: Schema.String.pipe(Schema.brand("HostedUserId")),
   sessionId: Schema.String.pipe(Schema.brand("HostedSessionId")),
   name: Schema.String,
-  /** The signed-in user's email, for `ctx.caller`. */
+
   email: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type Viewer = typeof Viewer.Type;
@@ -55,7 +55,7 @@ export const Unauthorized = UserFacingError.define({
       : signInRequired,
 });
 export type Unauthorized = typeof Unauthorized.Type;
-/** A key bound to one scoped MCP connection was sent to the Executor API, which never accepts it. */
+
 export const ConnectionKeyRefused = UserFacingError.define({
   tag: "ConnectionKeyRefused",
   status: 403,
@@ -68,9 +68,9 @@ export const ConnectionKeyRefused = UserFacingError.define({
       "A connection key is bound to one scoped MCP connection's URL (/mcp?connection=<id>). Call the Executor API with a personal API key or an OAuth API grant instead. Do not bypass authorization.",
   },
 });
-/** Parsed ConnectionKeyRefused failure. */
+
 export type ConnectionKeyRefused = typeof ConnectionKeyRefused.Type;
-/** Cookie-authenticated writes must come from this deployment's browser origin. */
+
 export const Forbidden = UserFacingError.define({
   tag: "Forbidden",
   status: 403,
@@ -104,7 +104,7 @@ export type AuthenticationUnavailable = typeof AuthenticationUnavailable.Type;
 
 export interface ApiAccess {
   readonly userId: string;
-  /** The user's email, for `ctx.caller`; absent where the authenticator does not load it. */
+
   readonly email?: string | null;
   readonly access: OrganizationAccess;
   readonly organizationSlug: string;

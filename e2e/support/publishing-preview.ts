@@ -9,10 +9,6 @@ const WorkspaceDisplay = Schema.Struct({
 });
 const Fields = Schema.Record(Schema.String, Schema.Unknown);
 
-/**
- * Replace readiness on real workspace reads to cover repair states in the shared dialog.
- * A function derives the result from the real revision, so saved repairs can change readiness.
- */
 export const publishingPreview = (
   app: string,
   publication: object | ((display: WorkspaceDisplay) => object),

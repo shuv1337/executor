@@ -1,8 +1,3 @@
-/**
- * Apps see who called them: each MCP user as a verified agent acting for them, the dashboard as
- * the signed-in person, and workflows as the host's own work. Resumed approvals run as their
- * requester and name their approver; a tool that requires a person refuses the agent's own answer.
- */
 import { Browser } from "../support/browser.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Exit, Redacted, Schema } from "effect";
@@ -152,7 +147,6 @@ const mcpRunner = (
   return { execute, resume, completed };
 };
 
-/** One user's MCP client over a personal access token, deleted when the scenario ends. */
 const mcpUser = (
   actor: Session,
   label: string,
@@ -197,7 +191,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         const alice = yield* mcpUser(actors.member, "alice", app.slug, "model"),
           bob = yield* mcpUser(actors.admin, "bob", app.slug, "model");
 
-        // Concurrent calls from two users each reach the app as that user's own agent.
         const whoami = (user: typeof alice, step: string) =>
           user.execute(step, "whoami").pipe(Effect.flatMap((r) => user.completed(Identity, r)));
         const rounds = yield* Effect.all(
@@ -225,8 +218,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(bobCaller).toMatchObject({ kind: "agent", email: "admin@example.test" });
         expect(aliceCaller.subject).not.toBe(bobCaller.subject);
 
-        // Naming another principal, organization or approver in the input changes nothing: the app
-        // still sees the caller's own verified identity and no approver.
         const forged = yield* alice
           .execute("alice names bob, another organization and an approver", "claim", {
             caller: { ...bobCaller, organizationId: "org_forged", email: "owner@example.test" },
@@ -235,20 +226,18 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           .pipe(Effect.flatMap((r) => alice.completed(Identity, r)));
         expect(forged.caller).toEqual(aliceCaller);
         expect(forged.approvedBy).toBe(null);
-        // Provenance names the key by its record ID, never by the secret the client presents.
+
         expect(aliceCaller.provenance?.clientId).toBe(`pat:${alice.keyId}`);
         for (const secret of [alice.secret, bob.secret])
           expect(JSON.stringify([first, aliceCaller, bobCaller])).not.toContain(secret);
         expect(aliceCaller.issuer).not.toBe(null);
         expect(first![0].approvedBy).toBe(null);
 
-        // forCaller keeps each user's cached value apart.
         const mine = (user: typeof alice, step: string) =>
           user.execute(step, "mine").pipe(Effect.flatMap((r) => user.completed(Schema.String, r)));
         expect(yield* mine(alice, "alice cached")).toBe(aliceCaller.subject);
         expect(yield* mine(bob, "bob cached")).toBe(bobCaller.subject);
 
-        // The dashboard's tool run is the signed-in person.
         const dashboard = yield* api.request(actors.owner, "POST", `${path}/tools/call`, {
           tool: "whoami",
           kind: "query",
@@ -263,7 +252,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           organizationId: organization,
         });
 
-        // A workflow's steps run as the host's own work, for the person who started it.
         const started = yield* api.request(actors.owner, "POST", `${path}/workflow-runs`, {
           workflow: "probe",
           input: {},
@@ -289,7 +277,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           organizationId: organization,
         });
 
-        // A resumed approval runs as its requester and names who approved it.
         const paused = yield* Schema.decodeUnknownEffect(Pending)(
           (yield* alice.execute("alice asks for review", "reviewed", { note: "ok" }))
             .structuredContent,
@@ -307,7 +294,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           subject: aliceCaller.subject,
         });
 
-        // Revoking a key stops its calls at once; the other user is unaffected.
         yield* bob.revoke;
         expect(Exit.isFailure(yield* Effect.exit(whoami(bob, "bob after revocation")))).toBe(true);
         expect((yield* whoami(alice, "alice after bob's revocation")).caller).toEqual(aliceCaller);
@@ -328,16 +314,15 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         );
         expect(asked.human).toBe(true);
         expect(asked.approvalUrl).toBeDefined();
-        // The agent's own acceptance does not run it; the same request comes back.
+
         const refused = yield* Schema.decodeUnknownEffect(Pending)(
           (yield* alice.resume("agent approves itself", asked.requestId)).structuredContent,
         );
         expect(refused.requestId).toBe(asked.requestId);
         expect(refused.approvalUrl).toBeDefined();
-        // The signed-in person approves on the browser page; the agent then collects the result.
-        // The page posts the answer to the approval API with the link's own query.
+
         const page = new URL(asked.approvalUrl!);
-        // A link names its grant only by an opaque reference: no grant ID, API key ID or JSON.
+
         expect([...page.searchParams.keys()].sort()).toEqual(["grant", "mode", "sessionId"]);
         expect(page.searchParams.get("mode")).toBe("model");
         expect(page.searchParams.get("sessionId")).toBe("model");
@@ -345,7 +330,7 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(asked.approvalUrl).not.toContain("pat:");
         expect(asked.approvalUrl).not.toContain(alice.keyId);
         expect(decodeURIComponent(asked.approvalUrl!)).not.toContain("{");
-        // The requester opens the link in a real browser, signed in, and approves it there.
+
         const browser = yield* Browser;
         yield* browser.login(actors.member);
         yield* browser.use("person opens the approval link", (tab) =>
@@ -369,7 +354,7 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           email: "member@example.test",
           subject: done.caller.subject,
         });
-        // No part of the caller, the approver or the approval link carries the key's secret.
+
         expect(JSON.stringify([asked, refused, done])).not.toContain(alice.secret);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
@@ -382,7 +367,7 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         const api = yield* Api,
           actors = yield* Actors;
         const { app } = yield* deployCallerApp;
-        // No explicit mode on the URL: a plain key now defaults to automatic.
+
         const agent = yield* mcpUser(actors.member, "plain-key", app.slug);
         const allowed = yield* agent.completed(
           Identity,
@@ -459,7 +444,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         const autoClient = yield* mcp.connect(token, "caller-identity-automatic");
         const auto = mcpRunner(autoClient, app.slug, "automatic");
 
-        // 1. Automatic mode auto-accepts always() with client approval.
         const reviewed = yield* auto.completed(
           Identity,
           yield* auto.execute("automatic client runs always() tool", "reviewed", { note: "auto" }),
@@ -477,7 +461,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           subject: reviewed.caller.subject,
         });
 
-        // 2. human() still pauses and returns an approval link naming mode=automatic.
         const asked = yield* Schema.decodeUnknownEffect(Pending)(
           (yield* auto.execute("automatic client runs human() tool", "personal", {
             note: "needs owner",
@@ -493,7 +476,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(asked.approvalUrl).not.toContain("pat:");
         expect(decodeURIComponent(asked.approvalUrl!)).not.toContain("{");
 
-        // 3. The agent's own acceptance never answers a human() request.
         const refused = yield* Schema.decodeUnknownEffect(Pending)(
           (yield* auto.resume("automatic agent tries to self-approve", asked.requestId))
             .structuredContent,
@@ -503,7 +485,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(refused.approvalUrl).toBeDefined();
         expect(new URL(refused.approvalUrl!).searchParams.get("mode")).toBe("automatic");
 
-        // 4. Owner reads the approval page API for the automatic link.
         const ownLink = approvalPath(asked.requestId, page.searchParams);
         const ownerView = yield* api.request(actors.owner, "GET", ownLink);
         expect(ownerView.status, JSON.stringify(ownerView.body)).toBe(200);
@@ -513,7 +494,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           request: { status: "approval-required", invocation: { tool: "personal" } },
         });
 
-        // 5. Other members of the same org are refused on GET and POST; request stays pending.
         for (const other of [actors.member, actors.admin]) {
           expect((yield* api.request(other, "GET", ownLink)).status).toBe(403);
           expect(
@@ -524,7 +504,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(stillPending.status).toBe(200);
         expect((yield* body(ApprovalView, stillPending)).status).toBe("pending");
 
-        // 6. Owner hand-editing mode on the automatic link is refused (K4, K6).
         for (const edited of ["model", null] as const) {
           const path = approvalPath(asked.requestId, withMode(page.searchParams, edited));
           expect((yield* api.request(actors.owner, "GET", path)).status).toBe(403);
@@ -552,7 +531,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           ).toBe(400);
         }
 
-        // 7. A second automatic-mode grant of the same owner cannot reach the first grant's run (K1).
         const secondConsent = yield* consentTo(actors.owner, plain, {
           "x-executor-organization": actors.organization.id,
           "x-executor-grant-settings": JSON.stringify({ mode: "automatic" }),
@@ -585,7 +563,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(firstStillPending.status).toBe(200);
         expect((yield* body(ApprovalView, firstStillPending)).status).toBe("pending");
 
-        // 8. Model and browser foils owned by the same user cannot cross modes or grants.
         const modelFoil = yield* mcpUser(actors.owner, "model-foil", app.slug, "model");
         const browserFoil = yield* mcpUser(actors.owner, "browser-foil", app.slug, "browser");
         const modelAsked = yield* Schema.decodeUnknownEffect(Pending)(
@@ -604,7 +581,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         const browserPage = new URL(browserAsked.approvalUrl!);
         expect(browserPage.searchParams.get("mode")).toBeNull();
 
-        // Model and browser links re-pointed at the automatic run's id.
         for (const [params, mode, expectedStatus] of [
           [modelPage.searchParams, "automatic", 403],
           [browserPage.searchParams, "automatic", 403],
@@ -625,7 +601,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(crossGrantModel.status).toBe(200);
         expect(yield* body(ApprovalView, crossGrantModel)).toEqual({ status: "unavailable" });
 
-        // Hand-edited modes on the model and browser foils' own request IDs (every direction).
         for (const [id, params, mode] of [
           [modelAsked.requestId, modelPage.searchParams, "automatic"],
           [modelAsked.requestId, modelPage.searchParams, null],
@@ -640,7 +615,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           ).toBe(403);
         }
 
-        // 9. Automatic grant reference pointed at the browser foil's request and session.
         const autoOnBrowserNoMode = new URLSearchParams({
           grant: page.searchParams.get("grant")!,
           sessionId: browserPage.searchParams.get("sessionId")!,
@@ -670,7 +644,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
         expect(crossGrantAutoPost.status).toBe(200);
         expect(yield* body(ApprovalAck, crossGrantAutoPost)).toEqual({ status: "unavailable" });
 
-        // 10. Model and browser foils still approve and complete through their own links (K2, K3).
         const modelOwnPath = approvalPath(modelAsked.requestId, modelPage.searchParams);
         expect((yield* api.request(actors.owner, "GET", modelOwnPath)).status).toBe(200);
         const modelAnswer = yield* api.request(actors.owner, "POST", modelOwnPath, {
@@ -709,7 +682,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           subject: browserDone.caller.subject,
         });
 
-        // 11. Owner opens the automatic approval link in a real browser and clicks Approve.
         const browser = yield* Browser;
         yield* browser.login(actors.owner);
         yield* browser.use("owner opens the automatic approval link", (tab) =>
@@ -722,7 +694,6 @@ layer(HostedLive, { excludeTestServices: true })("Caller identity", (it) => {
           tab.getByText("You can return to your agent.").waitFor(),
         );
 
-        // 12. Automatic agent resumes and receives the human approval.
         const done = yield* auto.completed(
           Identity,
           yield* auto.resume("automatic agent collects", asked.requestId),

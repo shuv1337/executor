@@ -261,7 +261,7 @@ export default defineApp({user: { accounts:{service} }},async()=>({tools:router(
               ),
             ),
           );
-        // The edge only bounces this callback to the browser origin, where the guard runs.
+
         const callback = `${browser}/api/auth/callback/google`;
         const ask = (state: string) => rawRequest(`${callback}?state=${encodeURIComponent(state)}`);
 
@@ -282,7 +282,6 @@ export default defineApp({user: { accounts:{service} }},async()=>({tools:router(
         expect(undecryptable.status, undecryptable.text).toBe(400);
         expect(undecryptable.text).toContain("cannot be read");
 
-        // A normal sign-in token is not a proxy package. The guard must not refuse it.
         const own = yield* ask("a".repeat(32));
         expect(own.text).not.toContain("cannot be read");
         expect(own.text).not.toContain("not a trusted origin");

@@ -157,7 +157,6 @@ const annotatedSkillReads = (skills: Executor["skills"]): Executor["skills"] => 
   read: (input) => skills.read(input).pipe(Effect.tap(annotateSkillRead)),
 });
 
-/** The one local subject: an agent over MCP, otherwise the person using the dashboard or an app's page. */
 const localCaller = (url: string, app: boolean): Caller => {
   const mcp = !app && new URL(url, "http://local.invalid").pathname.startsWith("/mcp");
   return {
@@ -733,7 +732,7 @@ export const localApi = (
             );
           }).pipe(
             recordRequestRejections,
-            // Every request acts as the one local subject; background work runs as its saved actor.
+
             Effect.provideService(CurrentActor, localActor),
           ),
         ),

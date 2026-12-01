@@ -168,7 +168,7 @@ export const startCloudEnvironment = (input: {
       mode: 0o600,
     });
     yield* Effect.addFinalizer(() => fs.remove(v1Handoff).pipe(Effect.orDie));
-    // Scenarios encrypt OAuth proxy state with the same secret this Cloud's guard decrypts.
+
     const oauthProxySecretFile = `${directory}/oauth-proxy.json`;
     yield* fs.writeFileString(
       oauthProxySecretFile,

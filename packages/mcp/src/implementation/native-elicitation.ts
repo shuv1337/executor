@@ -52,7 +52,7 @@ export const executeNative = (
               orElse: () => Effect.fail(new NativeElicitationFailed({ reason: "expired" })),
             }),
           );
-          // The client showed its user this form, so the answer is a person's.
+
           return yield* executions.resume(
             caller,
             backend,

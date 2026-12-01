@@ -53,15 +53,10 @@ import {
   type Registry,
 } from "@executor-js/sdk/core";
 
-/** A catalog narrowed to one verified caller, which also resolves the copies that caller may make. */
 export interface NarrowedRegistry extends Registry {
-  /**
-   * The reviewed source of a listing this caller may copy, with the host's route as provenance.
-   * It goes to the SDK's copy unchanged, so a reader it carries for stored public files is used.
-   */
   readonly copy: (reference: PublicationReference) => Effect.Effect<AppCopySnapshot, RegistryError>;
 }
-/** The executor and the product's authorization policy; every operation goes through the SDK. */
+
 export class AppManagementHost extends Context.Service<
   AppManagementHost,
   Effect.Effect<
@@ -71,14 +66,11 @@ export class AppManagementHost extends Context.Service<
         apps: ReadonlyArray<App>,
         identity: Context.Service.Shape<typeof AppIdentity>,
       ) => Effect.Effect<ReadonlyArray<AppCapabilities>, AppAccessDenied | StorageError>;
-      /**
-       * The catalog this verified caller may read. Without it, every caller reads the executor's
-       * whole catalog, which is public; with it, the anonymous registry routes refuse.
-       */
+
       readonly registry?:
         | ((identity: Context.Service.Shape<typeof AppIdentity>) => NarrowedRegistry)
         | undefined;
-      /** Who can read what this host publishes; "public" unless the product narrows it. */
+
       readonly publicationAudience?: "public" | "organization" | undefined;
     },
     StorageError
@@ -142,10 +134,7 @@ const projectApp = <A extends App>(
   app: A,
   identity: Context.Service.Shape<typeof AppIdentity>,
 ) => capabilities(host, app, identity).pipe(Effect.as(app));
-/**
- * The executor's registry reads take `{ name }`. A product's narrowed catalog reads the name
- * itself. Wire-revision resolution speaks the executor's shape, and only ever sees this catalog.
- */
+
 const revisionRegistry = (
   registry: Pick<Registry, "list" | "snapshot" | "file">,
 ): Executor["registry"] => ({
@@ -153,13 +142,7 @@ const revisionRegistry = (
   snapshot: (input) => registry.snapshot(input.name, input.commit),
   file: (input) => registry.file(input.name, input.commit, input.path),
 });
-/**
- * The catalog reads this caller gets, as a client reading wire `revision` sees them. A product
- * that narrows the catalog still resolves a short name inside that view: `@acme/notes` for
- * `@acme.executor.community/notes`, which is the name a CLI released before publisher scopes sends.
- * A listing the caller cannot see is not a candidate, and a name two visible listings share is
- * refused, as it is on the public catalog. Revision 1 reads each name as stored.
- */
+
 const readableRegistry = (
   host: ManagementHost,
   identity: Context.Service.Shape<typeof AppIdentity>,
@@ -361,9 +344,7 @@ export const appManagementHandlers = <I extends HttpApiMiddleware.AnyId, S, Id e
                       payload.from.package,
                     ),
                   }
-                : // The narrowed catalog resolves the files, including a short name an older CLI
-                  // sends. A listing this caller may not read does not exist for it.
-                  yield* narrowed.copy({
+                : yield* narrowed.copy({
                     ...payload.from,
                     package: yield* packageNameFromRevision(
                       revisionRegistry(narrowed),
@@ -508,8 +489,7 @@ export const registryRoutes = (() => {
   );
   const publicRegistry = Effect.flatten(AppManagementHost).pipe(
     Effect.mapError(() => new RegistryError({ reason: "storage" })),
-    // A host that narrows reads to each caller has no anonymous catalog; its executor's is the
-    // unfiltered one, so these routes fail closed even when such a host mounts them.
+
     Effect.filterOrFail(
       (host) => host.registry === undefined && (host.publicationAudience ?? "public") === "public",
       () => new RegistryError({ reason: "forbidden" }),

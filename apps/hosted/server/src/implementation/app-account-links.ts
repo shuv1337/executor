@@ -1,11 +1,3 @@
-/**
- * The routes that link accounts to an app's requirements, in either scope. App links need edit
- * access to the app and, to link, the caller's own account, or for an administrator one already
- * linked for everyone that no member but its owner would come to edit (see
- * `appLinkableAccountsAs`); unlinking needs edit access or ownership of the account; reading them
- * needs use of the app. User links are the caller's own: linking another person's account is never
- * possible.
- */
 import { appsHostAgentAccounts, type AgentLink } from "@executor-js/apps-host/portable";
 import { permittedTargets } from "@executor-js/authorization";
 import { CurrentPolicy } from "../contracts/authorization.ts";
@@ -184,7 +176,7 @@ const requirementView = (
       return account === undefined ? [] : [account];
     });
     const linkedIds = new Set(linkedAccounts.map((account) => account.id));
-    // App requirements also take accounts an administrator may reuse from another app's link.
+
     const candidates = yield* scope === "app"
       ? appLinkableAccounts(app.id, all)
       : visibleAccounts(all);
@@ -448,7 +440,6 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
         }),
       )
       .handle("appLink", ({ params }) => {
-        // The app the audit record names: only once it was found, never the request's text.
         let resolved: AppId | undefined;
         return Effect.gen(function* () {
           const user = yield* caller;
@@ -461,7 +452,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
             const view = yield* newFormatLink(executor, owner, app, "app", user, params);
             return { authority: "owner", changed: undefined, view };
           }
-          // The caller's own account, or one an administrator reuses from another app's link.
+
           const checked = yield* requireAppLinkableAs(
             yield* currentResourceAuthority,
             params.app,
@@ -473,7 +464,6 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
             { app: params.app, access: "manage", reuse: checked === "app_link" },
             (sql, actor) =>
               Effect.gen(function* () {
-                // Checked again under the lock, holding what a reuse relies on until commit.
                 const authority = yield* requireAppLinkableAs(
                   actor,
                   params.app,
@@ -521,16 +511,13 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
       .handle("appUnlink", ({ params }) => {
         let resolved: AppId | undefined;
         return Effect.gen(function* () {
-          // Unlinking needs edit access to the app, not use of the account: an editor can stop the
-          // app using an account they cannot use. An account's owner may also stop any app using
-          // it, since an administrator may have linked it to one they cannot edit.
           const owns = (yield* ownedAccountIds(
             [params.account],
             yield* currentResourceAuthority,
           )).has(params.account);
           const owner = owns ? yield* currentOwner : yield* appManagerOwner(params.app);
           const executor = yield* Effect.flatten(HostedExecutor);
-          // An owner must already have a link here; do not disclose whether arbitrary apps exist.
+
           if (
             owns &&
             !(yield* appLinkApps(yield* policyDatabase, params.account)).includes(params.app)
@@ -600,14 +587,12 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
         );
       })
       .handle("appUnlinkOwned", ({ params }) => {
-        // Named only once one of the owner's links shows the app exists.
         let resolved: AppId | undefined;
         return Effect.gen(function* () {
           yield* requireAccountOwner(params.account);
           const executor = yield* Effect.flatten(HostedExecutor);
           const { organization } = yield* CurrentOrganization;
-          // Removing app links takes the organization's reuse lock, so take it first here too,
-          // before the app's link lock, in the order a reuse takes them.
+
           yield* lockedChange(
             executor,
             { app: params.app, access: "unlink", account: params.account, reuse: true },

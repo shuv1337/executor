@@ -265,7 +265,7 @@ export const hostedAppUi = <R = never>(
       return { ...resolved, access: { ...access, email: identity.email }, app };
     });
   const authorize = Effect.flatMap(target, authorizeTarget);
-  /** The signed-in person using the app's own UI. */
+
   const uiCaller = (current: typeof CurrentAppUi.Service) =>
     personCaller(current.access, current.access.organization, addresses.dashboardOrigin, "ui");
   const assets = (version: VersionMetadata, path: string) =>
@@ -436,8 +436,7 @@ export const hostedAppUi = <R = never>(
   const dataFailure = (error: unknown) =>
     Schema.is(OrganizationForbidden)(error)
       ? new UiForbidden()
-      : // A deploy between the page's check and the call: the page reloads on the new version.
-        Schema.is(AppDataVersionSuperseded)(error)
+      : Schema.is(AppDataVersionSuperseded)(error)
         ? new UiVersionChanged()
         : new UiFailed({
             reason:
@@ -450,10 +449,7 @@ export const hostedAppUi = <R = never>(
                   ? "approval_required"
                   : "operation_failed",
           });
-  /**
-   * Each call runs with the caller's linked accounts, resolved again from their links; the page
-   * names no accounts.
-   */
+
   const dataInput = (payload: typeof UiOperation.Type, current: typeof CurrentAppUi.Service) =>
     Effect.gen(function* () {
       const version = yield* Schema.decodeUnknownEffect(VersionId)(payload.version).pipe(
@@ -477,13 +473,13 @@ export const hostedAppUi = <R = never>(
         },
       };
     });
-  /** The dashboard page, on the dashboard's origin, where the person reviews a saved mutation. */
+
   const reviewUrl = (current: typeof CurrentAppUi.Service, requestId: string) =>
     new URL(
       `/org/${encodeURIComponent(current.target.slug)}/apps/${encodeURIComponent(current.app.id)}/approve/${encodeURIComponent(requestId)}`,
       addresses.dashboardOrigin,
     ).href;
-  /** The page's operations run as the signed-in person, through the app's own UI channel. */
+
   const asUiCaller =
     (current: typeof CurrentAppUi.Service) =>
     <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -494,12 +490,7 @@ export const hostedAppUi = <R = never>(
         Effect.provideService(CurrentCaller, uiCaller(current)),
         Effect.provideService(CurrentUsage, { source: "app_ui" }),
       );
-  /**
-   * A mutation whose policy asks for approval is saved as the signed-in person's own dashboard run,
-   * with the same checks as one, and the page learns only its ID and review page. The person
-   * answers it on their dashboard; nothing on the app's origin can. A policy that no longer asks
-   * runs the mutation, and the page receives its result.
-   */
+
   const savedForReview = (current: typeof CurrentAppUi.Service, input: AppDataInput) =>
     savePageRun(
       {
@@ -534,7 +525,7 @@ export const hostedAppUi = <R = never>(
         return yield* executor.appData
           .query(input)
           .pipe(asUiCaller(current), Effect.mapError(dataFailure));
-      // Only a page that can follow a saved approval gets one; older pages keep the refusal.
+
       if (payload.acceptsApproval !== true)
         return yield* executor.appData
           .mutate(input)
@@ -545,10 +536,7 @@ export const hostedAppUi = <R = never>(
         Effect.mapError((error) => (Schema.is(UiFailed)(error) ? error : dataFailure(error))),
       );
     });
-  /**
-   * Whether the signed-in person's own saved request from this app still waits for their answer.
-   * Every other request reads as settled, and nothing of a request is returned.
-   */
+
   const approvalStatus = (requestId: string) =>
     Effect.gen(function* () {
       const current = yield* CurrentAppUi;

@@ -315,8 +315,7 @@ layer(HostedLive, { excludeTestServices: true })("Executor app's managed key", (
           kind: "query",
           input: {},
         });
-        // A regular member may still hold the key. A call that names no kind may write, so
-        // it is not repeated: it fails once, saying access was restored.
+
         const renewing = yield* api.request(actors.admin, "POST", `${path}/tools/call`, {
           tool: "context.get",
           input: {},

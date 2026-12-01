@@ -341,7 +341,7 @@ layer(TestLive, { excludeTestServices: true })("Local apps CLI", (it) => {
           true,
         );
         expect(deployed.code, deployed.stderr).toBe(0);
-        // executor apps call runs the deployed tool through the local server's /v1 route.
+
         const called = yield* run(
           ["call", "--host", origin, "--app", app.id, "--tool", "hello", "--input", "{}"],
           true,

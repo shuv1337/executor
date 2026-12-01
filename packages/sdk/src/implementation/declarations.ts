@@ -136,7 +136,7 @@ export const makeDeclarations = (options: {
             appCacheNamespace(state.version.build, versionHostApi(options.hostApi, state.version)),
             state.scope,
             selections,
-            // Dynamic skill loaders can make host API reads under the caller's connection.
+
             ...(command === "skills"
               ? [
                   state.caller?.provenance?.connectionId ?? null,

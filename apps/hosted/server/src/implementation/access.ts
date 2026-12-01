@@ -131,19 +131,12 @@ export const FoldReadAhead = Context.Reference<
     }
   | undefined
 >("hosted/FoldReadAhead", { defaultValue: () => undefined });
-/**
- * An app and the caller's access to it, both read earlier in the same request, such as by the app
- * list MCP discovery reads ({@link visibleAppAccesses}). A check given one still decides with this
- * access, and reads the caller's links itself; it is never kept beyond the request.
- */
+
 export interface CheckedApp {
   readonly app: App;
   readonly access: typeof AppAccess.Type;
 }
-/**
- * The app read an MCP tool call made beside its authentication recheck, for the call it is about
- * to make. Unset everywhere else.
- */
+
 export const SelectionReadAhead = Context.Reference<SelectionReads | undefined>(
   "hosted/SelectionReadAhead",
   { defaultValue: () => undefined },
@@ -185,17 +178,12 @@ const usableAppWithLinks = (
       fold.app === app
         ? yield* fold.result
         : accountless && known !== undefined && user !== undefined
-          ? // This request read the caller's membership and the app's policy with the app; the
-            // check below still decides with them.
-            yield* Effect.map(policyDatabase, (sql) => ({
+          ? yield* Effect.map(policyDatabase, (sql) => ({
               access: known.access,
               accounts: appAccountReads(sql, { subject: user, app }),
             }))
           : accountless
-            ? // The active version needs no account, so the statement reads no links or
-              // app links. A retained version that declares accounts reads them when it resolves
-              // its requirements.
-              yield* resourceAuthorityForApp(organization, user, app).pipe(
+            ? yield* resourceAuthorityForApp(organization, user, app).pipe(
                 Effect.flatMap(({ actor, access }) =>
                   Effect.map(policyDatabase, (sql) => ({
                     access,

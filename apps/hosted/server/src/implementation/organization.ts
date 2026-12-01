@@ -165,7 +165,6 @@ const refuseRemoved = (organization: OrganizationId) =>
     ),
   );
 
-/** The connection's tools, no wider than the credential's own selection. */
 const narrowToConnection = (grant: ToolSelection, policy: ConnectionPolicy): ToolSelection => {
   const bound: ToolSelection = { kind: "tools", apps: [...connectionPermissions(policy)] };
   if (grant.kind === "all" || isToolSelectionSubset(grant, bound)) return bound;
@@ -178,11 +177,6 @@ const narrowToConnection = (grant: ToolSelection, policy: ConnectionPolicy): Too
   };
 };
 
-/**
- * The host-attached calling connection, when this request arrived on one. A missing or foreign id
- * is refused. The credential's actions stay; its tools narrow to that connection, and the caller
- * carries the id so a nested app call binds the same connection.
- */
 const scopedAuthority = (userId: string, organization: string, policy: AuthorizationPolicy) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -207,7 +201,6 @@ const scopedAuthority = (userId: string, organization: string, policy: Authoriza
     };
   });
 
-/** Access resolves only the explicit route ID or slug. Shared session preferences never participate. */
 export const withOrganizationRequest = <E, R>(
   response: (
     namespace: Effect.Effect<string, AuthenticationUnavailable | OrganizationForbidden>,
@@ -220,8 +213,7 @@ export const withOrganizationRequest = <E, R>(
     const api = yield* BearerAuthentication;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const headers = new Headers(request.headers);
-    // App management can replace source; a connection's permission to run
-    // selected tools does not authorize replacing their implementation.
+
     if (also.tools === true && headers.has(callerConnectionHeader))
       return yield* refuse("insufficient_scope", new OrganizationForbidden());
     const params = yield* HttpRouter.params;

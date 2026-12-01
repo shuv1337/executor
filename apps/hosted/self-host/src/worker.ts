@@ -275,16 +275,8 @@ const prepare = (state: DurableObjectState, env: Environment) =>
     }).pipe(Effect.provideContext(common));
   });
 
-/** Media types of bodies that stay open until the client leaves: live app queries, MCP and NDJSON. */
 const openEnded = new Set(["text/event-stream", "application/x-ndjson"]);
 
-/**
- * workerd never cancels a Durable Object's response body when the client leaves; the request
- * signal is the only notice. Cancel an open-ended body then, so a live app query stops its work
- * and releases its connections instead of running until a restart. Every other body ends on its
- * own and keeps its length, which the host's compression reads. The handler gets a request
- * without that signal, so a client that leaves never interrupts its writes.
- */
 const endsWithClient = async (
   request: Request,
   handle: (request: Request) => Promise<Response>,
@@ -297,12 +289,6 @@ const endsWithClient = async (
   return new Response(relay.readable, response);
 };
 
-/**
- * The image's host asks /health every second to notice when the product stops answering; that
- * request records no trace, or it would fill the telemetry store. Only the host sends the header:
- * it removes it from every request it proxies, and `SelfOrigin` removes it from the requests apps
- * send to their own instance.
- */
 const hostProbeHeader = "x-executor-host-probe";
 const isHostProbe = (request: HttpServerRequest.HttpServerRequest) =>
   request.url === "/health" && request.headers[hostProbeHeader] === "1";

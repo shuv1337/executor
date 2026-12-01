@@ -43,7 +43,7 @@ const startSsoInstance = (mode: IdentityMode) =>
       });
       yield* serverControl("start");
     }).pipe(Effect.provideService(Target, instance));
-    // SSO signs in only people an organization admitted, so the operator sets one up first.
+
     expect(
       yield* browser.use("Set up the instance", (page) =>
         page
@@ -110,7 +110,6 @@ const expectExplainedRejection = (origin: string, step: string, explanation: str
 const notMember =
   "Your account is not a member of this instance. Ask an administrator to invite you.";
 
-/** Invitations are the only way in: the owner, still signed in from setup, invites `email`. */
 const invite = (origin: string, email: string) =>
   Effect.gen(function* () {
     const browser = yield* Browser;
@@ -140,7 +139,6 @@ const invite = (origin: string, email: string) =>
       .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.Struct({ id: Schema.String }))));
   });
 
-/** The invited person registers with a password, then connects SSO, signed in as `mode` says. */
 const connectInvited = (
   origin: string,
   idp: Effect.Success<ReturnType<typeof selfHostSsoIdp>>,
@@ -231,7 +229,7 @@ layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
         const browser = yield* Browser;
         const { idp, origin } = yield* startSsoInstance("valid");
         const invitation = yield* invite(origin, "member@sso.example.test");
-        // Keys are fetched on first use and then cached, so the key redirect comes first.
+
         yield* idp.configure("jwks-redirect@sso.example.test", "jwks-redirect");
         yield* expectRejectedSignIn(origin, "Signing keys redirected to cleartext");
         yield* idp.configure("token-redirect@sso.example.test", "token-redirect");
@@ -260,7 +258,6 @@ layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
         yield* expectExplainedRejection(origin, "UserInfo for another subject", unverified);
         yield* browser.checkpoint("SSO refused when UserInfo names another subject");
 
-        // Verification passes, so the refusal is the missing membership, not the address.
         yield* idp.configure("member@sso.example.test", "userinfo-verified");
         yield* expectExplainedRejection(origin, "Verified at UserInfo, not invited", notMember);
         yield* connectInvited(
@@ -299,7 +296,7 @@ layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
           notMember,
         );
         yield* browser.checkpoint("SSO refuses a verified, approved address without a membership");
-        // The refusal created nothing, so the next attempt is refused the same way.
+
         yield* expectExplainedRejection(origin, "The same person tries again", notMember);
         const members = yield* browser.use("The owner lists the members", (page) =>
           page

@@ -4,7 +4,7 @@ import { appProviderFailure } from "./provider-error.ts";
 import { AppSkills, ProviderError } from "apps/contracts";
 import { AppEvaluationFailed, evaluationFailure } from "../contracts/tools.ts";
 import { AppNotDeployed, sharesRuntime } from "../contracts/apps.ts";
-/** Skill reads project one authorized runtime catalog, or a retained pre-capability folder. */
+
 import { Effect, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
 import { Digest } from "effect/crypto";

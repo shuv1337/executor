@@ -77,7 +77,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
   const checkCatalog = (policy: AuthorizationPolicy, app: AppId, accounts?: AppAccounts) =>
     Effect.gen(function* () {
       yield* appCheck(policy, app, accounts);
-      // The app-host metadata request carries the member, but not the account selection.
+
       if (
         permittedTargets(policy.tools, app) !== undefined &&
         hostPicksAccounts !== undefined &&
@@ -341,7 +341,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
         yield* refuse(appRefusal(policy, input.app));
         return targetedLinks(policy, input.app, yield* backend.listAccounts(input));
       }),
-    // Each app as `listAccounts` decides it; the host lists only the apps the grant permits.
+
     listAccountsEach: (input) =>
       Effect.gen(function* () {
         const policy = yield* authority;
@@ -388,7 +388,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           ),
         };
       }),
-    // A target `searchableTools` would refuse is left to it, which reports why.
+
     searchableKept: (inputs) =>
       Effect.gen(function* () {
         const policy = yield* authority;
@@ -404,13 +404,13 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
         const served = new Map(permitted.map((input, index) => [input, kept[index]]));
         return inputs.map((input) => {
           const searchable = served.get(input);
-          // The listing names the accounts the host resolved; one entry must permit all of them.
+
           if (
             searchable === undefined ||
             accountsRefusal(policy, input.app, named(searchable.accounts)) !== undefined
           )
             return undefined;
-          // Failed routers list no tools, so the grant decides them without the catalog.
+
           return {
             ...searchable,
             routers: searchable.routers.filter((router) =>
@@ -419,7 +419,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           };
         });
       }),
-    // A target the grant no longer permits keeps its place with no tools, so result indexes hold.
+
     searchTools: (input) =>
       Effect.gen(function* () {
         const policy = yield* authority;

@@ -9118,7 +9118,7 @@ export const scenarios = plan({
     appOrigin: true,
     title:
       "a browser page's live queries and reads do not make a server that samples nothing record their traces",
-    // Production's settings: no head sampling and no slow rule, so only a failure keeps a trace.
+
     serverEnvironment: { EXECUTOR_TRACE_SAMPLE_RATE: "0", EXECUTOR_TRACE_SLOW_MS: "86400000" },
     targets: {
       "self-host": scheduled,

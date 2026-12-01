@@ -25,7 +25,6 @@ import {
   RequireOrganization,
 } from "./organization.ts";
 
-/** A connection's own pinned accounts are no longer among the caller's usable app links. */
 export const ConnectionAccountUnlinked = UserFacingError.define({
   tag: "ConnectionAccountUnlinked",
   status: 409,

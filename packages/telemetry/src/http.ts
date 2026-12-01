@@ -1,4 +1,3 @@
-/** Host-authorized, bounded OTLP ingestion. Authentication/origin policy stays with the product. */
 import { ByteSize, Clock, Effect, Option, Tracer } from "effect";
 import {
   HttpEffect,
@@ -55,15 +54,6 @@ export const requestTiming = <E, R>(
     return yield* handler;
   });
 
-/**
- * Run a browser's request under an unsampled copy of its caller's trace context, so the server's
- * own sampling policy decides which of its spans to keep; only the request's server span keeps
- * the caller's flag. Browsers send `Sec-Fetch-Site` with every request; Node and Bun clients do not
- * (Node's fetch sends only `Sec-Fetch-Mode`), so an API client, test or operator that asks for a
- * trace still gets it. Pages marked every
- * request sampled, including app pages built with an earlier `apps` release, which made the
- * server record every request and live update of every open page.
- */
 export const ignoreBrowserSampling = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
@@ -85,7 +75,6 @@ export const ignoreBrowserSampling = <A, E, R>(effect: Effect.Effect<A, E, R>) =
     );
   });
 
-/** Forward browser events to the host's private destination. Call only after authorizing the origin. */
 export const receiveBrowserTelemetry = (signal: "traces" | "logs", build?: string) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;

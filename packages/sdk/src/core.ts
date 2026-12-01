@@ -80,5 +80,4 @@ export {
 export { AppRepositoryRecovery } from "./implementation/initial-source.ts";
 export { asciiJson } from "./implementation/ascii-json.ts";
 
-/** Resolve a checked publication for a product-owned copy flow. */
 export { resolvePublication } from "./implementation/registry.ts";

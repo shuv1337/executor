@@ -1,4 +1,3 @@
-/** Explicit feedback delivery to operator-owned receivers, independent of usage analytics. */
 import { CurrentUsage, ProductAnalytics } from "@executor-js/hosted-server";
 import { FeedbackUnavailable } from "@executor-js/telemetry/product-analytics";
 import { Config, DateTime, Effect, Option, Redacted, Schema } from "effect";
@@ -8,12 +7,11 @@ import { type FeedbackIssue, selfHostFeedbackIssues } from "./feedback-github.ts
 
 const Person = Schema.Struct({ email: Schema.String });
 
-/** One receiver's request: bounded, never traced, and reported without its URL or response. */
 const delivered = <A, E>(receiver: string, request: Effect.Effect<A, E, HttpClient.HttpClient>) =>
   request.pipe(
     Effect.timeout("10 seconds"),
     Effect.tapError(() => Effect.logWarning(`Feedback ${receiver} delivery failed`)),
-    // Do not trace the URL, authorization or response: all may contain receiver secrets.
+
     Effect.provideService(HttpClient.TracerDisabledWhen, () => true),
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
@@ -21,7 +19,6 @@ const delivered = <A, E>(receiver: string, request: Effect.Effect<A, E, HttpClie
     Effect.option,
   );
 
-/** The operator's HTTP receiver; an unset URL leaves it off. */
 const webhookReceiver = Effect.gen(function* () {
   const configured = yield* Config.Redacted("EXECUTOR_FEEDBACK_WEBHOOK_URL").pipe(Config.option);
   if (Option.isNone(configured) || Redacted.value(configured.value).trim() === "") return undefined;
@@ -53,11 +50,6 @@ const webhookReceiver = Effect.gen(function* () {
     });
 });
 
-/**
- * With neither a GitHub repository nor a webhook URL set, the existing analytics sink (including
- * its opt-out) is untouched. With both, the issue is filed first so the webhook can link it, and
- * feedback is accepted when either receiver took it.
- */
 export const selfHostFeedbackWebhook = (origin: string) =>
   Effect.gen(function* () {
     const issues = yield* selfHostFeedbackIssues;
@@ -78,7 +70,7 @@ export const selfHostFeedbackWebhook = (origin: string) =>
         const who = [user.email ?? user.id, caller.client_name]
           .filter(Boolean)
           .join(" / ")
-          // One line: a client names itself, and must not add lines to an issue's sender list.
+
           .replace(/\s+/gu, " ")
           .slice(0, 300);
         const issue =
@@ -113,7 +105,7 @@ export const selfHostFeedbackWebhook = (origin: string) =>
             caller,
             instanceOrigin: origin,
             ...(Option.isSome(issue) ? { issue: issue.value } : {}),
-            // Common notification receivers can consume these without a translation service.
+
             title: "Executor feedback",
             body: `${feedback.message.slice(0, 1500)}\nFrom: ${who}${filed}`,
           }),

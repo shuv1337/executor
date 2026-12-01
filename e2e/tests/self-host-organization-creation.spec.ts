@@ -1,8 +1,3 @@
-/**
- * Self-host organization creation belongs to the owners of the root organization, the one setup
- * created. Owning another organization grants nothing, and neither does a bearer credential:
- * Better Auth's endpoint reads only a browser session.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -47,7 +42,6 @@ const listed = (session: Session) =>
       .pipe(Effect.flatMap((response) => body(Schema.Array(Organization), response))),
   );
 
-/** The database of an install from before the root record existed. */
 const beforeRootRecord = [
   { sql: `drop table "selfHostRoot"` },
   { sql: "drop table private_self_host_migrations" },
@@ -100,7 +94,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
           })).status,
         ).toBe(401);
 
-        // Someone outside the root, invited into the new organization, cannot create one.
         const invitation = yield* body(
           Resource,
           yield* api.request(actors.owner, "POST", "/api/auth/organization/invite-member", {
@@ -123,7 +116,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
         ]);
         expect((yield* create(outsider, "Outsider's team")).status).toBe(403);
 
-        // Owning an organization other than the root grants nothing either.
         yield* legacyStorage([
           {
             sql: `update "member" set "role" = 'owner'
@@ -172,7 +164,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
         expect(yield* answer(actors.member)).toBe(false);
         expect((yield* capabilities(anonymous)).status).toBe(401);
 
-        // Better Auth takes the creator from the session; a body naming the owner changes nothing.
         const spoof = (session: Session) =>
           api.request(session, "POST", "/api/auth/organization/create", {
             name: "Spoofed team",
@@ -195,8 +186,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
         });
         expect(consent.status, JSON.stringify(consent)).toBe(200);
         const oauth = yield* consent.tokens;
-        // Each credential is the owner's and valid where it was issued: the API key at the
-        // organization API, the OAuth token, bound to the MCP resource, through an MCP client.
+
         expect(
           (yield* api.request(anonymous, "GET", `/api/organizations/${root}/access`, undefined, {
             authorization: `Bearer ${Redacted.value(key.key)}`,
@@ -280,12 +270,11 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
       context,
       Effect.gen(function* () {
         const actors = yield* Actors;
-        // An upgraded install with one organization records it, so its owner creates.
+
         yield* legacyStorage(beforeRootRecord);
         yield* serverControl("start");
         expect((yield* create(actors.owner, "Second team")).status).toBe(200);
 
-        // One that already holds several has no root, so no one creates, not even setup's owner.
         yield* legacyStorage(beforeRootRecord);
         yield* serverControl("start");
         expect((yield* create(actors.owner, "Third team")).status).toBe(403);

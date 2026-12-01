@@ -26,14 +26,13 @@ export const ConnectionPolicy = Schema.Struct({
 });
 export type ConnectionPolicy = typeof ConnectionPolicy.Type;
 
-/** The same stored policy compares and fingerprints alike, independent of JSON key order. */
 export const canonicalConnectionPolicy = (policy: ConnectionPolicy): string =>
   JSON.stringify(policy, (_key, item: unknown) =>
     item !== null && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : item,
   );
-/** A live connection owned by the current user in one organization (or the local instance). */
+
 export const Connection = Schema.Struct({
   id: ConnectionId,
   name: ConnectionName,
@@ -62,10 +61,7 @@ export const ConnectionNotFound = ApiError.define({
   recorded: () => "No MCP connection with the requested ID exists for this user",
 });
 export type ConnectionNotFound = typeof ConnectionNotFound.Type;
-/**
- * Another user or organization already uses this client-chosen ID, or the user's own live
- * connection with it has a different name or access. Their own revoked connection's ID is free.
- */
+
 export const ConnectionIdTaken = ApiError.define({
   tag: "ConnectionIdTaken",
   status: 409,

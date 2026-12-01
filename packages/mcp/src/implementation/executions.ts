@@ -164,12 +164,9 @@ export const makeExecutions = (
     const runs = new Set<Run>();
     const closing = new Set<Run>();
     const requests = new Map<InteractionId, Pending>();
-    /** The person who answered a request on the browser page, kept until the answer is used. */
+
     const browserApprovers = new Map<InteractionId, ApprovedBy>();
-    /**
-     * Why each recently pending request stopped being pending, kept for its caller only, so a late
-     * resume learns whether it was answered, expired or ended rather than only that it is gone.
-     */
+
     const ended = new Map<
       InteractionId,
       { readonly caller: string; readonly reason: Ended; readonly until: number }
@@ -209,9 +206,7 @@ export const makeExecutions = (
       const now = clock.currentTimeMillisUnsafe();
       const reason: ResumeUnavailableReason = reasonFor(caller, requestId);
       const pending = open(caller, now);
-      // `lost` proves the host recorded issuing the request to this caller, so its program is gone.
-      // `not-found` also answers a mistyped ID, another caller, or a missing record, so it must not
-      // claim that a program existed.
+
       const lostProgram = pending.length === 0 && reason === "lost";
       return {
         status: "unavailable",
@@ -560,8 +555,7 @@ export const makeExecutions = (
                     Effect.flatMap((result): Effect.Effect<ToolCallResult, Error> =>
                       result.status === "completed"
                         ? Effect.succeed(result)
-                        : // A tool that requires a person is asked, even when the client confirmed the call.
-                          run.approval === "client" &&
+                        : run.approval === "client" &&
                             result.human !== true &&
                             !run.insisted.has(result.requestId)
                           ? approveNow(run, backend, operation, result)
@@ -717,14 +711,14 @@ export const makeExecutions = (
           yield* Deferred.succeed(pending.browserAnswer, response);
           return { status: "answered" };
         }),
-      /** Who answered a request on the browser page; read once, by the resume that uses the answer. */
+
       browserApprover: (id: InteractionId) =>
         Effect.sync(() => {
           const approver = browserApprovers.get(id);
           browserApprovers.delete(id);
           return approver;
         }),
-      /** Wait without claiming the program. Cancellation or a polling deadline leaves the interaction intact. */
+
       browserAnswer: (caller: string, id: InteractionId, pollMs: number) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
@@ -835,7 +829,7 @@ export const makeExecutions = (
         caller: string,
         backend: McpBackend<Error>,
         unparsed: typeof ResumeInput.Type,
-        /** How the answer reached Executor, and who gave it when the host knows. */
+
         answer: { readonly method: ApprovalMethod; readonly approver?: ApprovedBy } = {
           method: "model",
         },
@@ -916,8 +910,7 @@ export const makeExecutions = (
             return unavailable(caller, input.requestId);
           }
           if (run.busy) return { status: "busy", requestId: input.requestId };
-          // A tool that requires a person refuses an agent's acceptance. The request stays
-          // pending and is returned again, with the page a person can approve it on.
+
           if (
             pending.kind === "approval" &&
             pending.request.human === true &&

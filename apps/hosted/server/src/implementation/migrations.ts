@@ -138,9 +138,7 @@ export const migrateHostedSchemas = (
       try: () => migrations.runMigrations(),
       catch: migrationFailed("auth"),
     });
-    // Auth owns an independent connection and commits only additive changes. Do not hold the
-    // single PGlite connection while it runs. All product layouts, including the host's registry,
-    // then commit together: a rejected registry must not strand the old image on a newer SDK.
+
     const sql = yield* SqlClient.SqlClient;
     yield* sql.withTransaction(
       Effect.gen(function* () {
@@ -149,7 +147,7 @@ export const migrateHostedSchemas = (
         yield* storage.migrateTables.pipe(Effect.mapError(migrationFailed("product")));
         yield* hostedProductMigrations;
         yield* additional;
-        // Build trailing indexes last to limit the time they block runtime writers.
+
         yield* storage.migrate.pipe(Effect.mapError(migrationFailed("product")));
       }),
     );

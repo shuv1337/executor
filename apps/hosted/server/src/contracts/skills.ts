@@ -1,7 +1,7 @@
 import { withLegacyKeys } from "@executor-js/utils/legacy-keys";
 import { RequiredAction } from "./authorization.ts";
 import { ConnectionAccountUnlinked } from "./app-accounts.ts";
-/** Organization-scoped skill reads expose only the skill directory, never general app source. */
+
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {

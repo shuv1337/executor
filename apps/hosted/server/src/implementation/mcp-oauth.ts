@@ -47,7 +47,7 @@ import { ConnectedAgent, ConnectedAgentNotFound } from "@executor-js/mcp-auth/ag
 import { ConnectionKeyNotFound, ConnectionKeySummary } from "../contracts/mcp-connections.ts";
 import { OrganizationId, OrganizationRole, organizationOwner } from "../contracts/organization.ts";
 const Member = Schema.Struct({ role: OrganizationRole });
-/** The user's email for `ctx.approvedBy` on the browser approval page; null when unreadable. */
+
 const userEmail = (context: GenericEndpointContext["context"], userId: string) =>
   authCall(() =>
     context.adapter.findOne({
@@ -157,12 +157,9 @@ export const PatGrant = Schema.Struct({
   token: ApiKeyId,
   organization: OrganizationId,
   mode: ApprovalMode,
-  /** The scoped connection whose URL the PAT was used at; its policy narrows the PAT's. */
+
   connection: Schema.optionalKey(ConnectionIdSchema),
-  /**
-   * When that connection was made, in epoch milliseconds. A revoked connection's ID can name a
-   * new connection; a grant ID from the revoked one must not resolve to it.
-   */
+
   generation: Schema.optionalKey(Schema.Number),
 });
 const patGrantPrefix = "pat:";
@@ -188,7 +185,7 @@ const parsePatGrant = (id: GrantId) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PatGrant))),
     Effect.mapError(() => new APIError("UNAUTHORIZED")),
   );
-/** A stored connection as the browser page reads it; its policy may arrive as JSON text or as JSON. */
+
 const StoredConnection = Schema.Struct({
   userId: Schema.String,
   resource: Schema.String,
@@ -200,12 +197,12 @@ const ConnectionPolicyJson = Schema.Union([
   ConnectionPolicy,
   Schema.fromJsonString(ConnectionPolicy),
 ]);
-/** A key's stored metadata, as JSON text or JSON, naming the connection it is bound to. */
+
 const BoundKeyMetadata = Schema.Union([
   Schema.Struct({ connection: Schema.String }),
   Schema.fromJsonString(Schema.Struct({ connection: Schema.String })),
 ]);
-/** The owner's standing connection, or NOT_FOUND for a revoked one or another user's. */
+
 const requireStandingConnection = async (
   context: GenericEndpointContext["context"],
   owner: { readonly userId: string; readonly resource: string; readonly id: string },
@@ -224,7 +221,7 @@ const requireStandingConnection = async (
   );
   if (Option.isNone(stored)) throw new APIError("NOT_FOUND");
 };
-/** A stored key row's non-secret fields. */
+
 interface StoredKey {
   readonly id: string;
   readonly name?: string | null;
@@ -234,7 +231,7 @@ interface StoredKey {
   readonly lastRequest?: unknown;
   readonly metadata: unknown;
 }
-/** The user's keys whose metadata binds them to this connection. */
+
 const boundKeys = async (
   context: GenericEndpointContext["context"],
   userId: string,
@@ -251,7 +248,7 @@ const boundKeys = async (
     }),
   );
 };
-/** A stored timestamp as ISO text; adapters return Dates or their text. */
+
 const isoTime = (value: unknown) => {
   const date =
     value instanceof Date
@@ -261,7 +258,7 @@ const isoTime = (value: unknown) => {
         : undefined;
   return date === undefined || Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
-/** Stable metadata identifies the PAT/organization/mode partition; it is never a credential. */
+
 const projectPatAccess = (
   ctx: GenericEndpointContext,
   identity: Effect.Success<ReturnType<typeof apiKeyAccess>>,
@@ -273,7 +270,7 @@ const projectPatAccess = (
   Effect.gen(function* () {
     yield* requirePinnedOrganization(identity, organization);
     const member = yield* membership(ctx.context, identity.userId, organization);
-    // A PAT used at a connection's URL has that connection's policy, while the connection stands.
+
     const policy: GrantPolicy =
       connection === undefined
         ? { kind: "all" }
@@ -354,8 +351,6 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
   const hosted = {
     id: "executor-hosted-grants",
     endpoints: {
-      // Approval links name their grant by an opaque reference sealed with the instance secret, so
-      // a link, or a log or history that saw it, never shows the grant or its API key's ID.
       sealMcpGrantRef: createAuthEndpoint(
         "/mcp/grant-ref/seal",
         {
@@ -383,8 +378,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { id: decoded.value };
         },
       ),
-      // A key bound to one scoped connection, minted for its owner while it stands. Its metadata
-      // pins the organization and the connection; bearer checks refuse it anywhere else.
+
       mintMcpConnectionKey: createAuthEndpoint(
         "/mcp/connection-keys/mint",
         {
@@ -415,8 +409,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { id: created.id, key: created.key, expiresAt: created.expiresAt.toISOString() };
         },
       ),
-      // Revoking a connection deletes the keys bound to it; bearer checks already refuse them. A
-      // connection made again with a revoked one's ID keeps only keys minted for the new one.
+
       revokeMcpConnectionKeys: createAuthEndpoint(
         "/mcp/connection-keys/revoke",
         {
@@ -473,7 +466,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { deleted: bound.length };
         },
       ),
-      // The keys bound to one of the owner's standing connections. Never their secrets or hashes.
+
       listMcpConnectionKeys: createAuthEndpoint(
         "/mcp/connection-keys/list",
         {
@@ -502,8 +495,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         },
       ),
-      // Delete one key bound to one of the owner's standing connections. The connection and its
-      // other keys stay; bearer checks read the key row, so the deleted key is refused at once.
+
       revokeMcpConnectionKey: createAuthEndpoint(
         "/mcp/connection-keys/revoke-one",
         {
@@ -564,8 +556,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
     authenticate: (ctx) => oauth.authenticate(ctx, "desktop"),
     bindSession: oauth.bindSession,
   });
-  // A desktop bearer may read its account. The fork's personal key management
-  // still accepts unpinned keys, so a desktop grant cannot mint a browser session.
+
   return [
     ...oauth.plugins,
     hosted,
@@ -618,7 +609,7 @@ export interface McpConnectionApi {
     body: { userId: string; resource: string; id: string; key: string };
   }) => Promise<unknown>;
 }
-/** A minted connection key: the only response that contains its secret. */
+
 const MintedConnectionKey = Schema.Struct({
   id: Schema.String,
   key: Schema.String,
@@ -649,8 +640,6 @@ export const mcpConnectionStore = (
       ),
     create: (owner, input) =>
       request((api) => api.createMcpConnection({ body: { ...owner, ...input } }), Connection).pipe(
-        // A revoked connection's ID may name the new one. Delete keys left from the revoked one,
-        // which bearer checks already refuse, as revoking it would have.
         Effect.tap(() =>
           request(
             (api) => api.revokeMcpConnectionKeys({ body: { ...owner, id: input.id } }),
@@ -676,7 +665,6 @@ export const mcpConnectionStore = (
         (api) => api.revokeMcpConnection({ body: { ...owner, id } }),
         Schema.Struct({ revoked: Schema.Literal(true), id: ConnectionIdSchema }),
       ).pipe(
-        // Delete bound keys before acknowledging the completed revocation to the audit.
         Effect.tap(() =>
           request(
             (api) => api.revokeMcpConnectionKeys({ body: { ...owner, id } }),

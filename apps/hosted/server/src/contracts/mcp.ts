@@ -31,27 +31,22 @@ import type { ConnectionKeyNotFound, ConnectionKeySummary } from "./mcp-connecti
 
 export const McpAccess = Schema.Struct({
   userId: Schema.NonEmptyString,
-  /** The user's email, for `ctx.caller`; null when the account has none. */
+
   email: Schema.optionalKey(Schema.NullOr(Schema.String)),
   clientId: Schema.NonEmptyString,
   access: OrganizationAccess,
   grant: Grant,
-  /** A verified stored row ID when a legacy grant target carries a public alias instead. */
+
   verifiedConnection: Schema.optionalKey(ConnectionId),
-  /** Host-only cache revision for the live connection checked with this credential. */
+
   connectionRevision: Schema.optionalKey(Schema.String),
 });
 export type McpAccess = typeof McpAccess.Type;
 
-/** The connection to bind to nested requests, independent of its public address. */
 export const mcpCallerConnection = (access: McpAccess) =>
   access.verifiedConnection ??
   (access.grant.target.kind === "mcp" ? access.grant.target.connection : undefined);
 
-/**
- * The grant an MCP request authenticated with. Event subscriptions belong to it, so revoking the
- * grant stops them. Unset outside MCP requests.
- */
 export const CurrentMcpGrant = Context.Reference<GrantId | undefined>("hosted/CurrentMcpGrant", {
   defaultValue: () => undefined,
 });
@@ -165,10 +160,7 @@ export interface McpConnectionStore {
   readonly agents: (
     owner: ConnectionOwner,
   ) => Effect.Effect<readonly ConnectedAgent[], AuthenticationUnavailable>;
-  /**
-   * Mint a key bound to one of the owner's standing connections. It expires, works only at the
-   * connection's MCP URL, and is deleted when the connection is revoked.
-   */
+
   readonly mintKey: (
     owner: ConnectionOwner,
     input: { readonly id: ConnectionId; readonly name: string; readonly expiresIn: number },
@@ -176,7 +168,7 @@ export interface McpConnectionStore {
     { readonly id: string; readonly key: string; readonly expiresAt: string },
     ConnectionNotFound | AuthenticationUnavailable
   >;
-  /** The keys bound to one of the owner's standing connections, without their secrets. */
+
   readonly keys: (
     owner: ConnectionOwner,
     id: ConnectionId,
@@ -184,18 +176,12 @@ export interface McpConnectionStore {
     readonly ConnectionKeySummary[],
     ConnectionNotFound | AuthenticationUnavailable
   >;
-  /**
-   * Delete one key bound to one of the owner's standing connections. Bearer checks read the key
-   * row on every request, so it is refused at once; the connection and its other keys stay.
-   */
+
   readonly revokeKey: (
     owner: ConnectionOwner,
     input: { readonly id: ConnectionId; readonly key: string },
   ) => Effect.Effect<void, ConnectionNotFound | ConnectionKeyNotFound | AuthenticationUnavailable>;
-  /**
-   * Revoke one of the owner's grants and delete its access and refresh tokens. Succeeds with the
-   * stored grant's ID once every step is stored.
-   */
+
   readonly revokeAgent: (
     owner: ConnectionOwner,
     id: GrantId,
@@ -212,12 +198,12 @@ export class McpAuthentication extends Context.Service<
       headers: Headers,
       mode?: ApprovalMode,
       organization?: OrganizationReference,
-      /** The scoped connection the MCP URL names. A PAT there runs with its narrower policy. */
+
       connection?: ConnectionId,
     ) => Effect.Effect<McpAccess, McpUnauthorized | McpForbidden | AuthenticationUnavailable>;
-    /** An opaque reference to a grant for approval links; it reveals nothing without the instance secret. */
+
     readonly sealGrant: (id: GrantId) => Effect.Effect<string, AuthenticationUnavailable>;
-    /** The grant an approval link's reference names. */
+
     readonly openGrant: (
       ref: string,
     ) => Effect.Effect<GrantId, McpUnauthorized | AuthenticationUnavailable>;

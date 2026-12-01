@@ -43,9 +43,9 @@ const grantStanding = (sql: SqlClient.SqlClient, id: string) =>
       if (Option.isNone(key) || !key.value.usable) return Option.none();
       const expiresAt = key.value.expiresAt;
       if (expiresAt !== null && (yield* Clock.currentTimeMillis) > expiresAt) return Option.none();
-      // A PAT grant at a connection's URL stands only while that connection does, with its policy.
+
       const connection = pat.value.connection;
-      // A grant ID from before the connection was made again names the revoked one.
+
       const generation = pat.value.generation;
       const policy =
         connection === undefined

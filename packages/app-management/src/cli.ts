@@ -94,11 +94,10 @@ import {
   toolsLogin,
 } from "./implementation/node-auth.ts";
 
-/** Skill lookups report the host's failure tag or the missing option; never a response body. */
 class SkillLookupFailed extends Schema.TaggedError<SkillLookupFailed>()("SkillLookupFailed", {
   reason: Schema.String,
 }) {}
-/** `executor apps call --app <slug>` names no app this credential can see. */
+
 class AppLookupFailed extends Schema.TaggedError<AppLookupFailed>()("AppLookupFailed", {
   reason: Schema.String,
 }) {}
@@ -168,7 +167,7 @@ const access = ({ origin: host, local: localToken }: Host, organization: Option.
     )
       return { token: local.value, organization: undefined };
     const session = Redacted.value(yield* appManagementSession(host));
-    // A supplied slug or ID goes to the host, which resolves it under the signed-in grant.
+
     return {
       token: Redacted.make(session.accessToken),
       organization: Option.getOrElse(organization, () => session.organization),
@@ -239,12 +238,7 @@ const localManagementApi = appManagementApi("/api", AppAccess);
 const hostedManagementApi = appManagementApi("/api/organizations/:organization", AppAccess);
 const localFrameworkApi = frameworkApi("/api", AppAccess);
 const hostedFrameworkApi = frameworkApi("/api/organizations/:organization", AppAccess);
-/**
- * The hosted tool call as an API credential makes it: it runs as the credential's own user under
- * that user's grants, returns the tool's value, and refuses a call that needs approval
- * (ToolApprovalRequired), because the credential cannot present one. Local serves the SDK's
- * `/v1/tools/call` instead.
- */
+
 const hostedToolsApi = HttpApi.make("hostedTools").add(
   HttpApiGroup.make("tools").add(
     HttpApiEndpoint.post("call", "/api/organizations/:organization/apps/:app/tools/call", {
@@ -255,7 +249,7 @@ const hostedToolsApi = HttpApi.make("hostedTools").add(
     }),
   ),
 );
-/** Both hosts serve one app management contract; hosted routes add the organization. */
+
 type Management = HttpApiClient.ForApi<typeof localManagementApi>["appManagement"];
 type Framework = HttpApiClient.ForApi<typeof localFrameworkApi>["framework"];
 const connect = (host: Host, organization: Option.Option<string>) =>
@@ -274,7 +268,7 @@ const connect = (host: Host, organization: Option.Option<string>) =>
         framework,
         tenant: {},
         skills: yield* HttpApiClient.group(ExecutorApi, { group: "skills", httpClient }),
-        // Local runs the call with the accounts linked to the app and may save it for approval.
+
         call: (app: AppId, tool: ToolName, input: Json) =>
           tools.call({ payload: { app, tool, input } }),
       };
@@ -367,16 +361,15 @@ const saveSource = (input: {
     });
   });
 
-/** Skill lookups print the host's result for all deployed apps, one catalog, or one document. */
 const SkillListing = Schema.Struct({
   catalogs: Schema.Array(AppSkillCatalog),
   unavailable: Schema.Array(Schema.String),
 });
-/** A skill read the host rejects keeps the host's typed error; other answers keep their status. */
+
 const skillRead = <A, E>(
   effect: Effect.Effect<A, E | HttpClientError.HttpClientError | Schema.SchemaError>,
 ) => effect.pipe(Effect.catchIf(isTransportFailure, hostFailure));
-/** Skills come from each app's version on the host; the CLI bundles no guidance. */
+
 const readSkills = (args: {
   readonly host: Host;
   readonly organization: Option.Option<string>;
@@ -393,7 +386,7 @@ const readSkills = (args: {
     const apps = yield* management
       .list({ params: tenant })
       .pipe(Effect.catchIf(isTransportFailure, hostFailure));
-    // The host resolves the accounts you linked to each app, as the MCP skills tool does.
+
     const catalog = (app: App) => skillRead(skills.list({ params: { app: app.id }, query: {} }));
     if (Option.isNone(args.app)) {
       const results = yield* Effect.forEach(
@@ -426,7 +419,6 @@ const readSkills = (args: {
     ).pipe(Effect.flatMap(print(AppSkillDocument)));
   });
 
-/** The call's input: one JSON object from --input, --input-file (`-` for stdin), or `{}`. */
 const callInput = (args: {
   readonly input: Option.Option<string>;
   readonly inputFile: Option.Option<string>;
@@ -464,10 +456,6 @@ const callInput = (args: {
     );
   });
 
-/**
- * Call one app tool as the CLI's credential: its user's grants and the app's linked accounts
- * decide it, as for any other API caller. The input is checked before any request.
- */
 const callTool = (args: {
   readonly host: Host;
   readonly organization: Option.Option<string>;
@@ -509,7 +497,7 @@ const callTool = (args: {
   });
 
 const notSignedIn = `Not signed in to this host for app commands. Run executor login, which signs in to hosted Executor and makes later commands use it, or executor login --host <origin> for another host. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
-/** No credential for a tool command's host. */
+
 const toolsNotSignedIn = (host: string | undefined) =>
   host === undefined
     ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
@@ -755,16 +743,11 @@ export const describeAppFailure = (error: unknown): AppCommandFailure | undefine
   return undefined;
 };
 
-/** Failures that mean a call needs a person's approval, which the CLI never gives. */
 const approvalFailures = new Set(["ToolApprovalPending", "ToolApprovalRequired"]);
-/**
- * The exit status for a failed apps command: 2 when `executor apps call` stopped because the call
- * needs approval, so scripts can tell it from a failure; 1 otherwise.
- */
+
 export const appFailureExitCode = (failure: AppCommandFailure): number =>
   approvalFailures.has(failure.code) ? 2 : 1;
 
-/** One failure as people read it: the message, its code and status, then the recovery. */
 export const renderAppFailure = (failure: AppCommandFailure): string =>
   [
     `Error: ${failure.message}`,
@@ -1305,8 +1288,7 @@ export const appsCommand = <E = never, R = never>(
             );
             const origin = `${fields.get("protocol")}://${fields.get("host")}`;
             if (!Schema.is(RegistryOrigin)(origin)) return;
-            // An API key, as every other command uses it: the host decides which organizations'
-            // Git paths it may read. It does not expire, so no expiry is given.
+
             const key = yield* Config.Redacted("EXECUTOR_ACCESS_TOKEN").pipe(Config.option);
             if (Option.isSome(key)) {
               if (!fields.get("path")?.startsWith("git/")) return;

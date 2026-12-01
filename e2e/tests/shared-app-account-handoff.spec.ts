@@ -1,8 +1,3 @@
-/**
- * Staff keys for app-wide automation, without the editor ever seeing them: a member connects their
- * own key and shares it, an editor links that shared account as the app's own account, and every
- * caller's invocation then runs with it. Personal accounts and non-editors cannot take this path.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -27,8 +22,6 @@ const Access = Schema.Struct({ revision: Schema.String });
 const Which = Schema.Struct({ account: Schema.String });
 
 layer(HostedLive, { excludeTestServices: true })("Shared app account handoff", (it) => {
-  // Pending product decision: notes/personal-account-model-decision.md (PR #92).
-  // Keep this regression until the user decides whether to accept personal-only accounts.
   it.effect.skip(scenarios.sharedAppAccountHandoff.title, (context) =>
     withHostedCase(
       context,
@@ -69,7 +62,7 @@ layer(HostedLive, { excludeTestServices: true })("Shared app account handoff", (
         );
         const staff = yield* deploy("Staff keys", staffApp);
         const automation = yield* deploy("Automation", automationApp);
-        // A member connects their own key from the staff app, choosing where it is saved.
+
         const connect = (actor: Session, label: string, destination: Record<string, unknown>) =>
           Effect.gen(function* () {
             const pending = yield* api.request(
@@ -96,7 +89,6 @@ layer(HostedLive, { excludeTestServices: true })("Shared app account handoff", (
         });
         const personal = yield* connect(actors.member, "Staff personal key", { kind: "personal" });
 
-        // The app's own requirement has no account yet, so its tools cannot run.
         const which = (actor: Session) =>
           api.request(actor, "POST", `${automation}/tools/call`, {
             tool: "which",
@@ -105,17 +97,16 @@ layer(HostedLive, { excludeTestServices: true })("Shared app account handoff", (
           });
         expect((yield* which(actors.owner)).status).toBe(409);
 
-        // A member who cannot edit the app cannot link it for everyone, even their own account.
         expect(
           (yield* linkAccountResponse(actors.member, automation, "automation", shared, "app"))
             .status,
         ).toBe(403);
-        // An editor cannot link another person's personal account.
+
         expect(
           (yield* linkAccountResponse(actors.admin, automation, "automation", personal, "app"))
             .status,
         ).toBe(403);
-        // An editor links the shared account as the app's own.
+
         const linked = yield* linkAccountResponse(
           actors.admin,
           automation,
@@ -125,7 +116,6 @@ layer(HostedLive, { excludeTestServices: true })("Shared app account handoff", (
         );
         expect(linked.status, JSON.stringify(linked.body)).toBe(200);
 
-        // Every caller's invocation now runs with it: the staff member, the editor and the owner.
         for (const actor of [actors.member, actors.admin, actors.owner]) {
           const called = yield* which(actor);
           expect(called.status, JSON.stringify(called.body)).toBe(200);

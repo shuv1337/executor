@@ -186,7 +186,6 @@ export const makeRegistryStorage = (publishers: Publishers) =>
                   where: (b) => (access === undefined ? true : b("owner", "=", access.owner)),
                 })
                 .pipe(
-                  // Keep app-scoped grants out of SQL bind lists, which have a fixed limit.
                   Effect.map((rows) =>
                     rows.filter(
                       (row) => access?.apps === undefined || access.apps.includes(row.app),

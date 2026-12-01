@@ -237,7 +237,6 @@ export function snapshot(
   });
 }
 
-/** Run resumed work as the stored requester, when the request saved one. */
 const asRequester = <A, E, R>(requester: Caller | undefined, work: Effect.Effect<A, E, R>) =>
   requester === undefined
     ? work
@@ -246,11 +245,6 @@ const asRequester = <A, E, R>(requester: Caller | undefined, work: Effect.Effect
         Effect.provideService(CurrentCaller, requester),
       );
 
-/**
- * The verified identity an invocation of this build receives. Builds that do not declare
- * callerIdentity get neither field, so their bundles never see JSON they would reject.
- */
-/** The largest tool input, as UTF-8 JSON, that a call accepts. */
 export const toolInputLimitBytes = 32 * 1048576;
 
 export const callerContext = (
@@ -275,10 +269,6 @@ export const callerContext = (
       }
     : {};
 
-/**
- * The verified MCP connection, sent even when {@link callerContext} omits `caller`. The runner
- * seals it into the outbound; the app bundle never sees it.
- */
 export const boundCallerConnection = (caller: Caller | undefined, revision: string | undefined) => {
   const connection = caller?.provenance?.connectionId;
   return connection === undefined
@@ -289,16 +279,11 @@ export const boundCallerConnection = (caller: Caller | undefined, revision: stri
       };
 };
 
-/** Background work names no organization itself; the app's organization owner is the one it runs in. */
 const withOrganization = <C extends Caller>(caller: C, owner: string): C =>
   caller.organizationId !== null || !owner.startsWith("organization:")
     ? caller
     : { ...caller, organizationId: owner.slice("organization:".length) };
 
-/**
- * The actor's app recheck run beside the snapshot's reads, before the call's own app and accounts
- * were read: the app, actor and accounts it ran for, and its outcome.
- */
 export interface RecheckAhead {
   readonly app: { readonly id: AppId; readonly owner: OwnerId };
   readonly actor: string | undefined;
@@ -1458,19 +1443,13 @@ export const makeTools = (
           ...(found.stale === undefined ? {} : { stale: found.stale }),
         };
       }).pipe(Effect.withSpan("sdk.tools.searchable")),
-    /**
-     * `searchable` for many targets, from rows already kept: each target's app and accounts are
-     * read for every target at once, and the rows and checks as `Listings.searchableKept` reads
-     * them. A target it does not serve is `undefined`, such as one whose rows must be written or
-     * whose app or accounts fail a check: `searchable` reads it and reports why.
-     */
+
     searchableKept: (
       inputs: ReadonlyArray<Omit<Parameters<Executor["tools"]["list"]>[0], "cursor" | "limit">>,
     ) =>
       Effect.gen(function* () {
         if (inputs.length === 0) return [];
-        // The kept-row fast path and live fallback consume the same request-owned upstream
-        // prefetch. A miss or refusal leaves its entry for the live path to explain.
+
         const prefetched = yield* SearchablePrefetch;
         if (prefetched !== undefined && prefetched.value instanceof SearchableReads) {
           const actor = yield* CurrentActor;
@@ -1555,10 +1534,7 @@ export const makeTools = (
           };
         });
       }).pipe(Effect.withSpan("sdk.tools.searchableKept")),
-    /**
-     * Describe the declared operations that have schedules. Current builds skip dynamic
-     * tool discovery, which can compile a large catalog in the shared app runtime.
-     */
+
     scheduled: (input: Parameters<Executor["tools"]["list"]>[0]) =>
       Effect.gen(function* () {
         const {
@@ -1621,7 +1597,7 @@ export const makeTools = (
         const parsed = yield* Schema.decodeUnknownEffect(ToolInputs.call)(input).pipe(
           Effect.mapError(() => new RequestInvalid()),
         );
-        // Round-trip before any async lookup: later caller mutations cannot change the dispatched or saved arguments.
+
         const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Json))(
           parsed.input === undefined ? {} : parsed.input,
         ).pipe(Effect.mapError(() => new RequestInvalid()));
@@ -1644,8 +1620,7 @@ export const makeTools = (
           Effect.provideService(GrantReadAhead, grants),
         );
         const identity = { app: state.app.id, version: state.version.id, tool: parsed.tool };
-        // Larger inputs fail inside the app runtime's transport as an unreadable result, after the
-        // call may have started; refuse them here, before any app code runs, with the reason.
+
         if (inputBytes > toolInputLimitBytes)
           return yield* new InputInvalid({
             ...identity,
@@ -1777,12 +1752,11 @@ export const makeTools = (
           Effect.mapError(() => new RequestInvalid()),
           Effect.flatMap((input) =>
             Effect.gen(function* () {
-              // Without an approver from the product, the resumer approved it by answering.
               const resumer = (yield* CurrentCaller) ?? fallbackCaller(yield* CurrentActor);
               const method = options?.approvalMethod ?? "model";
               const approver: ApprovedBy = options?.approver ?? {
                 ...resumer,
-                // A person answers a client's own form, the browser page and the dashboard.
+
                 kind:
                   method === "native" || method === "browser" || method === "dashboard"
                     ? "human"
@@ -1794,13 +1768,9 @@ export const makeTools = (
           ),
           Effect.flatMap(({ input, approver }) =>
             approvals.resume(input, options?.issuer, approver, (saved, originalInput, requester) =>
-              // An approved call runs as its requester: their access is rechecked and their identity
-              // reaches the app as `ctx.caller`, with the approver beside it. Requests saved before
-              // the requester was stored run as the resumer.
               asRequester(
                 requester,
                 Effect.gen(function* () {
-                  // The saved identities name the accounts; their credentials are resolved again.
                   const checked = yield* snapshot(db, {
                     app: saved.app,
                     version: saved.version,
@@ -1814,7 +1784,7 @@ export const makeTools = (
                     ),
                     Effect.result,
                   );
-                  // A failed read shows nothing about the context: only an answer that differs does.
+
                   if (Result.isFailure(checked) && !isContextChange(checked.failure)) {
                     yield* Effect.annotateCurrentSpan({
                       "executor.outcome": "failed",
@@ -1850,18 +1820,16 @@ export const makeTools = (
                     const context = yield* resolve(state, resolveAccount).pipe(
                       Effect.withSpan("sdk.accounts.resolve"),
                     );
-                    // Set by the host when it hands this call's work to the app's code, as for a call.
+
                     let enteredApp = false;
-                    // Approval setup already entered app code, even if this resumed exchange never connects.
+
                     const appCode = appEntries(() => {
                       enteredApp = true;
                     }, 1);
-                    // As for a call, the saved (caller's) kind counts as a read only when the app
-                    // confirms it.
+
                     const read = yield* readOf(state, saved.tool, saved.kind);
                     const declaredRead = yield* declaredReadOf(state, saved.tool, saved.kind);
-                    // As for a call, every failure from here passes through `callFailure` once, so a
-                    // resumed call that may write reports what it failed with as possibly written.
+
                     return yield* Effect.gen(function* () {
                       const kind = yield* kindOf(state, context, saved.tool, saved.kind);
                       const connectionRevision = yield* CurrentCallerConnectionRevision;
@@ -1897,8 +1865,7 @@ export const makeTools = (
                           }),
                           Effect.result,
                         );
-                      // As for a call, the saved (caller's) kind, confirmed by the app, decides whether
-                      // a refused call is repeated; the catalog's only sets the dispatched kind.
+
                       const { result, renewal } = yield* executeRenewing(
                         state,
                         context,
@@ -1942,7 +1909,6 @@ export const makeTools = (
                       Effect.provideService(AppCodeEntered, appCode),
                     );
                   }).pipe(
-                    // The request is consumed, so its caller receives the call's own failure.
                     Effect.catch((error) =>
                       Effect.succeed({
                         status: "failed" as const,

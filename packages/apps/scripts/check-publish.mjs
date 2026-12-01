@@ -1,7 +1,5 @@
-/** Beta-only releases. Fork builds require an explicit, matching private registry. */
 import { readFile } from "node:fs/promises";
 
-// --package lets the reviewed policy check a historical compiled package without rewriting it.
 const directory = process.argv[2] === "--package" ? process.argv[3] : undefined;
 const manifest = JSON.parse(
   await readFile(

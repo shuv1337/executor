@@ -1,8 +1,3 @@
-/**
- * `executor apps call` runs one app tool from a shell with an API key, as an import script does:
- * input from a file or stdin, the tool's value on stdout, and the host's refusals as exit codes.
- * A CLI signed in with a device code calls tools under its person's own access the same way.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -49,7 +44,7 @@ const Imported = Schema.fromJsonString(
     noteChars: Schema.Number,
   }),
 );
-/** A failed command's stdout when a program reads it. */
+
 const Failure = Schema.fromJsonString(
   Schema.Struct({
     error: Schema.Struct({
@@ -85,7 +80,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
         yield* Effect.addFinalizer(() =>
           api.request(actors.owner, "DELETE", `${prefix}/apps/${app.id}`).pipe(Effect.orDie),
         );
-        /** An API key for one actor, deleted with the scope. */
+
         const apiKey = (actor: typeof actors.owner) =>
           Effect.gen(function* () {
             const issued = yield* api.request(actor, "POST", "/api/auth/api-key/create", {
@@ -111,7 +106,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
             .writeFileString(owner.path.join(owner.checkout, name), content)
             .pipe(Effect.as(owner.path.join(owner.checkout, name)));
 
-        // A small input from a file, called by the app's slug and the tool's path within it.
         const small = yield* write("small.json", JSON.stringify(records(2, "hello")));
         const called = yield* call(["--tool", "import.records", "--input-file", small]);
         expect(called.code, called.stderr).toBe(0);
@@ -122,7 +116,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
           noteChars: 10,
         });
 
-        // About 2 MB of JSON reaches the tool whole, from a file and from stdin.
         const large = JSON.stringify(records(10_000, "x".repeat(180)));
         expect(large.length).toBeGreaterThan(2_000_000);
         const largeFile = yield* write("large.json", large);
@@ -138,8 +131,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
         const fromStdin = yield* call(["--tool", "import.records", "--input-file", "-"], large);
         expect(fromStdin.code, fromStdin.stderr).toBe(0);
         expect(yield* Schema.decodeUnknownEffect(Imported)(fromStdin.stdout)).toEqual(whole);
-        // An input over the host's 32 MiB limit is refused with its size and the limit, before the
-        // app runs, instead of failing inside the runtime as an unreadable result.
+
         const oversized = yield* write(
           "oversized.json",
           JSON.stringify(records(190_000, "x".repeat(180))),
@@ -150,7 +142,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
         yield* evidence.json("oversized-input.json", refusedSize);
         expect(refusedSize).toMatchObject({ code: "InputInvalid", status: 422 });
         expect(refusedSize.message).toContain("limited to 32 MiB");
-        // The same call by the app's ID, with inline input.
+
         const byId = yield* owner.cli([
           "call",
           ...connection,
@@ -164,8 +156,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
         expect(byId.code, byId.stderr).toBe(0);
         expect((yield* Schema.decodeUnknownEffect(Imported)(byId.stdout)).count).toBe(1);
 
-        // Input that is not one JSON object is refused before any request: the same refusal
-        // comes back from a host that does not answer.
         const truncated = yield* write("truncated.json", large.slice(0, 1_000));
         const invalid = yield* call(["--tool", "import.records", "--input-file", truncated]);
         expect(invalid.code).toBe(1);
@@ -196,7 +186,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
           "CallInputRejected",
         );
 
-        // A tool that throws fails the command with the app's own message.
         const failed = yield* call(["--tool", "import.fail"]);
         expect(failed.code).toBe(1);
         expect(failed.stderr).toContain("Import rejected: duplicate id r-1");
@@ -204,14 +193,12 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
         expect(failure.error.code).toBe("ToolCallFailed");
         expect(failure.error.status).toBe(502);
 
-        // A call that needs approval does not run, and the CLI cannot approve it: exit 2.
         const review = yield* call(["--tool", "import.review"]);
         expect(review.code, review.stderr).toBe(2);
         expect((yield* Schema.decodeUnknownEffect(Failure)(review.stdout)).error.code).toBe(
           "ToolApprovalRequired",
         );
 
-        // A member's key has no access to the owner's app: the host refuses the call.
         const member = yield* appsCli;
         yield* member.withAccessToken(yield* apiKey(actors.member));
         const refused = yield* member.cli([
@@ -253,7 +240,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
           api.request(actors.owner, "DELETE", path).pipe(Effect.orDie),
         );
         const input = JSON.stringify(records(2, "hello"));
-        /** Sign one actor's CLI in with a device code, approved for the test organization. */
+
         const signedIn = (actor: typeof actors.owner) =>
           Effect.gen(function* () {
             const cli = yield* appsCli;
@@ -279,14 +266,11 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
             input,
           ]);
 
-        // Both people approve their CLI's code at once; each approval waits for the next poll.
         const [owner, member] = yield* Effect.all(
           [signedIn(actors.owner), signedIn(actors.member)],
           { concurrency: 2 },
         );
 
-        // The owner, who can use their own app, calls it. Sign-in prints the organization's slug,
-        // so people name it by slug as often as by ID; both select the signed-in organization.
         const bySlug = ["--organization", actors.organization.slug];
         const listed = yield* owner.cli(["list", "--host", hosts.api, ...bySlug]);
         expect(listed.code, listed.stderr).toBe(0);
@@ -308,7 +292,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
             noteChars: 10,
           });
         }
-        // An organization the session was not signed in to is the host's to refuse.
+
         const elsewhere = yield* call(owner, app.id, [
           "--organization",
           `elsewhere-${randomUUID().slice(0, 8)}`,
@@ -320,8 +304,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
           status: 403,
         });
 
-        // A member, calling without --organization, cannot use the owner's private app: the host
-        // refuses the call and the tool never runs.
         const refused = yield* call(member, app.id);
         yield* evidence.json("member-device-refused.json", refused);
         expect(refused.code).toBe(1);
@@ -331,7 +313,6 @@ layer(HostedLive, { excludeTestServices: true })("Apps CLI call", (it) => {
           status: 403,
         });
 
-        // Once the owner shares the app with everyone, the member's same session may call it.
         const access = yield* body(
           Schema.Struct({ revision: Schema.String }),
           yield* api.request(actors.owner, "GET", `${path}/access`),

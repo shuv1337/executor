@@ -667,12 +667,7 @@ export const makeListings = (options: {
           attributes: { "executor.app.id": state.app.id },
         }),
       ),
-    /**
-     * `searchable` for many states, serving only current rows that need no write: those
-     * `searchable` serves as kept and not superseded, after the same checks, read for every state
-     * at once. A state whose rows are missing, stale, superseded or newer in memory, or whose
-     * checks fail, is `undefined`: its `searchable` read writes them or reports why. Never evaluates.
-     */
+
     searchableKept: (
       states: ReadonlyArray<InvocationSnapshot>,
       ahead?: ReadonlyArray<SearchableAhead>,

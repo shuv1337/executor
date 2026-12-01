@@ -4,7 +4,7 @@ import { NetworkFailure, networkFailure } from "@executor-js/sdk/workerd";
 
 export class AppEgressFailed extends Schema.TaggedError<AppEgressFailed>()("AppEgressFailed", {
   stage: Schema.Literals(["send", "outbound"]),
-  /** A known failure of the platform's network, matched from the rejection's message. */
+
   failure: NetworkFailure,
 }) {
   override get message() {
@@ -17,6 +17,5 @@ export class AppEgressFailed extends Schema.TaggedError<AppEgressFailed>()("AppE
   }
 }
 
-/** The fixed category of a rejection, shared with the app's own `NetworkUnreachable`. */
 export const egressFailure = (stage: AppEgressFailed["stage"], error: unknown) =>
   new AppEgressFailed({ stage, failure: networkFailure(error).failure });

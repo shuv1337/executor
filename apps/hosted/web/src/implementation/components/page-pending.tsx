@@ -139,7 +139,7 @@ export function ScheduledApprovalFrame({
     </main>
   );
 }
-/** An app page's saved request opens beside a link back to its app. */
+
 export function AppApprovalFrame({
   organizationSlug,
   appId,

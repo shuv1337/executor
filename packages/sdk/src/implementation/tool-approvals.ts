@@ -1,4 +1,3 @@
-/** Pending tool calls are encrypted; consumption clears their payload before external work. */
 import { approvalElicitation, ApprovedBy, Caller, type ApprovalResponse } from "apps/contracts";
 import { Clock, Effect, Redacted, Schema } from "effect";
 import type { HostCrypto } from "./host-crypto.ts";
@@ -26,13 +25,12 @@ export const ApprovalPayload = Schema.Struct({
   invocation: ToolInvocation,
   originalInput: Json,
   issuer: Schema.optional(ToolApprovalIssuer),
-  /** The requester, so the approved call runs as them. Absent on requests saved before it. */
+
   caller: Schema.optional(Caller),
-  /** Only a person may approve it. */
+
   human: Schema.optional(Schema.Literal(true)),
 });
 
-/** Answers that count as a person's for a tool that requires one. An MCP client's own confirmation does not. */
 const personal = (approver: ApprovedBy | undefined) =>
   approver !== undefined &&
   approver.kind === "human" &&
@@ -173,8 +171,7 @@ export function makeToolApprovals(
           const pending = yield* decrypt(found);
           if (pending.issuer !== issuer)
             return yield* new ToolApprovalNotFound({ requestId: input.requestId });
-          // A tool that requires a person refuses an agent's acceptance and keeps the request
-          // pending, so the person can still approve it. Declining or cancelling needs no person.
+
           if (pending.human === true && input.response.action === "accept" && !personal(approver))
             return {
               status: "failed" as const,
@@ -230,7 +227,7 @@ export function makeToolApprovals(
         if (input.response.action === "cancel")
           return { status: "cancelled" as const, requestId: input.requestId };
         const payload = yield* decrypt(consumed.original);
-        // The consume commits before dispatch. A crash, interruption or lost response never makes it retryable.
+
         return yield* execute(payload.invocation, payload.originalInput, payload.caller);
       }),
   };

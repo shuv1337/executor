@@ -487,8 +487,6 @@ export default defineApp({ app: { accounts: { x: service } }, user: { accounts: 
         ]);
         expect((yield* runs).map((row) => row.status)).toEqual(["succeeded", "succeeded"]);
 
-        // By name, without a scope, run now and configure find the app schedule; a user scope
-        // names a local copy, which there is none of.
         const byName = (scope?: "app" | "user") =>
           api.request(
             agent,

@@ -1,7 +1,3 @@
-/**
- * The self-host organization switcher offers creation to owners of the root organization only,
- * as the server decides, and switching shows each organization its own apps.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Page } from "playwright";
@@ -19,7 +15,6 @@ export default defineApp({}, async () => ({ tools: router({
   ping: query({ input: object({}) }, async () => "pong"),
 }) }));`;
 
-/** Open an organization's apps once the server has answered whether the user may create. */
 const openApps = (page: Page, origin: string, slug: string) =>
   Promise.all([
     page.waitForResponse((response) => response.url().endsWith("/api/auth/self-host/capabilities")),

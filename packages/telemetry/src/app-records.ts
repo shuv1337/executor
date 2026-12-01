@@ -299,7 +299,7 @@ export const droppedAppAttributeKeys: ReadonlySet<string> = new Set([
   "server.address",
   "url.path",
   "http.route",
-  // Only a host's trace sampler sets it; an isolate records every span, so the claim is not its own.
+
   "executor.trace.sampled_by",
 ]);
 

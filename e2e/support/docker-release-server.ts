@@ -9,9 +9,9 @@ import { fullTracing } from "./trace-sampling.ts";
 
 export interface ReleasedServerOptions {
   readonly environment?: Readonly<Record<string, string>>;
-  /** The container's restart policy, as in an operator's compose file. */
+
   readonly restart?: "unless-stopped";
-  /** More `docker run` arguments, such as a mounted file or a host name. */
+
   readonly docker?: readonly string[];
 }
 
@@ -143,7 +143,7 @@ export const releasedServerWith = (options: ReleasedServerOptions = {}) =>
         Effect.andThen(run(["start", id])),
         Effect.andThen(ready),
       );
-    /** How often Docker has restarted the container. */
+
     const restartCount = run(["inspect", "--format", "{{.RestartCount}}", id]).pipe(
       Effect.map((text) => Number(text.trim())),
     );

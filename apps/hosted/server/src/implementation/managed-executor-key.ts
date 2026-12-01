@@ -22,32 +22,6 @@ const Recorded = Schema.Struct({
 const Generation = Schema.Struct({ generation: Schema.Number });
 const ManagedFields = Schema.Struct({ token: Schema.String });
 
-/**
- * The Executor app's managed account presented a key the server no longer holds, almost always
- * because its owner revoked "Executor app (created automatically)" on the Tokens page. Mint a new
- * managed key for the same member and organization and save it in the same account, so the app
- * works again without anyone reconnecting it.
- *
- * It answers true only for a refusal from a run of the organization's Executor app itself: the app
- * the SDK was running (`input.app`, never a value app code supplies) must be the one install
- * recorded (`executorDefaults.app`). Any other app, even one the account is linked to, gets false
- * before anything is read under a lock, which leaves its call exactly as without this hook. Then,
- * under the organization row's lock and the account row's lock, all of these must hold:
- *
- * - the account is the one member setup recorded for this member (`executorKeyAccounts`), and is
- *   still this member's link of the Executor app;
- * - the member may hold a managed key today (owner, admin or member, verified where required);
- * - the refused key has no row at all, so a disabled key stays refused. The bearer check deletes
- *   an expired key on its first refused use, after which it is renewed as a revoked one; the
- *   product mints these keys with no expiry, and nothing in the product sets one;
- * - the account holds the credential generation the product wrote (`executorKeyGenerations`,
- *   absent meaning the one setup created, 0), so a member's own token is never replaced.
- *
- * When the refused generation is still current, a key is minted; when another renewal moved the
- * account to the product's next generation, that one is used. Anything else is false. The new key
- * is pinned to the organization, is marked as the Executor app's in its own metadata, and carries
- * the member's own role, exactly what they could mint on the Tokens page.
- */
 export const renewManagedExecutorKey =
   (executor: Effect.Effect<Executor, StorageError>, requireVerifiedEmail: Effect.Effect<boolean>) =>
   (

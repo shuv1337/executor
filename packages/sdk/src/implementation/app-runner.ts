@@ -78,17 +78,13 @@ export type SupervisorWakeReason = "build" | "app";
 
 export interface AppRunnerHost {
   readonly loader: Pick<WorkerLoader, "get">;
-  /**
-   * The network an app's isolates use for global `fetch`, bound to that app. It opens the
-   * credential handles the runner seals with `credentialKey`; see credential-handles.ts. Bound to
-   * a host API revision, it refuses that API's document unless it has the revision.
-   */
+
   readonly outbound: (
     app: string,
     hostApi: HostApiCheck | undefined,
     callerConnection?: string,
   ) => Fetcher;
-  /** Seals the secret fields of providers that declare hosts. App code never holds it. */
+
   readonly credentialKey: Effect.Effect<CryptoKey>;
   readonly data: (app: string) => AppDataHost;
   readonly waitUntil: (task: Promise<unknown>) => void;
@@ -103,20 +99,14 @@ export interface AppInvocation {
   readonly build: string;
   readonly hostApi?: HostApiCheck;
   readonly database: boolean;
-  /**
-   * The build declares `sharedRuntime`: its runtime is named by build alone, so every caller's
-   * calls share it. Accounts and the caller still travel with each call.
-   */
+
   readonly sharedRuntime?: true;
   readonly command: HostRequest;
   readonly accounts: HostAccounts;
   readonly approval?: typeof TrustedToolApproval.Type;
-  /** Sent only to builds that declare callerIdentity; see `callerContext`. */
+
   readonly caller?: Caller;
-  /**
-   * The MCP connection this call arrived on. Sealed into managed credentials; never sent to the
-   * app bundle. Set beside `caller` so a build that does not receive `caller` still cannot widen.
-   */
+
   readonly callerConnection?: string;
   readonly callerConnectionRevision?: string;
   readonly approvedBy?: ApprovedBy;
@@ -329,13 +319,6 @@ const protocolOf = (
 
 class ColdStartFailed extends Schema.TaggedError<ColdStartFailed>()("ColdStartFailed", {}) {}
 
-/**
- * The runtime an invocation uses and its name. A call that uses an app's database runs in its data
- * facet; everything else runs in the app Worker. Both are named by app, build and the selected
- * account IDs, never by credential values or workflow runs. A build that declares `sharedRuntime`
- * names both by app and build alone, so callers with different selections share one warm runtime;
- * its calls still carry their own accounts and caller.
- */
 export const appWorker = (
   invocation: Pick<
     AppInvocation,
@@ -350,16 +333,11 @@ export const appWorker = (
     | "caller"
   >,
 ) =>
-  // Requirement names are unique across scopes, so one record names the account set.
   facetIdentity(
     invocation.build,
     invocation.sharedRuntime === true ? {} : Object.fromEntries(scopedSlots(invocation.accounts)),
   ).pipe(
     Effect.map((selection) => {
-      // A Worker's network is bound when it loads, so each host API revision has its own app
-      // Worker and its own facet Worker. The facet's database is the supervisor's, whichever loads.
-      // The network binding is fixed when the Worker loads, and it carries the calling connection.
-      // A warm worker loaded for another connection, or for none, must not serve this call.
       const calling = invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
       const identity = [selection, invocation.hostApi?.revision, calling]
         .filter((part) => part !== undefined && part !== "")
@@ -375,7 +353,6 @@ export const appWorker = (
 export const runsInFacet = (invocation: Pick<AppInvocation, "database" | "command">) =>
   invocation.database && dataOperations.has(invocation.command.operation);
 
-/** A scoped invocation cannot read publisher entries made with different authority. */
 const invocationCache = (invocation: AppInvocation) => {
   const base = appCacheNamespace(invocation.build, invocation.hostApi);
   const connection = invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
@@ -384,12 +361,6 @@ const invocationCache = (invocation: AppInvocation) => {
     : `${base}:connection:${connection}:${invocation.callerConnectionRevision ?? ""}`;
 };
 
-/**
- * The accounts a bundle of this protocol reads. A bundle that reads sealed handles gets the
- * secret fields of providers with hosts, and every string of a managed account, sealed. An
- * earlier bundle reads every field as a real value, so it gets accounts as they are, and an
- * invocation of it with a managed account fails without reaching it.
- */
 const bundleAccounts = (
   protocol: AppProtocol,
   app: string,

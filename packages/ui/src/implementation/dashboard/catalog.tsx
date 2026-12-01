@@ -108,15 +108,6 @@ export function useCatalogInstall<IE>(
   };
 }
 
-/**
- * Official apps available to add, in the feed's order. On hosts that publish inside the
- * organization (this fork's self-host), the organization's published apps are listed above them.
- * Catalog apps are vetted, so each row installs its own source under the catalog name. Only a name
- * conflict asks for another one. The page stays put after an add; a row whose app is installed, now
- * or in an earlier visit, offers Open instead of Add. Installs record the catalog package name as
- * their copy origin, so the most recent copy of that package is the one Open leads to. The user
- * then connects an account through the app's own providers.
- */
 export function CatalogPage<E, IE, P = never>({
   publications,
   PublicationFailure,
@@ -138,7 +129,7 @@ export function CatalogPage<E, IE, P = never>({
   readonly create?: ReactNode;
   readonly inventory: Query<Inventory, unknown>;
   readonly open: (app: App) => ReactNode;
-  /** The organization's published apps; omitted for the official feed only. */
+
   readonly publications?: Query<ReadonlyArray<typeof Publication.Type>, P> | undefined;
   readonly PublicationFailure?: ComponentType<FailureProps<NoInfer<P>>> | undefined;
   readonly onPublication?: ((publication: typeof Publication.Type) => void) | undefined;
@@ -348,7 +339,6 @@ function MissingApp({ create }: { readonly create: ReactNode }) {
   return <>Can’t find what you’re looking for? {create}</>;
 }
 
-/** Apps published inside this organization; selecting one opens the copy flow. */
 function PublishedApps<P>({
   query,
   Failure,

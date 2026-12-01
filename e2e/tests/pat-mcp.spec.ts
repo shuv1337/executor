@@ -562,7 +562,7 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
           actors = yield* Actors,
           mcp = yield* McpClient;
         const cloud = (yield* Target).metadata.target === "cloud";
-        // A temporary organization, so renaming it moves no other scenario's slug.
+
         const slug = `pat-rename-${randomUUID().slice(0, 8)}`,
           renamed = `${slug}-renamed`;
         const created = yield* api.request(actors.owner, "POST", "/api/auth/organization/create", {
@@ -578,7 +578,7 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
           Effect.gen(function* () {
             for (const keyId of keys)
               yield* api.request(actors.owner, "POST", "/api/auth/api-key/delete", { keyId });
-            // Self-host cannot remove organizations; the scenario's own server is discarded.
+
             if (cloud) yield* api.request(actors.owner, "DELETE", prefix);
           }).pipe(Effect.orDie),
         );

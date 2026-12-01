@@ -109,9 +109,9 @@ interface ConnectionPageBindings<
   readonly Failure: ComponentType<FailureProps<E>>;
   readonly ConnectionLink: ComponentType<ConnectionLinkProps>;
   readonly renderInstallation: (target: ConnectTarget) => ReactNode;
-  /** Mints keys bound to one connection, when the host issues them. */
+
   readonly mintKey?: ConnectionKeyMint<E>;
-  /** Lists and revokes one connection's keys, when the host issues them. */
+
   readonly keys?: ConnectionKeyBindings<E>;
 }
 
@@ -841,10 +841,6 @@ const keyLifetimes = [
   { label: "90 days", seconds: 90 * 86400 },
 ] as const;
 
-/**
- * Create a key that works only at this connection's URL, for an agent that cannot sign in. The
- * secret is shown once, with the MCP configuration that uses it.
- */
 function ConnectionKeyDialog<E, EK extends E>({
   connection,
   mintKey,
@@ -959,11 +955,6 @@ function ConnectionKeyDialog<E, EK extends E>({
 
 const keyName = (key: ConnectionKeyView) => key.name?.trim() || "Unnamed key";
 
-/**
- * The keys bound to this connection, newest first, without their secrets. Revoking one stops it
- * at once and leaves the connection and its other keys working, so a key can be rotated: create
- * a new one, install it, then revoke the old one.
- */
 function ConnectionKeys<E, EK extends E>({
   connection,
   keys,

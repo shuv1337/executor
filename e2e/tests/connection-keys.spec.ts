@@ -1,10 +1,3 @@
-/**
- * A connection key is an API key bound to one scoped MCP connection, for headless agents, CI and
- * staff bots. Only the connection's owner mints one, it always expires, it works only at its
- * connection's MCP URL, the API never accepts it, revoking the connection deletes it, and every
- * mint is in the audit log. The owner lists a connection's keys without their secrets and revokes
- * one at a time, so a seat's key can be rotated without revoking the connection.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Exit, Redacted, Schedule, Schema } from "effect";
 import { randomBytes, randomUUID } from "node:crypto";
@@ -32,7 +25,7 @@ const ConnectionWithTimes = Schema.Struct({
   createdAt: Schema.String,
 });
 const Keys = Schema.Struct({ apiKeys: Schema.Array(Schema.Struct({ id: Schema.String })) });
-/** A listed connection key: never its secret. */
+
 const KeySummary = Schema.Struct({
   id: Schema.String,
   name: Schema.NullOr(Schema.String),
@@ -85,7 +78,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           })).status,
         ).toBe(200);
         const policy = [{ app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "readOnly" } }];
-        // The member owns two connections, made in the dashboard with their browser session.
+
         const connect = (name: string) =>
           Effect.gen(function* () {
             const created = yield* api.request(actors.member, "POST", `${prefix}/mcp-connections`, {
@@ -102,14 +95,12 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         const mint = (actor: Session, connection: string, data: unknown, headers = {}) =>
           api.request(actor, "POST", keysPath(connection), data, headers);
 
-        // Only its owner mints a key: an admin or the organization's owner sees no such connection.
         for (const actor of [actors.admin, actors.owner])
           expect((yield* mint(actor, bound.id, { expiresInSeconds: 3600 })).status).toBe(404);
-        // Every key expires, within 90 days.
+
         for (const invalid of [{}, { expiresInSeconds: 1 }, { expiresInSeconds: 91 * 86400 }])
           expect((yield* mint(actors.member, bound.id, invalid)).status).toBe(400);
 
-        // The owner mints one; the mint is in the audit log, with the key and the connection.
         const trace = randomBytes(16).toString("hex");
         const minted = yield* mint(
           actors.member,
@@ -132,7 +123,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(audit).toContain("mcp-connection-key");
         expect(audit).not.toContain(Redacted.value(key.key));
 
-        // At its connection's URL the key runs with the connection's policy.
         const scoped = yield* mcp.connect(key.key, "connection-key", {
           organization,
           connection: bound.id,
@@ -155,7 +145,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           );
         expect(read.execution).toEqual({ ok: true, value: { read: receipt } });
 
-        // Anywhere else it is refused with a 403 that names the connection key.
         const asKey = (
           secret: Redacted.Redacted<string>,
           method: "GET" | "POST",
@@ -189,7 +178,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           expect(JSON.stringify(refused.body), label).toContain("ConnectionKeyRefused");
         }
 
-        // It expires: a key minted for 5 seconds works at its own URL, then is refused there.
         const atConnection = (secret: Redacted.Redacted<string>, label: string) =>
           Effect.exit(
             Effect.gen(function* () {
@@ -210,7 +198,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         yield* Effect.sleep("6 seconds");
         expect(Exit.isFailure(yield* atConnection(brief.key, "expired key"))).toBe(true);
 
-        // The owner can also create one in the dashboard; it is shown once and works the same way.
         const browser = yield* Browser;
         yield* browser.login(actors.member);
         yield* browser.use("Open the member's connections", (page) =>
@@ -235,7 +222,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           Exit.isSuccess(yield* atConnection(Redacted.make(shown.trim()), "dashboard key")),
         ).toBe(true);
 
-        // Revoking the connection stops the key at its URL and deletes it.
         expect(
           (yield* api.request(
             actors.member,
@@ -250,9 +236,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         );
         expect(remaining.apiKeys.map((item) => item.id)).not.toContain(key.id);
 
-        // Its owner can make a connection with the revoked one's ID again, so the URL agents were
-        // given keeps its address. It is a new connection: keys minted for the revoked one stay
-        // refused there and everywhere else, and only a key minted for the new one works.
         const create = (actor: Session, data: unknown) =>
           api.request(actor, "POST", `${prefix}/mcp-connections`, data);
         const again = yield* create(actors.member, {
@@ -286,8 +269,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(Exit.isSuccess(yield* atConnection(fresh.key, "key for the new connection"))).toBe(
           true,
         );
-        // A retry with the same body returns the live connection unchanged; another body is a
-        // different connection, and the ID is taken.
+
         const retried = yield* create(actors.member, {
           id: bound.id,
           name: reused.name,
@@ -302,7 +284,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         });
         expect(taken.status, JSON.stringify(taken.body)).toBe(409);
         expect(JSON.stringify(taken.body)).toContain("ConnectionIdTaken");
-        // IDs belong to the user who made them: another member cannot take a live or revoked one.
+
         expect(
           (yield* api.request(
             actors.member,
@@ -375,11 +357,9 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
             return yield* body(ConnectionKey, minted);
           });
 
-        // The seat's owner mints its current key and the replacement.
         const current = yield* mint(`Seat key ${receipt.slice(0, 6)}`);
         const replacement = yield* mint(`Replacement ${receipt.slice(0, 6)}`);
 
-        // The owner lists both, newest first, with names and expiry but never the secrets.
         const listed = yield* api.request(actors.member, "GET", keysPath(seat.id));
         expect(listed.status, JSON.stringify(listed.body)).toBe(200);
         const keys = yield* body(Schema.Array(KeySummary), listed);
@@ -400,13 +380,11 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(listedText).not.toContain(Redacted.value(current.key));
         expect(listedText).not.toContain(Redacted.value(replacement.key));
         expect(listedText).not.toContain('"key"');
-        // Another connection lists none of them.
+
         const otherKeys = yield* api.request(actors.member, "GET", keysPath(other.id));
         expect(otherKeys.status).toBe(200);
         expect(otherKeys.body).toEqual([]);
 
-        // No one else can list or revoke them: an admin and the organization's owner see no such
-        // connection, and the key itself is never accepted by the API.
         for (const actor of [actors.admin, actors.owner]) {
           expect((yield* api.request(actor, "GET", keysPath(seat.id))).status).toBe(404);
           expect((yield* api.request(actor, "POST", revokePath(seat.id, current.id))).status).toBe(
@@ -434,7 +412,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           expect(refused.status, JSON.stringify(refused.body)).toBe(403);
           expect(JSON.stringify(refused.body)).toContain("ConnectionKeyRefused");
         }
-        // A key is revoked only through its own connection.
+
         const elsewhere = yield* api.request(
           actors.member,
           "POST",
@@ -443,7 +421,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(elsewhere.status, JSON.stringify(elsewhere.body)).toBe(404);
         expect(JSON.stringify(elsewhere.body)).toContain("ConnectionKeyNotFound");
 
-        // Both keys work at the seat's URL before the rotation.
         const atConnection = (secret: Redacted.Redacted<string>, label: string) =>
           Effect.exit(
             Effect.gen(function* () {
@@ -459,7 +436,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(Exit.isSuccess(yield* atConnection(current.key, "current key"))).toBe(true);
         expect(Exit.isSuccess(yield* atConnection(replacement.key, "replacement key"))).toBe(true);
 
-        // The owner revokes the old key; the revocation is in the audit log.
         const trace = randomBytes(16).toString("hex");
         const revoked = yield* api.request(
           actors.member,
@@ -476,12 +452,11 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(audit).toContain(seat.id);
         expect(audit).toContain("mcp-connection-key");
 
-        // The old key is refused at once at the seat's URL; the replacement keeps working.
         const refused = yield* asKey(current.key, "POST", `/mcp?connection=${seat.id}`, initialize);
         expect(refused.status, JSON.stringify(refused.body)).toBe(401);
         expect(Exit.isFailure(yield* atConnection(current.key, "revoked key"))).toBe(true);
         expect(Exit.isSuccess(yield* atConnection(replacement.key, "kept key"))).toBe(true);
-        // The connection stands, with only the replacement listed; revoking again finds nothing.
+
         const connections = yield* body(
           Schema.Array(ConnectionView),
           yield* api.request(actors.member, "GET", `${prefix}/mcp-connections`),
@@ -496,7 +471,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
           (yield* api.request(actors.member, "POST", revokePath(seat.id, current.id))).status,
         ).toBe(404);
 
-        // In the dashboard the owner sees the seat's key and revokes it after confirming.
         const browser = yield* Browser;
         yield* browser.login(actors.member);
         yield* browser.use("Open the member's connections", (page) =>
@@ -532,7 +506,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection keys", (it) => {
         expect(Exit.isFailure(yield* atConnection(replacement.key, "dashboard-revoked key"))).toBe(
           true,
         );
-        // The connection still stands after both revocations.
+
         const after = yield* body(
           Schema.Array(ConnectionView),
           yield* api.request(actors.member, "GET", `${prefix}/mcp-connections`),

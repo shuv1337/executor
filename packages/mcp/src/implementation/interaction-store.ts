@@ -1,24 +1,3 @@
-/**
- * Keeps the host's record of the requests it issued in synchronous metadata storage, so a
- * resume after a restart learns what became of its request: answered, expired, ended
- * with its program, or lost with the program when the host restarted while it waited.
- * Programs stay in memory and cannot continue after a restart; only the reason survives.
- *
- * A record holds the caller the request was issued to (the object's own key and the elicitation
- * mode, or the browser session), its deadline and how it ended. It grants nothing: a resume is
- * authenticated and its bearer names this object before the record is read, and a record for
- * another caller reads as unknown. It never holds the request's call, arguments or answer.
- *
- * Each call reads and writes in one synchronous step on the object's synchronous key-value
- * storage, as `mcp-session-store.ts` does. A storage call that throws never fails the program or
- * the resume. A failed issue leaves the request unknown, as it was before this store; a failed end
- * leaves the issue recorded without its end. So a record with no end does not show that the
- * request went unanswered: Executor reads it as `lost`, which claims only what the record holds.
- *
- * A record past its retention reads as unknown. Deletion is lazy, so an idle object is not woken to
- * clean up: issuing a request prunes every record past retention and beyond `kept`, and reading one
- * past retention deletes it. An object holds at most `kept` records between issues.
- */
 import type { InteractionEnd, InteractionRecords } from "../contracts/execute.ts";
 import type { McpMetadataStorage } from "../contracts/storage.ts";
 import { Duration, Schema } from "effect";

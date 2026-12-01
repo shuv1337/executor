@@ -31,7 +31,6 @@ function OrganizationLayout() {
   );
 }
 
-/** The shell, with the update block above the links once an owner's or admin's server has one. */
 function SelfHostShell({
   children,
   allowCreateOrganization,

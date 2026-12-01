@@ -1,9 +1,3 @@
-/**
- * A self-host database can hold several organizations before this server lets anyone create one,
- * as after a rollback from a release that did. Their rows are written directly. The root record
- * names the organization setup created; an upgrade records an install's only organization and
- * never picks one among several.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Actors, password } from "../support/actors.ts";
@@ -34,7 +28,6 @@ const decodeRoot = ([root = [], journal = []]: ReadonlyArray<
     };
   });
 
-/** The database of an install from before the root record existed. */
 const beforeRootRecord = [
   { sql: `drop table "selfHostRoot"` },
   { sql: "drop table private_self_host_migrations" },
@@ -132,7 +125,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with several organiz
         );
         expect((yield* access(actors.member, root)).status).toBe(200);
 
-        // A new person joins the organization whose invitation they redeem, and only that one.
         const invitation = yield* body(
           Resource,
           yield* api.request(owner.session, "POST", "/api/auth/organization/invite-member", {
@@ -163,7 +155,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with several organiz
         ).toBe("member");
         expect((yield* access(newcomer, root)).status).toBe(403);
 
-        // A member of the root accepts an invitation into the second organization with its role.
         const adminInvitation = yield* body(
           Resource,
           yield* api.request(owner.session, "POST", "/api/auth/organization/invite-member", {
@@ -182,7 +173,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with several organiz
         expect((yield* body(Access, yield* access(actors.admin, "org-second"))).role).toBe("admin");
         expect((yield* body(Access, yield* access(actors.admin, root))).role).toBe("admin");
 
-        // Someone who belongs to no organization cannot sign in.
         const removed = yield* api.request(
           owner.session,
           "POST",
@@ -192,7 +182,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with several organiz
         expect(removed.status).toBe(200);
         expect((yield* signIn("member@example.test")).status).toBe(403);
 
-        // Setup stays closed however many organizations exist, across a restart.
         const config = yield* body(
           Schema.Struct({ setup: Schema.Boolean }),
           yield* api.request(newcomer, "GET", "/api/auth/self-host/config"),

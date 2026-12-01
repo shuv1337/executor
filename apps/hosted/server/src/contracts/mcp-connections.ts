@@ -1,10 +1,3 @@
-/**
- * A member's own scoped MCP connections and connected agents in one organization. A member lists,
- * creates, updates and revokes their own connections, and mints and revokes keys on them, from a
- * browser session or from an API key or full API grant that carries their authority. Each saved
- * entry is limited to apps the member can use and accounts the member can use. Another member's
- * connections are omitted and cannot be changed. Connected agents stay browser-only.
- */
 import {
   AccountNotFound,
   AccountSelectionInvalid,
@@ -48,9 +41,9 @@ const saveErrors = [
   AccountSelectionInvalid,
   NewFormatAppAccounts,
 ] as const;
-/** The longest a connection key may live: 90 days. */
+
 export const connectionKeyMaxSeconds = 90 * 24 * 60 * 60;
-/** A connection key always expires, between 5 seconds and 90 days after it is minted. */
+
 export const ConnectionKeyInput = Schema.Struct({
   name: Schema.optional(
     Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(80), Schema.isPattern(/\S/u)),
@@ -61,10 +54,7 @@ export const ConnectionKeyInput = Schema.Struct({
     Schema.isLessThanOrEqualTo(connectionKeyMaxSeconds),
   ),
 });
-/**
- * A key bound to one scoped connection. The secret is returned only here. It works only at the
- * connection's `url`, never with the API, and dies with the connection or at `expiresAt`.
- */
+
 export const ConnectionKey = Schema.Struct({
   id: Schema.String,
   key: Schema.String,
@@ -72,21 +62,18 @@ export const ConnectionKey = Schema.Struct({
   url: Schema.String,
   expiresAt: Schema.String,
 });
-/**
- * A key bound to one scoped connection, as its owner lists it: never the secret. `start` is the
- * key's first characters, so the owner can tell which installed key it is.
- */
+
 export const ConnectionKeySummary = Schema.Struct({
   id: Schema.String,
   name: Schema.NullOr(Schema.String),
   start: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   expiresAt: Schema.NullOr(Schema.String),
-  /** When the key was last used, when its store records it. */
+
   lastRequest: Schema.NullOr(Schema.String),
 });
 export type ConnectionKeySummary = typeof ConnectionKeySummary.Type;
-/** The connection has no such key: it was revoked, or belongs to another connection or user. */
+
 export const ConnectionKeyNotFound = ApiError.define({
   tag: "ConnectionKeyNotFound",
   status: 404,
@@ -94,12 +81,7 @@ export const ConnectionKeyNotFound = ApiError.define({
   message: "This connection key was revoked or does not belong to this connection.",
 });
 export type ConnectionKeyNotFound = typeof ConnectionKeyNotFound.Type;
-/**
- * The API refuses MCP tokens. An Executor app self-call is the caller's managed key plus the
- * connection the host attached. That connection's policy is the authority: create, update and
- * mint stay within its apps, tools and runsAs accounts, with no all-apps escalation. A narrowed
- * connection without manage is refused. A key's lifetime stays within 5 seconds and 90 days.
- */
+
 export const HostedMcpConnections = HttpApiGroup.make("mcpConnections")
   .add(
     HttpApiEndpoint.get("list", path, {

@@ -669,12 +669,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
       ).pipe(Effect.flatMap((rows) => parse(Schema.Array(Record), rows)));
       yield* Effect.forEach(grants, (grant) => revoke(ctx, grant.id), { discard: true });
     });
-  /**
-   * Its owner may make a new connection with a revoked connection's ID: the URL agents were given
-   * keeps its address. The record is replaced, never restored. Every grant that names the ID is
-   * revoked first, including one an authorization in flight during the revocation stored late, and
-   * the new record's `createdAt` is its generation: credentials from before it never match it.
-   */
+
   const reviveConnection = (
     ctx: GenericEndpointContext,
     row: typeof ConnectionRecord.Type,
@@ -709,7 +704,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
         }),
       );
       yield* authCall(() => seedConnectionResources(ctx.context, row.id));
-      // Never at or before the revocation, whatever this server's clock says.
+
       const now = new Date(Math.max(yield* Clock.currentTimeMillis, row.updatedAt.getTime() + 1));
       const replaced = yield* authCall(() =>
         ctx.context.adapter.update({
@@ -727,7 +722,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           },
         }),
       );
-      // Another request revived or changed it first; its result stands.
+
       if (replaced === null) return yield* Effect.fail(new APIError("CONFLICT"));
       return yield* connectionView(yield* parse(ConnectionRecord, replaced));
     });
@@ -1347,8 +1342,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
         }),
       );
       const grant = yield* parse(Record, row);
-      // The connection may have been revoked, or revoked and made again, while this grant was
-      // stored; revocation could not see it then. Its generation must still be the one checked.
+
       if (connection !== undefined) {
         const current = yield* findConnection(ctx, connection.id);
         if (
@@ -1561,7 +1555,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                 (existing.userId !== input.userId || existing.resource !== input.resource)
               )
                 return yield* Effect.fail(new APIError("CONFLICT"));
-              // The client chose this ID for one editor, so a retry returns the first result.
+
               if (existing !== undefined && !existing.revoked)
                 return existing.name === input.name &&
                   canonicalConnectionPolicy(yield* connectionPolicy(existing)) ===
@@ -1569,7 +1563,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                   ? yield* connectionView(existing)
                   : yield* Effect.fail(new APIError("CONFLICT"));
               if (existing !== undefined) return yield* reviveConnection(ctx, existing, input);
-              // Resources exist before the URL is shown, so the first authorization can use it.
+
               yield* authCall(() => seedConnectionResources(ctx.context, input.id));
               const now = new Date();
               const row = yield* authCall(() =>
@@ -1610,7 +1604,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
             Effect.gen(function* () {
               const input = ctx.body;
               const current = yield* ownedConnection(ctx, input, input.id);
-              // Connected agents read this record on their next request.
+
               const updatedAt = new Date(
                 Math.max(yield* Clock.currentTimeMillis, current.updatedAt.getTime() + 1),
               );

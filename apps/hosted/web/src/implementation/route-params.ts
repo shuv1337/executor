@@ -21,7 +21,6 @@ export function parseAppParams(params: { readonly appId: string }) {
   return { appId: decodeParam(AppId, params.appId) };
 }
 
-/** Reject malformed review URLs for an app page's saved request before reading it. */
 export function parseAppApprovalParams(params: {
   readonly appId: string;
   readonly requestId: string;
@@ -32,7 +31,6 @@ export function parseAppApprovalParams(params: {
   };
 }
 
-/** Reject malformed account URLs before mounting any account reads. */
 export function parseAccountParams(params: { readonly accountId: string }) {
   return { accountId: decodeParam(AccountId, params.accountId) };
 }

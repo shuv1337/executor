@@ -70,13 +70,13 @@ export default defineApp({}, { tools: router({
               expect(deployed.text, "the failure omits the registry's credentials").not.toContain(
                 secret,
               );
-            // The installer's failure reaches the deployer through the bundler's import resolution.
+
             expect(failed.stage).toBe("compile");
             expect(failed.package).toBe(name);
             expect(failed.version).toBe(reportedVersion);
             expect(failed.registry).toBe(new URL(registry.url).origin);
             expect(failed.status).toBe(status);
-            // The message still names the dependency, registry path and actual HTTP response.
+
             expect(failed.message).toContain(`Installing ${name}@${version} failed`);
             expect(failed.message).toContain(registry.location);
             expect(failed.message).toContain("HTTP 404");

@@ -40,7 +40,6 @@ const pinnedWorkerd = Effect.gen(function* () {
   return `workerd ${manifest.devDependencies.workerd.replace(/^\d+\.(\d{4})(\d{2})(\d{2})\.\d+$/, "$1-$2-$3")}`;
 });
 
-/** Exercise the product Worker, not Bun: workerd supports manual redirects but not error mode. */
 it.live("released image delivers operator feedback with analytics disabled", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -74,8 +73,7 @@ it.live("released image delivers operator feedback with analytics disabled", () 
         ]),
         () => run(["rm", "--force", "--volumes", id]).pipe(Effect.orDie),
       );
-      // The receiver and HTTP driver share only this container's network namespace.
-      // No host ports, extra Docker networks or external services are used.
+
       const result = yield* run([
         "run",
         "--rm",
@@ -241,7 +239,7 @@ for (const mode of ["explicit", "local", "railway"] as const)
           yield* Effect.acquireRelease(run(["volume", "create", volume]), () =>
             run(["volume", "rm", volume]).pipe(Effect.orDie),
           );
-        // Railway volumes do not inherit the image directory's owner.
+
         if (mode === "railway")
           yield* run([
             "run",
@@ -516,8 +514,6 @@ visit("/app/data/hosted.pglite");process.stdout.write(hash.digest("hex"));`,
           publicationCommit = workspace.revision.commit;
           initialPublicationName = `@${workspace.namespace}/release-app`;
           if (initialPublicationName !== publicationName) {
-            // Publish through the previous server's real API and required scope. An upgrade
-            // must retain a nonempty old registry, not just initialize a new empty one.
             const committed = yield* request(
               `${prefix}/apps/${app.id}/commits`,
               {
@@ -568,8 +564,7 @@ visit("/app/data/hosted.pglite");process.stdout.write(hash.digest("hex"));`,
             expect(source.publication).toEqual({ name, commit });
             return [...source.files].sort((left, right) => left.path.localeCompare(right.path));
           });
-        // Keep every original path and content byte, including package.json and the UI. A
-        // surviving filename alone cannot detect an empty or substituted restored source file.
+
         const publicationFiles = yield* readPublication(initialPublicationName, publicationCommit);
         expect(publicationFiles).toEqual(
           expect.arrayContaining([expect.objectContaining({ path: "index.ts" })]),
@@ -581,8 +576,7 @@ visit("/app/data/hosted.pglite");process.stdout.write(hash.digest("hex"));`,
                 ? ["kill", "--signal", "KILL", id]
                 : ["stop", "--time", "15", id],
             );
-            // The source is stopped and mounted read-only. The archive includes keys, Git,
-            // builds, app/workflow data and whichever product storage the old image used.
+
             yield* run([
               "run",
               "--rm",
@@ -657,8 +651,7 @@ visit("/app/data/hosted.pglite");process.stdout.write(hash.digest("hex"));`,
           if (publicationCommit !== undefined) {
             const expectedName = restart ? publicationName : initialPublicationName;
             const query = `name=${encodeURIComponent(expectedName)}&commit=${publicationCommit}`;
-            // The registry upgrade copies source before dropping the old tables, so every
-            // published path and content byte must survive, not just the name and commit.
+
             expect(
               yield* readPublication(expectedName, publicationCommit),
               "publication files survive startup",
@@ -852,9 +845,7 @@ http.createServer((request, response) => {
             ]);
             expect(observed.blockedConnections).toBe(0);
           }
-          // The image under test serves its collector only on a private Unix socket, which
-          // operators read through `executor-host telemetry`. An earlier image may still listen
-          // on loopback, or name its collector's port in collector.json.
+
           const socketCollector =
             (restart ? runtime : initialRuntime) === "executor-host" &&
             Number(
@@ -1195,8 +1186,7 @@ const result=await pg.query('SELECT name FROM "user"');await pg.close();process.
           );
           expect(logs).not.toContain("broken-key");
         }
-        // A database SELECT is not a restore rehearsal. Boot the actual old application on a
-        // separate restored volume and exercise its encrypted account, app DB, source and workflow.
+
         yield* run(["stop", "--time", "15", id]);
         yield* run(["rm", id]);
         yield* run([
@@ -1246,9 +1236,6 @@ const result=await pg.query('SELECT name FROM "user"');await pg.close();process.
         );
         expect((yield* request(`${prefix}/apps/${app.id}/ui`, undefined, cookie)).status).toBe(200);
         if (initialPublicationName !== publicationName) {
-          // The supported layout-1 image keeps old publications after an organization rename.
-          // Create its valid-but-conflicting history through the old APIs, without rewriting
-          // schemas. Layout-2 previous images do not have this historical transition to exercise.
           const renamedSlug = `renamed-${randomBytes(8).toString("hex")}`;
           expect(
             (yield* request(
@@ -1328,8 +1315,7 @@ const result=await pg.query('SELECT name FROM "user"');await pg.close();process.
           expect(yield* run(["logs", id])).toContain("Public listings share an owner and label");
           yield* run(["stop", "--time", "15", id]);
           yield* run(["rm", id]);
-          // Reuse the rejected database directly: no snapshot restoration, SQL repair, or key
-          // replacement. This includes Better Auth's independently committed migration changes.
+
           yield* start(initialImage, restoredVolume);
           const recovered = yield* request("/health").pipe(
             Effect.flatMap((response) =>
@@ -1379,7 +1365,7 @@ const result=await pg.query('SELECT name FROM "user"');await pg.close();process.
           expect(yield* readPublication(conflictingName, conflictingCommit, freshCookie)).toEqual(
             conflictingFiles,
           );
-          // Prove the old registry remains writable too, then repair through its public API.
+
           expect(
             (yield* request(
               `${prefix}/app-publications/unpublish`,
@@ -2007,8 +1993,7 @@ it.live("released image serves management tools at a tailnet origin with private
         Schema.NonEmptyArray(Schema.Struct({ id: Schema.String })),
       )(yield* driver("organization response", () => organizations.json()));
       const prefix = `/api/organizations/${organization.id}`;
-      // This fork's self-host serves an organization-only registry from its own database, so the
-      // remote catalog failure checks upstream runs here do not apply.
+
       const deployed = yield* request(
         `${prefix}/apps/deploy`,
         {

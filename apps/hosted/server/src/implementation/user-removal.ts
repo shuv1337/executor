@@ -103,7 +103,6 @@ export const removeUser = Effect.gen(function* () {
     for (const { account } of planned.accounts.filter(
       (entry) => entry.organization === organization.id,
     )) {
-      // Leaving already stops the account serving its apps; deleting it removes those links.
       if (yield* removeAppLinksOf(executor, sql, organization.id, account))
         yield* Effect.serviceOption(ScheduleWakeup).pipe(
           Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (wake) => wake })),
@@ -120,8 +119,7 @@ export const removeUser = Effect.gen(function* () {
       );
     }
   }
-  // Deleting the user nulls the creator of the apps they made, in every organization they created
-  // one in, including those they already left; unlink the reuses in those apps first.
+
   const created = yield* sql`select distinct organization_id as id from hosted_app_access
     where creator_id = ${user} order by organization_id`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: OrganizationId })))),

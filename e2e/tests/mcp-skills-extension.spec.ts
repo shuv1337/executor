@@ -72,7 +72,6 @@ return [{ name: "slow-guide", description: "Synthetic slow instructions.", files
 const sha256 = (bytes: Uint8Array) => `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
 const uris = (skills: ReadonlyArray<Skill>) => skills.map((skill) => skill.uri);
 
-/** Report only whether the runtime bound the request, never the connection ID or a credential. */
 const connectionProbe = Effect.gen(function* () {
   const server = createServer((request, response) => {
     response.end(
@@ -158,7 +157,6 @@ const expectSkillRefused = (client: ConnectedSkills, base: string) =>
     ).toBe(INVALID_PARAMS);
   });
 
-/** Read every file of each skill and check what the client verified against the entry. */
 const readEveryFile = (
   client: Effect.Success<ReturnType<(typeof McpSkillsClient.Service)["connect"]>>,
   skills: ReadonlyArray<Skill>,
@@ -370,7 +368,7 @@ return [{
             const got = yield* client.use("Get the scoped publisher skill", (skills) =>
               skills.get(allowedUri),
             );
-            // Verify the kept listing and the current read are both from the caller's scope.
+
             expect(listed.skills.find((skill) => skill.uri === allowedUri)).toEqual(got.skill);
             const file = yield* client.use("Read the scoped publisher skill", (skills) =>
               skills.read(got.skill),
@@ -496,7 +494,7 @@ return [{
         const recreated = yield* createConnection(connection.name, [own], connection.id);
         expect(recreated.id).toBe(connection.id);
         const recreatedClient = yield* clients.connect(token, "recreated-connection", options);
-        // Identical policy and connection ID must still load a new publisher entry.
+
         expect(yield* checkSharedCache(recreatedClient, true)).not.toBe(narrowedCache);
       }).pipe(Effect.provide(McpSkillsClient.layer)),
     ),
@@ -516,7 +514,7 @@ return [{
         });
         expect(created.status, JSON.stringify(created.body)).toBe(200);
         const second = yield* body(Organization, created);
-        // This self-host-only scenario relies on isolated server teardown for the organization.
+
         const firstMarker = randomUUID();
         const secondMarker = randomUUID();
         const name = "Identically named skills";

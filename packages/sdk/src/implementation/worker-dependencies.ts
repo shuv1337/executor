@@ -14,8 +14,6 @@ const Package = Schema.Struct({
 
 export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerHost) =>
   Effect.gen(function* () {
-    // The installer appends `/<name>` to the registry; a configured trailing slash would request
-    // `//<name>`, which registries such as Verdaccio answer with 404.
     const registry = host.registry?.replace(/\/+$/u, "");
     const { tarballFetch } = host;
     const manifest = filesystem.read("package.json");
@@ -110,7 +108,7 @@ export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerH
           const version = dependencies[name];
           if (version === undefined) return undefined;
           await installImport(name, version);
-          // Let the existing resolver apply package exports, conditions, and asset handling.
+
           return undefined;
         });
       },

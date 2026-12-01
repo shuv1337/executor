@@ -204,8 +204,6 @@ layer(HostedLive, { excludeTestServices: true })("Dashboard batch isolation", (i
         expect(yield* roleOf(demoted[1])).toBe("member");
         expect(demoted[2]?.status).toBe(403);
 
-        // One batch spans organizations where the caller has different roles, one it does not
-        // belong to, and aliases of each.
         const suffix = randomUUID().slice(0, 8);
         const foreign = yield* body(
           Organization,
@@ -215,15 +213,14 @@ layer(HostedLive, { excludeTestServices: true })("Dashboard batch isolation", (i
             keepCurrentActiveOrganization: true,
           }),
         );
-        // Self-host cannot remove organizations; the scenario's own server is discarded instead.
+
         if (cloud)
           yield* Effect.addFinalizer(() =>
             api
               .request(actors.owner, "DELETE", `/api/organizations/${foreign.id}`)
               .pipe(Effect.orDie),
           );
-        // On Cloud the member creates its own organization. On self-host only the root's owners
-        // create, so the owner creates it and invites the member as an administrator.
+
         const own = yield* body(
           Organization,
           yield* api.request(
@@ -284,8 +281,7 @@ layer(HostedLive, { excludeTestServices: true })("Dashboard batch isolation", (i
           const own = cloud ? "owner" : "admin";
           expect(roles).toEqual(["member", own, "member", own]);
         }
-        // The owner's batch on the same organizations is answered with the owner's roles. On
-        // self-host the owner created the member's organization, so it belongs to that one too.
+
         const owner = yield* send(actors.owner, mixed);
         expect(statuses(owner)).toEqual(
           cloud ? [200, 200, 200, 200, 403, 403, 200, 200, 403, 200] : mixed.map(() => 200),

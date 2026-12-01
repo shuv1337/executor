@@ -36,10 +36,6 @@ export const makeAppManagementAtoms = <R, E>(
   params: { readonly organization?: string },
   retainFailure?: (cause: Cause.Cause<E>) => boolean,
 ) => {
-  /**
-   * Public listings come from a remote registry on local and self-host, so no document waits for
-   * them: the server renders the list's loading state and the browser reads it after hydration.
-   */
   const catalog = runtime
     .atom(Effect.flatMap(client, (api) => api.catalog({ params, query: {} })))
     .pipe(revalidated, browserOnly, (source) => acknowledgedQuery(source, retainFailure));

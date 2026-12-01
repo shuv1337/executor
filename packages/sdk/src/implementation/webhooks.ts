@@ -330,11 +330,7 @@ export const makeWebhooks = (
       Effect.provideService(CurrentActor, row.actor ?? undefined),
       Effect.provideService(CurrentCaller, systemCaller("webhook", row.actor ?? undefined)),
     );
-  /**
-   * The registration's pinned version and the accounts it ran with, as the actor it ran as.
-   * Removing it uses only them: the subscription may have moved to another actor since, and the
-   * actor's current links may no longer resolve every requirement.
-   */
+
   const removalState = (row: typeof StoredWebhook.Type, registration: Registration) =>
     snapshot(db, {
       app: row.app,
@@ -350,13 +346,7 @@ export const makeWebhooks = (
         systemCaller("webhook", registration.actor ?? undefined),
       ),
     );
-  /**
-   * Whether the product still lets the registration remove what it registered with every account
-   * it ran with (`ResourceLifecycle.removalResolving`): the user accounts by the registration's
-   * actor's use, and each app requirement's account by the app's authority over it, which outlives
-   * its app link. A refusal is lasting until access changes, so removal waits for a person rather
-   * than retrying.
-   */
+
   const registrationUsable = (state: InvocationSnapshot, registration: Registration) =>
     Effect.gen(function* () {
       const { user, app: appUses } = accountAuthority(state.selections);
@@ -437,7 +427,7 @@ export const makeWebhooks = (
         database: ownsDatabase(state.version.requirements),
         sharedRuntime: sharesRuntime(state.version.requirements),
         ...context,
-        // Deliveries run as the host's webhook, for the person whose account it watches, if any.
+
         ...callerContext({ ...state, caller: systemCaller("webhook", state.actor) }),
         ...(workflows === undefined ? {} : { workflowControls: workflows(state) }),
         command,

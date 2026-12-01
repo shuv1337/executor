@@ -115,8 +115,7 @@ export const makeToolSearch = (options: {
           definitionDigests.set(definition, computed);
         return computed;
       });
-      // shareListing interns each distinct $defs object. Thousands of tools can use the same
-      // one, so replace its positions with digests once, preserving names and insertion order.
+
       const digestedDefinitions = new Map<
         JsonObject,
         {
@@ -134,7 +133,6 @@ export const makeToolSearch = (options: {
             const definitions = objectOf(schema.$defs);
             let found = digestedDefinitions.get(definitions);
             if (found === undefined) {
-              // Entries, not assignment, so a definition named `__proto__` stays an own entry.
               const named: Array<[string, string]> = [];
               const used: number[] = [];
               for (const [name, at] of Object.entries(definitions))
@@ -174,13 +172,7 @@ export const makeToolSearch = (options: {
       }
       return { tools: derived, definitions: stored.definitions };
     });
-  /**
-   * Cold readers share the evaluated listing with its background writer. Derive its rows once,
-   * not once per waiter: expanding and hashing shared schema definitions dominates large
-   * catalogs. The cached effect shares in-flight work and stops it only when every reader leaves;
-   * the weak key releases the projection with the immutable listing. Writes and target checks
-   * remain per caller, so a later write still repairs missing or superseded rows.
-   */
+
   const projections = new WeakMap<ToolListing, ReturnType<typeof rows>>();
   const projected = (listing: ToolListing) =>
     Effect.gen(function* () {

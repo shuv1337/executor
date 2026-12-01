@@ -1,6 +1,6 @@
 import { systemCaller } from "./caller.ts";
 import { CurrentActor, CurrentCaller } from "../contracts/executor.ts";
-/** Retained run identities pin code/accounts; the backend owns timers and checkpoint execution. */
+
 import { Cause, Clock, Effect, Exit, Redacted, Result, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import type { HostCrypto } from "./host-crypto.ts";
@@ -210,11 +210,7 @@ export const makeWorkflowRuns = (
       "engine",
       true,
     );
-  /**
-   * The run's captured version, scope and accounts, checked against the actor it started for.
-   * A workflow body is the host's own work. It does not carry the MCP connection that enqueued
-   * it, so a step's API calls are not that connection's self-call.
-   */
+
   const captured = (row: typeof StoredRun.Type) =>
     snapshot(db, {
       app: row.app,
@@ -236,7 +232,7 @@ export const makeWorkflowRuns = (
             Effect.provideService(CurrentActor, state.actor),
             Effect.provideService(CurrentCaller, systemCaller("workflow", state.actor)),
           )),
-          // A run's steps run as the host's workflow, for the person it started for, if any.
+
           ...callerContext(state),
           hostApi: declarations.hostApi(state.version),
           database: ownsDatabase(state.version.requirements),

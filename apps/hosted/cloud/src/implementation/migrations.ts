@@ -123,12 +123,6 @@ export const migrateV1ImportMap = Effect.gen(function* () {
   yield* sql`create index if not exists private_v1_import_map_org on private_v1_import_map (v1_org_id)`;
 }).pipe(Effect.mapError(migrationFailed("product")));
 
-/**
- * A failed retry may keep the v2 id an earlier attempt saved. Imported rows still require one.
- * The previous check required every non-imported row to have no id, so a failure erased it and
- * the next attempt could revive a revoked toolkit copy. Relaxing the check leaves every row the
- * running server writes valid: it still records a failure with no id.
- */
 export const migrateV1ImportFailedKeepsId = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`alter table private_v1_import_map drop constraint if exists private_v1_import_map_check`;
@@ -136,12 +130,6 @@ export const migrateV1ImportFailedKeepsId = Effect.gen(function* () {
     check (status <> 'imported' or v2_id is not null)`;
 }).pipe(Effect.mapError(migrationFailed("product")));
 
-/**
- * Each v1 organization's import state (`notes/v1-import.md`): the durable record v1's freeze,
- * redirect and forwarding will read, which outlives a Workflow instance's retention. Only an import
- * that writes v2 writes it; a dry run writes only its report. Additive: the running server never
- * reads it.
- */
 export const migrateV1ImportOrgs = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`create table if not exists private_v1_import_org (

@@ -1,8 +1,3 @@
-/**
- * Hold a page at its SQL reply, then evict or replace the order it read. The page still answers
- * from the right listing, but must not put an evicted order back, overwrite the replacement,
- * or discard it on a stamp miss.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Fiber, Layer, Schedule, Schema } from "effect";
 import { Api, body, SessionClients } from "../support/api.ts";
@@ -34,7 +29,6 @@ const Page = Schema.Struct({
   items: Schema.Array(Schema.Struct({ path: Schema.String, description: Schema.String })),
 });
 
-/** The revision changes on invalidation without changing the deployment or listing ID. */
 const source = `import { defineApp, mutation, object, query, router, string } from "apps";
 export default defineApp({}, async (ctx) => {
   const revision = await ctx.cache.get({
@@ -55,7 +49,6 @@ export default defineApp({}, async (ctx) => {
   return { tools: router(tools) };
 });`;
 
-/** Test the byte limit below the count limit: each of these keys holds about 1.52 MB. */
 const heavyQuery = (index: number) => `
   "kept probe " + Array.from({ length: 190 }, (_, i) =>
     ("word" + ${index} + "x" + i).padEnd(4000, "w")
@@ -65,7 +58,7 @@ const raceFixture = Effect.gen(function* () {
   const target = yield* Target;
   const evidence = yield* Evidence;
   const collector = yield* throttlingCollector;
-  // Only the development test entry point mounts either control.
+
   const origin = yield* startDevelopmentServer(target, {
     OTEL_EXPORTER_OTLP_ENDPOINT: collector.endpoint,
   });
@@ -120,15 +113,12 @@ const raceFixture = Effect.gen(function* () {
             Effect.map((ran) => ran.structuredContent.execution.value),
           );
       return {
-        /** Each connection reads one program at a time; the held page uses its own connection. */
         search: (step: string, query: string, offset: number) =>
           Effect.gen(function* () {
-            // The large query leaves room for only one item in the page budget. Explicit offsets
-            // re-read the same rows without returning that query in the program's result.
             const code = `const page = await tools.search({ query: ${query}, offset: ${offset}, limit: 10 });
                           return { items: page.items };`;
             const page = yield* Schema.decodeUnknownEffect(Page)(yield* execute(step, code));
-            // The writer finishes before the held reader is released, so no two replies race.
+
             const response = (yield* evidence.requests).findLast(
               ({ method, path }) => method === "POST" && path === "/mcp",
             );
@@ -152,7 +142,7 @@ const raceFixture = Effect.gen(function* () {
     });
   const main = yield* connect("orders");
   const reader = yield* connect("held-reader");
-  // Start with the revision populated and the listing written before keeping any order.
+
   expect(
     (yield* main.search("Read the first page to warm the listing", '"kept probe"', 0)).orders,
   ).toEqual(["ranked"]);
@@ -204,7 +194,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP kept-order races", (it) =>
         const a = yield* keep("Keep A", heavyQuery(0));
         const before = yield* page("Read A before eviction", a);
         expect(before.orders).toEqual(["kept"]);
-        // A must be least recently read at the first admission.
+
         const b = yield* keep("Keep B", heavyQuery(1));
         const c = yield* keep("Keep C", heavyQuery(2));
         const retained = [b, c];
@@ -212,15 +202,13 @@ layer(HostedLive, { excludeTestServices: true })("MCP kept-order races", (it) =>
           a,
           Effect.gen(function* () {
             yield* ageOrders;
-            // Four orders do not fit in 6 MB. D's admission evicts idle A.
+
             retained.push(yield* keep("Admit D, evicting A", heavyQuery(3)));
           }),
         );
         expect(held.orders).toEqual(["kept"]);
         expect(held.items).toEqual(before.items);
-        // On old code the held reply resurrects A without its bytes. After aging again and
-        // refreshing B/C/D, room for another order exists only if the pre-check can subtract
-        // idle A's uncounted bytes. Fixed code has no A to subtract, so E must only rank.
+
         yield* ageOrders;
         for (const [i, next] of retained.entries())
           expect((yield* page(`Refresh retained order ${i + 1}`, next)).orders).toEqual(["kept"]);
@@ -273,9 +261,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP kept-order races", (it) =>
         expect((yield* page("Refresh retained order B", b)).orders).toEqual(["kept"]);
         expect((yield* page("Refresh retained order C", c)).orders).toEqual(["kept"]);
         yield* replaceListing;
-        // O1's read has a stale stamp. A second miss drops O1 and admits O2. The three
-        // active orders now leave less than 2 MB free, so the held miss must rank without
-        // admitting another order. If it drops O2 first, it finds room and orders instead.
+
         const held = yield* holdPage(
           next,
           page("Admit O2 while O1's stamp miss waits", next).pipe(

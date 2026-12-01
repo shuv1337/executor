@@ -1,4 +1,3 @@
-/** Host-owned lifecycle jobs. No browser session, secrets, or live request enters the queue. */
 import {
   BuildStage,
   RegistryBuildFailureFields,
@@ -32,18 +31,15 @@ export const ProvisioningJob = Schema.Union([
   }),
 ]);
 const Manager = Schema.Struct({ userId: Schema.String, name: Schema.String });
-/**
- * The part of a failure a background log may name. Messages, stacks, URLs and headers never enter
- * it: a registry is reduced to its origin, so an operator's credentials and path stay out.
- */
+
 const FailureCause = Schema.Struct({
   tag: Schema.String,
-  /** The build step a failed build names, such as `dependencies`; a closed set, never text. */
+
   stage: Schema.optional(BuildStage),
   ...RegistryBuildFailureFields,
 });
 type FailureCause = typeof FailureCause.Type;
-/** Only a tag an error class names, so a response cannot choose the text logged. */
+
 const causeTag = (value: unknown) =>
   typeof value === "object" &&
   value !== null &&
@@ -52,11 +48,7 @@ const causeTag = (value: unknown) =>
   /^[A-Za-z][A-Za-z0-9]{0,63}$/u.test(value._tag)
     ? value._tag
     : undefined;
-/**
- * Project a failure onto the fields that may reach a background log: its tagged name and, when an
- * error or its cause chain states them as typed fields, the build stage, package, version, registry
- * origin and HTTP status. An error that states none of them is named by its tag alone.
- */
+
 const failureCause = (error: unknown): FailureCause => {
   let tag = "Unknown";
   let packageName: string | undefined;
@@ -84,7 +76,7 @@ const failureCause = (error: unknown): FailureCause => {
     ...(status === undefined ? {} : { status }),
   };
 };
-/** A safe failure projection for background logs and workflow retries. */
+
 export class ProvisioningFailed extends Schema.TaggedError<ProvisioningFailed>()(
   "ProvisioningFailed",
   { cause: Schema.optional(FailureCause) },
@@ -169,7 +161,6 @@ const attempt = <E, R>(
     Effect.withSpan("hosted.provision"),
   );
 
-/** Organization members whose personal managed key setup links; read live. */
 const managers = (organization: OrganizationId, requireVerifiedEmail: boolean, user?: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;

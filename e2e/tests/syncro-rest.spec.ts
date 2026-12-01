@@ -37,7 +37,6 @@ const secret = "synthetic-syncro-secret";
 const userEmail = "synthetic-syncro-user@example.test";
 const handle = /^Bearer exsec_[0-9a-f]+_$/;
 
-/** Replace one exact authored string, failing if the source no longer contains it. */
 const rewrite = (source: string, from: string, to: string) => {
   if (!source.includes(from)) throw new Error(`Syncro source no longer contains ${from}`);
   return source.replaceAll(from, to);
@@ -77,7 +76,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
                     subdomain: "127",
                   });
                 const page = Number(url.searchParams.get("page") ?? 1);
-                // The service echoes the credential it received, as debug responses can.
+
                 const entity = { id: page, body: "internal note", hidden: true, authorization };
                 const meta = { page, total_pages: 2, per_page: 10 };
                 const number = url.searchParams.get("number");
@@ -110,8 +109,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
         const server = yield* HttpServer.HttpServer.pipe(Effect.provideContext(services));
         if (!("port" in server.address)) return yield* Effect.die("Syncro fixture needs TCP");
         const port = server.address.port;
-        // Deploy the authored source with only Syncro's domain moved to the owned provider. The
-        // wildcard keeps its one-label form: account subdomain `127` addresses 127.0.0.1.
+
         const authored = yield* fs.readFileString("playground/demo-apps/syncro/index.ts");
         const source = rewrite(
           rewrite(authored, `"*.syncromsp.com"`, `"*.0.0.1:${port}"`),
@@ -119,8 +117,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
           `http://\${fields.subdomain}.0.0.1:${port}`,
         );
         const prefix = `/api/organizations/${actors.organization.id}`;
-        // The same source runs on this checkout's framework and on the published release that
-        // previously deployed Syncro release used, served from its npm archive.
+
         const beta35 = yield* publishedRelease("0.0.1-beta.35");
         const published = {
           path: "package.json",
@@ -157,7 +154,6 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
             api.request(actors.owner, "DELETE", path).pipe(Effect.orDie),
           );
 
-          // The account form's check reads /me through the sealed network before saving.
           const check = (subdomain: string) =>
             Effect.gen(function* () {
               const response = yield* api.request(
@@ -219,7 +215,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
               return account.id;
             });
           const account = yield* connect("127");
-          // A saved account's check reads /me with the stored key.
+
           const accountCheck = Effect.gen(function* () {
             const response = yield* api.request(
               actors.owner,
@@ -264,7 +260,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
           }
           const ticket = yield* call("getTicket", { id: 7 });
           expect(ticket.status).toBe(200);
-          // The service received the real key; its echo reaches the app and caller as the handle.
+
           const echoed = yield* body(
             Schema.Struct({ ticket: Schema.Struct({ authorization: Schema.String }) }),
             ticket,
@@ -272,7 +268,6 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
           expect(echoed.ticket.authorization).toMatch(handle);
           expect((yield* call("getCustomer", { id: 7 })).status).toBe(200);
 
-          // The ticket number users cite is sent as Syncro's number filter.
           const cited = yield* call("searchTickets", { number: 4207 });
           expect(cited.status, JSON.stringify(cited.body)).toBe(200);
           expect(cited.body).toMatchObject({ tickets: [{ id: 90, number: 4207 }] });
@@ -316,8 +311,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
           expect((yield* call("searchTickets", { page: 0 })).status).not.toBe(200);
           expect((yield* call("searchTickets", { number: 0 })).status).not.toBe(200);
           expect((yield* call("getTicket", { id: 1.5 })).status).not.toBe(200);
-          // The app refuses a subdomain that is not one lowercase label before sending anything.
-          // Executor's own refusal of unlisted hosts is covered by credential-hosts.spec.ts.
+
           yield* connect("fixture.evil.example");
           expect(yield* check("fixture.evil.example")).toMatchObject({ status: "check_failed" });
           expect((yield* call("getTicket", { id: 7 })).status).not.toBe(200);

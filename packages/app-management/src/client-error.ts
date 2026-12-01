@@ -43,20 +43,11 @@ export class LoginFailed extends Schema.TaggedError<LoginFailed>()("LoginFailed"
   ]),
 }) {}
 
-/**
- * `executor apps call` refused its input before any request: both --input and --input-file were
- * given, the file could not be read, or the text is not one JSON object. Never holds the input.
- */
 export class CallInputRejected extends Schema.TaggedError<CallInputRejected>()(
   "CallInputRejected",
   { detail: Schema.String },
 ) {}
 
-/**
- * The host saved the call as a pending approval request instead of running it. The CLI never
- * answers it: a person approves it where the host presents approvals, and the caller collects the
- * outcome there. Holds the request's identity and page, never the call's input.
- */
 export class CallApprovalPending extends Schema.TaggedError<CallApprovalPending>()(
   "CallApprovalPending",
   {
@@ -67,13 +58,11 @@ export class CallApprovalPending extends Schema.TaggedError<CallApprovalPending>
   },
 ) {}
 
-/** The tool ran and returned a result its app marked as an error; `value` is that result. */
 export class CallReturnedError extends Schema.TaggedError<CallReturnedError>()(
   "CallReturnedError",
   { value: Schema.Json },
 ) {}
 
-/** The record of the remembered host is not one this CLI wrote; `executor logout` clears it. */
 export class SignInStateInvalid extends Schema.TaggedError<SignInStateInvalid>()(
   "SignInStateInvalid",
   { file: Schema.String },

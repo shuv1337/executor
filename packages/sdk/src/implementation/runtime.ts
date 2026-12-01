@@ -37,7 +37,7 @@ export interface ResolvedAppRuntime {
   readonly skills: (input: {
     readonly app: string;
     readonly build: BuildId;
-    /** The build's requirements declare `sharedRuntime`; see `sharesRuntime`. */
+
     readonly sharedRuntime?: boolean;
     readonly accounts: ResolvedAccountsInput;
   }) => Promise<readonly AppSkillSource[]>;

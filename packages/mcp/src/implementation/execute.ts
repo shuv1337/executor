@@ -396,12 +396,6 @@ type Lost = (targets: ReadonlyArray<SearchTarget>) => Effect.Effect<void>;
 
 type Found = { readonly target: SearchTarget; readonly path: string };
 
-/**
- * Ranked tools for one search. The backend ranks the rows of every target the namespace reaches,
- * so no listing is loaded to search. A query that is a tool's exact path, or its tool expression,
- * returns only that tool. Dotted paths may also be relative to an explicit namespace;
- * a query without words lists every tool in target and name order.
- */
 const rank = <E extends Error>(
   searchable: Searchable<E>,
   lost: Lost,
@@ -437,14 +431,12 @@ const rank = <E extends Error>(
         ...(below === undefined ? {} : { below }),
       }));
     const query = (input.query ?? "").trim();
-    // Full paths and tool expressions take precedence. Only dotted identifiers get a relative
-    // candidate: a leaf word or prose must keep the backend's ranked-list behavior.
+
     const paths = [canonical(query)];
     if (namespace !== "" && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(query))
       paths.push(`${namespace}.${query}`);
     let exact: ToolSearchPage | undefined;
     for (const path of paths) {
-      // The target an exact path names a tool of: the one with the longest path it lies below.
       const named = targets
         .filter(({ target }) => path.startsWith(`${target.path}.`))
         .reduce<SearchTarget | undefined>(
@@ -507,7 +499,7 @@ const searchPage = <E extends Error>(
   lost: Lost,
   search: McpBackend<E>["searchTools"],
   input: typeof SearchInput.Type,
-  /** The slug of every app the caller can use, whether or not its tools loaded. */
+
   slugs: ReadonlySet<string>,
 ) =>
   Effect.gen(function* () {
@@ -558,17 +550,6 @@ const searchPage = <E extends Error>(
     };
   });
 
-/**
- * The app a search names, by its namespace or by a query that is a tool path, when the caller can
- * use no app by that slug. Executor keeps no record of an app after it is removed and lists only
- * apps the caller can use, so it cannot say whether the app was removed, renamed or unshared: the
- * notice says so and how to find out. An app the caller can use gets no notice; `unavailableApps`
- * explains one whose tools did not load, such as one whose account needs reconnecting.
- *
- * A dotted query is often prose ("node.js", "e.g"), so a query names an app only when it is
- * written as a tool expression (`tools.app.tool`), when its second segment is an operation kind
- * (`app.queries.tool`), or when the page found nothing.
- */
 const missingAppNotice = (
   input: typeof SearchInput.Type,
   slugs: ReadonlySet<string>,
@@ -591,11 +572,6 @@ const missingAppNotice = (
   return `No app '${slug}' is available to you. Executor keeps no record of removed apps, so it cannot tell whether this app was removed, renamed or is no longer shared with you. Search without a namespace to find the apps you can use; if you need this one back, ask whoever manages your organization's apps whether it still exists and is shared with you.`;
 };
 
-/**
- * One page of CodeMode's global `search()`, ranked as `tools.search` ranks, in the shape CodeMode's
- * own `search()` documents: each tool's expression, whole description and signature. Only the
- * tools on the page have their signatures rendered; `rendered` counts them.
- */
 const globalSearchPage = <E extends Error>(
   searchable: Searchable<E>,
   lost: Lost,
@@ -981,13 +957,9 @@ function catalog(
         ),
       );
 
-    /**
-     * Each app's linked accounts as one operation for many apps listed them, and the apps it was
-     * asked for. An app whose own listing started first keeps that one.
-     */
     const listedAtOnce = new Map<AppId, Result.Result<McpAppAccounts, Error>>();
     const askedAtOnce = new Set<AppId>();
-    /** Each app's linked accounts, listed at most once per execution. A failure is recorded once. */
+
     const accountsOf = new Map(
       yield* Effect.forEach(apps, (app) =>
         Effect.cached(
@@ -1000,11 +972,7 @@ function catalog(
         ).pipe(Effect.map((linked) => [app.id, linked] as const)),
       ),
     );
-    /**
-     * List the accounts of the apps a search or describe is about to discover in one operation,
-     * instead of one each. Listing accounts reads only the product, never an app, so it cannot
-     * stall on one. An app it fails for, or that the operation leaves out, is listed on its own.
-     */
+
     const listAccountsAtOnce = (selected: ReadonlyArray<ListedApp>) =>
       Effect.gen(function* () {
         const pending = selected.filter((app) => unique(app) && !askedAtOnce.has(app.id));
@@ -1020,10 +988,7 @@ function catalog(
         }
         yield* settled;
       }).pipe(withOperationSpan("mcp.discovery.accounts.batch"));
-    /**
-     * Read something of an app with the accounts discovery lists it with, recording why it has
-     * nothing.
-     */
+
     const discoverApp = <A>(
       app: ListedApp,
       name: string,
@@ -1234,16 +1199,10 @@ function catalog(
         ),
       ).pipe(Effect.map((load) => ({ app, load }))),
     );
-    /** Each app's search target as one operation for many apps read it from kept rows. */
+
     const keptAtOnce = new Map<AppId, Discovered<SearchableTools>>();
     const searchedAtOnce = new Set<AppId>();
-    /**
-     * Read the search rows the backend already keeps for the apps a search is about to discover in
-     * one operation, with their accounts listed in one more, instead of two operations per app.
-     * The backend serves only rows it can serve without listing an app's tools; every other app,
-     * and every app that operation fails for, is read on its own as before, so a slow or stalled
-     * app still holds only itself.
-     */
+
     const searchAtOnce = (selected: ReadonlyArray<ListedApp>) =>
       Effect.gen(function* () {
         const pending = selected.filter((app) => unique(app) && !searchedAtOnce.has(app.id));
@@ -1274,11 +1233,7 @@ function catalog(
         });
         yield* settled;
       }).pipe(Effect.withSpan("mcp.search.discovery.batch"));
-    /**
-     * The batch each app is made searchable in: the apps the first search that reached it reached
-     * and no earlier search had, so the backend reads a search's apps together and never with an
-     * app only another search reaches.
-     */
+
     const searchBatches = new Map<AppId, ReadonlyArray<AppId>>();
     const claimSearchBatch = (selected: ReadonlyArray<{ readonly app: ListedApp }>) =>
       Effect.sync(() => {
@@ -1294,7 +1249,7 @@ function catalog(
             : discoverApp(app, "mcp.discovery.search", (accounts) =>
                 backend.searchableTools(
                   { app: app.id, accounts },
-                  // Search reads every app's rows; refreshing aged ones would load each app's Worker.
+
                   {
                     reportRunningAfterMillis: discoveryWaitMs,
                     refreshStale: false,
@@ -1743,14 +1698,8 @@ export const timeoutMessage = (timeoutMs: number, phase: "discovery" | "program"
     ? `Execution timed out after ${timeoutMs}ms while loading app tools; no program code ran.`
     : `Execution timed out after ${timeoutMs}ms; earlier tool calls may have completed.`;
 
-/** How the patched CodeMode starts the message of a program that spent `maxSteps`. */
 const stepBudgetMessage = "Execution exceeded its compute budget of ";
 
-/**
- * After the budget is spent, CodeMode interrupts the program and returns its calls and logs.
- * The driver waits this long for that result. If it does not arrive, the driver reports the
- * calls it recorded (without logs); the run's cleanup continues in the background either way.
- */
 export const timeoutDeliveryMs = 1_000;
 
 const deadlineClock = (
@@ -1873,13 +1822,13 @@ function runProgram(
               searchSignatures += 1;
             }),
           ),
-        // No output limit: the program's value and logs come back whole.
+
         limits: {
           timeoutMs: limits.timeoutMs,
           maxToolCalls: limits.maxToolCalls,
           maxSteps: limits.maxSteps,
         },
-        // Both hooks run on the fiber that makes the call.
+
         onToolCallStart: ({ index, name }) =>
           Effect.map(Effect.fiberId, (fiber) => {
             progress.calls[index] = { name, outcome: "running" };
@@ -1904,7 +1853,7 @@ function runProgram(
       result.toolCalls.forEach(({ name }, index) => {
         progress.calls[index] ??= { name, outcome: "interrupted" };
       });
-      // A spent step budget keeps CodeMode's message, which names the budget and the line.
+
       const stepsSpent =
         !result.ok &&
         result.error.kind === "TimeoutExceeded" &&
@@ -1959,7 +1908,7 @@ function runProgram(
           "executor.timeout.phase": "program",
           "executor.timeout.budget": "steps",
         });
-      // Signatures cost CPU per tool; a program renders them only for its global `search()` pages.
+
       yield* Effect.annotateCurrentSpan(
         "executor.codemode.signatures_rendered",
         runtime.signaturesRendered() + searchSignatures,

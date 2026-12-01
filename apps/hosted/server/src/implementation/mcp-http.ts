@@ -232,10 +232,6 @@ export const requestedMcpOrganization = (url: URL): OrganizationReference | unde
   return Option.getOrUndefined(reference);
 };
 
-/**
- * Ordinary OAuth serves its recorded consent, not the URL's suggested connection. PATs
- * take their scope from the address. An attached connection must match verified authority.
- */
 export const mcpAccessRefusal = (
   access: McpAccess,
   address: McpAddress,
@@ -257,7 +253,6 @@ export const mcpAccessRefusal = (
 const callingConnectionRefused = () =>
   new GrantForbidden({ refusal: { reason: "calling_connection" } });
 
-/** A host-attached connection can narrow, never replace, the credential's own authority. */
 const authenticateMcpAddress = (
   auth: McpAuthentication["Service"],
   headers: Headers,
@@ -329,7 +324,7 @@ export const dispatchHostedMcp = <E, R>(
     headers.delete("x-executor-organization");
     const caller = callerSpanAttributes(access.access.organization, access.userId);
     yield* Effect.annotateCurrentSpan(caller);
-    // The recheck reads the mode this URL spells out, as the request's own authentication did.
+
     const current = Effect.annotateCurrentSpan(caller).pipe(
       Effect.andThen(
         authenticateMcpAddress(
@@ -338,10 +333,7 @@ export const dispatchHostedMcp = <E, R>(
           new URL(request.url, authentication.origin),
           address,
           access.access.organization,
-        )
-          // A recheck is for this organization and user from its start, so one refused or failed
-          // before its statement answers still names them.
-          .pipe(Effect.annotateSpans(caller)),
+        ).pipe(Effect.annotateSpans(caller)),
       ),
       Effect.filterOrFail(
         (fresh) => mcpSessionKey(fresh) === mcpSessionKey(access),
@@ -521,8 +513,7 @@ export const dispatchHostedMcp = <E, R>(
     return yield* handler.pipe(
       appsHost ? withRequestLookups : (effect) => effect,
       Effect.provideService(RequestBackend, authorized),
-      // The link names its grant only by an opaque reference: a grant ID can name an API key, and
-      // links are pasted into chats and kept in histories and logs.
+
       Effect.provideService(RequestApprovalUrl, (address) =>
         authentication.sealGrant(access.grant.id).pipe(
           Effect.map((ref) => {

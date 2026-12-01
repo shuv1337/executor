@@ -126,11 +126,7 @@ const runCopy = (executor: Executor, owner: OwnerId, copy: ScheduleSettings) =>
     yield* wake;
     return result;
   });
-/**
- * The scope a by-name route acts on when the request names none. Only someone who may read the app,
- * and so list its schedules, has it resolved; anyone else keeps the user scope, as before, and the
- * route's own checks answer them.
- */
+
 const resolvedScope = (
   executor: Executor,
   params: { readonly app: AppId; readonly name: string },
@@ -143,7 +139,7 @@ const resolvedScope = (
     if (owner === undefined) return "user" as const;
     return yield* executor.schedules.scope({ ...params, owner, actor });
   });
-/** Shared handlers retain product ownership and reuse the existing browser approval contract. */
+
 export const hostedScheduleHandlers = HttpApiBuilder.group(HostedApi, "schedules", (handlers) =>
   handlers
     .handle("list", ({ params }) =>
@@ -201,7 +197,6 @@ export const hostedScheduleHandlers = HttpApiBuilder.group(HostedApi, "schedules
         if (actor === undefined) return yield* new Forbidden();
         const scope = query.scope ?? (yield* resolvedScope(executor, params, actor));
         if (scope === "app") {
-          // As configure: only the app's managers run the app schedule, which has no actor.
           const owner = yield* appManagerOwner(params.app);
           const copy = yield* executor.schedules.copy({
             app: params.app,

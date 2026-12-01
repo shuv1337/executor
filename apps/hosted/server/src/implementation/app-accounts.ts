@@ -83,7 +83,6 @@ export const checkedAppLinkedAccounts = (sql: SqlClient.SqlClient, app: AppId) =
     return yield* Schema.decodeUnknownEffect(Schema.Array(CheckedAppLink))(rows);
   }).pipe(Effect.catchTags(sqlFailures));
 
-/** Report every affected link, but surface one actionable error in selection order. */
 export const refuseAppLinkCreators = (
   links: ReadonlyArray<{
     readonly app: AppId;
@@ -106,7 +105,6 @@ export const refuseAppLinkCreators = (
     if (refusal !== undefined) return yield* refusal;
   });
 
-/** An operation only needs the newest link of a plain requirement and every link of a many(). */
 export const checkRequirementAppLinks = (
   app: AppId,
   requirements: AppRequirements["accounts"],
@@ -201,11 +199,6 @@ const callerRequirements = (version: AppVersion, links?: CallerLinks) =>
     };
   });
 
-/**
- * A connection pinned only to accounts cannot run with zero matching user links, even for
- * many(). Check before resolving plain requirements too, and before MCP's accountless shortcut.
- * Only name IDs in the caller's own connection policy, never look up another person's account.
- */
 export const requireConnectionAccounts = (app: AppId, linked: LinkedAccounts) =>
   Effect.gen(function* () {
     const policy = yield* CurrentPolicy;
@@ -224,12 +217,6 @@ export const requireConnectionAccounts = (app: AppId, linked: LinkedAccounts) =>
       return yield* new ConnectionAccountUnlinked({ app, accounts: [first, ...accounts.slice(1)] });
   });
 
-/**
- * The accounts an operation the caller starts runs with, for every requirement of the version,
- * resolved by the shared rules: app requirements from the app links, user requirements from the
- * caller's user links; the newest of a plain requirement, every one of a many() one. The caller's
- * grant must permit every user account the operation uses; app accounts follow app access.
- */
 export const versionAccounts = (version: AppVersion, links?: CallerLinks) =>
   Effect.gen(function* () {
     const requirements = yield* callerRequirements(version, links);
@@ -277,34 +264,19 @@ const lockLinks = (sql: SqlClient.SqlClient, app: AppId) =>
 export const lockAppLinks = (sql: SqlClient.SqlClient, app: AppId) =>
   lockLinks(sql, app).pipe(Effect.catchTag("SqlError", () => new StorageError()));
 
-/**
- * Serialize, in the caller's transaction, with every reuse of an app link in the organization (see
- * {@link lockedChange}) and every removal of an account's app links ({@link removeAppLinksOf}).
- * Take it before any app's link lock: both orders the same way, so neither deadlocks the other.
- */
 export const lockAppLinkReuse = (sql: SqlClient.SqlClient, organization: string) =>
   sql`select pg_advisory_xact_lock(hashtextextended(${`executor-app-link-reuse:${organization}`}, 0))`.pipe(
     Effect.asVoid,
     Effect.catchTag("SqlError", () => new StorageError()),
   );
 
-/**
- * Run a link change in one transaction under the app's link lock, after checking the caller's
- * access again there. The request checked it before, but the transaction can wait for the lock
- * while the caller's role, the app's audience or the account's audience changes; this check reads
- * what committed meanwhile. The caller's membership row stays share-locked until the change
- * commits, so a role change or removal waits for it. `access` is the access the change needs to the
- * app; `account`, when set, the account the change links, which the caller must still be able to
- * use. With `unlink`, `account` is the account the change unlinks, and owning it stands in for edit
- * access. The change gets the checked actor, for any further check of its own under the lock.
- */
 export const lockedChange = <A, E, R>(
   executor: Executor,
   input: {
     readonly app: AppId;
     readonly access: "manage" | "use" | "unlink";
     readonly account?: AccountId | undefined;
-    /** Reuses another app's link: serialize with every other reuse in the organization. */
+
     readonly reuse?: boolean | undefined;
   },
   change: (sql: SqlClient.SqlClient, actor: ResourceAuthority) => Effect.Effect<A, E, R>,
@@ -313,14 +285,11 @@ export const lockedChange = <A, E, R>(
     const sql = yield* policyDatabase;
     return yield* executor[StorageHost].transaction(
       Effect.gen(function* () {
-        // A reuse share-locks its source links and may replace a link another reuse relies on;
-        // one at a time per organization, taken before any app lock, so two cannot deadlock.
         if (input.reuse === true)
           yield* lockAppLinkReuse(sql, (yield* CurrentOrganization).organization);
         yield* lockAppLinks(sql, input.app);
         const actor = yield* lockCurrentActor;
         if (input.access === "unlink") {
-          // An account's owner may stop any app using it; anyone else needs edit access.
           if (input.account === undefined || !(yield* ownsAccountAs(actor, input.account)))
             yield* requireAppAccessAs(actor, input.app, "manage");
           return yield* change(sql, actor);
@@ -335,7 +304,6 @@ export const lockedChange = <A, E, R>(
 const ownsAccountAs = (actor: ResourceAuthority, account: AccountId) =>
   Effect.map(ownedAccountIds([account], actor), (owned) => owned.has(account));
 
-/** One link: `subject` null for an app link, else the member it is linked for. */
 export interface LinkKey {
   readonly app: AppId;
   readonly requirement: string;
@@ -467,8 +435,7 @@ export const addLink = (
               order by created_at, account`,
           );
     for (const { account } of replaced) yield* removeLink(sql, webhooks, { ...input, account });
-    // Each link is dated when it is made, so links made in one transaction keep their order.
-    // An owner can explicitly take over a reused link; a reuse cannot overwrite owner consent.
+
     const inserted = yield* sql`insert into hosted_app_account_links
         (app, requirement, subject, account, linked_by, created_at)
       values (${input.app}, ${input.requirement}, ${input.subject}, ${input.account},
@@ -526,19 +493,7 @@ export const sourceActorLost = (
   }).pipe(Effect.catchTags(sqlFailures));
 
 const AppLinkRow = Schema.Struct({ app: AppId, requirement: Schema.String });
-/**
- * Unlink an account from every app it serves for everyone, in one transaction under each app's
- * lock, bringing each webhook source in line as unlinking it by hand does. The caller must check
- * ownership. With `app`, remove only that app's links, without disclosing its requirements.
- * Returns whether any link was removed.
- *
- * It first takes the organization's reuse lock ({@link lockAppLinkReuse}), so no reuse of one of
- * these links commits a copy elsewhere while this runs: a reuse in progress finishes first and its
- * link is read here, and one that starts later finds no link to reuse. The owner may still link
- * the account themselves meanwhile, from another tab, so the links are read again until none is
- * left; if some remain after a bounded number of passes, this fails rather than report success
- * with links left behind, and the caller can try again.
- */
+
 export const removeAppLinksOf = (
   executor: Executor,
   sql: SqlClient.SqlClient,
@@ -568,14 +523,7 @@ export const removeAppLinksOf = (
   );
 
 const ReusedLinkRow = Schema.Struct({ app: AppId, requirement: Schema.String, account: AccountId });
-/**
- * Before a user who leaves an organization is deleted, unlink the reused app links in the apps they
- * created there, except for accounts they own. Deleting the user sets those apps' creator to null,
- * which the use-time check cannot tell from an app the system created, so a reuse refused while
- * the creator was a member would serve again: an account's token reaching code a demoted member
- * deployed. One transaction under the organization's reuse lock, so no reuse into those apps
- * commits meanwhile. Returns the links removed, for the caller to audit.
- */
+
 export const removeReusedLinksInAppsOf = (
   executor: Executor,
   sql: SqlClient.SqlClient,

@@ -72,53 +72,6 @@ const namesProfile = (apps: string, targets: string) => `exists (
     jsonb_array_elements(case when entry ? '${targets}' then entry -> '${targets}' else '[]'::jsonb end) target
   where target ->> 'kind' = 'profile')`;
 
-/**
- * Hosted step 9. Caller holds the hosted migration lock, in the transaction that ran SDK schema
- * 4.0.13, which keeps `executor_installations` for this step and planned app copies in
- * `executor_profile_app_copies`.
- *
- * `hosted_app_account_links` holds every account linked to an app requirement: an app link has no
- * `subject` and is used for every caller and the app's background work; a user link names the
- * member who uses it. Links are keyed by requirement in both scopes. A plain requirement has at most
- * one link per app (and subject), kept by the link routes under the app's lock; many() any number.
- * Removing the app or the member removes their links. Deleting an account removes its links, but
- * an account with an app link is refused first (`AccountLinkedToApp`, and the account removal hook
- * under the account's row lock). `linked_by` records the member who made the link. An explicit
- * app-link reuse prefixes that ID with `reuse:`; unprefixed owner and legacy links are unchanged.
- *
- * - One user link per app, requirement, account and member from every enabled profile that is not
- *   being removed and whose account set stays with the app, the requirement taken from the
- *   profile's selection: several such profiles of one member and app had the same plain accounts,
- *   and their many() selections become their union. A plain requirement links only the account
- *   it used, its first existing one. Apps, accounts and users that no longer exist are skipped, as
- *   are accounts of another organization. The default Executor app's managed key was such a
- *   profile selection, so it converts the same way; a deleted key has no account row and is not
- *   recreated. A copy's links are added when data step `10_profile_app_copies` creates it. No app
- *   links are created.
- * - Pending connections drop the profile from their target. Step 7 made the target required, so
- *   each keeps its app and requirement; completing it links the new account to that requirement
- *   for its creator, who had to own the profile. A connection for a profile whose account set
- *   became a copy targets the copy, so it never replaces the member's account of the app.
- * - Scoped MCP connections and grants that ran as a profile run as its accounts instead, on the
- *   app or on the copy its account set became (a copy's entry is a clone of the app's, listed
- *   after it). Access is only ever narrowed, never widened:
- *   - A connection app whose targets convert to none is removed from the connection's policy. An
- *     app a connection does not list is excluded, so it permits nothing there. A connection left
- *     with no apps stays, permitting nothing, until its owner edits or revokes it.
- *   - A grant entry whose listed targets convert to none keeps an empty `targets` list. A listed
- *     target list is exact and an empty one permits no tool, event or account (see
- *     `permissionTargets` in `@executor-js/authorization`); it is never dropped, which would
- *     leave the entry unrestricted. A clone for a copy is added only with an account to target.
- *     Entries without `targets` never named a profile and are unchanged.
- *   - Before the copy exists, an entry for it permits nothing.
- * - SDK 4.0.13 made each profile's schedule its member's schedule of the app or of a copy. One
- *   whose member has left the organization, or whose user no longer exists, is paused, and a copy
- *   will not resume it: each of its runs would be refused. It is kept, not deleted, so its
- *   settings and history remain readable.
- *
- * The previous server keeps serving until the new one deploys. It never reads links; it refuses
- * to complete connections and to authorize grants that this step changed.
- */
 export const migrateAppAccountLinks = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`create table if not exists hosted_app_account_links (

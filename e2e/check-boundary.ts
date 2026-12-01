@@ -96,19 +96,17 @@ const check = Effect.gen(function* () {
           if (label === `support${path.sep}private-address.ts` && specifier === "node:os") return;
           if (label === `support${path.sep}mcp-auth-patterns.ts` && specifier === "node:https")
             return;
-          // So does this receiver for released images, which send placed credentials only over TLS.
+
           if (label === `support${path.sep}https-receiver.ts` && specifier === "node:https") return;
           if (label === `support${path.sep}raw-stream.ts` && specifier === "node:https") return;
           if (label === `support${path.sep}websocket-exchange.ts` && specifier === "ws") return;
-          // This scenario holds one kept-alive client connection to the target, a TLS one when a
-          // deployed stage serves it over HTTPS; `node:http` refuses an `https:` URL.
+
           if (
             label === `tests${path.sep}mcp-protocol-versions.spec.ts` &&
             specifier === "node:https"
           )
             return;
 
-          // This external upstream fixture generates its contract with Effect, not product code.
           if (
             label === `support${path.sep}openapi-error-upstream.ts` &&
             specifier === "effect/http-api"
@@ -116,7 +114,7 @@ const check = Effect.gen(function* () {
             return;
           if (label.startsWith(`viewer${path.sep}`) && specifier === "media-chrome/react") return;
           if (label === legacyStorage && specifier === "@electric-sql/pglite") return;
-          // Encrypts a proxy package with better-auth 1.7.16, resolved from the Cloud package.
+
           if (label === `support${path.sep}oauth-proxy-state.ts` && specifier === "node:module")
             return;
           if (

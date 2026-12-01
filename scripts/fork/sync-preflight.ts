@@ -85,8 +85,6 @@ const sourceParser = (path: string) => {
 
 type SourceParser = NonNullable<ReturnType<typeof sourceParser>>;
 
-// Preserve compiler, linter, bundler and coverage annotations even when the
-// parsed program would compare equal with its comments removed.
 const directive =
   /^(?:[@#]|(?:eslint|oxlint|biome|prettier|istanbul|c8|v8|vite|webpack|rollup|deno-lint|yaml-language-server|sourceMappingURL|sourceURL)\b)/iu;
 
@@ -98,7 +96,7 @@ function substantive(lines: string[], parser: SourceParser, inBlock: boolean) {
       const body = inBlock ? text : text.slice(2);
       const closing = body.indexOf("*/");
       inBlock = closing === -1;
-      // A comment ending before code is not a full-line comment.
+
       if (
         (!inBlock && body.slice(closing + 2).trim()) ||
         directive.test(body.replace(/^\s*\**\s*/u, ""))
@@ -142,8 +140,6 @@ function conflictHunks(text: string, path: string, width: number, withBase = fal
   for (const [index, line] of lines.entries()) {
     if (!marker.test(line)) continue;
     if (!withBase && line.startsWith("|")) {
-      // A bare run of pipes is source in merge style. A labeled base marker
-      // means the merge used a different style from the current configuration.
       if (line[width] === " ") return { lines, hunks: [], malformed: true };
       continue;
     }
@@ -180,7 +176,6 @@ function conflictHunks(text: string, path: string, width: number, withBase = fal
       cursor = index + 1;
       start = base = separator = -1;
     } else {
-      // Marker-like source or a partially hand-edited conflict. Leave it alone.
       return { lines, hunks: [], malformed: true };
     }
   }
@@ -194,8 +189,7 @@ function conflictHunks(text: string, path: string, width: number, withBase = fal
     const theirsWithOurComments = replaceHunks(parsed, (hunk) =>
       hunk.commentOnly ? hunk.ours : hunk.theirs,
     );
-    // Other conflicts can change whether a candidate hunk is inside a literal.
-    // Check both contexts, including the source produced by taking our comments.
+
     if (
       parsed.malformed ||
       ambiguousBlock ||
@@ -228,7 +222,7 @@ function sameParsedContent(path: string, ours: string, alternative: string, pars
     const printer = ts.createPrinter({ removeComments: true });
     const printed = (text: string) => {
       const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
-      // TypeScript exposes syntax diagnostics on SourceFile at runtime, but does not type them.
+
       if (
         "parseDiagnostics" in source &&
         Array.isArray(source.parseDiagnostics) &&
@@ -246,7 +240,6 @@ function sameParsedContent(path: string, ours: string, alternative: string, pars
   try {
     return isDeepStrictEqual(left.toJS(), right.toJS());
   } catch {
-    // For example, YAML with an unresolved alias cannot be compared safely.
     return false;
   }
 }
@@ -307,8 +300,6 @@ function applyCommentOnly() {
   console.log(`Resolved ${resolved} comment-only hunk(s); staged ${staged} file(s).`);
 }
 
-// PR #92. These are already-issued fork keys, even though the upstream base
-// itself has the old numbering. Extend this mapping only with an approved sync.
 const cloudRenumbering = new Map([
   ["14_v1_import_into_integrations", "15_v1_import_into_integrations"],
   ["15_v1_legacy_urls", "16_v1_legacy_urls"],
@@ -488,7 +479,7 @@ function packageChecks(
     },
   };
   const apps = { base: version(base), ours: version(ours), theirs: version(theirs) };
-  // Fork publication adds a private suffix; a suffix alone is not an upstream bump.
+
   const sdkPublishNeeded = apps.ours.replace(/\.shuv\.\d+$/u, "") !== apps.theirs;
   const patches = nulList(
     git([
@@ -574,10 +565,10 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     ],
     [0, 1],
   );
-  // With -z, an empty field ends the conflict list; messages follow it.
+
   const [tree, ...fields] = merge.output.split("\0");
   const conflicts = fields.slice(0, fields.indexOf("")).sort();
-  // Keep the names in the report, but never read or classify these files.
+
   const protocolConflicts = conflicts.filter((path) => matchesGlob(path, excludedPath));
   const inspectable = conflicts.filter((path) => !protocolConflicts.includes(path));
   const widths = markerWidths(inspectable, ours);

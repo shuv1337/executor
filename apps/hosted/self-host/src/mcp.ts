@@ -39,7 +39,7 @@ import { mcpClientLimits } from "./contracts/config.ts";
 import { SelfHostMcpStorage } from "./contracts/mcp-storage.ts";
 
 const maxSessions = 256;
-/** Every client that could make room owns work: a request in flight or a paused program. */
+
 class McpClientsFull extends Schema.TaggedError<McpClientsFull>()("McpClientsFull", {}) {}
 
 export const selfHostMcp = Effect.gen(function* () {
@@ -49,7 +49,7 @@ export const selfHostMcp = Effect.gen(function* () {
     Schema.Int.check(Schema.isGreaterThan(0)),
     "EXECUTOR_MCP_SESSION_IDLE_MS",
   ).pipe(Config.withDefault(30 * 60_000));
-  // Decoded as McpLimits, so a budget that is not a positive integer stops startup.
+
   const limits = yield* Schema.decodeUnknownEffect(McpLimits)({
     ...defaultMcpLimits,
     timeoutMs: yield* Config.Number("EXECUTOR_MCP_TIMEOUT_MS").pipe(
@@ -61,7 +61,7 @@ export const selfHostMcp = Effect.gen(function* () {
   });
   const bound = yield* mcpClientLimits;
   const appsHost = yield* appsPlatformOn;
-  // Each client keeps what its callers' last tool calls read (CallStateCache).
+
   const build = (key: string) => {
     const records = callerMcpStorage(storage, key);
     return Effect.map(
@@ -77,7 +77,7 @@ export const selfHostMcp = Effect.gen(function* () {
     );
   };
   type Handler = Effect.Success<ReturnType<typeof build>>;
-  // A handler outlives the request that opened it, so it is built in the server's context.
+
   const context =
     yield* Effect.context<Exclude<Effect.Services<ReturnType<typeof build>>, Scope.Scope>>();
   const server = yield* Effect.scope;
@@ -100,8 +100,6 @@ export const selfHostMcp = Effect.gen(function* () {
   const forgetIdle = (user?: string) => {
     for (const [key, client] of clients) {
       if ((user === undefined || client.user === user) && !ownsWork(client)) {
-        // Capacity eviction requires reinitialization. Idle expiry and a restart only
-        // discard the in-memory handler, so those cases can still restore the session.
         try {
           discardMcpSessions(callerMcpStorage(storage, key));
         } catch {

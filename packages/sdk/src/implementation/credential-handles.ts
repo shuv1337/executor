@@ -51,10 +51,7 @@ const Sealed = Schema.Struct({
   field: Schema.optionalKey(Schema.String),
   exposed: Schema.optionalKey(Schema.Array(Schema.String)),
   managed: Schema.optionalKey(Schema.Literal(true)),
-  /**
-   * The MCP connection whose invocation sealed this handle, when the call arrived on one. The
-   * outbound copies it onto the host API request. App code never supplies it.
-   */
+
   callerConnection: Schema.optionalKey(Schema.String),
 });
 type Sealed = typeof Sealed.Type;
@@ -214,7 +211,7 @@ export const sealAccounts = (
   context: {
     readonly app: string;
     readonly key: Effect.Effect<CryptoKey>;
-    /** The invoking MCP connection, sealed into managed credentials for this call. */
+
     readonly callerConnection?: string;
   },
 ): Effect.Effect<ResolvedAccounts> =>
@@ -589,15 +586,11 @@ export interface CredentialOutbound {
   readonly key: CryptoKey;
   readonly egress: AppEgress;
   readonly send: (request: Request) => Promise<Response>;
-  /**
-   * The MCP connection this invocation arrived on. The runner binds it into the app's network,
-   * which is fixed when the Worker loads, so each connection has its own Worker. Requests to this
-   * host's own origin carry it; app code cannot choose a different one.
-   */
+
   readonly callerConnection?: string;
-  /** Public host routes that serve the product even when there is no self service binding. */
+
   readonly hostOrigins?: readonly string[];
-  /** The host API revision the invocation's cache belongs to; see `hostApiDocument`. */
+
   readonly hostApi?: HostApiCheck;
 }
 
@@ -663,7 +656,6 @@ const scrubbed = (error: unknown, values: ReadonlyMap<string, string>) => {
   return copy;
 };
 
-/** Replace any connection id app code wrote with the one this Worker was loaded for. */
 const stampCaller = (
   headers: Headers,
   url: URL,
@@ -695,11 +687,8 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     ...(body?.complete === true ? handlesIn(body.text) : []),
   ]);
   if (found.size === 0) {
-    // The default User-Agent is already on `requestHeaders`. Stamp the connection this Worker
-    // was loaded for onto that same copy: a scoped key still cannot widen by omitting User-Agent.
     stampCaller(requestHeaders, url, outbound);
-    // A redirect on a scoped call must cross the outbound again, so a change of
-    // origin cannot carry the header out or skip binding it on the way back in.
+
     const redirect = outbound.callerConnection === undefined ? request.redirect : "manual";
     const sent =
       body === undefined
@@ -712,7 +701,7 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
           });
     return send(sent).then(unmarked);
   }
-  // TRACE asks the service to send the request back, credentials included.
+
   if (request.method.toUpperCase() === "TRACE")
     return networkRefusalResponse(
       new NetworkRefused({
@@ -794,9 +783,7 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
         ),
       ),
     ];
-    // A managed credential is the host's. Drop any connection id app code wrote, then attach the
-    // one sealed for this invocation. Two managed credentials from different connections cannot
-    // share a request.
+
     let connection = outbound.callerConnection;
     if ([...opened.values()].some((sealed) => sealed.managed === true)) {
       const provider = [...opened.values()].find((sealed) => sealed.managed === true)?.provider;
@@ -813,8 +800,7 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
         );
       if (callerConnections.length > 1) return mismatch();
       const [sealedConnection] = callerConnections;
-      // The worker was loaded for one connection. A managed handle from another connection, or
-      // one that dropped it, must not replace that bind.
+
       if (outbound.callerConnection !== undefined && sealedConnection !== outbound.callerConnection)
         return mismatch();
       connection ??= sealedConnection;

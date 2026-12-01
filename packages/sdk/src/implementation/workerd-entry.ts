@@ -101,7 +101,7 @@ interface NativeStepPort {
   sleep(name: string, duration: WorkflowDuration): Promise<void>;
   sleepUntil(name: string, timestamp: number): Promise<void>;
 }
-/** What the engine passes a step's callback: the attempt about to run and the step's settings. */
+
 const EngineStepContext = Schema.Struct({
   attempt: Schema.Number,
   config: Schema.Struct({ retries: Schema.Struct({ limit: Schema.Number }) }),
@@ -448,8 +448,7 @@ export class AppDataSupervisor extends DurableObject<Environment> {
         appOutbound(ctx),
         (app) => ctx.id.equals(env.DATA.idFromName(app)),
         true,
-        // Open-source workerd does not count a facet's subrequests across calls, so a warm facet
-        // serves every call that finds it idle instead of cold-starting one each time.
+
         false,
       ),
     );
@@ -542,7 +541,7 @@ export class AppWorkflows extends WorkflowEntrypoint<Environment, { run: string 
           const { seed, accounts } = prepared;
           const native = <A>(work: () => Promise<A>) =>
             Effect.tryPromise({ try: work, catch: decodeWorkflowFailure });
-          // Tell the product the body reached a durable point, so its next start is a replay.
+
           const progress = hostRequest(this.env, { operation: "progress", run: seed.runId }).pipe(
             Effect.ignore,
           );

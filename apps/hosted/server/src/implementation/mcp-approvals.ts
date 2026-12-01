@@ -38,7 +38,7 @@ const browserAccess = Effect.gen(function* () {
     HttpServerRequest.searchParamsFromURL(url),
   );
   headers.set("origin", auth.origin);
-  // The grant comes from the link's sealed reference, or from an older link's grant ID.
+
   const grantId =
     query.grant !== undefined
       ? yield* auth.openGrant(query.grant)
@@ -90,8 +90,7 @@ export const hostedMcpApproval = (
 ) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    // A caller-mode grant's page answers only its own programs' requests that require a person,
-    // and only when the address names that grant's mode; it cannot reach a browser-mode session.
+
     const permitted =
       address.mode === undefined
         ? permitsBrowserApproval(access.grant)
@@ -138,7 +137,7 @@ export const hostedMcpApproval = (
       return HttpServerResponse.jsonUnsafe({ ...view, appName: app.name });
     }
     const answer = yield* HttpServerRequest.schemaBodyJson(BrowserApprovalAnswer);
-    // The signed-in person on this page approved it, whichever client asked.
+
     const approver = personApprover(
       personCaller(access, access.access.organization, issuer ?? "", "ui"),
       "browser",

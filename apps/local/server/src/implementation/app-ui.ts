@@ -118,7 +118,6 @@ export const appUi = (
     return yield* current(target.app);
   });
   const operationFailure = (error: unknown) =>
-    // A deploy between the page's check and the call: the page reloads on the new version.
     Schema.is(AppDataVersionSuperseded)(error)
       ? new UiVersionChanged()
       : Schema.is(AccountRequired)(error) ||
@@ -127,7 +126,7 @@ export const appUi = (
           Schema.is(OAuthReconnectRequired)(error)
         ? failed("account_required")
         : failed("operation_failed");
-  /** Each call runs with the accounts linked to the app now. */
+
   const operation = (payload: typeof UiOperation.Type) =>
     Effect.gen(function* () {
       const app = yield* authorize;
@@ -160,7 +159,7 @@ export const appUi = (
           Effect.flatMap((input) => safeOperation(executor.appData.mutate(input))),
         ),
       )
-      // Local pages save no requests for review, so none of them is ever waiting.
+
       .handle("approvalStatus", () => authorize.pipe(Effect.as({ status: "settled" as const })))
       .handle("subscribe", ({ payload }) =>
         Effect.gen(function* () {

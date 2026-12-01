@@ -21,7 +21,7 @@ export const subscribeAppQuery = <E, R>(
   });
   const runtime = toEffectRuntime(options.runtime, options.blobs);
   if (runtime.changes === undefined) return options.database.reactivity.subscribe(read);
-  // A burst of writes reruns the query at most once a second; the last run reads the last write.
+
   return refreshAtMostEvery(Stream.merge(runtime.changes(input.app), Stream.tick("15 seconds")), {
     combine: (_pending, next) => next,
     run: () => read,

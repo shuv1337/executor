@@ -18,9 +18,9 @@ const make = Effect.gen(function* () {
       options: {
         readonly revision: SkillsRevision;
         readonly organization?: string;
-        /** Select the hosted organization by its MCP path instead of a header. */
+
         readonly organizationSlug?: string;
-        /** A scoped connection's ID, for its own `/mcp?connection=` URL. */
+
         readonly connection?: string;
       },
     ) =>

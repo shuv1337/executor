@@ -117,7 +117,6 @@ export const selfHostAuthOptions = (
     ...base,
     emailAndPassword: { enabled: true, disableSignUp: true },
     plugins: [
-      // Only an owner of the root organization creates another; its creator becomes its owner.
       organization({
         disableOrganizationDeletion: true,
         allowUserToCreateOrganization: (user) => root.ownsRoot(user.id),

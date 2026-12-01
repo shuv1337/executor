@@ -68,18 +68,6 @@ export const routeTemplates = (templates: Iterable<`/${string}`>) => {
   };
 };
 
-/**
- * Delegate to the real span and drop disallowed attributes before they are set.
- * The exporter still sees one span; the values simply never arrive.
- *
- * Once the router records a server span's route, its `url.path` is that route's template. A
- * route's parameters are chosen by apps and callers: a skill or tool name, an organization's slug
- * where its ID would also do. The same parameter name can hold an opaque ID on one route and a
- * chosen name on another, so no value is kept, such as `/v1/apps/:app/skills/:name`. A wildcard
- * keeps no part of the rest of the path either: an SSO provider's ID, a site page or a scanner's
- * probe all record `/api/auth/*`, `/docs/*` or `/api/*`. A handler that serves a fixed set of
- * endpoints under its wildcard names the request's endpoint with `routeTemplates`.
- */
 const allowlistedSpan = (
   span: Tracer.Span,
   propagatesSampled: boolean,
@@ -113,7 +101,7 @@ const allowlistedSpan = (
     get links() {
       return span.links;
     },
-    // Propagation reads this flag; the exporter reads the recorded span's own.
+
     get sampled() {
       return propagatesSampled && span.sampled;
     },
@@ -159,13 +147,6 @@ const httpSpanNames = Layer.mergeAll(
   Layer.succeed(HttpClient.SpanNameGenerator, (request) => `http.client ${request.method}`),
 );
 
-/**
- * Wrap whichever tracer is already in scope; provide this above the exporter. `recordAll` records
- * every span whatever its parent's sampled flag; a `sampler` decides instead which traces reach the
- * exporter (see `sampling.ts`). With `propagation: "unsampled"`, spans are recorded as before but
- * tell the services they call that they were not sampled.
- * `ended` runs after each span has ended, once the exporter holds it.
- */
 export const spanAttributes = (
   clock?: "system" | "cloudflare-io",
   recordAll = false,
