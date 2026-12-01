@@ -1,19 +1,19 @@
 ---
 title: Sign-in and OIDC SSO
-description: "Complete self-host first-run administrator setup, invite members with passwords, and configure OpenID Connect SSO with allowed email domains for new SSO users."
+description: "Set up the root organization, invite members, and configure OpenID Connect SSO for existing members on allowed email domains."
 ---
 
-Self-hosted Executor supports email-and-password accounts (by invitation after initial setup) and OpenID Connect (OIDC) single sign-on where new SSO users join by verified email domain without an invitation (**Self-host** only; **Local** uses a local API key and **Cloud** manages sign-in).
+Self-hosted Executor supports email-and-password sign-in and OpenID Connect (OIDC) single sign-on. After setup, new members need an invitation. SSO signs in people who already belong to an organization and have connected SSO to their account.
 
 On first boot, keep access restricted to you and complete **Set up Executor** at the configured origin. To turn on SSO, set `SSO_DISCOVERY_URL`, `SSO_CLIENT_ID`, `SSO_CLIENT_SECRET`, and `SSO_ALLOWED_DOMAINS`, and register `<BETTER_AUTH_URL>/api/auth/callback/sso` in your identity provider.
 
 **Prerequisites:** A running self-host container ([Self-host with Docker](/docs/run/self-host)) with `BETTER_AUTH_URL` matching the exact origin users open. For OIDC SSO, you need an OIDC identity provider with a final HTTPS discovery document URL and administrator access to register a redirect URI.
 
-**You'll know it worked when** you can sign in to the dashboard as the organization owner, and (when SSO is configured) clicking **Continue with SSO** on `/login` completes sign-in with a test account at an allowed domain.
+**You'll know it worked when** you can sign in as the organization owner. To verify SSO, link it from an existing member account on an allowed domain, then sign out and choose **Continue with SSO**.
 
 ## First-run setup
 
-The first successful setup creates the organization and its owner without a pre-existing setup secret. Keep access restricted to you until setup finishes. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy) for deployment steps.
+The first successful setup creates the root organization and its owner without a pre-existing setup secret. Only owners of the root organization can create more organizations; the creator becomes the new organization's owner. Keep access restricted to you until setup finishes. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy) for deployment steps.
 
 1. Open `<BETTER_AUTH_URL>` in your browser. Until setup completes, Executor shows **Set up Executor** ("Create your administrator account and organization").
 2. Enter:
@@ -29,7 +29,7 @@ You'll know it worked when onboarding finishes in the dashboard and `curl -sf ht
 
 ## Passwords and invitations
 
-After first-run setup, new password users need an invitation.
+After first-run setup, new members need an invitation to the organization they are joining.
 
 To add teammates with password accounts:
 
@@ -47,7 +47,7 @@ Configure OIDC SSO with four environment variables on the self-host container:
 | `SSO_DISCOVERY_URL` | Yes (triggers SSO when non-empty) | Final absolute `https://` URL of your IdP's `.well-known/openid-configuration` document (must not rely on HTTP redirects). Leave unset or empty to keep SSO off. |
 | `SSO_CLIENT_ID` | Yes | OIDC client ID from your identity provider. |
 | `SSO_CLIENT_SECRET` | Yes | OIDC client secret from your identity provider. |
-| `SSO_ALLOWED_DOMAINS` | Yes | Comma-separated list of exact email domains for verified addresses of new SSO users. |
+| `SSO_ALLOWED_DOMAINS` | Yes | Comma-separated list of exact email domains allowed for verified SSO addresses. |
 
 Register this exact callback URL in your identity provider:
 
@@ -59,9 +59,8 @@ When you restart the container with all four variables set:
 
 1. Executor fetches discovery with a 10-second timeout and follows no redirects. Discovery must advertise HTTPS endpoints and ID-token signing algorithms.
 2. Executor requests scopes `openid`, `email`, and `profile` and verifies the ID token.
-3. After setup, `/login` shows **Continue with SSO** when SSO is configured. Complete a sign-in with an allowed-domain test account to verify discovery and the callback.
-4. New SSO users must have a **verified email** at an exact domain in `SSO_ALLOWED_DOMAINS` and can join without an invitation. The allowlist applies to new SSO users. Manage existing memberships in **Members**.
-5. To link SSO to an existing password account, sign in with your password and use **Account → Security → Connect SSO**.
+3. Sign in as an existing member and use **Account → Security → Connect SSO**. Use an identity with a verified email address at an exact domain in `SSO_ALLOWED_DOMAINS`.
+4. Sign out and choose **Continue with SSO** on `/login` to verify the sign-in. SSO does not create accounts or organization memberships; use **Members** to invite people.
 
 You'll know it worked when container logs show no `SSO is unavailable:` discovery errors, `/login` displays **Continue with SSO** after setup, and clicking **Continue with SSO** completes sign-in with an allowed-domain test account. (`GET /api/auth/self-host/config` can return `"sso":true` even if discovery failed.)
 
@@ -75,7 +74,7 @@ You'll know it worked when container logs show no `SSO is unavailable:` discover
 Replace `https://executor.example.com` with your browser-facing HTTPS origin. Route it to the loopback container through a TLS reverse proxy, and restrict access to yourself until setup finishes. Register that origin's `/api/auth/callback/sso` URL with your IdP. Replace the discovery URL, client ID, client secret, and allowed domains before starting the container:
 
 ```bash
-docker run -d --name executor-v2 --init --restart unless-stopped \
+docker run -d --name executor-v2 --init --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:4400:4400 -v executor-v2-data:/app/data \
   -e BETTER_AUTH_URL=https://executor.example.com \
   -e SSO_DISCOVERY_URL=https://idp.example.com/.well-known/openid-configuration \

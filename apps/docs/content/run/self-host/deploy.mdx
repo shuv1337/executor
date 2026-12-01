@@ -20,7 +20,8 @@ Keep Railway public networking off on the Executor service until setup is comple
 1. Attach a persistent volume at `/app/data` and keep one replica. Set the service's `PORT` (for example, `8080`) and set `HOST=::` for Railway private networking. Set the healthcheck path to `/health` and the startup timeout to `300` seconds.
 2. Use a private route you alone can open in your browser. For example, configure an access-restricted TLS reverse proxy that forwards to the Executor service on Railway's private network at its `PORT`. Set `BETTER_AUTH_URL` to the exact HTTPS origin you open for setup.
 3. Deploy the service with public networking still off. Open the restricted origin and finish [first-run setup](/docs/run/self-host/sign-in-and-sso#first-run-setup). Verify that you can sign in as the owner before proceeding.
-4. Generate the Railway domain and route it to the same `PORT`. Set `BETTER_AUTH_URL` to the exact public HTTPS origin and redeploy with the same volume. If you use a custom domain, set `BETTER_AUTH_URL` to its exact HTTPS origin instead.
+4. Set `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` (or `deploy.drainingSeconds` to `30`) so the host has time to finish requests and stop its child processes. Railway defaults to zero seconds.
+5. Generate the Railway domain and route it to the same `PORT`. Set `BETTER_AUTH_URL` to the exact public HTTPS origin and redeploy with the same volume. If you use a custom domain, set `BETTER_AUTH_URL` to its exact HTTPS origin instead.
 
 You'll know it worked when Railway marks the `/health` check green and your public domain displays the sign-in screen.
 
@@ -30,12 +31,14 @@ On a connected Tailscale node with HTTPS enabled on your tailnet (and configured
 
 ```bash
 TAILNET_HOST="my-host.tail1234.ts.net" # replace with your Tailscale machine and tailnet
-docker run -d --name executor-v2 --init --restart unless-stopped \
+docker run -d --name executor-v2 --init --restart unless-stopped --stop-timeout 30 \
   -p 127.0.0.1:4400:4400 -v executor-v2-data:/app/data \
   -e "BETTER_AUTH_URL=https://${TAILNET_HOST}:4443" \
   ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.79
 tailscale serve --bg --https=4443 http://127.0.0.1:4400
 ```
+
+Keep `--stop-timeout 30` when recreating the container so the host has time to drain. For an existing container with Docker's default 10-second timeout, use `docker stop --time 30 executor-v2`.
 
 Run `tailscale serve status` to verify the address. Open the exact configured origin, including any non-default port, and complete setup before allowing other tailnet users to connect. Changing Serve requires host administrator rights (on Synology, run over SSH with `sudo`). Every device opening the dashboard or connecting an MCP client must be on the tailnet, using `https://<machine>.<tailnet>.ts.net:4443/mcp`:
 
@@ -100,13 +103,14 @@ New-format apps (apps whose `package.json` depends on `apps` 2 or later) are off
 | `EXECUTOR_MCP_CLIENTS_PER_USER` | `256` | Maximum kept MCP client handlers one member can hold before their own least-recently-used eligible idle handler is evicted. |
 | `EXECUTOR_ENVIRONMENT` | `self-host` | Environment label for this instance. |
 | `EXECUTOR_CATALOG_URL` | `https://catalog.executor.sh/index.json` | Official app catalog feed; set to `off` for air-gapped instances to list only the built-in Executor app (independent of other outbound calls). |
-| `EXECUTOR_REGISTRY_URL` | `https://api.executor.sh` | Public app registry origin. |
 | `EXECUTOR_NPM_REGISTRY` | `https://registry.npmjs.org` | npm registry used for app package installs and daily update checks. |
 | `EXECUTOR_TOOL_LISTING_FRESH_SECONDS` | `30` | Reuse an app's evaluated tool list for this long before background refresh. |
 | `EXECUTOR_TOOL_LISTING_RENEW_SECONDS` | `86400` | Renew cached tool lists in the background once this old. |
 | `EXECUTOR_TOOL_LISTING_MAX_AGE_SECONDS` | `604800` | Maximum age of a cached tool list (`0` re-evaluates every time). |
 | `EXECUTOR_TOOL_LISTING_LOAD_SECONDS` | `45` | Stop background tool-list evaluation after this many seconds when no request is waiting (capped by `EXECUTOR_TOOL_LISTING_MAX_AGE_SECONDS`). |
 | `EXECUTOR_EVALUATION_MEMORY_MB` | `256` | Memory budget for kept tool lists and app declarations. |
+
+This fork stores published apps in a private registry scoped to each organization. `EXECUTOR_REGISTRY_URL` does not change this registry. `EXECUTOR_CATALOG_URL` controls the separate official app feed.
 
 ## Running without Docker
 
