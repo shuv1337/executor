@@ -51,7 +51,7 @@
   },
   {
     "id": "parked-mcp-programs (#100)",
-    "security": false,
+    "security": true,
     "paths": [
       "packages/mcp/src/implementation/{execute,executions,interaction-store,session-store,server}.ts",
       "packages/mcp/src/contracts/{backend,execute,interactions}.ts",
@@ -68,7 +68,7 @@
   },
   {
     "id": "provisioning-build-diagnostics-and-sdk-gate (#97, #101, #102, #125, #132, #135)",
-    "security": false,
+    "security": true,
     "paths": [
       "apps/hosted/server/src/implementation/provisioning.ts",
       "packages/sdk/src/implementation/{worker-build,worker-dependencies}.ts",
@@ -109,6 +109,7 @@
       "packages/mcp/src/implementation/{execute,interaction-store,server,session-store}.ts",
       "packages/sdk/src/{contracts/executor,implementation/tool-approvals}.ts",
       "apps/{local,hosted}/server/src/implementation/mcp*.ts",
+      "apps/hosted/server/src/implementation/tools.ts",
       "apps/{local,hosted}/**/mcp-approve.tsx",
       "e2e/tests/{caller-identity,pat-mcp}.spec.ts"
     ],
@@ -138,6 +139,7 @@
     "specTitles": [
       "A full member connection can create a narrower Mesh connection through the Executor app, and a scoped connection cannot create an all-apps connection or mint a wider key",
       "An org admin's connection key cannot widen a connection or mint outside its scope, on the API or through the Executor app",
+      "Local scoped connections limit an OAuth client to their tools and revoke it",
       "a registration without application_type is native for a loopback or private-use callback, held to the native rules, and web otherwise",
       "the operator's OAuth client keeps renewing grants that hold a scope it may no longer ask for, refuses sign-ins and reconnects that ask for it before the service, and a reconnect on the user's own client keeps that client",
       "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify"
@@ -177,7 +179,7 @@
   },
   {
     "id": "app-network-and-tool-errors (#126, #132)",
-    "security": false,
+    "security": true,
     "paths": [
       "apps/hosted/cloud/src/{implementation/app-egress,infrastructure/app-outbound}.ts",
       "packages/sdk/src/implementation/{app-network,credential-handles,tools}.ts",
@@ -186,6 +188,7 @@
     ],
     "specTitles": [
       "An app's fetch without a User-Agent names Executor and keeps an app's own",
+      "an app request Executor's network failed to send fails every fetch the app can reach, and only Executor's own failures are reported",
       "Every error tools/call and tools/run declare keeps its status and body, adding only the optional reference",
       "Every error a write reports after its app code received the call leads with the write warning over REST, MCP, the dashboard and traces, in the Worker and the data facet"
     ]

@@ -17,20 +17,29 @@ const usage = `Usage:
   bun run fork:sync-preflight [--ref <ref> | --theirs <sha>] [--out <dir>]
   bun run fork:sync-preflight --apply-comment-only`;
 
-function git(args: string[], accepted = [0], cwd?: string) {
+function gitBytes(args: string[], accepted = [0], cwd?: string) {
   const result = spawnSync("git", args, {
     cwd,
-    encoding: "utf8",
     env: { ...process.env, LC_ALL: "C" },
     maxBuffer: 32 * 1024 * 1024,
   });
   if (result.error) throw result.error;
   if (result.status === null || !accepted.includes(result.status)) {
     throw new Error(
-      `git ${args.join(" ")} failed: ${result.stderr.trim() || result.stdout.trim()}`,
+      `git ${args.join(" ")} failed: ${result.stderr.toString("utf8").trim() || result.stdout.toString("utf8").trim()}`,
     );
   }
   return { status: result.status, output: result.stdout };
+}
+
+function git(args: string[], accepted?: number[], cwd?: string) {
+  const { status, output } = gitBytes(args, accepted, cwd);
+  return { status, output: output.toString("utf8") };
+}
+
+function conflictText(bytes: Buffer) {
+  const text = bytes.toString("utf8");
+  return !text.includes("\0") && bytes.equals(Buffer.from(text)) ? text : undefined;
 }
 
 const nulList = (output: string) => output.split("\0").filter(Boolean);
@@ -39,65 +48,78 @@ const commit = (rev: string) =>
 const blob = (tree: string, path: string) => git(["cat-file", "blob", `${tree}:${path}`]).output;
 
 function checkRemotes() {
-  for (const line of git(["remote", "-v"]).output.trimEnd().split("\n").filter(Boolean)) {
-    const [name, url] = line.split(/\s+/u);
-    if (
-      name === "upstream" ||
-      (name !== "origin" && /[:/]UsefulSoftwareCo\/executor(?:\.git)?\/?$/iu.test(url!))
-    ) {
+  const names = git(["remote"]).output.trimEnd().split("\n");
+  const githubRepo =
+    /^(?:(?:https?|ssh|git):\/\/(?:[^/\s]+@)?github\.com(?::\d+)?\/|(?:[^:/\s]+@)?github\.com:\/?)([^/]+)\/executor(?:\.git)?\/?$/iu;
+  for (const name of names.filter(Boolean)) {
+    const options = ["remote", "get-url", "--all"];
+    const urls = [
+      ...git([...options, "--", name])
+        .output.trimEnd()
+        .split("\n"),
+      ...git([...options, "--push", "--", name])
+        .output.trimEnd()
+        .split("\n"),
+    ];
+    const owners = urls.map((url) => githubRepo.exec(url)?.[1]?.toLowerCase());
+    if (name === "upstream" || owners.includes("usefulsoftwareco")) {
+      throw new Error(`Remote '${name}' is forbidden. Fetch upstream by URL only.`);
+    }
+    if (name === "origin" && owners.some((owner) => owner !== "shuv1337")) {
       throw new Error(
-        `Remove remote '${name}' before running preflight. Fetch upstream by URL only.`,
+        "Every origin fetch and push URL must point to github.com/shuv1337/executor.",
       );
     }
   }
+  if (!names.includes("origin")) {
+    throw new Error("The origin remote must point to github.com/shuv1337/executor.");
+  }
 }
 
-// Match full-line comments only. A block must end without trailing code; a
-// bare "*" outside a block may be a generator method or a multiplication.
-function commentSyntax(path: string) {
+const sourceParser = (path: string) => {
   const extension = extname(path);
-  const script = /\.[cm]?[jt]sx?$/u.test(extension);
-  const yaml = /\.ya?ml$/u.test(extension);
-  const cLike = script || /\.(?:go|rs|[ch](?:pp)?)$/u.test(extension);
-  const hash = yaml || /\.(?:ba|z)?sh$/u.test(extension) || matchesGlob(path, "**/Dockerfile");
-  const block: [string, string] | undefined = /\.(?:mdx?|html)$/u.test(extension)
-    ? ["<!--", "-->"]
-    : cLike || extension === ".css"
-      ? ["/*", "*/"]
-      : undefined;
-  return { script, yaml, cLike, hash, block };
-}
+  if (/^\.(?:[cm]?[jt]s|[jt]sx)$/u.test(extension)) return "script";
+  if (/^\.ya?ml$/u.test(extension)) return "yaml";
+  return undefined;
+};
 
-function substantive(
-  lines: string[],
-  { cLike, hash, block }: ReturnType<typeof commentSyntax>,
-  inBlock: boolean,
-) {
+type SourceParser = NonNullable<ReturnType<typeof sourceParser>>;
+
+// Preserve compiler, linter, bundler and coverage annotations even when the
+// parsed program would compare equal with its comments removed.
+const directive =
+  /^(?:[@#]|(?:eslint|oxlint|biome|prettier|istanbul|c8|v8|vite|webpack|rollup|deno-lint|yaml-language-server|sourceMappingURL|sourceURL)\b)/iu;
+
+function substantive(lines: string[], parser: SourceParser, inBlock: boolean) {
   const code: string[] = [];
   for (const line of lines) {
     const text = line.trim();
-    if (block) {
-      const [open, close] = block;
-      if (inBlock || text.startsWith(open)) {
-        const closing = line.indexOf(close, inBlock ? 0 : line.indexOf(open) + open.length);
-        inBlock = closing === -1;
-        if (inBlock || !line.slice(closing + close.length).trim()) continue;
-        code.push(line); // A comment ending before code is not a full-line comment.
-        continue;
-      }
-    }
-    if (
-      !text ||
-      (cLike && text.startsWith("//")) ||
-      (hash && text.startsWith("#") && !text.startsWith("#!"))
-    )
+    if (parser === "script" && (inBlock || text.startsWith("/*"))) {
+      const body = inBlock ? text : text.slice(2);
+      const closing = body.indexOf("*/");
+      inBlock = closing === -1;
+      // A comment ending before code is not a full-line comment.
+      if (
+        (!inBlock && body.slice(closing + 2).trim()) ||
+        directive.test(body.replace(/^\s*\**\s*/u, ""))
+      )
+        code.push(line);
       continue;
-    code.push(line);
+    }
+    if (!text) continue;
+    const prefix = parser === "script" ? "//" : "#";
+    if (
+      !text.startsWith(prefix) ||
+      text.startsWith("///") ||
+      text.startsWith("#!") ||
+      directive.test(text.slice(prefix.length).trimStart())
+    )
+      code.push(line);
   }
   return { code: code.join(""), inBlock };
 }
 
-function conflictHunks(text: string, path: string, width: number) {
+function conflictHunks(text: string, path: string, width: number, withBase = false) {
   const lines = text.match(/[^\n]*\n|[^\n]+$/gu) ?? [];
   const marker = new RegExp(
     `^(?:(<{${width}}|\\|{${width}}|>{${width}})(?: .*)?|={${width}})\\r?\\n?$`,
@@ -110,36 +132,51 @@ function conflictHunks(text: string, path: string, width: number) {
     theirs: string;
     commentOnly: boolean;
   }[] = [];
-  const syntax = commentSyntax(path);
+  const parser = sourceParser(path);
   let inBlock = false;
+  let ambiguousBlock = false;
   let cursor = 0;
   let start = -1;
   let base = -1;
   let separator = -1;
   for (const [index, line] of lines.entries()) {
     if (!marker.test(line)) continue;
+    if (!withBase && line.startsWith("|")) {
+      // A bare run of pipes is source in merge style. A labeled base marker
+      // means the merge used a different style from the current configuration.
+      if (line[width] === " ") return { lines, hunks: [], malformed: true };
+      continue;
+    }
     if (line.startsWith("<") && start === -1) {
-      inBlock = substantive(lines.slice(cursor, index), syntax, inBlock).inBlock;
+      if (parser) inBlock = substantive(lines.slice(cursor, index), parser, inBlock).inBlock;
       start = index;
     } else if (line.startsWith("|") && start !== -1 && base === -1 && separator === -1) {
       base = index;
-    } else if (line.startsWith("=") && start !== -1 && separator === -1) {
+    } else if (
+      line.startsWith("=") &&
+      start !== -1 &&
+      separator === -1 &&
+      (!withBase || base !== -1)
+    ) {
       separator = index;
     } else if (line.startsWith(">") && separator !== -1) {
       const ours = lines.slice(start + 1, base === -1 ? separator : base);
       const theirs = lines.slice(separator + 1, index);
-      const left = substantive(ours, syntax, inBlock);
-      const right = substantive(theirs, syntax, inBlock);
+      const left = parser && substantive(ours, parser, inBlock);
+      const right = parser && substantive(theirs, parser, inBlock);
       hunks.push({
         start,
         end: index + 1,
         ours: ours.join(""),
         theirs: theirs.join(""),
-        commentOnly: left.inBlock === right.inBlock && left.code === right.code,
+        commentOnly: Boolean(
+          left && right && left.inBlock === right.inBlock && left.code === right.code,
+        ),
       });
-      // If the sides disagree about a block boundary, require manual review of the file.
-      if (left.inBlock !== right.inBlock) return { lines, hunks, malformed: true };
-      inBlock = left.inBlock;
+      if (left && right) {
+        ambiguousBlock ||= left.inBlock !== right.inBlock;
+        inBlock = left.inBlock;
+      }
       cursor = index + 1;
       start = base = separator = -1;
     } else {
@@ -148,18 +185,23 @@ function conflictHunks(text: string, path: string, width: number) {
     }
   }
   const parsed = { lines, hunks, malformed: start !== -1 };
-  if (
-    !parsed.malformed &&
-    (syntax.script || syntax.yaml) &&
-    hunks.some((hunk) => hunk.commentOnly)
-  ) {
+  if (parser && hunks.some((hunk) => hunk.commentOnly)) {
     const ours = replaceHunks(parsed, (hunk) => hunk.ours);
-    const alternative = replaceHunks(parsed, (hunk) =>
+    const theirs = replaceHunks(parsed, (hunk) => hunk.theirs);
+    const oursWithTheirComments = replaceHunks(parsed, (hunk) =>
       hunk.commentOnly ? hunk.theirs : hunk.ours,
     );
-    // Full-line comment syntax can occur inside template strings, JSX or YAML scalar values.
-    // Compare the material parsed from the two choices before treating them as interchangeable.
-    if (!sameParsedContent(path, ours, alternative, syntax.script)) {
+    const theirsWithOurComments = replaceHunks(parsed, (hunk) =>
+      hunk.commentOnly ? hunk.ours : hunk.theirs,
+    );
+    // Other conflicts can change whether a candidate hunk is inside a literal.
+    // Check both contexts, including the source produced by taking our comments.
+    if (
+      parsed.malformed ||
+      ambiguousBlock ||
+      !sameParsedContent(path, ours, oursWithTheirComments, parser) ||
+      !sameParsedContent(path, theirs, theirsWithOurComments, parser)
+    ) {
       for (const hunk of hunks) hunk.commentOnly = false;
     }
   }
@@ -181,18 +223,32 @@ function replaceHunks(
   return parts.join("") + lines.slice(cursor).join("");
 }
 
-function sameParsedContent(path: string, ours: string, alternative: string, script: boolean) {
-  if (script) {
+function sameParsedContent(path: string, ours: string, alternative: string, parser: SourceParser) {
+  if (parser === "script") {
     const printer = ts.createPrinter({ removeComments: true });
-    const printed = (text: string) =>
-      printer.printFile(ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true));
-    return printed(ours) === printed(alternative);
+    const printed = (text: string) => {
+      const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
+      // TypeScript exposes syntax diagnostics on SourceFile at runtime, but does not type them.
+      if (
+        "parseDiagnostics" in source &&
+        Array.isArray(source.parseDiagnostics) &&
+        !source.parseDiagnostics.length
+      )
+        return printer.printFile(source);
+      return undefined;
+    };
+    const original = printed(ours);
+    return original !== undefined && original === printed(alternative);
   }
   const left = parseDocument(ours);
   const right = parseDocument(alternative);
-  return (
-    !left.errors.length && !right.errors.length && isDeepStrictEqual(left.toJS(), right.toJS())
-  );
+  if (left.errors.length || right.errors.length) return false;
+  try {
+    return isDeepStrictEqual(left.toJS(), right.toJS());
+  } catch {
+    // For example, YAML with an unresolved alias cannot be compared safely.
+    return false;
+  }
 }
 
 function markerWidths(paths: string[], tree?: string) {
@@ -220,17 +276,18 @@ function applyCommentOnly() {
     throw new Error("--apply-comment-only requires an in-progress git merge.");
   const paths = nulList(
     git(["diff", "--name-only", "--diff-filter=U", "-z", "--", excludedPathspec]).output,
-  );
+  ).filter(sourceParser);
+  const style = git(["config", "--get", "merge.conflictStyle"], [0, 1]).output.trim();
+  const withBase = style === "diff3" || style === "zdiff3";
   const widths = markerWidths(paths);
   let resolved = 0;
   let staged = 0;
   for (const path of paths) {
     if (!lstatSync(path, { throwIfNoEntry: false })?.isFile()) continue;
-    const bytes = readFileSync(path);
-    const original = bytes.toString("utf8");
-    if (original.includes("\0") || !bytes.equals(Buffer.from(original))) continue;
+    const original = conflictText(readFileSync(path));
+    if (original === undefined) continue;
     const width = widths.get(path)!;
-    const parsed = conflictHunks(original, path, width);
+    const parsed = conflictHunks(original, path, width, withBase);
     if (parsed.malformed) continue;
     const count = parsed.hunks.filter((hunk) => hunk.commentOnly).length;
     if (!count) continue;
@@ -238,7 +295,7 @@ function applyCommentOnly() {
       hunk.commentOnly ? hunk.ours : parsed.lines.slice(hunk.start, hunk.end).join(""),
     );
     writeFileSync(path, updated);
-    const remaining = conflictHunks(updated, path, width);
+    const remaining = conflictHunks(updated, path, width, withBase);
     const clean = !remaining.malformed && remaining.hunks.length === 0;
     if (clean) {
       git(["--literal-pathspecs", "add", "--", path]);
@@ -519,21 +576,22 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
   );
   // With -z, an empty field ends the conflict list; messages follow it.
   const [tree, ...fields] = merge.output.split("\0");
-  const conflicts = fields
-    .slice(0, fields.indexOf(""))
-    .filter((path) => !matchesGlob(path, excludedPath))
-    .sort();
-  const widths = markerWidths(conflicts, ours);
+  const conflicts = fields.slice(0, fields.indexOf("")).sort();
+  // Keep the names in the report, but never read or classify these files.
+  const protocolConflicts = conflicts.filter((path) => matchesGlob(path, excludedPath));
+  const inspectable = conflicts.filter((path) => !protocolConflicts.includes(path));
+  const widths = markerWidths(inspectable, ours);
   const migrationChecks = migrations(base, ours, theirs);
   const toolchain = packageChecks(base, ours, theirs, tree!, conflicts);
   const scratch = mkdtempSync(join(tmpdir(), "executor-sync-preflight-"));
   const files = [];
   try {
-    for (const path of conflicts) {
+    for (const path of inspectable) {
       const entry = git(["ls-tree", tree!, "--", `:(literal)${path}`]).output;
-      const parsed = /^100[67]\d\d blob /u.test(entry)
-        ? conflictHunks(blob(tree!, path), path, widths.get(path)!)
+      const text = /^100[67]\d\d blob /u.test(entry)
+        ? conflictText(gitBytes(["cat-file", "blob", `${tree}:${path}`]).output)
         : undefined;
+      const parsed = text === undefined ? undefined : conflictHunks(text, path, widths.get(path)!);
       const count = parsed?.hunks.length ?? 0;
       const commentOnly = parsed?.hunks.filter((hunk) => hunk.commentOnly).length ?? 0;
       const tags = invariants.filter((invariant) =>
@@ -557,14 +615,18 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     rmSync(scratch, { recursive: true, force: true });
   }
   const totals = {
-    files: files.length,
+    files: conflicts.length,
     hunks: files.reduce((total, file) => total + file.hunks, 0),
     commentOnly: files.reduce((total, file) => total + file.commentOnly, 0),
     substantive: files.reduce((total, file) => total + file.substantive, 0),
-    securityFiles: files.filter((file) => file.security).length,
-    structuralFiles: files.filter((file) => file.structural).length,
+    securityFiles: files.filter((file) => file.security).length + protocolConflicts.length,
+    structuralFiles: files.filter((file) => file.structural).length + protocolConflicts.length,
   };
-  const tier = totals.substantive < 40 && !totals.securityFiles ? "light" : "heavy";
+  const manualDecisions =
+    totals.substantive +
+    files.filter((file) => file.structural && !file.substantive).length +
+    protocolConflicts.length;
+  const tier = manualDecisions < 40 && !totals.securityFiles ? "light" : "heavy";
   const ids = new Set(files.flatMap((file) => file.invariants));
   const specTitles = [
     ...new Set(invariants.filter((tag) => ids.has(tag.id)).flatMap((tag) => tag.specTitles)),
@@ -589,7 +651,9 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     ahead,
     behind,
     totals,
+    manualDecisions,
     files,
+    protocolConflicts,
     specTitles,
     migrations: migrationChecks,
     toolchain,
@@ -601,7 +665,7 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     "# Executor upstream sync preflight",
     "",
     `**${tier}** — ${totals.files} conflicted files / ${totals.hunks} hunks / ${totals.commentOnly} comment-only / ${totals.substantive} substantive.`,
-    `Structural conflicts: ${totals.structuralFiles}; security-tagged paths: ${totals.securityFiles}.`,
+    `Structural conflicts: ${totals.structuralFiles}; security-tagged paths: ${totals.securityFiles}; manual decisions: at least ${manualDecisions}.`,
     "",
     `- Base: \`${base}\``,
     `- Ours (origin/v2): \`${ours}\` (${ahead} ahead, ${behind} behind)`,
@@ -622,7 +686,7 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     "",
     "## Upstream patch changes",
     ...bullets(upstreamPatches.map(({ status, path }) => `${status} \`${path}\``)),
-    "Run `bun run patches:check` after installing dependencies in the resolved merge.",
+    "Patch validation is deferred. Run `bun run patches:check` after installing dependencies in the resolved merge.",
     "",
     "## New upstream environment names",
     ...bullets(
@@ -640,10 +704,17 @@ function dryRun(ref: string, theirsArg: string | undefined, out: string) {
     "",
     "## Conflicted paths",
     ...bullets(
-      files.map(
-        (file) =>
-          `\`${file.path}\` — ${file.hunks} hunk(s), ${file.commentOnly} comment-only${file.structural ? "; inspect structural conflict" : ""}${file.security ? "; security" : ""}${file.invariants.length ? `; ${file.invariants.join(", ")}` : ""}${file.patch ? `; [patch](<${file.patch}>)` : ""}`,
-      ),
+      files
+        .map(
+          (file) =>
+            `\`${file.path}\` — ${file.hunks} hunk(s), ${file.commentOnly} comment-only${file.structural ? "; inspect structural conflict" : ""}${file.security ? "; security" : ""}${file.invariants.length ? `; ${file.invariants.join(", ")}` : ""}${file.patch ? `; [patch](<${file.patch}>)` : ""}`,
+        )
+        .concat(
+          protocolConflicts.map(
+            (path) =>
+              `\`${path}\` — generated protocol conflict; inspect via \`bun run apps:protocols\`.`,
+          ),
+        ),
     ),
     "",
   ].join("\n");
