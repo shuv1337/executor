@@ -143,9 +143,8 @@ export const skillCatalog = <E extends Error>(
                 Effect.timeoutOption(skillLoadMillis),
                 Effect.map((listed) => {
                   if (listed._tag === "Some") return listed.value;
-                  const admittedLate =
-                    admittedAt !== undefined && admittedAt - queuedAt > skillLoadMillis / 2;
-                  if (admittedLate) loads.missed.add(key);
+                  const hadShortTurn = admittedAt !== undefined && admittedAt > queuedAt;
+                  if (hadShortTurn) loads.missed.add(key);
                   return [];
                 }),
               )
