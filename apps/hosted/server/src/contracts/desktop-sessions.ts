@@ -26,6 +26,15 @@ export const desktopSessionDescription = [
   accountScope,
 ].join("\n\n");
 
+export const desktopHandOffUnsupportedCode = "DESKTOP_BROWSER_HANDOFF_UNSUPPORTED";
+export const desktopHandOffUnsupportedMessage =
+  "This Executor server does not support browser hand-off from the desktop app. Sign in to it in your browser instead.";
+
+export const desktopSessionLinkRefusedDescription = [
+  "This Executor does not sign browser windows in from a desktop sign-in. A browser session the desktop's grant signed in could mint personal API keys that no organization pins, which is more than the desktop grant may do.",
+  `A desktop OAuth token (resource \`<api origin>/api/desktop\`, scope \`desktop\`) gets 403 with \`code\` \`${desktopHandOffUnsupportedCode}\`, and the desktop app tells the person to sign in in their browser. A caller without a live desktop token is refused as on every desktop route, with 401, or 403 when the person has left the organization. The server mints no link and signs no one in.`,
+].join("\n\n");
+
 export const desktopAccountDescription =
   "Read whom a desktop OAuth token (resource `<api origin>/api/desktop`, scope `desktop`) signs in: the user's ID and email, and the organization the person chose on the consent page, by ID, slug and name. The desktop keys the account with it, names its windows after the organization, and calls the organization's API with the ID.";
 

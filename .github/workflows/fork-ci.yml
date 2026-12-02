@@ -118,6 +118,9 @@ jobs:
           bun run e2e:apps-published -- --testNamePattern 'self-host gate'
       - name: Tool error contract scenarios
         run: bun run e2e:self-host --test-name 'Every error tools/call and tools/run declare|Every error a write reports after its app code received the call'
+      # The desktop's browser hand-off is refused with a typed code (#139).
+      - name: Desktop hand-off refusal scenario
+        run: bun run e2e:self-host --test-name 'a desktop token asking for a browser session link gets a typed refusal' --workers 1
       - name: Reused app account scenario
         run: bun run e2e:self-host --test-name '^a reused hosted app account (stops serving|refuses a call)' --workers 1
       - name: Operator feedback scenarios

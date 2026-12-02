@@ -723,6 +723,69 @@ layer(HostedLive, { excludeTestServices: true })("Desktop sign-in", (it) => {
     ),
   );
 
+  it.effect(scenarios.desktopSessionLinkRefused.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, actors, resourceOrigin, anonymous, binding, mint, desktopToken } =
+          yield* desktopFixture;
+        const evidence = yield* Evidence;
+        const { binding: bound } = binding();
+        const grant = yield* desktopToken(actors.owner);
+        const refusal = yield* mint(grant, { binding: bound, returnTo: "/" });
+        yield* evidence.json("desktop-session-link-refusal.json", refusal);
+        expect(refusal.status).toBe(403);
+        expect(refusal.body).toMatchObject({
+          code: "DESKTOP_BROWSER_HANDOFF_UNSUPPORTED",
+          message:
+            "This Executor server does not support browser hand-off from the desktop app. Sign in to it in your browser instead.",
+        });
+        expect(
+          Object.keys(yield* body(Schema.Record(Schema.String, Schema.Unknown), refusal)),
+        ).not.toContain("url");
+
+        const apiToken = yield* (yield* consentTo(
+          actors.owner,
+          `${resourceOrigin}/api`,
+          { "x-executor-organization": actors.organization.id },
+          "executor offline_access",
+        )).tokens;
+        expect({
+          anonymous: (yield* api.request(anonymous, "POST", linkPath, { binding: bound })).status,
+          api: (yield* mint(apiToken, { binding: bound })).status,
+          redeem: (yield* api.request(
+            anonymous,
+            "GET",
+            `/api/auth/desktop/session?code=${"0".repeat(64)}`,
+          )).status,
+        }).toEqual({ anonymous: 401, api: 401, redeem: 404 });
+        expect(
+          (yield* api.request(anonymous, "GET", "/api/auth/get-session")).body ?? null,
+        ).toBeNull();
+
+        const memberToken = yield* desktopToken(actors.member);
+        expect(yield* mint(memberToken, { binding: bound })).toMatchObject({
+          status: 403,
+          body: { code: "DESKTOP_BROWSER_HANDOFF_UNSUPPORTED" },
+        });
+        const member = yield* body(
+          Schema.Struct({ user: Schema.Struct({ email: Schema.String }) }),
+          yield* api.request(actors.member, "GET", "/api/auth/get-session"),
+        );
+        expect(
+          (yield* api.request(actors.owner, "POST", "/api/auth/organization/remove-member", {
+            organizationId: actors.organization.id,
+            memberIdOrEmail: member.user.email,
+          })).status,
+        ).toBe(200);
+        const removed = yield* mint(memberToken, { binding: bound });
+        yield* evidence.json("desktop-session-link-removed-member.json", removed);
+        expect(removed.status).toBe(403);
+        expect(removed.body).not.toMatchObject({ code: "DESKTOP_BROWSER_HANDOFF_UNSUPPORTED" });
+      }),
+    ),
+  );
+
   it.effect(scenarios.desktopSessionLinkExpiry.title, (context) =>
     withHostedCase(
       context,

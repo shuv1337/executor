@@ -40,6 +40,7 @@ import {
   DashboardSession,
   DesktopAccount,
   desktopClientName,
+  HandOffUnsupported,
   HostedIdentity,
   desktopScope,
   type HostedServer,
@@ -54,6 +55,7 @@ import {
   serversFileName,
   ServerOrigins,
   SessionLink,
+  SessionLinkRefused,
   SignInAgain,
   TokenResponse,
 } from "../contracts/servers.ts";
@@ -636,6 +638,8 @@ export const makeHostedServers = (options: {
           url: `${record.origin}/api/auth/desktop/session-link`,
           json: { binding, returnTo },
         });
+        if (reply.status === 403 && Schema.is(SessionLinkRefused)(reply.body))
+          return yield* new HandOffUnsupported();
         const link = yield* decode(SessionLink, reply, "").pipe(
           Effect.mapError(() => new DesktopUnavailable()),
         );
@@ -882,7 +886,10 @@ export const makeHostedServers = (options: {
       return undefined;
     };
 
-    type Shown = Deferred.Deferred<BrowserWindow, SignInAgain | DesktopUnavailable>;
+    type Shown = Deferred.Deferred<
+      BrowserWindow,
+      SignInAgain | HandOffUnsupported | DesktopUnavailable
+    >;
     const showing = new Map<string, Shown>();
 
     const openDashboard = (key: string, bounds: Rectangle | undefined, shown: Shown) =>
@@ -946,7 +953,10 @@ export const makeHostedServers = (options: {
                     ? Effect.succeed(exit.value)
                     : Effect.fail(
                         Option.getOrElse(
-                          Option.filter(Cause.findErrorOption(exit.cause), Schema.is(SignInAgain)),
+                          Option.filter(
+                            Cause.findErrorOption(exit.cause),
+                            Schema.is(Schema.Union([SignInAgain, HandOffUnsupported])),
+                          ),
                           () => new DesktopUnavailable(),
                         ),
                       ),

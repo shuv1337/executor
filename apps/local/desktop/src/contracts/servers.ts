@@ -93,6 +93,10 @@ export const TokenResponse = Schema.Struct({
 
 export const SessionLink = Schema.Struct({ url: Schema.String, expiresAt: Schema.String });
 
+export const SessionLinkRefused = Schema.Struct({
+  code: Schema.Literal("DESKTOP_BROWSER_HANDOFF_UNSUPPORTED"),
+});
+
 export const DashboardSession = Schema.NullOr(
   Schema.Struct({ user: Schema.Struct({ id: Schema.String }) }),
 );
@@ -117,6 +121,10 @@ export class ServerRefused extends Schema.TaggedError<ServerRefused>()("ServerRe
   message: Schema.String,
 }) {}
 export class SignInAgain extends Schema.TaggedError<SignInAgain>()("SignInAgain", {}) {}
+export class HandOffUnsupported extends Schema.TaggedError<HandOffUnsupported>()(
+  "HandOffUnsupported",
+  {},
+) {}
 export class RecordChanged extends Schema.TaggedError<RecordChanged>()("RecordChanged", {}) {}
 
 export const hostedServerId = (serverId: string) =>
