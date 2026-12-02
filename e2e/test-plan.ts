@@ -9805,6 +9805,17 @@ export const scenarios = plan({
       local: na("Hosted member accounts and authorization."),
     },
   },
+  connectionSaveLinksRevert: {
+    fixtures: "actors",
+    file: "connection-save-links.spec.ts",
+    title:
+      "A connection save that fails after linking the caller's account, on a taken ID or a later app it may not use, leaves the account links as they were",
+    targets: {
+      "self-host": scheduled,
+      cloud: scheduled,
+      local: na("Local connections only check existing links; they never link an account."),
+    },
+  },
   connectionAccountUnlinkedPlain: {
     fixtures: "actors",
     file: "connection-account-unlinked.spec.ts",

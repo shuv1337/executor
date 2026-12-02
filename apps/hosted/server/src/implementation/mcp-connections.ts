@@ -30,7 +30,14 @@ import { McpAuthentication, type McpConnectionStore } from "../contracts/mcp.ts"
 import { CurrentOrganization, OrganizationForbidden } from "../contracts/organization.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { checkAccounts, currentOwner, usableApp } from "./access.ts";
-import { addLink, linkedAccounts, lockedChange } from "./app-accounts.ts";
+import {
+  addLink,
+  linkedAccounts,
+  lockedChange,
+  type SubjectLinkChanges,
+  trackSubjectLinks,
+  undoSubjectLinks,
+} from "./app-accounts.ts";
 import {
   currentResourceAuthority,
   policyDatabase,
@@ -125,6 +132,7 @@ const resolveApp = (
   organizationOwner: OwnerId,
   userId: string,
   input: ConnectionApp,
+  changes: SubjectLinkChanges[],
 ) =>
   Effect.gen(function* () {
     const invalid = (reason: ConnectionAccessInvalid["reason"]) =>
@@ -193,11 +201,11 @@ const resolveApp = (
       .filter(([, requirement]) => requirement.scope === "user")
       .map(([slot, requirement]) => ({ slot, ...requirement }));
     const sql = yield* policyDatabase;
-    const linked = yield* Effect.forEach(input.runsAs, (target) =>
+    yield* Effect.forEach(input.runsAs, (target) =>
       Effect.gen(function* () {
         if (target.kind === "app") {
           if (requirements.length > 0) return yield* invalid("target");
-          return false;
+          return;
         }
         const account = yield* executor.accounts
           .get({ owner: organizationOwner, account: target.id })
@@ -218,48 +226,82 @@ const resolveApp = (
           Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
         );
         const linked = yield* linkedAccounts(sql, { subject: userId, apps: [app.id] });
-        if (linked.some((link) => link.id === account.id)) return false;
-        return yield* lockedChange(executor, { app: app.id, access: "use" }, (locked, actor) =>
-          Effect.gen(function* () {
-            yield* requireAccountOwnerAs(actor, account.id).pipe(
-              Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
-            );
-            return yield* Effect.forEach(
-              requirements.filter((requirement) => requirement.provider === account.provider),
-              (requirement) =>
-                addLink(locked, executor.webhooks, {
-                  app: app.id,
-                  requirement: requirement.slot,
-                  account: account.id,
-                  subject: userId,
-                  linkedBy: userId,
-                }),
-            );
-          }),
+        if (linked.some((link) => link.id === account.id)) return;
+        const tracked = yield* lockedChange(
+          executor,
+          { app: app.id, access: "use" },
+          (locked, actor) =>
+            Effect.gen(function* () {
+              yield* requireAccountOwnerAs(actor, account.id).pipe(
+                Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
+              );
+              return yield* trackSubjectLinks(
+                locked,
+                { app: app.id, subject: userId },
+                Effect.forEach(
+                  requirements.filter((requirement) => requirement.provider === account.provider),
+                  (requirement) =>
+                    addLink(locked, executor.webhooks, {
+                      app: app.id,
+                      requirement: requirement.slot,
+                      account: account.id,
+                      subject: userId,
+                      linkedBy: userId,
+                    }),
+                ),
+              );
+            }),
         ).pipe(
-          Effect.map((changed) => changed.some(Boolean)),
           Effect.catchTags({
             OrganizationForbidden: () => Effect.fail(invalid("app")),
             RequirementMismatch: () => Effect.fail(invalid("account")),
             AccountNotFound: () => Effect.fail(invalid("account")),
           }),
         );
+        changes.push(tracked.changes);
       }),
     );
-    if (linked.some(Boolean)) yield* Effect.flatten(ScheduleWakeup);
     return input;
   });
 
-const resolvePolicy = (apps: readonly ConnectionApp[]) =>
+const savedWithPolicy = <A, E, R>(
+  apps: readonly ConnectionApp[],
+  save: (policy: ConnectionPolicy) => Effect.Effect<A, E, R>,
+) =>
   Effect.gen(function* () {
     const { userId } = yield* owner;
     const organizationOwner = yield* currentOwner;
     const executor = yield* Effect.flatten(HostedExecutor);
-    return {
-      apps: yield* Effect.forEach(apps, (app) =>
-        resolveApp(executor, organizationOwner, userId, app),
+    const changes: SubjectLinkChanges[] = [];
+    const changed = () =>
+      changes.some((change) => change.added.length > 0 || change.removed.length > 0);
+    const saved = yield* Effect.gen(function* () {
+      const resolved = yield* Effect.forEach(apps, (app) =>
+        resolveApp(executor, organizationOwner, userId, app, changes),
+      );
+      return yield* save({ apps: resolved });
+    }).pipe(
+      Effect.onError(() =>
+        changed()
+          ? undoSubjectLinks(executor, changes).pipe(
+              Effect.andThen(
+                Effect.logInfo("Reverted account links of a connection save that failed"),
+              ),
+              Effect.catchCause((cause) =>
+                Effect.logError(
+                  "Could not revert account links of a failed connection save",
+                  cause,
+                ),
+              ),
+              Effect.andThen(Effect.flatten(ScheduleWakeup)),
+              Effect.ignore,
+            )
+          : Effect.void,
       ),
-    };
+      Effect.uninterruptible,
+    );
+    if (changed()) yield* Effect.flatten(ScheduleWakeup);
+    return saved;
   });
 
 export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
@@ -283,13 +325,14 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
           Effect.gen(function* () {
             yield* requireCallingScope(yield* callingConnection(auth), { apps: payload.apps });
             const current = yield* manager("create", payload.id);
-            const policy = yield* resolvePolicy(payload.apps);
             return view(
-              yield* auth.connections.create(current, {
-                id: payload.id,
-                name: payload.name,
-                policy,
-              }),
+              yield* savedWithPolicy(payload.apps, (policy) =>
+                auth.connections.create(current, {
+                  id: payload.id,
+                  name: payload.name,
+                  policy,
+                }),
+              ),
             );
           }),
         )
@@ -306,13 +349,14 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
             yield* requireCallingScope(caller, found.policy);
             yield* requireCallingScope(caller, { apps: payload.apps });
             const actor = yield* manager("update", params.connection);
-            const policy = yield* resolvePolicy(payload.apps);
             return view(
-              yield* auth.connections.update(actor, {
-                id: params.connection,
-                name: payload.name,
-                policy,
-              }),
+              yield* savedWithPolicy(payload.apps, (policy) =>
+                auth.connections.update(actor, {
+                  id: params.connection,
+                  name: payload.name,
+                  policy,
+                }),
+              ),
             );
           }),
         )

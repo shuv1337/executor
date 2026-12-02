@@ -461,6 +461,75 @@ export const addLink = (
     return true;
   }).pipe(Effect.catchTags(sqlFailures));
 
+const SubjectLinkRow = Schema.Struct({
+  requirement: Schema.String,
+  account: AccountId,
+  linkedBy: Schema.String,
+});
+export type SubjectLink = typeof SubjectLinkRow.Type;
+
+export interface SubjectLinkChanges {
+  readonly app: AppId;
+  readonly subject: string;
+  readonly added: ReadonlyArray<SubjectLink>;
+  readonly removed: ReadonlyArray<SubjectLink>;
+}
+
+const subjectLinks = (sql: SqlClient.SqlClient, app: AppId, subject: string) =>
+  Effect.gen(function* () {
+    const rows = yield* sql`select requirement, account, linked_by as "linkedBy"
+      from hosted_app_account_links where app = ${app} and subject = ${subject}`;
+    return yield* Schema.decodeUnknownEffect(Schema.Array(SubjectLinkRow))(rows);
+  }).pipe(Effect.catchTags(sqlFailures));
+
+const sameLink = (left: SubjectLink, right: SubjectLink) =>
+  left.requirement === right.requirement && left.account === right.account;
+
+export const trackSubjectLinks = <A, E, R>(
+  sql: SqlClient.SqlClient,
+  input: { readonly app: AppId; readonly subject: string },
+  change: Effect.Effect<A, E, R>,
+) =>
+  Effect.gen(function* () {
+    const before = yield* subjectLinks(sql, input.app, input.subject);
+    const result = yield* change;
+    const after = yield* subjectLinks(sql, input.app, input.subject);
+    const changes: SubjectLinkChanges = {
+      ...input,
+      added: after.filter((link) => !before.some((old) => sameLink(old, link))),
+      removed: before.filter((link) => !after.some((now) => sameLink(now, link))),
+    };
+    return { result, changes };
+  });
+
+export const undoSubjectLinks = (executor: Executor, changes: ReadonlyArray<SubjectLinkChanges>) =>
+  executor[StorageHost].transaction(
+    Effect.gen(function* () {
+      const sql = yield* policyDatabase;
+      for (const change of changes) {
+        for (const link of change.added)
+          yield* removeLink(sql, executor.webhooks, {
+            app: change.app,
+            requirement: link.requirement,
+            account: link.account,
+            subject: change.subject,
+          });
+        if (change.removed.length === 0) continue;
+        const current = yield* subjectLinks(sql, change.app, change.subject);
+        for (const link of change.removed) {
+          if (current.some((now) => now.requirement === link.requirement)) continue;
+          yield* addLink(sql, executor.webhooks, {
+            app: change.app,
+            requirement: link.requirement,
+            account: link.account,
+            subject: change.subject,
+            linkedBy: link.linkedBy,
+          });
+        }
+      }
+    }),
+  );
+
 export const sourceActorLost = (
   sql: SqlClient.SqlClient,
   webhooks: WebhookSources,
