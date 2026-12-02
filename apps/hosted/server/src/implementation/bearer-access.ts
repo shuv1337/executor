@@ -18,11 +18,7 @@ import {
   McpWhoami,
   type GrantTarget,
 } from "@executor-js/mcp-auth";
-import {
-  ConnectionPolicy,
-  canonicalConnectionPolicy,
-  connectionGrantPolicy,
-} from "@executor-js/mcp-auth/connections";
+import { ConnectionPolicy, connectionGrantPolicy } from "@executor-js/mcp-auth/connections";
 import { Clock, Context, Effect, Option, Redacted, Schema } from "effect";
 import { HttpServerRequest } from "effect/http";
 import { SqlClient } from "effect/sql";
@@ -42,6 +38,7 @@ import {
   Unauthorized,
 } from "../contracts/auth.ts";
 import { recordAuthFailure, recordCaller, recordCredential } from "./auth-telemetry.ts";
+import { mcpConnectionRevision } from "./connection-revision.ts";
 import { OrganizationForbidden } from "../contracts/organization.ts";
 import { isApiKey } from "./api-keys.ts";
 import { patGrantId, type HostedOAuthOrigins } from "./mcp-oauth.ts";
@@ -576,16 +573,7 @@ const ConnectionRow = Schema.Struct({
   updatedAt: Schema.Number,
 });
 
-export const mcpConnectionRevision = (
-  generation: number,
-  updatedAt: number,
-  policy: ConnectionPolicy,
-) =>
-  Effect.tryPromise({
-    try: () =>
-      defaultKeyHasher(JSON.stringify([generation, updatedAt, canonicalConnectionPolicy(policy)])),
-    catch: () => new AuthenticationUnavailable(),
-  });
+export { mcpConnectionRevision };
 
 export const patConnectionPolicy = (
   sql: SqlClient.SqlClient,

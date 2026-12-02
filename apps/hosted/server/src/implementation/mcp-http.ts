@@ -177,6 +177,11 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
           ),
       }
     : {}),
+  discoveryAuthority: () =>
+    Effect.flatMap(
+      RequestBackend,
+      (backend) => backend.discoveryAuthority?.() ?? Effect.succeed(undefined),
+    ),
   resumeLostQuestion: (caller, requestId) =>
     Effect.flatMap(
       RequestBackend,

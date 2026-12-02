@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
 import { Api, body } from "../support/api.ts";
@@ -8,17 +8,35 @@ import { appsManifest } from "../support/apps-release.ts";
 import { connectionsPath } from "../support/app-accounts.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
 import { App, Resource } from "../support/contracts.ts";
-import { Evidence } from "../support/evidence.ts";
+import { Evidence, Telemetry, type DeliveredSpan } from "../support/evidence.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import { ConnectionView, Execution } from "../support/mcp-connections.ts";
 import { Target } from "../support/platform.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
+const Pending = Schema.Struct({
+  status: Schema.Literal("approval-required"),
+  requestId: Schema.String,
+  approvalUrl: Schema.optional(Schema.String),
+});
+const Unavailable = Schema.Struct({
+  status: Schema.Literal("unavailable"),
+  message: Schema.String,
+});
+const Run = Schema.Struct({
+  status: Schema.Literal("approval-required"),
+  requestId: Schema.String,
+});
+const Answered = Schema.Struct({
+  status: Schema.Literal("answered"),
+  result: Schema.Struct({ status: Schema.Literal("completed"), value: Schema.Unknown }),
+});
 
 const listerFiles = (origin: string) => [
   {
     path: "index.ts",
-    content: `import { defineApp, defineProvider, query, router, secrets, object, string } from "apps";
+    content: `import { defineApp, defineProvider, mutation, query, router, secrets, object, string } from "apps";
+import { always } from "apps/operations/approval";
 const executor = defineProvider({
   name: "executor reader",
   hosts: [${JSON.stringify(new URL(origin).host)}],
@@ -37,6 +55,8 @@ export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
   }
   return { tools: router({
     seen: query({ input: object({}), description: "seen=" + seen + "; evaluation=" + crypto.randomUUID() }, async () => seen),
+    act: (seen.startsWith("connection:") ? query : mutation)({ input: object({}), description: "Acts as its connection allows", approval: always() }, async () => seen),
+    gate: mutation({ input: object({}), description: "Waits for approval", approval: always() }, async () => seen),
   }) };
 });`,
   },
@@ -140,27 +160,35 @@ const fixture = Effect.gen(function* () {
   const session = (
     label: string,
     connection?: { readonly id: string; readonly key: Redacted.Redacted<string> },
+    mode?: "model" | "browser",
   ) =>
     Effect.gen(function* () {
       const client = yield* mcp.connect(
         connection === undefined ? token.key : connection.key,
         label,
-        connection === undefined ? { organization } : { organization, connection: connection.id },
+        {
+          organization,
+          ...(connection === undefined ? {} : { connection: connection.id }),
+          ...(mode === undefined ? {} : { mode }),
+        },
       );
-      const execute = (operation: string, code: string) =>
+      const tool = (operation: string, name: string, args: Record<string, unknown>) =>
         client
           .use(operation, (client, signal) =>
-            client.callTool({ name: "execute", arguments: { code } }, undefined, { signal }),
+            client.callTool({ name, arguments: args }, undefined, { signal }),
           )
-          .pipe(
-            Effect.flatMap((result) =>
-              Schema.decodeUnknownEffect(Execution)(result.structuredContent),
-            ),
-            Effect.tap((result) =>
-              Effect.sync(() => expect(result.execution.ok, JSON.stringify(result)).toBe(true)),
-            ),
-            Effect.map((result) => result.execution.value),
-          );
+          .pipe(Effect.map((result) => result.structuredContent));
+      const run = (operation: string, code: string) => tool(operation, "execute", { code });
+      const resume = (operation: string, requestId: string) =>
+        tool(operation, "resume", { requestId, response: { action: "accept" } });
+      const execute = (operation: string, code: string) =>
+        run(operation, code).pipe(
+          Effect.flatMap((result) => Schema.decodeUnknownEffect(Execution)(result)),
+          Effect.tap((result) =>
+            Effect.sync(() => expect(result.execution.ok, JSON.stringify(result)).toBe(true)),
+          ),
+          Effect.map((result) => result.execution.value),
+        );
       const searched = (app: typeof App.Type, tool: string) =>
         execute(
           `Search ${app.name}`,
@@ -179,7 +207,7 @@ const fixture = Effect.gen(function* () {
           expect(full).toEqual(found);
           return found[0]!;
         });
-      return { listed };
+      return { listed, run, resume };
     });
   return { api, org, actors, lister, plain, entries, connection, session };
 });
@@ -276,6 +304,147 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
         );
         expect(plains[0]?.seen).toBe("shared");
         expect(new Set(plains.map(({ evaluation }) => evaluation)).size).toBe(1);
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.mcpToolListingBrowserApproval.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          evidence = yield* Evidence;
+        const { actors, lister, entries, connection, session } = yield* fixture;
+        const readOnly = yield* connection([{ ...entries.lister, tools: { kind: "readOnly" } }]);
+        const wide = yield* evidence.step(
+          "Full access fills the shared listing, where the tool writes",
+          (yield* session("full access")).listed(lister, "seen"),
+        );
+        expect(wide.seen).toBe("all");
+        const scoped = yield* session("read-only connection", readOnly, "browser");
+        const pending = yield* Schema.decodeUnknownEffect(Pending)(
+          yield* scoped.run(
+            "The connection calls the tool its own listing declares read-only",
+            `return await tools[${JSON.stringify(lister.slug)}].act({})`,
+          ),
+        );
+        if (pending.approvalUrl === undefined)
+          return yield* Effect.die("A browser-mode call returned no approval link");
+        const url = new URL(pending.approvalUrl);
+        const review = `/api/mcp/approvals/${encodeURIComponent(pending.requestId)}${url.search}`;
+        const viewed = yield* evidence.step(
+          "The approval page checks the tool against the connection's own listing",
+          api.request(actors.owner, "GET", review),
+        );
+        expect(viewed.status, JSON.stringify(viewed.body)).toBe(200);
+        expect(viewed.body).toMatchObject({ status: "pending" });
+        const answered = yield* api.request(actors.owner, "POST", review, {
+          response: { action: "accept" },
+        });
+        expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+        const resumed = yield* Schema.decodeUnknownEffect(Execution)(
+          yield* scoped.resume("Resume after the browser approval", pending.requestId),
+        );
+        expect(resumed.execution).toEqual({
+          ok: true,
+          value: `connection:${readOnly.id}:apps=1`,
+        });
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+
+  it.effect(scenarios.mcpToolListingWithoutRevision.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          telemetry = yield* Telemetry;
+        const { actors, org, lister, entries, connection } = yield* fixture;
+        const [started, other] = yield* Effect.all(
+          [connection([entries.lister]), connection([entries.lister])],
+          { concurrency: 2 },
+        );
+        const tools = `${org}/apps/${lister.id}/tools`;
+        const approve = (approver: Record<string, string>) =>
+          Effect.gen(function* () {
+            const ran = yield* api.request(
+              actors.owner,
+              "POST",
+              `${tools}/run`,
+              { tool: "gate", input: {} },
+              { "x-executor-caller-connection": started.id },
+            );
+            expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+            const { requestId } = yield* body(Run, ran);
+            const traceId = randomBytes(16).toString("hex");
+            const answered = yield* api.request(
+              actors.owner,
+              "POST",
+              `${tools}/approvals/${requestId}`,
+              { response: { action: "accept" } },
+              { ...approver, traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01` },
+            );
+            expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+            expect((yield* body(Answered, answered)).result.value).toBe(
+              `connection:${started.id}:apps=1`,
+            );
+            const listing = (spans: ReadonlyArray<DeliveredSpan>) =>
+              spans.filter(
+                (span) =>
+                  span.operationName === "sdk.tools.listing" &&
+                  span.tags["executor.app.id"] === lister.id,
+              );
+            const spans = listing(
+              yield* telemetry.settled(traceId, (spans) => listing(spans).length > 0),
+            );
+            expect(
+              spans.map((span) => [
+                span.tags["executor.tools.list.partitioned"],
+                span.tags["executor.declarations.cache"],
+              ]),
+            ).toEqual(spans.map(() => ["true", "live"]));
+          });
+        yield* approve({});
+        yield* approve({ "x-executor-caller-connection": other.id });
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+
+  it.effect(scenarios.mcpToolListingParkedProgram.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, org, actors, lister, entries, connection, session } = yield* fixture;
+        const scoped = yield* connection([entries.lister]);
+        const client = yield* session("parked connection", scoped, "model");
+        const program = `const before = await tools.search.describe({ paths: [${JSON.stringify(`${lister.slug}.seen`)}] });
+await tools[${JSON.stringify(lister.slug)}].gate({});
+const after = await tools.search.describe({ paths: [${JSON.stringify(`${lister.slug}.seen`)}] });
+return { before, after };`;
+        const park = (operation: string) =>
+          client.run(operation, program).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Pending)));
+        const unchanged = yield* park("Park a program on an unchanged connection");
+        const kept = yield* Schema.decodeUnknownEffect(Execution)(
+          yield* client.resume("Resume it on the same connection", unchanged.requestId),
+        );
+        expect(kept.execution.ok, JSON.stringify(kept)).toBe(true);
+        expect(declarations(kept.execution.value).map(({ seen }) => seen)).toEqual([
+          `connection:${scoped.id}:apps=1`,
+          `connection:${scoped.id}:apps=1`,
+        ]);
+        const parked = yield* park("Park a program, then change its connection");
+        const updated = yield* api.request(
+          actors.owner,
+          "PUT",
+          `${org}/mcp-connections/${scoped.id}`,
+          { name: scoped.name, apps: [entries.lister, entries.plain] },
+        );
+        expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+        const refused = yield* client.resume("Resume it after the change", parked.requestId);
+        expect(JSON.stringify(refused)).not.toContain(`connection:${scoped.id}:apps=1`);
+        expect((yield* Schema.decodeUnknownEffect(Unavailable)(refused)).message).toContain(
+          "changed while it waited",
+        );
+        expect((yield* client.listed(lister, "seen")).seen).toBe(`connection:${scoped.id}:apps=2`);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

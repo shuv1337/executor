@@ -699,7 +699,12 @@ export const makeListings = (options: {
       ahead?: ReadonlyArray<SearchableAhead>,
     ) =>
       Effect.gen(function* () {
-        if (policy.maxStaleMillis <= 0 || states.length === 0) return states.map(() => undefined);
+        if (
+          policy.maxStaleMillis <= 0 ||
+          states.length === 0 ||
+          states.some(connectionWithoutRevision)
+        )
+          return states.map(() => undefined);
         const ids = yield* Effect.forEach(states, (state) =>
           options.declarations.key("tools.list", state),
         );
@@ -718,8 +723,7 @@ export const makeListings = (options: {
         }> = [];
         for (const [index, { state, listing }] of wanted.entries()) {
           const found = kept[index];
-          if (found === undefined || found.superseded !== null || connectionWithoutRevision(state))
-            continue;
+          if (found === undefined || found.superseded !== null) continue;
           if (now - found.at >= policy.maxStaleMillis || cache.outdated(state.app.id, found.at))
             continue;
           const memory = yield* cache.get(listing);

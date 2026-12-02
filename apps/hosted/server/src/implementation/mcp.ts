@@ -358,6 +358,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       return yield* logged.exit;
     }).pipe((work) => observe("callTool", work));
   const backend = {
+    discoveryAuthority: () => Effect.succeed(connectionRevision),
     findEventSubscription: (key) =>
       Effect.gen(function* () {
         const { principal } = yield* subscriber;

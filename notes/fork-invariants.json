@@ -130,6 +130,9 @@
       "packages/mcp/src/implementation/{server,session-store}.ts",
       "packages/sdk/src/implementation/oauth.ts",
       "packages/sdk/src/implementation/{declarations,listings,tool-search,tools}.ts",
+      "packages/mcp/src/implementation/executions.ts",
+      "packages/mcp-auth/src/implementation/backend.ts",
+      "apps/hosted/server/src/implementation/connection-revision.ts",
       "apps/hosted/{server,web}/src/{contracts,implementation}/mcp*.ts",
       "apps/hosted/server/src/{contracts/auth,implementation/{resource-policy,resource-lifecycle,access,bearer-access,security-audit,app-sessions}}.ts",
       "apps/hosted/cloud/src/{implementation/{oauth-proxy-guard,v1-legacy-mcp},infrastructure/{mcp-auth,mcp-session}}.ts",
@@ -146,7 +149,10 @@
       "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify",
       "A scoped connection lists and searches an account-holding app's tools as Executor answers that connection, and full access and other connections keep their own listings",
       "Changing a scoped connection's apps lists an account-holding app's tools again for that connection at once",
-      "Sessions of one connection share an app's tool listing, and an app holding no account shares one listing across connections and full access"
+      "Sessions of one connection share an app's tool listing, and an app holding no account shares one listing across connections and full access",
+      "A browser approval checks a scoped connection's call against that connection's own tool listing, not a wider caller's",
+      "A dashboard approval of a scoped connection's run, given no revision for that connection, lists the app's tools live and keeps nothing",
+      "A program parked on a scoped connection stops when the connection changes before it resumes, and resumes when it does not"
     ]
   },
   {

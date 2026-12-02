@@ -125,6 +125,7 @@ export interface McpBackend<E extends Error> {
     readonly key: McpEventKey;
   }) => Effect.Effect<void, E>;
   readonly acceptsUnlistedTools?: (app: AppId) => Effect.Effect<boolean>;
+  readonly discoveryAuthority?: () => Effect.Effect<string | undefined>;
   readonly hostPicksAccounts?: (app: AppId) => Effect.Effect<boolean>;
   readonly resumeLostQuestion?: (
     caller: string,

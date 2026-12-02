@@ -241,9 +241,14 @@ export function snapshot(
 const asRequester = <A, E, R>(requester: Caller | undefined, work: Effect.Effect<A, E, R>) =>
   requester === undefined
     ? work
-    : work.pipe(
-        Effect.provideService(CurrentActor, requester.subject ?? undefined),
-        Effect.provideService(CurrentCaller, requester),
+    : Effect.flatMap(CurrentCaller, (ambient) =>
+        work.pipe(
+          Effect.provideService(CurrentActor, requester.subject ?? undefined),
+          Effect.provideService(CurrentCaller, requester),
+          ambient?.provenance?.connectionId === requester.provenance?.connectionId
+            ? (same) => same
+            : Effect.provideService(CurrentCallerConnectionRevision, undefined),
+        ),
       );
 
 export const toolInputLimitBytes = 32 * 1048576;

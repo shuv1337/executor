@@ -1,7 +1,11 @@
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { grantAuthorization } from "@executor-js/mcp-auth";
 import { checkInvocationAccounts } from "./access.ts";
-import { invocationAccounts } from "@executor-js/sdk/core";
+import {
+  CurrentCaller,
+  CurrentCallerConnectionRevision,
+  invocationAccounts,
+} from "@executor-js/sdk/core";
 import { CurrentUserId } from "../contracts/auth.ts";
 import {
   BrowserApprovalAddress,
@@ -17,7 +21,7 @@ import type { McpAccess } from "../contracts/mcp.ts";
 import { mcpSessionKey } from "./mcp-http.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import { hostedMcpBackend } from "./mcp.ts";
-import { personApprover, personCaller } from "./caller.ts";
+import { mcpCaller, personApprover, personCaller } from "./caller.ts";
 
 import { HostedApprovalQuery } from "../contracts/mcp-browser.ts";
 const browserAccess = Effect.gen(function* () {
@@ -103,6 +107,8 @@ export const hostedMcpApproval = (
         Effect.provideService(CurrentOrganization, access.access),
         Effect.provideService(CurrentPolicy, grantAuthorization(access.grant.policy)),
         Effect.provideService(CurrentUserId, access.userId),
+        Effect.provideService(CurrentCaller, mcpCaller(access, issuer ?? "")),
+        Effect.provideService(CurrentCallerConnectionRevision, access.connectionRevision),
       );
       const restricted = restrictMcpBackend<Error, never>(backend, Effect.succeed(access.grant));
       yield* restricted.authorizeElicitation(

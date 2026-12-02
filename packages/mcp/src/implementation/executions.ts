@@ -134,6 +134,7 @@ type Run = {
   readonly origin: McpCallOrigin;
   readonly scheduling: ReturnType<typeof programScheduler>;
   readonly caller: string;
+  readonly authority: string | undefined;
   readonly scope: Scope.Closeable;
   readonly events: Queue.Queue<Event>;
   readonly pending: Map<InteractionId, Pending>;
@@ -147,6 +148,10 @@ type Run = {
 };
 
 const live = { programs: 0 };
+const authorityOf = (backend: McpBackend<Error>) =>
+  backend.discoveryAuthority?.() ?? Effect.succeed(undefined);
+const authorityChanged =
+  "The access this program started with changed while it waited, such as an edit to its scoped connection, so Executor stopped it rather than continue with tools it found under the old access.";
 export const runningPrograms = () => live.programs;
 
 export const makeExecutions = (
@@ -754,8 +759,10 @@ export const makeExecutions = (
             yield* Effect.annotateCurrentSpan("executor.execution.closing", closing.size);
             return { status: "capacity-exceeded" };
           }
+          const authority = yield* authorityOf(backend);
           const run: Run = {
             id: crypto.randomUUID(),
+            authority,
             transport,
             approval,
             origin,
@@ -898,6 +905,12 @@ export const makeExecutions = (
           const response = yield* pending.respond(input.response);
           const run = pending.run;
           yield* Effect.annotateCurrentSpan("executor.execution.id", run.id);
+          if (run.authority !== (yield* authorityOf(backend))) {
+            yield* Effect.annotateCurrentSpan("executor.execution.authority_changed", true);
+            yield* release(run);
+            const ended = unavailable(caller, input.requestId);
+            return { ...ended, message: `${authorityChanged} ${ended.message}` };
+          }
           if (pending.request.expiresAt <= (yield* Clock.currentTimeMillis)) {
             forget(pending, "expired");
             yield* release(run);

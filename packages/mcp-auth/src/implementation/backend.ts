@@ -242,7 +242,9 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
   const describeTool = backend.describeTool;
   const eventDefinitions = backend.eventDefinitions;
   const resumeLostQuestion = backend.resumeLostQuestion;
+  const discoveryAuthority = backend.discoveryAuthority;
   return {
+    ...(discoveryAuthority === undefined ? {} : { discoveryAuthority }),
     ...(acceptsUnlistedTools === undefined
       ? {}
       : {
