@@ -20983,6 +20983,30 @@ export const scenarios = plan({
       local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
     },
   },
+  mcpSkillsExtensionQueuedAppElsewhere: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings by another member serve a fast app at once while the owner's client still queues it behind eight stalled skill sources",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionQueuedAppTurn: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings give a healthy app queued behind eight stalled skill sources its turn once their time runs out, while they stay stalled",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
   mcpSkillsExtensionLoadsTogether: {
     managementApps: ["owner"],
     fixtures: "actors",

@@ -59,15 +59,21 @@ const leftOut = (error: Error) =>
 export interface SkillLoads {
   readonly fibers: FiberSet.FiberSet<ReadonlyArray<McpServer.SkillOptions>, unknown>;
   readonly turns: Semaphore.Semaphore;
+  readonly pending: Set<string>;
+  readonly missed: Set<string>;
 }
 
 export const makeSkillLoads = Effect.all({
   fibers: FiberSet.make<ReadonlyArray<McpServer.SkillOptions>, unknown>(),
   turns: Semaphore.make(listingLoads),
+  pending: Effect.sync(() => new Set<string>()),
+  missed: Effect.sync(() => new Set<string>()),
 });
 
 export const runningSkillLoads = ({ fibers }: SkillLoads) =>
   fibers.state._tag === "Open" ? fibers.state.backing.size : 0;
+
+const loadKey = (app: ListedApp) => JSON.stringify([app.id, app.activeVersion]);
 
 export const skillCatalog = <E extends Error>(
   backend: McpBackend<E>,
@@ -90,7 +96,7 @@ export const skillCatalog = <E extends Error>(
       ),
     );
   const listingLoad = (app: ListedApp) => {
-    const key = JSON.stringify([app.id, app.activeVersion]);
+    const key = loadKey(app);
     const claim = Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.sync(() => {
         const running = loading.get(key);
@@ -100,25 +106,54 @@ export const skillCatalog = <E extends Error>(
         return mark;
       }),
     );
-    const load = Effect.acquireUseRelease(
-      claim,
-      (mark) =>
-        mark === undefined
-          ? Effect.succeed([])
-          : loads.turns.withPermits(1)(
-              bundle(app, { refreshStale: false }).pipe(
-                Effect.map(({ skills }) => skills.map((skill) => toOptions(app, skill))),
-              ),
-            ),
-      (mark) =>
-        Effect.sync(() => {
-          if (mark !== undefined && loading.get(key) === mark) loading.delete(key);
-        }),
-    ).pipe(
-      Effect.timeoutOption(skillLoadMillis),
-      Effect.map((listed) => (listed._tag === "Some" ? listed.value : [])),
+    let admitted = false;
+    const load = loads.turns.withPermits(1)(
+      Effect.suspend(() => {
+        admitted = true;
+        loads.missed.delete(key);
+        return Effect.acquireUseRelease(
+          claim,
+          (mark) =>
+            mark === undefined
+              ? Effect.succeed([])
+              : bundle(app, { refreshStale: false }).pipe(
+                  Effect.map(({ skills }) => skills.map((skill) => toOptions(app, skill))),
+                ),
+          (mark) =>
+            Effect.sync(() => {
+              if (mark !== undefined && loading.get(key) === mark) loading.delete(key);
+            }),
+        );
+      }),
     );
-    return FiberSet.run(loads.fibers)(load);
+    return FiberSet.run(loads.fibers)(
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          if (loads.pending.has(key)) return false;
+          loads.pending.add(key);
+          return true;
+        }),
+        (queued) =>
+          queued
+            ? load.pipe(
+                Effect.timeoutOption(skillLoadMillis),
+                Effect.map((listed) => (listed._tag === "Some" ? listed.value : [])),
+              )
+            : Effect.succeed([]),
+        (queued) =>
+          Effect.sync(() => {
+            if (!queued) return;
+            loads.pending.delete(key);
+            if (!admitted) loads.missed.add(key);
+          }),
+      ),
+    );
+  };
+  const admissionOrder = (apps: ReadonlyArray<ListedApp>) => {
+    const missed = new Map([...loads.missed].map((key, index) => [key, index]));
+    return apps
+      .map((app, index) => ({ app, index, rank: missed.get(loadKey(app)) ?? missed.size }))
+      .sort((a, b) => a.rank - b.rank);
   };
   const appBySlug = (slug: string) =>
     apps.pipe(Effect.map((apps) => apps.find((app) => app.slug === slug)));
@@ -134,7 +169,12 @@ export const skillCatalog = <E extends Error>(
     });
   return {
     list: apps.pipe(
-      Effect.flatMap((apps) => Effect.forEach(apps, listingLoad)),
+      Effect.flatMap((apps) =>
+        Effect.forEach(admissionOrder(apps), ({ app, index }) =>
+          Effect.map(listingLoad(app), (fiber) => ({ fiber, index })),
+        ),
+      ),
+      Effect.map((started) => started.sort((a, b) => a.index - b.index).map(({ fiber }) => fiber)),
       Effect.flatMap((loads) =>
         Effect.forEach(
           loads,

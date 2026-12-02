@@ -198,7 +198,7 @@ export const selfHostMcp = Effect.gen(function* () {
               error: {
                 code: McpSchema.RESOURCE_EXHAUSTED_ERROR_CODE,
                 message:
-                  "Too many MCP clients in use: every client this server keeps for you, or for everyone, is running a request or holds a paused program. Retry when one of them finishes.",
+                  "Too many MCP clients in use: every client this server keeps for you, or for everyone, is running a request, holds a paused program, or is still loading app skills in the background. Retry when one of them finishes.",
               },
             },
             { status: 503, headers: { "retry-after": "1" } },

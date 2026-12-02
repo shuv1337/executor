@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import type { Skill } from "@modelcontextprotocol/client/ext/skills";
-import { Effect, Layer, Redacted, Schedule, Schema } from "effect";
+import { Clock, Effect, Layer, Redacted, Schedule, Schema } from "effect";
 import { createHash, randomUUID } from "node:crypto";
 import { createServer, type ServerResponse } from "node:http";
 import { scenarios } from "../test-plan.ts";
@@ -1180,6 +1180,55 @@ const countingUpstream = Effect.gen(function* () {
     counts: Effect.sync(() => ({ arrivals, closed })),
   };
 });
+const keyedUpstream = Effect.gen(function* () {
+  let holding = false;
+  const fast = new Set<string>();
+  const arrived: string[] = [];
+  const answered: string[] = [];
+  const held: ServerResponse[] = [];
+  const server = createServer((request, response) => {
+    const key = /^\/gate\/(\d+)$/.exec(request.url ?? "")?.[1];
+    if (key === undefined) {
+      response.writeHead(404).end();
+      return;
+    }
+    if (!holding) return response.writeHead(200).end("open");
+    arrived.push(key);
+    if (fast.has(key)) {
+      answered.push(key);
+      return response.writeHead(200).end("open");
+    }
+    held.push(response);
+  });
+  const port = yield* Effect.acquireRelease(
+    Effect.callback<number>((resume) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resume(
+          typeof address === "object" && address !== null
+            ? Effect.succeed(address.port)
+            : Effect.die("The keyed upstream needs a TCP listener"),
+        );
+      });
+    }),
+    () =>
+      Effect.callback<void>((resume) => {
+        for (const response of held) response.destroy();
+        server.closeAllConnections();
+        server.close(() => resume(Effect.void));
+      }),
+  );
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    hold: Effect.sync(() => {
+      holding = true;
+    }),
+    answer: (key: string) => Effect.sync(() => fast.add(key)),
+    arrived: Effect.sync(() => new Set(arrived)),
+    answered: Effect.sync(() => new Set(answered)),
+  };
+});
+const queuedApps = 9;
 const sharedLoads = 8;
 const boundedApps = 12;
 const gatedApps = 10;
@@ -1523,5 +1572,133 @@ return [{ name: "bounded-${index}", description: "Synthetic bounded instructions
         expect(after.closed).toBe(after.arrivals);
       }).pipe(Effect.provide(McpSkillsClient.layer)),
     ),
+  );
+
+  const queuedBehindStalled = Effect.gen(function* () {
+    const api = yield* Api,
+      actors = yield* Actors,
+      skillsClients = yield* McpSkillsClient;
+    const organization = actors.organization.id,
+      prefix = `/api/organizations/${organization}`;
+    const upstream = yield* keyedUpstream;
+    const run = randomUUID().slice(0, 8);
+    const apps = yield* Effect.forEach(
+      Array.from({ length: queuedApps }, (_, index) => index),
+      (index) =>
+        Effect.gen(function* () {
+          const response = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+            name: `Queued skills ${index} ${run}`,
+            files: loaderAppFiles(
+              `await (await ctx.fetch(${JSON.stringify(`${upstream.origin}/gate/${index}`)}, { signal: ctx.signal })).text();
+return [{ name: "queued-${index}", description: "Synthetic queued instructions.", files: [{ path: "SKILL.md", content: ${JSON.stringify(skillMd(`queued-${index}`, "Synthetic queued instructions.", "Queued."))} }] }];`,
+            ),
+          });
+          expect(response.status, JSON.stringify(response.body)).toBe(200);
+          const app = yield* body(App, response);
+          yield* Effect.addFinalizer(() =>
+            api.request(actors.owner, "DELETE", `${prefix}/apps/${app.id}`).pipe(Effect.orDie),
+          );
+          const warmed = yield* api.request(
+            actors.owner,
+            "GET",
+            `${prefix}/apps/${app.id}/skill-bundle`,
+          );
+          expect(warmed.status, JSON.stringify(warmed.body)).toBe(200);
+          return app;
+        }),
+      { concurrency: 4 },
+    );
+    const ownerKey = yield* issueSkillKey(actors.owner);
+    const owner = yield* skillsClients.connect(ownerKey, "queued-owner", {
+      revision: "2026-07-28",
+      organization,
+    });
+    yield* upstream.hold;
+    const guide = (index: number) => `skill://${apps[index]!.slug}/queued-${index}/SKILL.md`;
+    const first = yield* owner.use("List while every skill source holds", (skills) =>
+      skills.list(),
+    );
+    expect(uris(first.skills).filter((uri) => uri.includes("/queued-"))).toEqual([]);
+    const started = yield* upstream.arrived.pipe(
+      Effect.repeat({
+        schedule: Schedule.spaced("100 millis"),
+        until: (arrived) => arrived.size >= sharedLoads,
+      }),
+      Effect.timeout("20 seconds"),
+    );
+    expect(started.size).toBe(sharedLoads);
+    const queued = Array.from({ length: queuedApps }, (_, index) => index).find(
+      (index) => !started.has(String(index)),
+    )!;
+    yield* upstream.answer(String(queued));
+    return { api, actors, prefix, skillsClients, upstream, apps, owner, queued, guide };
+  });
+
+  it.effect(scenarios.mcpSkillsExtensionQueuedAppElsewhere.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, actors, prefix, skillsClients, upstream, apps, queued, guide } =
+          yield* queuedBehindStalled;
+        const shared = apps[queued]!;
+        const access = yield* body(
+          Access,
+          yield* api.request(actors.owner, "GET", `${prefix}/apps/${shared.id}/access`),
+        );
+        const opened = yield* api.request(
+          actors.owner,
+          "PATCH",
+          `${prefix}/apps/${shared.id}/access`,
+          { audience: { kind: "everyone" }, revision: access.revision },
+        );
+        expect(opened.status, JSON.stringify(opened.body)).toBe(200);
+        const memberKey = yield* issueSkillKey(actors.member);
+        const member = yield* skillsClients.connect(memberKey, "queued-member", {
+          revision: "2026-07-28",
+          organization: actors.organization.id,
+        });
+        const listed = yield* member.use(
+          "List as a member who can see only the app the owner's client still queues",
+          (skills) => skills.list(),
+        );
+        expect(uris(listed.skills).filter((uri) => uri.includes("/queued-"))).toEqual([
+          guide(queued),
+        ]);
+        expect(yield* upstream.answered).toEqual(new Set([String(queued)]));
+      }).pipe(Effect.provide(McpSkillsClient.layer)),
+    ),
+  );
+
+  it.effect(
+    scenarios.mcpSkillsExtensionQueuedAppTurn.title,
+    (context) =>
+      withHostedCase(
+        context,
+        Effect.gen(function* () {
+          const evidence = yield* Evidence;
+          const { upstream, owner, queued, guide } = yield* queuedBehindStalled;
+          const waited = yield* Clock.currentTimeMillis;
+          let listings = 1;
+          const later = yield* owner
+            .use("List again until the queued app has had its turn", (skills) => skills.list())
+            .pipe(
+              Effect.tap(() => Effect.sync(() => (listings += 1))),
+              Effect.repeat({
+                schedule: Schedule.spaced("2 seconds"),
+                until: (listing) => uris(listing.skills).includes(guide(queued)),
+              }),
+              Effect.timeout("110 seconds"),
+            );
+          yield* evidence.json("queued-turn.json", {
+            listings,
+            seconds: Math.round(((yield* Clock.currentTimeMillis) - waited) / 1000),
+          });
+          expect(uris(later.skills).filter((uri) => uri.includes("/queued-"))).toEqual([
+            guide(queued),
+          ]);
+          expect(yield* upstream.answered).toEqual(new Set([String(queued)]));
+        }).pipe(Effect.provide(McpSkillsClient.layer)),
+      ),
+    { timeout: 240_000 },
   );
 });
