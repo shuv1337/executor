@@ -346,7 +346,7 @@ export const makeAccounts = (options: {
         const shown = yield* showHosted(id, previous);
         if (shown === "shown") return;
         if (previous === undefined) return yield* fallback(previous, new Set([id]));
-        if (previous === welcome) {
+        if (welcome !== undefined) {
           if (shown === "refused") welcomeMessage = handOffRefused(id);
           loadWelcome(undefined);
         }
