@@ -878,6 +878,19 @@ export const scenarios = plan({
       cloud: na("Cloud does not own the Worker process lifecycle."),
     },
   },
+  selfHostNativeAppsPlatformRefused: {
+    file: "self-host-native-telemetry.spec.ts",
+    title: "Native self-host refuses to start with EXECUTOR_APPS_PLATFORM=true",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go host through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not use the Go/workerd host."),
+      cloud: na("Cloud does not own the Worker process lifecycle."),
+    },
+  },
   teamRegistry: {
     fixtures: "actors",
     file: "team-registry.spec.ts",

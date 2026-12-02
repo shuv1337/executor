@@ -50,6 +50,7 @@ import {
   listenLocal,
   localServices,
   lockDataDirectory,
+  refuseLocalAppsPlatform,
   reportStartupFailure,
   type LocalListener,
 } from "../node.ts";
@@ -302,6 +303,7 @@ const serve = (
   password: Redacted.Redacted<string>,
 ) =>
   Effect.gen(function* () {
+    yield* refuseLocalAppsPlatform.pipe(reportRefusal(options.mode));
     yield* Effect.forkScoped(ownProcess);
     yield* keyStorageSetting.pipe(reportRefusal(options.mode));
     const locked = yield* Deferred.make<Scope.Scope>();

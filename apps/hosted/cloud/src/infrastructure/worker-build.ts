@@ -1,4 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { appsPlatformSetting, appsPlatformUnavailable } from "@executor-js/sdk/core";
 import type { WorkerProps } from "alchemy/Cloudflare";
 import { Effect, FileSystem, Path } from "effect";
 import { createHash } from "node:crypto";
@@ -205,7 +206,10 @@ export const appsPlatformSwaps: Partial<
   ],
 };
 
-const appsPlatformOn = () => process.env.EXECUTOR_APPS_PLATFORM === "true";
+const appsPlatformOn = (): boolean => {
+  if (process.env[appsPlatformSetting] === "true") throw new Error(appsPlatformUnavailable);
+  return false;
+};
 
 const appsPlatformAliases = (worker: WorkerName) => {
   const directory = new URL(".", import.meta.url);

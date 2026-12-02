@@ -199,12 +199,12 @@ export const localApi = (
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
+      const appsPlatform = yield* appsPlatformOn;
       const auth = existingAuth ?? (yield* makeLocalAuth(crypto, config.directory));
       const path = yield* Path.Path;
       const directory = path.resolve(config.directory);
       const serverId = yield* installationIdentity(directory);
       const { storage, sql } = yield* openStorage(directory);
-      const appsPlatform = yield* appsPlatformOn;
       const localAccounts = appsPlatform ? yield* localNewFormatAccounts(sql) : undefined;
       const httpClient = yield* safeHttpClient(config.urlPolicy);
       const egress: HostEgress = { policy: config.urlPolicy, client: httpClient };

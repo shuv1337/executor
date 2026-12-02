@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { Effect, Fiber, FileSystem, Schedule, Schema } from "effect";
+import { Config, Effect, Fiber, FileSystem, Path, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { appsManifest } from "../support/apps-release.ts";
@@ -106,6 +106,37 @@ const productSpans = (socket: string, traceId: string) =>
       return yield* Effect.fail("The product span has not reached the collector");
     return trace;
   });
+
+it.live(scenarios.selfHostNativeAppsPlatformRefused.title, () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const binary = yield* Config.String("EXECUTOR_E2E_NATIVE_HOST").pipe(
+      Config.withDefault(path.resolve(".local/native-auth/executor-host")),
+    );
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const dataDirectory = path.join(directory, "data");
+    const child = yield* processes.spawn(
+      ChildProcess.make(binary, [], {
+        extendEnv: false,
+        env: {
+          EXECUTOR_APPS_PLATFORM: "true",
+          EXECUTOR_DATA_DIR: dataDirectory,
+          EXECUTOR_MOTEL_DATA_DIR: path.join(directory, "telemetry"),
+          EXECUTOR_RUNTIME_DIR: path.join(directory, "no-runtime"),
+        },
+      }),
+    );
+    const [stderr, exitCode] = yield* Effect.all(
+      [child.stderr.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+      { concurrency: 2 },
+    );
+    expect(exitCode, stderr).not.toBe(0);
+    expect(stderr).toContain("EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138");
+    expect(yield* fs.exists(dataDirectory)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.live(scenarios.selfHostNativeTelemetry.title, () =>
   Effect.scoped(

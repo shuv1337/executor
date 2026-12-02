@@ -2,12 +2,13 @@ import { createServer } from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { appsPlatformRequested, appsPlatformUnavailable } from "@executor-js/sdk/core";
 import { ScheduleHostReady } from "@executor-js/sdk/scheduling";
 import { localTelemetry, type LocalTelemetryOptions } from "@executor-js/telemetry/local";
 import { Deferred, Effect, Layer, Option, Redacted, Ref, Schema, Scope } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { NetAddress } from "effect/net";
-import { AuthForbidden } from "./contracts/auth.ts";
+import { AuthForbidden, LocalConfigurationError } from "./contracts/auth.ts";
 import type { ServerConfig } from "./contracts/config.ts";
 import type { LocalServerOptions } from "./contracts/server.ts";
 export type { LocalServerOptions, LocalWeb } from "./contracts/server.ts";
@@ -203,8 +204,17 @@ export const reportStartupFailure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
+export const refuseLocalAppsPlatform = Effect.gen(function* () {
+  if (yield* appsPlatformRequested)
+    return yield* new LocalConfigurationError({
+      reason: "misconfigured",
+      message: appsPlatformUnavailable,
+    });
+});
+
 export const startLocalServer = (settings: ServerConfig, options: LocalServerOptions) =>
   Effect.gen(function* () {
+    yield* refuseLocalAppsPlatform;
     const locked = yield* Deferred.make<Scope.Scope>();
     const services = yield* Layer.build(
       localServices(settings.directory, { collectorScope: Deferred.await(locked) }),

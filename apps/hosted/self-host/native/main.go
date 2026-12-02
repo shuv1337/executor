@@ -468,7 +468,12 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 	return b.Buffer.Write(data)
 }
 
+const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
+
 func serve(mode string) error {
+	if os.Getenv(appsPlatformSetting) == "true" {
+		return fmt.Errorf("%s is unavailable in this fork until issue #138 is fixed.", appsPlatformSetting)
+	}
 	trustedProxy, err := trustedProxyConfiguration()
 	if err != nil {
 		return err
@@ -997,8 +1002,6 @@ func serve(mode string) error {
 var collectorBounds = []string{"--max-pending=4", "--max-export-bytes=16777216", "--max-store-mb=1024", "--retention-hours=168"}
 
 // startupProgressInterval is how often the log says the product is still opening.
-const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
-
 const startupProgressInterval = 15 * time.Second
 
 // announceReady opens the product as soon as workerd starts and reports when it can serve.

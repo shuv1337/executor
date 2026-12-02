@@ -44,37 +44,26 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cloud app host tables"
           expect(refused.exitCode, refused.output).not.toBe(0);
           expect(refused.output).toContain(refusal(stage));
         }
-        for (const env of [
-          {
-            EXECUTOR_APPS_PLATFORM: "true",
-            ALCHEMY_STAGE: "test-e2e-tables1",
-            TEST_STAGE_DATABASE_FOR: "test-e2e-tables1",
-          },
-          { ALCHEMY_STAGE: "v2" },
-        ]) {
-          const allowed = yield* migrate(env);
-          expect(allowed.exitCode, allowed.output).not.toBe(0);
-          expect(allowed.output).not.toContain("New-format apps on Cloud are built on test stages");
-        }
+        const allowed = yield* migrate({ ALCHEMY_STAGE: "v2" });
+        expect(allowed.exitCode, allowed.output).not.toBe(0);
+        expect(allowed.output).not.toContain("New-format apps on Cloud are built on test stages");
       }),
     120_000,
   );
 
   it.effect(
-    "a migration labelled a test stage creates the app host's tables only in the preview database that stage's own deploy names, so a test-stage label cannot point them at another database",
+    "Cloud refuses app-host migrations on a test stage even with its own database marker",
     () =>
       Effect.gen(function* () {
-        for (const marker of [undefined, "", "test-e2e-other", "v2"]) {
-          const refused = yield* migrate({
-            EXECUTOR_APPS_PLATFORM: "true",
-            ALCHEMY_STAGE: "test-e2e-tables3",
-            ...(marker === undefined ? {} : { TEST_STAGE_DATABASE_FOR: marker }),
-          });
-          expect(refused.exitCode, refused.output).not.toBe(0);
-          expect(refused.output, JSON.stringify(marker)).toContain(
-            `The app host's tables are created on test-e2e-tables3 only in the preview database its own deploy gives this migration`,
-          );
-        }
+        const refused = yield* migrate({
+          EXECUTOR_APPS_PLATFORM: "true",
+          ALCHEMY_STAGE: "test-e2e-tables3",
+          TEST_STAGE_DATABASE_FOR: "test-e2e-tables3",
+        });
+        expect(refused.exitCode, refused.output).not.toBe(0);
+        expect(refused.output).toContain(
+          "EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138",
+        );
       }),
     120_000,
   );
@@ -94,7 +83,7 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cloud app host tables"
             `EXECUTOR_APPS_PLATFORM is ${JSON.stringify(value)}; it must be exactly "true" or "false", or unset.`,
           );
         }
-        for (const value of ["true", "false", ""]) {
+        for (const value of ["false", ""]) {
           const allowed = yield* migrate({
             EXECUTOR_APPS_PLATFORM: value,
             ALCHEMY_STAGE: "test-e2e-tables2",

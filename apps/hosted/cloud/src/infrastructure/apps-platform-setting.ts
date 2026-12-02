@@ -1,9 +1,10 @@
 import { AlchemyContext } from "alchemy/AlchemyContext";
+import { appsPlatformSetting, appsPlatformUnavailable } from "@executor-js/sdk/core";
 import { Config, Effect, Option } from "effect";
 import { DeploySettingRejected } from "./deploy-settings.ts";
 import { productionStage, stageName, testStage } from "./stage.ts";
 
-export const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM";
+export { appsPlatformSetting };
 
 export const appsPlatformRefusal = (
   stage: string | undefined,
@@ -37,8 +38,10 @@ const appsPlatformDecision = <R>(development: Effect.Effect<boolean, never, R>) 
     if (!requested) return false;
     const stage = Option.getOrUndefined(yield* stageName);
     const refusal = appsPlatformRefusal(stage, Option.isSome(yield* testStage), yield* development);
-    if (refusal !== undefined) return yield* new DeploySettingRejected({ message: refusal });
-    return true;
+    return yield* new DeploySettingRejected({
+      message:
+        refusal === undefined ? appsPlatformUnavailable : `${appsPlatformUnavailable} ${refusal}`,
+    });
   });
 
 export const appsPlatformEnabled = appsPlatformDecision(
