@@ -19,11 +19,10 @@ import {
 import type { HostApi, ResourceLifecycle } from "../contracts/executor.ts";
 import type { AppRequirements } from "../contracts/apps.ts";
 import { appCacheNamespace, type HostApiCheck } from "../contracts/host-api.ts";
-import { CurrentCallerConnectionRevision } from "../contracts/caller-connection.ts";
 import { type AccountId, type OwnerId, StorageError } from "../contracts/shared.ts";
 import type { makeOAuth } from "./oauth.ts";
 import { makeHandoff } from "./handoff.ts";
-import { resolve, type InvocationSnapshot } from "./tools.ts";
+import { listingConnection, resolve, type InvocationSnapshot } from "./tools.ts";
 import { accountAuthority } from "./selection.ts";
 
 export const makeDeclarationCache = (
@@ -115,6 +114,12 @@ export const makeDeclarations = (options: {
 }) => {
   const digest = (bytes: Uint8Array) =>
     options.crypto.digest.digest(Digest.sha256, bytes).pipe(Effect.map(Hex.encode));
+  const listingPartition = (state: InvocationSnapshot) => {
+    const connection = listingConnection(state);
+    return connection === undefined
+      ? []
+      : ["connection", connection.id, connection.revision ?? null];
+  };
   const key = (command: string, state: InvocationSnapshot) =>
     Effect.gen(function* () {
       const selections = state.selections.map(({ slot, accounts }) => [
@@ -138,11 +143,10 @@ export const makeDeclarations = (options: {
             selections,
 
             ...(command === "skills"
-              ? [
-                  state.caller?.provenance?.connectionId ?? null,
-                  (yield* CurrentCallerConnectionRevision) ?? null,
-                ]
-              : []),
+              ? [state.caller?.provenance?.connectionId ?? null, state.connectionRevision ?? null]
+              : command === "tools.list"
+                ? listingPartition(state)
+                : []),
           ]),
         ),
       );

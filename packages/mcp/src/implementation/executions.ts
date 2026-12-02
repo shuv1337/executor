@@ -134,6 +134,7 @@ type Run = {
   readonly origin: McpCallOrigin;
   readonly scheduling: ReturnType<typeof programScheduler>;
   readonly caller: string;
+  readonly authority: Authority;
   readonly scope: Scope.Closeable;
   readonly events: Queue.Queue<Event>;
   readonly pending: Map<InteractionId, Pending>;
@@ -147,6 +148,16 @@ type Run = {
 };
 
 const live = { programs: 0 };
+const unverified = { unverified: true } as const;
+type Authority = string | undefined | typeof unverified;
+const authorityOf = (backend: McpBackend<Error>): Effect.Effect<Authority> =>
+  (backend.discoveryAuthority?.() ?? Effect.succeed(undefined)).pipe(
+    Effect.orElseSucceed((): Authority => unverified),
+  );
+const sameAuthority = (started: Authority, now: Authority) =>
+  started !== unverified && now !== unverified && started === now;
+const authorityChanged =
+  "The access this program started with changed while it waited, such as an edit to its scoped connection, so Executor stopped it rather than continue with tools it found under the old access.";
 export const runningPrograms = () => live.programs;
 
 export const makeExecutions = (
@@ -220,6 +231,18 @@ export const makeExecutions = (
         pending,
       };
     };
+    const stopChanged = (run: Run, caller: string, requestId: InteractionId) =>
+      Effect.gen(function* () {
+        yield* Effect.annotateCurrentSpan("executor.execution.authority_changed", true);
+        yield* release(run);
+        return {
+          status: "unavailable",
+          requestId,
+          reason: "ended",
+          message: `${authorityChanged} ${resumeUnavailableMessage("ended")}`,
+          pending: [],
+        } satisfies Extract<McpExecutionResult, { status: "unavailable" }>;
+      });
     const failure = (
       run: Run,
       kind: CodeMode.DiagnosticKind,
@@ -685,8 +708,14 @@ export const makeExecutions = (
       },
       unavailable: (caller: string, id: InteractionId) =>
         Effect.sync(() => unavailable(caller, id)),
-      pendingInteraction: (caller: string, id: InteractionId) =>
-        current(caller, id).pipe(Effect.map((pending) => pending?.request)),
+      pendingInteraction: (caller: string, id: InteractionId, backend: McpBackend<Error>) =>
+        Effect.gen(function* () {
+          const pending = yield* current(caller, id);
+          if (pending === undefined) return undefined;
+          if (!sameAuthority(pending.run.authority, yield* authorityOf(backend)))
+            return yield* stopChanged(pending.run, caller, id);
+          return pending.request;
+        }),
       browserView: (caller: string, id: InteractionId): Effect.Effect<BrowserApprovalView> =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
@@ -754,8 +783,10 @@ export const makeExecutions = (
             yield* Effect.annotateCurrentSpan("executor.execution.closing", closing.size);
             return { status: "capacity-exceeded" };
           }
+          const authority = yield* authorityOf(backend);
           const run: Run = {
             id: crypto.randomUUID(),
+            authority,
             transport,
             approval,
             origin,
@@ -898,6 +929,8 @@ export const makeExecutions = (
           const response = yield* pending.respond(input.response);
           const run = pending.run;
           yield* Effect.annotateCurrentSpan("executor.execution.id", run.id);
+          if (!sameAuthority(run.authority, yield* authorityOf(backend)))
+            return yield* stopChanged(run, caller, input.requestId);
           if (pending.request.expiresAt <= (yield* Clock.currentTimeMillis)) {
             forget(pending, "expired");
             yield* release(run);

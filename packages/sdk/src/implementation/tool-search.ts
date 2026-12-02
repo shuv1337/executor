@@ -14,7 +14,7 @@ import {
 } from "../contracts/tools.ts";
 import type { ToolListing } from "./listings.ts";
 import { restoreTool, shareListing, type StoredTool } from "./listing-json.ts";
-import type { InvocationSnapshot } from "./tools.ts";
+import { listingConnection, type InvocationSnapshot } from "./tools.ts";
 import { scopedSelection } from "./selection.ts";
 import type { SearchToolRow, ToolSearchStore } from "./tool-search-store.ts";
 
@@ -96,8 +96,17 @@ export const makeToolSearch = (options: {
       .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
     return digest(JSON.stringify(accounts.user === undefined ? ["app", named] : named));
   };
-  const stateTarget = (state: InvocationSnapshot) =>
-    target(scopedSelection(state.version.requirements.accounts, state.accounts, state.scope));
+  const stateTarget = (state: InvocationSnapshot) => {
+    const accounts = target(
+      scopedSelection(state.version.requirements.accounts, state.accounts, state.scope),
+    );
+    const connection = listingConnection(state);
+    return connection === undefined
+      ? accounts
+      : Effect.flatMap(accounts, (named) =>
+          digest(JSON.stringify([named, "connection", connection.id])),
+        );
+  };
   const definitionDigests = new WeakMap<object, string>();
   const signatures = new WeakMap<Tool, string>();
   const rows = (listing: ToolListing) =>
@@ -209,6 +218,10 @@ export const makeToolSearch = (options: {
       }),
     );
   return {
+    partition: (state: InvocationSnapshot) =>
+      listingConnection(state) === undefined
+        ? Effect.succeed(undefined)
+        : stateTarget(state).pipe(Effect.map((digested): string | undefined => digested)),
     listing: (state: InvocationSnapshot, listing: ToolSearchListing) =>
       Effect.flatMap(stateTarget(state), (target) => store.listing(listing, target)),
     listings: (

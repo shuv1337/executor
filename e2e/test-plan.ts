@@ -20948,6 +20948,83 @@ export const scenarios = plan({
       local: na("Local does not issue hosted connection keys."),
     },
   },
+  mcpToolListingScopedConnection: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A scoped connection lists and searches an account-holding app's tools as Executor answers that connection, and full access and other connections keep their own listings",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingConnectionRevision: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "Changing a scoped connection's apps lists an account-holding app's tools again for that connection at once",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingShared: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "Sessions of one connection share an app's tool listing, and an app holding no account shares one listing across connections and full access",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingBrowserApproval: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A browser approval checks a scoped connection's call against that connection's own tool listing, not a wider caller's",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingWithoutRevision: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A dashboard approval of a scoped connection's run, given no revision for that connection, lists the app's tools live and keeps nothing",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingParkedProgram: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A program parked on a scoped connection stops when the connection changes before it resumes, and resumes when it does not",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingHeldPrompt: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A prompt held open while its scoped connection changes stops the program when answered, and lists no other pending requests",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
   mcpSkillsOrganizationIsolation: {
     fixtures: "actors",
     file: "mcp-skills-extension.spec.ts",

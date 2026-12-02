@@ -233,6 +233,7 @@ export function snapshot(
       accounts,
       actor: yield* CurrentActor,
       caller: yield* CurrentCaller,
+      connectionRevision: yield* CurrentCallerConnectionRevision,
     };
   });
 }
@@ -240,9 +241,14 @@ export function snapshot(
 const asRequester = <A, E, R>(requester: Caller | undefined, work: Effect.Effect<A, E, R>) =>
   requester === undefined
     ? work
-    : work.pipe(
-        Effect.provideService(CurrentActor, requester.subject ?? undefined),
-        Effect.provideService(CurrentCaller, requester),
+    : Effect.flatMap(CurrentCaller, (ambient) =>
+        work.pipe(
+          Effect.provideService(CurrentActor, requester.subject ?? undefined),
+          Effect.provideService(CurrentCaller, requester),
+          ambient?.provenance?.connectionId === requester.provenance?.connectionId
+            ? (same) => same
+            : Effect.provideService(CurrentCallerConnectionRevision, undefined),
+        ),
       );
 
 export const toolInputLimitBytes = 32 * 1048576;
@@ -277,6 +283,17 @@ export const boundCallerConnection = (caller: Caller | undefined, revision: stri
         callerConnection: connection,
         ...(revision === undefined ? {} : { callerConnectionRevision: revision }),
       };
+};
+
+export const listingConnection = (state: {
+  readonly caller: Caller | undefined;
+  readonly connectionRevision: string | undefined;
+  readonly selections: ReadonlyArray<{ readonly accounts: ReadonlyArray<unknown> }>;
+}) => {
+  const id = state.caller?.provenance?.connectionId;
+  return id === undefined || state.selections.every(({ accounts }) => accounts.length === 0)
+    ? undefined
+    : { id, revision: state.connectionRevision };
 };
 
 const withOrganization = <C extends Caller>(caller: C, owner: string): C =>
@@ -885,12 +902,24 @@ export const makeTools = (
       const renewal = yield* renewOnce(state, context, result.failure);
       return { result, renewal };
     });
+  const listingBinding = (state: InvocationSnapshot) => {
+    const connection = listingConnection(state);
+    return connection === undefined
+      ? {}
+      : {
+          callerConnection: connection.id,
+          ...(connection.revision === undefined
+            ? {}
+            : { callerConnectionRevision: connection.revision }),
+        };
+  };
   const inspection = (state: InvocationSnapshot, context: InvocationContext) => ({
     app: state.app.id,
     build: state.version.build,
     sharedRuntime: sharesRuntime(state.version.requirements),
     hostApi: listings.hostApi(state.version),
     ...context,
+    ...listingBinding(state),
     ...(workflows === undefined ? {} : { workflowControls: workflows(state) }),
     ...(state.version.requirements.capabilities?.sharedDefinitions === true
       ? { definitions: "shared" as const }
@@ -1213,6 +1242,18 @@ export const makeTools = (
         attributes: { "executor.prefetch.targets": targets.length },
       }),
     );
+  const currentConnection = Effect.gen(function* () {
+    return {
+      id: (yield* CurrentCaller)?.provenance?.connectionId,
+      revision: yield* CurrentCallerConnectionRevision,
+    };
+  });
+  const sameConnection = (state: InvocationSnapshot) =>
+    Effect.map(
+      currentConnection,
+      ({ id, revision }) =>
+        state.caller?.provenance?.connectionId === id && state.connectionRevision === revision,
+    );
   const searchableAhead = (input: {
     readonly app: AppId;
     readonly version?: VersionId | undefined;
@@ -1226,7 +1267,8 @@ export const makeTools = (
       if (
         entry === undefined ||
         entry.state.app.owner !== prefetched.owner ||
-        entry.actor !== (yield* CurrentActor)
+        entry.actor !== (yield* CurrentActor) ||
+        !(yield* sameConnection(entry.state))
       )
         return undefined;
       return entry;
@@ -1440,6 +1482,7 @@ export const makeTools = (
             state.scope,
           ),
           routers: found.routers.filter((router) => router.error !== undefined),
+          ...(found.target === undefined ? {} : { target: found.target }),
           ...(found.stale === undefined ? {} : { stale: found.stale }),
         };
       }).pipe(Effect.withSpan("sdk.tools.searchable")),
@@ -1453,6 +1496,7 @@ export const makeTools = (
         const prefetched = yield* SearchablePrefetch;
         if (prefetched !== undefined && prefetched.value instanceof SearchableReads) {
           const actor = yield* CurrentActor;
+          const connection = yield* currentConnection;
           const entries = inputs.map((input) => {
             const entry =
               prefetched.value instanceof SearchableReads
@@ -1460,6 +1504,8 @@ export const makeTools = (
                 : undefined;
             return entry !== undefined &&
               entry.actor === actor &&
+              entry.state.caller?.provenance?.connectionId === connection.id &&
+              entry.state.connectionRevision === connection.revision &&
               entry.state.app.owner === prefetched.owner &&
               input.version === entry.target.version &&
               input.accounts !== undefined &&
@@ -1487,6 +1533,7 @@ export const makeTools = (
                 entry.state.scope,
               ),
               routers: served.routers.filter((router) => router.error !== undefined),
+              ...(served.target === undefined ? {} : { target: served.target }),
             };
           });
         }
@@ -1531,6 +1578,7 @@ export const makeTools = (
               state.value.scope,
             ),
             routers: served.routers.filter((router) => router.error !== undefined),
+            ...(served.target === undefined ? {} : { target: served.target }),
           };
         });
       }).pipe(Effect.withSpan("sdk.tools.searchableKept")),

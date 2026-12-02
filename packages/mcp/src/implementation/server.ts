@@ -305,7 +305,11 @@ export const makeMcp = (options: McpOptions) =>
                                     ),
                                   );
                               }
-                              const pending = yield* executions.pendingInteraction(id, requestId);
+                              const pending = yield* executions.pendingInteraction(
+                                id,
+                                requestId,
+                                options.backend,
+                              );
                               return yield* pending === undefined
                                 ? executions.unavailable(id, requestId)
                                 : withLink(pending, sessionId, delivery);

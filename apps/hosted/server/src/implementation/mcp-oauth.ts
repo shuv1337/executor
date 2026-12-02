@@ -19,6 +19,7 @@ import type { BetterAuthPlugin, GenericEndpointContext } from "@better-auth/core
 import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { desktopSessions } from "./desktop-sessions.ts";
+import { mcpConnectionRevision } from "./connection-revision.ts";
 import { Effect, Option, Schema } from "effect";
 import {
   grantOAuthPlugins,
@@ -192,6 +193,7 @@ const StoredConnection = Schema.Struct({
   revoked: Schema.Boolean,
   policy: Schema.Unknown,
   createdAt: Schema.Date,
+  updatedAt: Schema.Date,
 });
 const ConnectionPolicyJson = Schema.Union([
   ConnectionPolicy,
@@ -259,6 +261,48 @@ const isoTime = (value: unknown) => {
   return date === undefined || Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
 
+const revisionOf = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) =>
+  mcpConnectionRevision(createdAt.getTime(), updatedAt.getTime(), policy).pipe(
+    Effect.mapError(() => new APIError("SERVICE_UNAVAILABLE")),
+  );
+
+const scopedConnection = (
+  ctx: GenericEndpointContext,
+  owner: { readonly userId: string; readonly resource: string },
+  connection: string,
+) =>
+  authCall(() =>
+    ctx.context.adapter.findOne({
+      model: "mcpConnection",
+      where: [{ field: "id", value: connection }],
+    }),
+  ).pipe(
+    Effect.map((row) =>
+      Schema.decodeUnknownOption(StoredConnection)(row).pipe(
+        Option.filter(
+          (stored) =>
+            stored.revoked === false &&
+            stored.userId === owner.userId &&
+            stored.resource === owner.resource,
+        ),
+        Option.flatMap((stored) =>
+          Schema.decodeUnknownOption(ConnectionPolicyJson)(stored.policy).pipe(
+            Option.map((policy) => ({ stored, policy })),
+          ),
+        ),
+      ),
+    ),
+    Effect.flatMap(
+      Option.match({
+        onNone: () => Effect.fail(new APIError("UNAUTHORIZED")),
+        onSome: ({ stored, policy }) =>
+          revisionOf(stored.createdAt, stored.updatedAt, policy).pipe(
+            Effect.map((revision) => ({ policy: connectionGrantPolicy(policy), revision })),
+          ),
+      }),
+    ),
+  );
+
 const projectPatAccess = (
   ctx: GenericEndpointContext,
   identity: Effect.Success<ReturnType<typeof apiKeyAccess>>,
@@ -271,9 +315,9 @@ const projectPatAccess = (
     yield* requirePinnedOrganization(identity, organization);
     const member = yield* membership(ctx.context, identity.userId, organization);
 
-    const policy: GrantPolicy =
+    const scoped =
       connection === undefined
-        ? { kind: "all" }
+        ? undefined
         : yield* authCall(() =>
             ctx.context.adapter.findOne({
               model: "mcpConnection",
@@ -290,9 +334,10 @@ const projectPatAccess = (
                     (generation === undefined || generation === stored.createdAt.getTime()),
                 ),
                 Option.flatMap((stored) =>
-                  Schema.decodeUnknownOption(ConnectionPolicyJson)(stored.policy),
+                  Schema.decodeUnknownOption(ConnectionPolicyJson)(stored.policy).pipe(
+                    Option.map((policy) => ({ stored, policy })),
+                  ),
                 ),
-                Option.map(connectionGrantPolicy),
               ),
             ),
             Effect.flatMap(
@@ -302,10 +347,17 @@ const projectPatAccess = (
               }),
             ),
           );
+    const policy: GrantPolicy =
+      scoped === undefined ? { kind: "all" } : connectionGrantPolicy(scoped.policy);
+    const connectionRevision =
+      scoped === undefined
+        ? undefined
+        : yield* revisionOf(scoped.stored.createdAt, scoped.stored.updatedAt, scoped.policy);
     return McpAccess.make({
       userId: identity.userId,
       email: yield* userEmail(ctx.context, identity.userId),
       clientId: `pat:${identity.key.id}`,
+      ...(connectionRevision === undefined ? {} : { connectionRevision }),
       grant: {
         id: patGrantId({
           token: identity.key.id,
@@ -340,11 +392,22 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
         Effect.mapError(() => new APIError("FORBIDDEN")),
       );
       const member = yield* membership(ctx.context, grant.userId, organization);
+      const connection =
+        grant.grant.target.kind === "mcp" ? grant.grant.target.connection : undefined;
+      const scoped =
+        connection === undefined
+          ? undefined
+          : yield* scopedConnection(
+              ctx,
+              { userId: grant.userId, resource: grant.resource },
+              connection,
+            );
       return McpAccess.make({
         userId: grant.userId,
         email: yield* userEmail(ctx.context, grant.userId),
         clientId: grant.clientId,
-        grant: grant.grant,
+        ...(scoped === undefined ? {} : { connectionRevision: scoped.revision }),
+        grant: scoped === undefined ? grant.grant : { ...grant.grant, policy: scoped.policy },
         access: { organization, owner: organizationOwner(organization), role: member.role },
       });
     });

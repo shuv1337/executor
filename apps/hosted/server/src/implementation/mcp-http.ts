@@ -177,6 +177,11 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
           ),
       }
     : {}),
+  discoveryAuthority: () =>
+    Effect.flatMap(
+      RequestBackend,
+      (backend) => backend.discoveryAuthority?.() ?? Effect.succeed(undefined),
+    ),
   resumeLostQuestion: (caller, requestId) =>
     Effect.flatMap(
       RequestBackend,
@@ -507,6 +512,10 @@ export const dispatchHostedMcp = <E, R>(
         }).pipe(statementGroup),
       resumeInvocation: (pending, response, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.resumeInvocation(pending, response, options))),
+      discoveryAuthority: () =>
+        current.pipe(
+          Effect.flatMap((fresh) => fresh.discoveryAuthority?.() ?? Effect.succeed(undefined)),
+        ),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
     };

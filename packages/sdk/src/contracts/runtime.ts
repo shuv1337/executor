@@ -479,6 +479,10 @@ export interface Runtime<Requirements = never> {
        * either way; restored, its tools share one object for each `$defs` and definition.
        */
       readonly definitions?: "shared";
+      /** Verified connection for the evaluation's outbound requests, not app-visible identity. */
+      readonly callerConnection?: string;
+      /** Host-only fingerprint of the stored connection and policy. */
+      readonly callerConnectionRevision?: string;
     } & HostContext,
   ) => Effect.Effect<HostedCatalog, RuntimeLoadError | typeof HostInspectError.Type, Requirements>;
   /** List the current tools without their schemas. */
@@ -489,6 +493,10 @@ export interface Runtime<Requirements = never> {
       readonly sharedRuntime: boolean;
       /** Set for an app that reads the host API; see `HostApiCheck`. */
       readonly hostApi: HostApiCheck | undefined;
+      /** Verified connection for the evaluation's outbound requests, not app-visible identity. */
+      readonly callerConnection?: string;
+      /** Host-only fingerprint of the stored connection and policy. */
+      readonly callerConnectionRevision?: string;
     } & HostContext,
   ) => Effect.Effect<
     HostedCatalogSummary,
