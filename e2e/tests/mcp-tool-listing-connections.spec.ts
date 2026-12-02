@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
 import { randomBytes, randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
@@ -22,6 +22,7 @@ const Pending = Schema.Struct({
 const Unavailable = Schema.Struct({
   status: Schema.Literal("unavailable"),
   message: Schema.String,
+  pending: Schema.Array(Schema.Unknown),
 });
 const Run = Schema.Struct({
   status: Schema.Literal("approval-required"),
@@ -160,7 +161,8 @@ const fixture = Effect.gen(function* () {
   const session = (
     label: string,
     connection?: { readonly id: string; readonly key: Redacted.Redacted<string> },
-    mode?: "model" | "browser",
+    mode?: "model" | "browser" | "native",
+    whileApproving?: Effect.Effect<void, unknown>,
   ) =>
     Effect.gen(function* () {
       const client = yield* mcp.connect(
@@ -170,6 +172,7 @@ const fixture = Effect.gen(function* () {
           organization,
           ...(connection === undefined ? {} : { connection: connection.id }),
           ...(mode === undefined ? {} : { mode }),
+          ...(whileApproving === undefined ? {} : { whileApproving }),
         },
       );
       const tool = (operation: string, name: string, args: Record<string, unknown>) =>
@@ -445,6 +448,62 @@ return { before, after };`;
           "changed while it waited",
         );
         expect((yield* client.listed(lister, "seen")).seen).toBe(`connection:${scoped.id}:apps=2`);
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.mcpToolListingHeldPrompt.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, org, actors, lister, entries, connection, session } = yield* fixture;
+        const scoped = yield* connection([entries.lister]);
+        const program = `const before = await tools.search.describe({ paths: [${JSON.stringify(`${lister.slug}.seen`)}] });
+await tools[${JSON.stringify(lister.slug)}].gate({});
+const after = await tools.search.describe({ paths: [${JSON.stringify(`${lister.slug}.seen`)}] });
+return { before, after };`;
+        const asked = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
+        const holder = yield* session(
+          "prompt held open",
+          scoped,
+          "native",
+          Deferred.succeed(asked, undefined).pipe(Effect.andThen(Deferred.await(release))),
+        );
+        const holding = yield* Effect.forkChild(
+          holder.run("Park a program on a held prompt", program),
+        );
+        yield* Deferred.await(asked);
+        const change = api
+          .request(actors.owner, "PUT", `${org}/mcp-connections/${scoped.id}`, {
+            name: scoped.name,
+            apps: [entries.lister, entries.plain],
+          })
+          .pipe(
+            Effect.tap((updated) =>
+              Effect.sync(() => expect(updated.status, JSON.stringify(updated.body)).toBe(200)),
+            ),
+            Effect.asVoid,
+          );
+        const answering = yield* session(
+          "prompt answered after a change",
+          scoped,
+          "native",
+          change,
+        );
+        const answered = yield* answering.run(
+          "Change the connection while the prompt is open",
+          program,
+        );
+        expect(JSON.stringify(answered)).not.toContain(`connection:${scoped.id}:apps=1`);
+        const stopped = yield* Schema.decodeUnknownEffect(Unavailable)(answered);
+        expect(stopped.message).toContain("changed while it waited");
+        expect(stopped.pending).toEqual([]);
+        yield* Deferred.succeed(release, undefined);
+        const held = yield* Fiber.join(holding);
+        expect(JSON.stringify(held)).not.toContain(`connection:${scoped.id}:apps=1`);
+        expect((yield* Schema.decodeUnknownEffect(Unavailable)(held)).message).toContain(
+          "changed while it waited",
+        );
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

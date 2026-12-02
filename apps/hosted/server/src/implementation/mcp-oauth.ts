@@ -266,7 +266,7 @@ const revisionOf = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) 
     Effect.mapError(() => new APIError("SERVICE_UNAVAILABLE")),
   );
 
-const connectionRevisionOf = (
+const scopedConnection = (
   ctx: GenericEndpointContext,
   owner: { readonly userId: string; readonly resource: string },
   connection: string,
@@ -295,7 +295,10 @@ const connectionRevisionOf = (
     Effect.flatMap(
       Option.match({
         onNone: () => Effect.fail(new APIError("UNAUTHORIZED")),
-        onSome: ({ stored, policy }) => revisionOf(stored.createdAt, stored.updatedAt, policy),
+        onSome: ({ stored, policy }) =>
+          revisionOf(stored.createdAt, stored.updatedAt, policy).pipe(
+            Effect.map((revision) => ({ policy: connectionGrantPolicy(policy), revision })),
+          ),
       }),
     ),
   );
@@ -391,10 +394,10 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
       const member = yield* membership(ctx.context, grant.userId, organization);
       const connection =
         grant.grant.target.kind === "mcp" ? grant.grant.target.connection : undefined;
-      const connectionRevision =
+      const scoped =
         connection === undefined
           ? undefined
-          : yield* connectionRevisionOf(
+          : yield* scopedConnection(
               ctx,
               { userId: grant.userId, resource: grant.resource },
               connection,
@@ -403,8 +406,8 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
         userId: grant.userId,
         email: yield* userEmail(ctx.context, grant.userId),
         clientId: grant.clientId,
-        ...(connectionRevision === undefined ? {} : { connectionRevision }),
-        grant: grant.grant,
+        ...(scoped === undefined ? {} : { connectionRevision: scoped.revision }),
+        grant: scoped === undefined ? grant.grant : { ...grant.grant, policy: scoped.policy },
         access: { organization, owner: organizationOwner(organization), role: member.role },
       });
     });

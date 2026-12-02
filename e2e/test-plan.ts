@@ -21014,6 +21014,17 @@ export const scenarios = plan({
       local: na("Local does not issue hosted connection keys."),
     },
   },
+  mcpToolListingHeldPrompt: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A prompt held open while its scoped connection changes stops the program when answered, and lists no other pending requests",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
   mcpSkillsOrganizationIsolation: {
     fixtures: "actors",
     file: "mcp-skills-extension.spec.ts",
