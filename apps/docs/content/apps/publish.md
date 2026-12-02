@@ -1,21 +1,21 @@
 ---
 title: Publish and install published apps
-description: "Publish an app from Executor Cloud to the public directory at executor.sh/apps, or install published apps on Local, Self-host, or Cloud."
+description: "Publish an app publicly on Executor Cloud or privately to your Self-host organization, and install published apps."
 ---
 
-Publishing exposes the selected commit's files, package name, `package.json` description, commit ID, and publication date publicly at [executor.sh/apps](https://executor.sh/apps) under `@<org-slug>.executor.community/<app-name>`. Publishing leaves connected account records, live app data (such as the app's SQLite database), and private Git history behind—any credentials or private data written into included files become public. **Publishing and unpublishing** (`Publish`, `executor apps publish`, `executor apps unpublish`) are **Cloud** only. **Browsing and installing** (`executor apps catalog`, `executor apps install`) work on **Local**, **Self-host**, and **Cloud**.
+Publishing shares the selected commit's files, package name, `package.json` description, commit ID, and publication date under `@<org-slug>.executor.community/<app-name>`. **Cloud** publishes to the public directory at [executor.sh/apps](https://executor.sh/apps). **Self-host** publishes only to the publishing organization's private registry. Publishing leaves connected accounts, live app data, and private Git history behind. Credentials or private data written into the published files are visible to everyone who can read the listing.
 
 **Key command:** publish from Cloud with `executor apps publish --app "$APP_ID" --commit "$COMMIT"`; install anywhere with `executor apps install --package "$PACKAGE" --commit "$COMMIT" --name "My Copy"`.
 
-**Prerequisites:** to publish, sign in as a Cloud organization **owner** or **admin** with edit access to the app. For the CLI, run `executor apps login`, open the verification link, select the organization, and approve **Executor API** access. Published apps are available to install on Local, Self-host, and Cloud. Hosted installs require app-management write access and an all-apps policy in the target workspace. The shell examples use `jq`; install it first, or copy the named fields from the JSON output.
+**Prerequisites:** to publish, sign in as an organization **owner** or **admin** with edit access to the app. For the CLI, run `executor apps login` (add `--host <your origin>` for Self-host), open the verification link, select the organization, and approve **Executor API** access. Hosted installs require app-management write access and an all-apps policy in the target workspace. The shell examples use `jq`; install it first, or copy the named fields from the JSON output.
 
-**You'll know it worked when…** `executor apps published` (or **View public listing**) shows your package on `executor.sh/apps`, and `executor apps install` creates an independent copy in the target workspace.
+**You'll know it worked when…** `executor apps published` lists your package, and `executor apps install` creates an independent copy in a workspace that can read that publication.
 
 ## How to use it
 
 ### Publish from Executor Cloud
 
-Publishing is enabled only on Executor Cloud. **Local** has no **Publish** action. On **Self-host**, owners and admins who can manage the app see a disabled **Publish** button explaining *"Publishing is not available on this server."*
+Only Cloud publishes to the public directory. Local has no **Publish** action.
 
 - **From the Cloud dashboard:**
   1. Open your app and click **Publish**.
@@ -40,6 +40,10 @@ Publishing is enabled only on Executor Cloud. **Local** has no **Publish** actio
   executor apps unpublish --package "@your-org.executor.community/hello"
   ```
 
+### Publish from Self-host
+
+Organization owners and admins can publish and unpublish on their own server using the dashboard or the same CLI commands as on Cloud. Sign in to the self-host origin and select the publishing organization. Only that organization's members can browse or install its publications.
+
 ### Browse and install published apps (Local, Self-host, Cloud)
 
 Browse and read published app source at [executor.sh/apps](https://executor.sh/apps). The dashboard's **Browse app catalog** lists official apps, not community listings. To install a community app, read its current `name` and `commit` from `executor apps catalog` and pass both to `executor apps install`:
@@ -53,7 +57,7 @@ Browse and read published app source at [executor.sh/apps](https://executor.sh/a
     --name "My Copy"
   ```
 - **Cloud:** sign in with `executor apps login`, then run `executor apps catalog` and `executor apps install`.
-- **Self-host:** sign in with `executor apps login --host https://executor.example.com`, then run `executor apps catalog` and `executor apps install`. Self-host reads from `EXECUTOR_REGISTRY_URL` (defaulting to Executor Cloud).
+- **Self-host:** sign in with `executor apps login --host https://executor.example.com` and select the organization, then run `executor apps catalog` and `executor apps install`. The catalog uses the organization's registry on that server. `EXECUTOR_REGISTRY_URL` does not change the Self-host registry.
 
 ## Example
 
@@ -81,11 +85,10 @@ executor apps install \
 
 ## Limits
 
-- **Cloud-only publishing:** Local and Self-host do not host a writable package registry; they act as read-only clients of `EXECUTOR_REGISTRY_URL`.
+- **Registry visibility:** Cloud publications are public. Self-host publications are visible only to the publishing organization. Local only reads from its configured registry.
 - **Package naming:** when you publish, use a scoped `package.json` name matching your current organization slug (`@<org-slug>.executor.community/<app-name>`). The app-name label must start with a lowercase letter or digit, contain only lowercase letters, digits, or hyphens, and be at most 63 characters. Renaming your organization slug moves existing listings under the new scope and keeps their published commits. Update the scoped name in a new commit before publishing again.
 - **Size and file filters:** a publication can contain up to 512 files and 4 MiB of source outside `ui/public/` (public assets have separate source limits), and an optional description up to 2,000 characters. Paths containing `.env`, `.env.*`, `.npmrc`, `node_modules`, `.git`, or `.executor` are blocked.
-- **Pinned to the current listing commit:** `executor apps install` requires the listing's currently published 40-character `--commit` and creates an independent copy in your workspace. If the listing changes before you install, review the new commit before using it. Unpublishing removes the public listing. Existing installed copies keep their source.
-- **Public source vs private state:** anyone can read the selected commit's files, package name, `package.json` description, commit ID, and publication date. Publishing leaves connected account records, live app data, and private Git history behind, but credentials or private data written into included files become public. Review the selected files and description for secrets and private data before publishing.
+- **Pinned to the current listing commit:** `executor apps install` requires the listing's currently published 40-character `--commit` and creates an independent copy in your workspace. If the listing changes before you install, review the new commit before using it. Unpublishing removes the listing. Existing installed copies keep their source.
 
 ## Related
 

@@ -1,11 +1,11 @@
 ---
 title: Organization settings
-description: "Rename an organization, change its URL slug or icon, switch between organizations, create another on Cloud, or permanently delete one."
+description: "Rename an organization, change its URL slug or icon, switch between organizations, create another, or permanently delete one on Cloud."
 ---
 
 **Organization settings** (`/org/<slug>/organization`, opened from **Settings** in the sidebar) lets owners and admins update an organization's **Organization name**, **Organization icon**, and **Organization URL** (slug), and lets Cloud owners permanently **Delete organization**. You can switch organizations from the sidebar switcher without affecting active MCP connections.
 
-Available on **Self-host** and **Cloud**. Creating additional organizations and deleting an organization are available on **Cloud** only. Local Executor has no organizations.
+Available on **Self-host** and **Cloud**. On Self-host, owners of the root organization can create additional organizations. Deleting an organization is Cloud-only. Local Executor has no organizations.
 
 **Prerequisites:** Updating the organization name, icon, or URL requires the **owner** or **admin** role. Deleting an organization on **Cloud** requires the **owner** role in a signed-in browser session (API keys cannot delete an organization).
 
@@ -41,13 +41,13 @@ Click the organization switcher in the sidebar footer to open the **Switch organ
 
 Switching organizations in the dashboard is a display preference only. It never retargets existing MCP connections or personal access tokens — each MCP grant stays bound to the organization you approved when you connected.
 
-### Create an organization (Cloud)
+### Create an organization (Cloud or Self-host root owner)
 
-1. Open the sidebar organization switcher and click **Create organization** (or visit `/create`).
+1. Open the sidebar organization switcher and click **Create organization**. On Cloud, you can also visit `/create`.
 2. Enter **Name** (up to 100 characters) and **Handle** (slug, up to 45 characters — prefilled from the name until you edit it).
 3. Select **Create organization** to create the organization as its owner.
 
-Self-host first-run setup creates a single organization named by the installer with initial slug `executor`, then opens organization setup (**Connect your assistant** and **Connect your accounts**), where each step offers **Skip for now**. Organization creation and deletion endpoints are disabled on Self-host.
+Self-host first-run setup creates the root organization with initial slug `executor`, then opens organization setup (**Connect your assistant** and **Connect your accounts**), where each step offers **Skip for now**. Only owners of that root organization can create additional organizations. Self-host does not support deleting organizations.
 
 On Cloud, creating your first team opens **Connect your assistant**, followed by **Connect your accounts**.
 
@@ -79,7 +79,7 @@ When you rename `acme` to `acme-ops`, open `/org/acme-ops/apps` to confirm it lo
 - **Name length:** Up to **120 characters** when renaming in Settings; up to **100 characters** in the Cloud **Create organization** dialog.
 - **Icon format and size:** `image/png`, `image/jpeg`, or `image/webp` only, maximum **2 MiB** (`2 * 1024 * 1024` bytes).
 - **Desktop pinned windows:** A desktop window authorized for a single pinned organization cannot switch to or create another organization; use the browser to create another.
-- **Self-host restrictions:** Self-hosted servers have one organization (initial slug `executor`) and disable organization creation and deletion.
+- **Self-host restrictions:** Owners of the root organization (initial slug `executor`) can create additional organizations. Organization deletion is unavailable.
 - For management and billing handoff, see [Organization ownership cannot be transferred](/docs/organizations/members#organization-ownership-cannot-be-transferred).
 
 ## Related

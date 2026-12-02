@@ -3765,7 +3765,8 @@ export const scenarios = plan({
   },
   localStartupObservability: {
     file: "local-startup-observability.spec.ts",
-    title: "local startup failures retain their resource phase and safe system code",
+    title:
+      "local startup failures retain their resource phase and safe system code, and a built-in app that cannot be built names why in the log and the server's output",
     targets: {
       local: scheduled,
       cloud: na("Local process startup"),

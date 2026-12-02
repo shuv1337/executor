@@ -52,7 +52,7 @@ You'll know it worked when that MCP client calls `search` and returns only tools
 - **Revoking a scoped connection (Local, Self-host, Cloud):** On **Connections**, open the connection's **More actions** menu, click **Revoke connection**, and confirm. Revoking the connection blocks later MCP requests using grants issued through it.
 - **Revoking an individual agent (Self-host and Cloud):** Scroll to **Connected agents** on **Connections** to view each authorized MCP client and its connection label or scope summary. Click **Revoke** and confirm **Revoke agent** to block subsequent requests from that client while leaving other agents using the same connection active.
 
-Revoking a grant or connection blocks later requests without undoing work already underway or external effects already made. On hosted Executor, a client with access to the built-in Executor app's connection-listing tool can list your connections. Manage connections through **Connections** in the dashboard; Executor exposes no MCP tools to create, edit, or revoke them.
+Revoking a grant or connection blocks later requests without undoing work already underway or external effects already made. On hosted Executor, authorized clients can use the built-in Executor app to manage their own connections and mint connection keys. A scoped caller can create, update, or mint only within the scope and management authority of its calling connection. You can also manage connections from **Connections** in the dashboard.
 
 ## Example
 
@@ -69,10 +69,9 @@ After approving in your browser, check `Scoped connection: <name>` under **Conne
 ## Limits
 
 - **Connection name length:** 1 to 80 characters, requiring at least one non-whitespace character.
-- **No PATs or local API key at connection URLs:** Personal access tokens (which act with the user's current permissions in their authorized organization) and the local server API key are refused at `/mcp?connection=<id>` instead of falling back to unscoped access. Use OAuth for scoped connections.
+- **Credentials at connection URLs:** Use OAuth or, on hosted Executor, a connection key minted for that exact URL. An eligible hosted personal access token used there is constrained by the connection. Local's administrator key is refused at a scoped connection URL.
 - **One organization per scoped connection.** To use scoped connections with more than one Cloud organization, add a separate entry for each organization in your MCP client. See [Multiple Cloud organizations](/docs/mcp-clients#multiple-cloud-organizations).
 - **No Connected agents list on Local:** Local Executor supports creating, editing, and revoking scoped connections, but only Self-host and Cloud display the per-client **Connected agents** section.
-- **Dashboard management only:** Executor exposes no MCP tools to create, edit, or revoke scoped connections.
 - **Retained client state on Self-host:** Self-host retains state for up to 512 MCP clients per server and 256 per user by default, counting OAuth grants and personal access tokens in use, and can evict idle client state. Configure these limits with `EXECUTOR_MCP_CLIENTS` and `EXECUTOR_MCP_CLIENTS_PER_USER`.
 
 ## Related
