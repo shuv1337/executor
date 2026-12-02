@@ -32,7 +32,7 @@ import { makeExecutions } from "./executions.ts";
 import { executeNative } from "./native-elicitation.ts";
 import { callTools, describeCatalog, executeProgram, searchCatalog } from "./execute.ts";
 import { decodeSkillsInput, skills } from "./skills.ts";
-import { skillCatalog } from "./skill-catalog.ts";
+import { makeSkillLoads, runningSkillLoads, skillCatalog } from "./skill-catalog.ts";
 import { eventsHandler } from "./events.ts";
 import { withOperationSpan } from "./telemetry.ts";
 
@@ -153,6 +153,7 @@ export const makeMcp = (options: McpOptions) =>
       options.beforeExecute,
       options.interactions,
     );
+    const skillLoads = yield* makeSkillLoads;
     const handler = (mode: ElicitationMode) =>
       Effect.gen(function* () {
         const delivery = options.browser;
@@ -387,7 +388,7 @@ export const makeMcp = (options: McpOptions) =>
         return yield* Layer.mergeAll(
           toolkit,
           McpServer.events(eventsHandler(options.backend)),
-          McpServer.skillCatalog(skillCatalog(options.backend)),
+          McpServer.skillCatalog(skillCatalog(options.backend, skillLoads)),
         ).pipe(
           Layer.provide(
             McpServer.layerHttp({
@@ -463,7 +464,12 @@ export const makeMcp = (options: McpOptions) =>
           approver,
         ),
     };
-    return { http, approvals, programs: executions.live };
+    return {
+      http,
+      approvals,
+      programs: executions.live,
+      skillLoads: () => runningSkillLoads(skillLoads),
+    };
   });
 
 export const mcp = (options: McpOptions) =>

@@ -24,6 +24,7 @@ import { pairLocalOperator } from "../support/mcp-consent.ts";
 import { McpSkillsClient } from "../support/mcp-skills-client.ts";
 import { Target } from "../support/platform.ts";
 import { rawRequest } from "../support/role-hosts.ts";
+import { serverControl, stopProductTimed } from "../support/server-control.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
 const Access = Schema.Struct({
@@ -1138,6 +1139,49 @@ const gatedUpstream = Effect.gen(function* () {
     arrivals: Effect.sync(() => arrivals),
   };
 });
+const countingUpstream = Effect.gen(function* () {
+  let holding = false;
+  let arrivals = 0;
+  let closed = 0;
+  const held: ServerResponse[] = [];
+  const server = createServer((request, response) => {
+    if (request.url !== "/gate") {
+      response.writeHead(404).end();
+      return;
+    }
+    if (!holding) return response.writeHead(200).end("open");
+    arrivals += 1;
+    response.on("close", () => (closed += 1));
+    held.push(response);
+  });
+  const port = yield* Effect.acquireRelease(
+    Effect.callback<number>((resume) => {
+      server.listen(0, "127.0.0.1", () => {
+        const address = server.address();
+        resume(
+          typeof address === "object" && address !== null
+            ? Effect.succeed(address.port)
+            : Effect.die("The counting upstream needs a TCP listener"),
+        );
+      });
+    }),
+    () =>
+      Effect.callback<void>((resume) => {
+        for (const response of held) response.destroy();
+        server.closeAllConnections();
+        server.close(() => resume(Effect.void));
+      }),
+  );
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    hold: Effect.sync(() => {
+      holding = true;
+    }),
+    counts: Effect.sync(() => ({ arrivals, closed })),
+  };
+});
+const sharedLoads = 8;
+const boundedApps = 12;
 const gatedApps = 10;
 
 layer(HostedLive, { excludeTestServices: true })("MCP Skills extension loads", (it) => {
@@ -1390,6 +1434,93 @@ return [{ name: "gated-${index}", description: "Synthetic gated instructions.", 
           );
           expect(yield* upstream.arrivals).toBe(1);
         }
+      }).pipe(Effect.provide(McpSkillsClient.layer)),
+    ),
+  );
+
+  it.effect(scenarios.mcpSkillsExtensionBoundedBackgroundLoads.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api,
+          actors = yield* Actors,
+          evidence = yield* Evidence,
+          skillsClients = yield* McpSkillsClient;
+        const organization = actors.organization.id,
+          prefix = `/api/organizations/${organization}`;
+        const upstream = yield* countingUpstream;
+        const run = randomUUID().slice(0, 8);
+        const apps = yield* Effect.forEach(
+          Array.from({ length: boundedApps }, (_, index) => index),
+          (index) =>
+            Effect.gen(function* () {
+              const response = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+                name: `Bounded skills ${index} ${run}`,
+                files: loaderAppFiles(
+                  `await (await ctx.fetch(${JSON.stringify(`${upstream.origin}/gate`)}, { signal: ctx.signal })).text();
+return [{ name: "bounded-${index}", description: "Synthetic bounded instructions.", files: [{ path: "SKILL.md", content: ${JSON.stringify(skillMd(`bounded-${index}`, "Synthetic bounded instructions.", "Bounded."))} }] }];`,
+                ),
+              });
+              expect(response.status, JSON.stringify(response.body)).toBe(200);
+              const app = yield* body(App, response);
+              yield* Effect.addFinalizer(() =>
+                api.request(actors.owner, "DELETE", `${prefix}/apps/${app.id}`).pipe(Effect.orDie),
+              );
+              const warmed = yield* api.request(
+                actors.owner,
+                "GET",
+                `${prefix}/apps/${app.id}/skill-bundle`,
+              );
+              expect(warmed.status, JSON.stringify(warmed.body)).toBe(200);
+              return app;
+            }),
+          { concurrency: 4 },
+        );
+        const created = yield* api.request(actors.owner, "POST", "/api/auth/api-key/create", {
+          name: "MCP skills extension bounded loads",
+        });
+        expect(created.status).toBe(200);
+        const token = yield* body(Token, created);
+        yield* Effect.addFinalizer(() =>
+          api
+            .request(actors.owner, "POST", "/api/auth/api-key/delete", { keyId: token.id })
+            .pipe(Effect.orDie),
+        );
+        const client = yield* skillsClients.connect(token.key, "bounded-loads", {
+          revision: "2026-07-28",
+          organization,
+        });
+        yield* Effect.addFinalizer(() => serverControl("start").pipe(Effect.orDie));
+
+        yield* upstream.hold;
+        const guides = apps.map((app, index) => `skill://${app.slug}/bounded-${index}/SKILL.md`);
+        const seen: Array<{ arrivals: number; closed: number }> = [];
+        for (const round of [1, 2, 3]) {
+          const listing = yield* client.use(
+            `List while the gate holds every load (round ${round})`,
+            (skills) => skills.list(),
+          );
+          expect(uris(listing.skills).filter((uri) => guides.includes(uri))).toEqual([]);
+          yield* Effect.sleep("2500 millis");
+          const counts = yield* upstream.counts;
+          seen.push(counts);
+          expect(counts.arrivals, `round ${round}`).toBeGreaterThanOrEqual(2);
+          expect(counts.arrivals, `round ${round}`).toBeLessThanOrEqual(sharedLoads);
+          expect(counts.closed, `round ${round}`).toBe(0);
+        }
+        yield* evidence.json("held-loads.json", seen);
+
+        const stoppedMs = yield* stopProductTimed;
+        yield* evidence.measure("Product stop with held skill loads", stoppedMs);
+        const after = yield* upstream.counts.pipe(
+          Effect.repeat({
+            schedule: Schedule.spaced("100 millis"),
+            until: (counts) => counts.closed >= counts.arrivals,
+          }),
+          Effect.timeout("10 seconds"),
+        );
+        yield* evidence.json("after-stop.json", after);
+        expect(after.closed).toBe(after.arrivals);
       }).pipe(Effect.provide(McpSkillsClient.layer)),
     ),
   );
