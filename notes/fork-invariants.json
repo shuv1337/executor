@@ -129,12 +129,13 @@
       "packages/{authorization,mcp-auth}/**",
       "packages/mcp/src/implementation/{server,session-store}.ts",
       "packages/sdk/src/implementation/oauth.ts",
+      "packages/sdk/src/implementation/{declarations,listings,tool-search,tools}.ts",
       "apps/hosted/{server,web}/src/{contracts,implementation}/mcp*.ts",
       "apps/hosted/server/src/{contracts/auth,implementation/{resource-policy,resource-lifecycle,access,bearer-access,security-audit,app-sessions}}.ts",
       "apps/hosted/cloud/src/{implementation/{oauth-proxy-guard,v1-legacy-mcp},infrastructure/{mcp-auth,mcp-session}}.ts",
       "apps/hosted/self-host/src/{auth,contracts/config,implementation/auth-options}.ts",
       "apps/local/server/src/implementation/mcp.ts",
-      "e2e/tests/{mcp-connections,mcp-direct-calls,resource-access,resource-isolation,self-host-sso}.spec.ts"
+      "e2e/tests/{mcp-connections,mcp-tool-listing-connections,mcp-direct-calls,resource-access,resource-isolation,self-host-sso}.spec.ts"
     ],
     "specTitles": [
       "A full member connection can create a narrower Mesh connection through the Executor app, and a scoped connection cannot create an all-apps connection or mint a wider key",
@@ -142,7 +143,10 @@
       "Local scoped connections limit an OAuth client to their tools and revoke it",
       "a registration without application_type is native for a loopback or private-use callback, held to the native rules, and web otherwise",
       "the operator's OAuth client keeps renewing grants that hold a scope it may no longer ask for, refuses sign-ins and reconnects that ask for it before the service, and a reconnect on the user's own client keeps that client",
-      "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify"
+      "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify",
+      "A scoped connection lists and searches an account-holding app's tools as Executor answers that connection, and full access and other connections keep their own listings",
+      "Changing a scoped connection's apps lists an account-holding app's tools again for that connection at once",
+      "Sessions of one connection share an app's tool listing, and an app holding no account shares one listing across connections and full access"
     ]
   },
   {

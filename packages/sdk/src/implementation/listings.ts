@@ -25,7 +25,7 @@ import type { Declarations } from "./declarations.ts";
 import { makeHandoff } from "./handoff.ts";
 import { decodeListing, shareListing } from "./listing-json.ts";
 import type { makeOAuth } from "./oauth.ts";
-import { reconnectReported, resolve, type InvocationSnapshot } from "./tools.ts";
+import { listingConnection, reconnectReported, resolve, type InvocationSnapshot } from "./tools.ts";
 import type { ToolSearch } from "./tool-search.ts";
 
 export interface ToolListing {
@@ -113,6 +113,11 @@ type Outcome = Evaluated | Failed | Unkept | Stopped;
 const partial = (routers: ReadonlyArray<ToolRouter>) =>
   routers.some((router) => router.path === "" && router.error !== undefined);
 
+const connectionWithoutRevision = (state: InvocationSnapshot) => {
+  const connection = listingConnection(state);
+  return connection !== undefined && connection.revision === undefined;
+};
+
 export const makeListings = (options: {
   readonly cache: DeclarationCache;
   readonly background: BackgroundWork | undefined;
@@ -158,7 +163,15 @@ export const makeListings = (options: {
           : Effect.succeed(read.resolved)
       ).pipe(Effect.flatMap(evaluate));
       const now = yield* Clock.currentTimeMillis;
+      yield* Effect.annotateCurrentSpan(
+        "executor.tools.list.partitioned",
+        listingConnection(state) !== undefined,
+      );
       if (policy.maxStaleMillis <= 0) return { listing: yield* evaluated, at: now };
+      if (connectionWithoutRevision(state)) {
+        yield* Effect.annotateCurrentSpan("executor.declarations.cache", "live");
+        return { listing: yield* evaluated, at: now };
+      }
       const id = yield* options.declarations.key("tools.list", state);
       const authorize = options.declarations.authorize(state);
       const timedOut = (elapsedMs: number, running: boolean) =>
@@ -492,7 +505,11 @@ export const makeListings = (options: {
     });
   const searchablePrefetch = (owner: OwnerId, states: ReadonlyArray<InvocationSnapshot>) =>
     Effect.gen(function* () {
-      if (policy.maxStaleMillis <= 0 || states.length === 0)
+      if (
+        policy.maxStaleMillis <= 0 ||
+        states.length === 0 ||
+        states.some(connectionWithoutRevision)
+      )
         return states.map((): SearchableAhead | undefined => undefined);
       const reads = yield* Effect.forEach(states, (state) =>
         Effect.map(options.declarations.key("tools.list", state), (id) => ({
@@ -522,7 +539,8 @@ export const makeListings = (options: {
       readAt(state, evaluate, read).pipe(Effect.map(({ listing }) => listing)),
     kept: (state: InvocationSnapshot) =>
       Effect.gen(function* () {
-        if (policy.maxStaleMillis <= 0) return Effect.succeed<ToolListing | undefined>(undefined);
+        if (policy.maxStaleMillis <= 0 || connectionWithoutRevision(state))
+          return Effect.succeed<ToolListing | undefined>(undefined);
         const id = yield* options.declarations.key("tools.list", state);
         const fresh = (at: number) =>
           Clock.currentTimeMillis.pipe(
@@ -568,8 +586,11 @@ export const makeListings = (options: {
       ahead?: SearchableAhead,
     ) =>
       Effect.gen(function* () {
+        if (connectionWithoutRevision(state))
+          return yield* new ToolSearchUnavailable({ app: state.app.id, reason: "unsaved" });
         const id = yield* options.declarations.key("tools.list", state);
         const listing = ToolSearchListing.make(id);
+        const target = yield* search.partition(state);
         const now = yield* Clock.currentTimeMillis;
         const running = ahead === undefined ? cache.pending(id) : ahead.running;
         if (ahead === undefined) yield* options.declarations.followChanges(state.app.id);
@@ -637,6 +658,7 @@ export const makeListings = (options: {
             return {
               listing,
               routers: kept.routers,
+              ...(target === undefined ? {} : { target }),
               ...(renewed?.failure === undefined
                 ? {}
                 : { stale: { listedAt: kept.at, failure: renewed.failure } }),
@@ -661,7 +683,11 @@ export const makeListings = (options: {
               () => new ToolSearchUnavailable({ app: state.app.id, reason: "unsaved" }),
             ),
           );
-        return { listing, routers: found.listing.routers };
+        return {
+          listing,
+          routers: found.listing.routers,
+          ...(target === undefined ? {} : { target }),
+        };
       }).pipe(
         Effect.withSpan("sdk.tools.searchable", {
           attributes: { "executor.app.id": state.app.id },
@@ -677,6 +703,7 @@ export const makeListings = (options: {
         const ids = yield* Effect.forEach(states, (state) =>
           options.declarations.key("tools.list", state),
         );
+        const targets = yield* Effect.forEach(states, search.partition);
         const wanted = states.map((state, index) => ({
           state,
           listing: ToolSearchListing.make(ids[index] ?? ""),
@@ -691,7 +718,8 @@ export const makeListings = (options: {
         }> = [];
         for (const [index, { state, listing }] of wanted.entries()) {
           const found = kept[index];
-          if (found === undefined || found.superseded !== null) continue;
+          if (found === undefined || found.superseded !== null || connectionWithoutRevision(state))
+            continue;
           if (now - found.at >= policy.maxStaleMillis || cache.outdated(state.app.id, found.at))
             continue;
           const memory = yield* cache.get(listing);
@@ -710,7 +738,11 @@ export const makeListings = (options: {
                   current.map(({ state }) => state),
                 );
         const served: Array<
-          | { readonly listing: ToolSearchListing; readonly routers: ReadonlyArray<ToolRouter> }
+          | {
+              readonly listing: ToolSearchListing;
+              readonly routers: ReadonlyArray<ToolRouter>;
+              readonly target?: string;
+            }
           | undefined
         > = states.map(() => undefined);
         for (const [position, { index, routers }] of current.entries()) {
@@ -718,7 +750,8 @@ export const makeListings = (options: {
           const listing = wanted[index]?.listing;
           if (outcome === undefined || listing === undefined || !Result.isSuccess(outcome))
             continue;
-          served[index] = { listing, routers };
+          const target = targets[index];
+          served[index] = { listing, routers, ...(target === undefined ? {} : { target }) };
         }
         yield* Effect.annotateCurrentSpan({
           "executor.search.targets": states.length,

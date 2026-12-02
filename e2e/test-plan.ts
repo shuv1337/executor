@@ -20937,6 +20937,39 @@ export const scenarios = plan({
       local: na("Local does not issue hosted connection keys."),
     },
   },
+  mcpToolListingScopedConnection: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "A scoped connection lists and searches an account-holding app's tools as Executor answers that connection, and full access and other connections keep their own listings",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingConnectionRevision: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "Changing a scoped connection's apps lists an account-holding app's tools again for that connection at once",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  mcpToolListingShared: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "Sessions of one connection share an app's tool listing, and an app holding no account shares one listing across connections and full access",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
   mcpSkillsOrganizationIsolation: {
     fixtures: "actors",
     file: "mcp-skills-extension.spec.ts",
