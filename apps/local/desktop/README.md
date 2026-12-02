@@ -523,7 +523,12 @@ partition, which gets the same host bridge as the local dashboard with `server` 
 account's key. The link is loaded with the request header `X-Executor-Desktop-Link: 1`, which the
 server requires: a page can't add a header to a navigation, so a link a page leads a browser to is
 refused even over plain `http`, where browsers send no `Sec-Fetch-Site`. The binding cookie expires at the link's `expiresAt` or 60 seconds from now,
-whichever is sooner. Checking the partition's session, minting a link, setting its cookie and
+whichever is sooner. A server that does not hand sign-ins to browser windows, as this fork's
+servers don't, answers the mint with 403 and `code` `DESKTOP_BROWSER_HANDOFF_UNSUPPORTED`; the
+desktop then opens no window and says that the server does not support browser hand-off, offering
+to open the server in the system browser to sign in there. It asks once per account while choosing
+which account to show at launch or after a window closes, and a Welcome window that was waiting
+for that sign-in shows the same message instead. Checking the partition's session, minting a link, setting its cookie and
 loading it run under one lock per account, so a dashboard and any number of apps opening at once
 mint one link between them, and a dashboard that already has a session opens without one. A link
 that lands on `/login` refreshes the access token: only a refused refresh marks the server

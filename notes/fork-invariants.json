@@ -235,6 +235,19 @@
     ]
   },
   {
+    "id": "desktop-browser-handoff-refused (#139)",
+    "security": true,
+    "paths": [
+      "apps/hosted/server/src/{contracts,implementation}/desktop-sessions.ts",
+      "apps/hosted/server/src/implementation/mcp-oauth.ts",
+      "apps/local/desktop/src/{contracts/servers,implementation/{accounts,hosted-servers}}.ts",
+      "e2e/tests/desktop-sign-in.spec.ts"
+    ],
+    "specTitles": [
+      "a desktop token asking for a browser session link gets a typed refusal naming browser sign-in, other callers are refused as before, and nothing is minted or redeemable"
+    ]
+  },
+  {
     "id": "fork-toolchain-pins",
     "security": false,
     "paths": [

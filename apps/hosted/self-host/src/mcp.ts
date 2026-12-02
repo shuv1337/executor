@@ -92,7 +92,10 @@ export const selfHostMcp = Effect.gen(function* () {
   }
   const clients = new Map<string, Client>();
   const ownsWork = (client: Client) =>
-    client.requests > 0 || client.handler === undefined || client.handler.programs() > 0;
+    client.requests > 0 ||
+    client.handler === undefined ||
+    client.handler.programs() > 0 ||
+    client.handler.skillLoads() > 0;
   const forget = (key: string, client: Client) => {
     clients.delete(key);
     Scope.close(client.scope, Exit.void).pipe(Effect.runForkWith(context), Fiber.runIn(server));
@@ -195,7 +198,7 @@ export const selfHostMcp = Effect.gen(function* () {
               error: {
                 code: McpSchema.RESOURCE_EXHAUSTED_ERROR_CODE,
                 message:
-                  "Too many MCP clients in use: every client this server keeps for you, or for everyone, is running a request or holds a paused program. Retry when one of them finishes.",
+                  "Too many MCP clients in use: every client this server keeps for you, or for everyone, is running a request, holds a paused program, or is still loading app skills in the background. Retry when one of them finishes.",
               },
             },
             { status: 503, headers: { "retry-after": "1" } },

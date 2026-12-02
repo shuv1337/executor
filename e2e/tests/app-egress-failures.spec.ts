@@ -234,6 +234,28 @@ layer(HostedLive, { excludeTestServices: true })("App egress failures", (it) => 
         unsentTraces.push(yield* latestTrace);
         expect(reset.failure).toEqual(rejected);
 
+        // external: Cloudflare's edge may answer an unresolvable host with its own response.
+        const unresolved = `executor-egress-${randomUUID().slice(0, 8)}.invalid`;
+        if (!cloud)
+          for (const [isolate, call] of [
+            ["rpc", fetching],
+            ["facet", facet],
+          ] as const) {
+            const lookup = yield* failed(
+              ToolFailed,
+              yield* call("global", { url: `http://${unresolved}/` }),
+            );
+            unsentTraces.push(yield* latestTrace);
+            fetches[`${isolate}.unresolved`] = lookup;
+            expect(lookup.failure, `${isolate}.unresolved`).toMatchObject({
+              source: "app",
+              errorName: "TypeError",
+            });
+            expect(lookup.failure.message, `${isolate}.unresolved`).toMatch(
+              /^Executor's connection to the service failed before it answered: a DNS lookup, TLS handshake, connection or network address policy failed \(workerd error reference [0-9a-z]+\)\. The request may have reached the service\.$/,
+            );
+          }
+
         expect(
           yield* answered(yield* facet("tampered", { url: `${upstream.origin}/fail` })),
         ).toMatchObject({ status: 500, unreachable: null });
@@ -262,9 +284,8 @@ layer(HostedLive, { excludeTestServices: true })("App egress failures", (it) => 
           records
             .filter(({ trace, quotes, text }) => {
               const quoted = quotes && trace !== undefined ? appText.get(trace) : undefined;
-              return (quoted === undefined ? text : text.replaceAll(quoted, "")).includes(
-                upstream.closedHost,
-              );
+              const kept = quoted === undefined ? text : text.replaceAll(quoted, "");
+              return kept.includes(upstream.closedHost) || kept.includes(unresolved);
             })
             .map(({ text }) => text);
         const [ownTrace, ownText] = [operationTrace, transport("/ping")];

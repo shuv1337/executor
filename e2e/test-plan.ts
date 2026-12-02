@@ -9420,6 +9420,17 @@ export const scenarios = plan({
       local: na("The desktop pairs with local through /auth/pair."),
     },
   },
+  desktopSessionLinkRefused: {
+    fixtures: "actors",
+    file: "desktop-sign-in.spec.ts",
+    title:
+      "a desktop token asking for a browser session link gets a typed refusal naming browser sign-in, other callers are refused as before, and nothing is minted or redeemable",
+    targets: {
+      "self-host": scheduled,
+      cloud: scheduled,
+      local: na("The desktop pairs with local through /auth/pair."),
+    },
+  },
   desktopSessionLinkExpiry: {
     fixtures: "actors",
     file: "desktop-sign-in.spec.ts",
@@ -21034,6 +21045,43 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: na("Its app fetches a loopback service, which only self-host lets app code reach."),
       local: na("Its app fetches a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionBoundedBackgroundLoads: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    serverEnvironment: { EXECUTOR_MCP_SESSION_IDLE_MS: "1000" },
+    title:
+      "Skills extension loads still running after their listings share one allowance across every app and listing, keep their MCP client from being forgotten as idle, and end when the server stops",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionQueuedAppElsewhere: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings by another member serve a fast app at once while the owner's client still queues it behind eight stalled skill sources",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionQueuedAppTurn: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings give a healthy app queued behind eight stalled skill sources its turn once their time runs out, while they stay stalled",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
     },
   },
   mcpSkillsExtensionLoadsTogether: {

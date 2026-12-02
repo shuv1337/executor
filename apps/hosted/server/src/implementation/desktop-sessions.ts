@@ -7,6 +7,8 @@ import { Clock, Config, Effect, Result, Schema } from "effect";
 import {
   DesktopAccount,
   desktopAccountDescription,
+  desktopHandOffUnsupportedCode,
+  desktopHandOffUnsupportedMessage,
   DesktopLinkBinding,
   DesktopLinkVerifier,
   DesktopReturnPath,
@@ -16,6 +18,7 @@ import {
   desktopLinkHeaderValue,
   desktopSessionDescription,
   desktopSessionLinkDescription,
+  desktopSessionLinkRefusedDescription,
   desktopSessionLinkSeconds,
   desktopSessionPath,
 } from "../contracts/desktop-sessions.ts";
@@ -290,6 +293,27 @@ export const desktopSessions = (options: DesktopSessionsOptions) =>
                 url: url.href,
                 expiresAt: expiresAt.toISOString(),
               };
+            }),
+          ),
+      ),
+      refuseDesktopSessionLink: createAuthEndpoint(
+        "/desktop/session-link",
+        {
+          method: "POST",
+          requireHeaders: true,
+          metadata: { openapi: { description: desktopSessionLinkRefusedDescription } },
+        },
+        (ctx) =>
+          runAuth(
+            Effect.gen(function* () {
+              ctx.setHeader("cache-control", "no-store");
+              yield* options.authenticate(ctx);
+              return yield* Effect.fail(
+                new APIError("FORBIDDEN", {
+                  code: desktopHandOffUnsupportedCode,
+                  message: desktopHandOffUnsupportedMessage,
+                }),
+              );
             }),
           ),
       ),
