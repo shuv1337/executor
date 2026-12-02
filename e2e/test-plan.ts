@@ -9420,6 +9420,17 @@ export const scenarios = plan({
       local: na("The desktop pairs with local through /auth/pair."),
     },
   },
+  desktopSessionLinkRefused: {
+    fixtures: "actors",
+    file: "desktop-sign-in.spec.ts",
+    title:
+      "a desktop token asking for a browser session link gets a typed refusal naming browser sign-in, other callers are refused as before, and nothing is minted or redeemable",
+    targets: {
+      "self-host": scheduled,
+      cloud: scheduled,
+      local: na("The desktop pairs with local through /auth/pair."),
+    },
+  },
   desktopSessionLinkExpiry: {
     fixtures: "actors",
     file: "desktop-sign-in.spec.ts",

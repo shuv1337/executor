@@ -562,7 +562,10 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
     hosted,
     {
       ...desktop,
-      endpoints: { readDesktopAccount: desktop.endpoints.readDesktopAccount },
+      endpoints: {
+        readDesktopAccount: desktop.endpoints.readDesktopAccount,
+        refuseDesktopSessionLink: desktop.endpoints.refuseDesktopSessionLink,
+      },
     },
   ] as const;
 };

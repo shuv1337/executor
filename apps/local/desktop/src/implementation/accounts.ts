@@ -1,12 +1,14 @@
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   type IpcMainEvent,
   nativeTheme,
   type Rectangle,
   screen,
   session,
+  shell,
   type WebContents,
 } from "electron";
 import {
@@ -17,6 +19,7 @@ import {
   Path,
   Predicate,
   Ref,
+  Result,
   Schema,
   Semaphore,
 } from "effect";
@@ -24,7 +27,12 @@ import type { DesktopAccount } from "../../../../../packages/apps/src/contracts/
 import { writeAtomically } from "../../../server/src/implementation/atomic-file.ts";
 import { desktopChannels } from "../contracts/bridge-channels.ts";
 import { DesktopUnavailable, type MenuAnchor } from "../contracts/installed-apps.ts";
-import { AccountPreferences, preferencesFileName, serverOfAccount } from "../contracts/servers.ts";
+import {
+  AccountPreferences,
+  HandOffUnsupported,
+  preferencesFileName,
+  serverOfAccount,
+} from "../contracts/servers.ts";
 import {
   type HostedServers,
   hostOf,
@@ -254,14 +262,48 @@ export const makeAccounts = (options: {
       push();
     };
 
+    const handOffRefused = (id: string) => {
+      const origin = hosted.originOf(id);
+      return `${origin === undefined ? "This server" : hostOf(origin)} does not support browser hand-off from the desktop app. Sign in to it in your browser instead.`;
+    };
+
+    const signInInBrowser = (id: string) =>
+      Effect.gen(function* () {
+        const origin = hosted.originOf(id);
+        const host = origin === undefined ? "This server" : hostOf(origin);
+        yield* Effect.logInfo("A hosted server refused browser hand-off from the desktop");
+        const box: Electron.MessageBoxOptions = {
+          type: "info",
+          title: "Sign in in your browser",
+          message: `${host} does not support browser hand-off from the desktop app.`,
+          detail: "Sign in to it in your browser instead.",
+          buttons: origin === undefined ? ["OK"] : ["Open in browser", "Cancel"],
+          defaultId: 0,
+          cancelId: origin === undefined ? 0 : 1,
+        };
+        const parent = currentWindow();
+        const answer = yield* Effect.promise(() =>
+          parent === undefined ? dialog.showMessageBox(box) : dialog.showMessageBox(parent, box),
+        );
+        if (origin !== undefined && answer.response === 0)
+          yield* Effect.promise(() => shell.openExternal(origin).catch(() => undefined));
+      });
+
+    type Opened = "shown" | "refused" | "failed";
+
     const showHosted = (id: string, previous: BrowserWindow | undefined) =>
       Effect.gen(function* () {
         const mine = ++intent;
-        const opened = yield* hosted.openDashboard(id, boundsOf(previous)).pipe(Effect.option);
-        if (mine !== intent) return true;
+        const result = yield* hosted.openDashboard(id, boundsOf(previous)).pipe(Effect.result);
+        if (mine !== intent) return "shown" satisfies Opened;
+        if (Result.isFailure(result) && Schema.is(HandOffUnsupported)(result.failure)) {
+          yield* signInInBrowser(id);
+          return "refused" satisfies Opened;
+        }
+        const opened = Result.getSuccess(result);
         if (Option.isNone(opened)) {
           yield* Effect.logWarning("Could not open a hosted account's dashboard");
-          return false;
+          return "failed" satisfies Opened;
         }
         active = { kind: "account", id };
         savePreferences((current) => ({ ...current, lastUsed: id }));
@@ -270,7 +312,7 @@ export const makeAccounts = (options: {
         leave(previous, opened.value);
         push();
         warmOnce();
-        return true;
+        return "shown" satisfies Opened;
       });
 
     const usable = (id: string) => {
@@ -278,11 +320,16 @@ export const makeAccounts = (options: {
       return state === "signed-in" || state === "unreachable";
     };
 
-    const fallback = (previous: BrowserWindow | undefined) =>
+    const fallback = (previous: BrowserWindow | undefined, tried: ReadonlySet<string>) =>
       Effect.gen(function* () {
         if (local.running()) return showLocal(previous);
         for (const view of hosted.views())
-          if (view.id !== activeId() && usable(view.id) && (yield* showHosted(view.id, previous)))
+          if (
+            view.id !== activeId() &&
+            !tried.has(view.id) &&
+            usable(view.id) &&
+            (yield* showHosted(view.id, previous)) === "shown"
+          )
             return;
         intent += 1;
         active = { kind: "welcome" };
@@ -296,7 +343,13 @@ export const makeAccounts = (options: {
         const previous = currentWindow();
         if (id === localAccount) return showLocal(previous);
         if (!usable(id)) return signInAgain(id);
-        if (!(yield* showHosted(id, previous)) && previous === undefined) yield* fallback(previous);
+        const shown = yield* showHosted(id, previous);
+        if (shown === "shown") return;
+        if (previous === undefined) return yield* fallback(previous, new Set([id]));
+        if (previous === welcome) {
+          if (shown === "refused") welcomeMessage = handOffRefused(id);
+          loadWelcome(undefined);
+        }
       });
 
     const launch = (launching: { readonly hidden: boolean }) =>
@@ -314,12 +367,19 @@ export const makeAccounts = (options: {
           if (id === localAccount) local.open(undefined);
           return;
         }
+        const tried = new Set<string>();
         if (last !== null && last !== localAccount && usable(last)) {
-          if (yield* showHosted(last, undefined)) return;
+          tried.add(last);
+          if ((yield* showHosted(last, undefined)) === "shown") return;
         }
         if (local.running()) return showLocal(undefined);
         for (const view of hosted.views())
-          if (usable(view.id) && (yield* showHosted(view.id, undefined))) return;
+          if (
+            !tried.has(view.id) &&
+            usable(view.id) &&
+            (yield* showHosted(view.id, undefined)) === "shown"
+          )
+            return;
         showWelcome(undefined);
       });
 
@@ -972,7 +1032,7 @@ export const makeAccounts = (options: {
 
     const dashboardClosed = (id: string, byDesktop: boolean) => {
       if (!byDesktop || activeId() !== id) return;
-      fork(fallback(undefined));
+      fork(fallback(undefined, new Set()));
     };
 
     yield* Effect.addFinalizer(() =>
