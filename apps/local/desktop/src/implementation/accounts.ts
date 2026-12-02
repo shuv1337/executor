@@ -338,7 +338,7 @@ export const makeAccounts = (options: {
         if (shown !== undefined) leave(previous, shown);
       });
 
-    const switchTo = (id: string) =>
+    const switchTo = (id: string, fromSignIn = false) =>
       Effect.gen(function* () {
         const previous = currentWindow();
         if (id === localAccount) return showLocal(previous);
@@ -346,7 +346,7 @@ export const makeAccounts = (options: {
         const shown = yield* showHosted(id, previous);
         if (shown === "shown") return;
         if (previous === undefined) return yield* fallback(previous, new Set([id]));
-        if (welcome !== undefined) {
+        if (previous === welcome || (fromSignIn && welcome !== undefined)) {
           if (shown === "refused") welcomeMessage = handOffRefused(id);
           loadWelcome(undefined);
         }
@@ -521,7 +521,9 @@ export const makeAccounts = (options: {
         case "signed-in":
           welcomeMessage = undefined;
           if (switchAfter || activeId() === undefined || activeId() === localAccount)
-            return fork(switchTo(outcome.account).pipe(Effect.tap(() => Effect.sync(prewarm))));
+            return fork(
+              switchTo(outcome.account, true).pipe(Effect.tap(() => Effect.sync(prewarm))),
+            );
           closeWelcome();
           return prewarm();
         case "cancelled":
