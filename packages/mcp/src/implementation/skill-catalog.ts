@@ -1,4 +1,4 @@
-import { Clock, Effect, Fiber, Option, Schema, Semaphore } from "effect";
+import { Clock, Effect, Fiber, FiberSet, Option, Schema, Semaphore } from "effect";
 import { McpSchema, type McpServer } from "effect/ai";
 import {
   AccountRequired,
@@ -56,7 +56,29 @@ const leftOut = (error: Error) =>
     Effect.annotateLogs({ error: error.name }),
   );
 
-export const skillCatalog = <E extends Error>(backend: McpBackend<E>): McpServer.SkillCatalog => {
+export interface SkillLoads {
+  readonly fibers: FiberSet.FiberSet<ReadonlyArray<McpServer.SkillOptions>, unknown>;
+  readonly turns: Semaphore.Semaphore;
+  readonly pending: Set<string>;
+  readonly missed: Set<string>;
+}
+
+export const makeSkillLoads = Effect.all({
+  fibers: FiberSet.make<ReadonlyArray<McpServer.SkillOptions>, unknown>(),
+  turns: Semaphore.make(listingLoads),
+  pending: Effect.sync(() => new Set<string>()),
+  missed: Effect.sync(() => new Set<string>()),
+});
+
+export const runningSkillLoads = ({ fibers }: SkillLoads) =>
+  fibers.state._tag === "Open" ? fibers.state.backing.size : 0;
+
+const loadKey = (app: ListedApp) => JSON.stringify([app.id, app.activeVersion]);
+
+export const skillCatalog = <E extends Error>(
+  backend: McpBackend<E>,
+  loads: SkillLoads,
+): McpServer.SkillCatalog => {
   const apps = backend
     .listApps()
     .pipe(Effect.map((apps) => bySlug(apps).filter((app) => app.activeVersion !== null)));
@@ -73,8 +95,8 @@ export const skillCatalog = <E extends Error>(backend: McpBackend<E>): McpServer
         ),
       ),
     );
-  const listingLoad = (app: ListedApp, turns: Semaphore.Semaphore) => {
-    const key = JSON.stringify([app.id, app.activeVersion]);
+  const listingLoad = (app: ListedApp) => {
+    const key = loadKey(app);
     const claim = Effect.flatMap(Clock.currentTimeMillis, (now) =>
       Effect.sync(() => {
         const running = loading.get(key);
@@ -84,9 +106,13 @@ export const skillCatalog = <E extends Error>(backend: McpBackend<E>): McpServer
         return mark;
       }),
     );
-    const load = turns
-      .withPermits(1)(
-        Effect.acquireUseRelease(
+    let queuedAt = 0;
+    let admittedAt: number | undefined;
+    const load = loads.turns.withPermits(1)(
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        admittedAt = now;
+        loads.missed.delete(key);
+        return Effect.acquireUseRelease(
           claim,
           (mark) =>
             mark === undefined
@@ -98,15 +124,47 @@ export const skillCatalog = <E extends Error>(backend: McpBackend<E>): McpServer
             Effect.sync(() => {
               if (mark !== undefined && loading.get(key) === mark) loading.delete(key);
             }),
-        ),
-      )
-      .pipe(
-        Effect.timeoutOption(skillLoadMillis),
-        Effect.map((listed) => (listed._tag === "Some" ? listed.value : [])),
-      );
-    return Effect.withFiber((parent) =>
-      Effect.sync(() => Effect.runForkWith(parent.context)(load)),
+        );
+      }),
     );
+    return FiberSet.run(loads.fibers)(
+      Effect.acquireUseRelease(
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          Effect.sync(() => {
+            if (loads.pending.has(key)) return false;
+            loads.pending.add(key);
+            queuedAt = now;
+            return true;
+          }),
+        ),
+        (queued) =>
+          queued
+            ? load.pipe(
+                Effect.timeoutOption(skillLoadMillis),
+                Effect.map((listed) => {
+                  if (listed._tag === "Some") return listed.value;
+                  const hadShortTurn = admittedAt !== undefined && admittedAt > queuedAt;
+                  if (hadShortTurn) loads.missed.add(key);
+                  return [];
+                }),
+              )
+            : Effect.succeed([]),
+        (queued) =>
+          Effect.sync(() => {
+            if (!queued) return;
+            loads.pending.delete(key);
+            if (admittedAt === undefined) loads.missed.add(key);
+          }),
+      ),
+    );
+  };
+  const admissionOrder = (apps: ReadonlyArray<ListedApp>) => {
+    const current = new Set(apps.map(loadKey));
+    for (const key of loads.missed) if (!current.has(key)) loads.missed.delete(key);
+    const missed = new Map([...loads.missed].map((key, index) => [key, index]));
+    return apps
+      .map((app, index) => ({ app, index, rank: missed.get(loadKey(app)) ?? missed.size }))
+      .sort((a, b) => a.rank - b.rank);
   };
   const appBySlug = (slug: string) =>
     apps.pipe(Effect.map((apps) => apps.find((app) => app.slug === slug)));
@@ -123,10 +181,11 @@ export const skillCatalog = <E extends Error>(backend: McpBackend<E>): McpServer
   return {
     list: apps.pipe(
       Effect.flatMap((apps) =>
-        Effect.flatMap(Semaphore.make(listingLoads), (turns) =>
-          Effect.forEach(apps, (app) => listingLoad(app, turns)),
+        Effect.forEach(admissionOrder(apps), ({ app, index }) =>
+          Effect.map(listingLoad(app), (fiber) => ({ fiber, index })),
         ),
       ),
+      Effect.map((started) => started.sort((a, b) => a.index - b.index).map(({ fiber }) => fiber)),
       Effect.flatMap((loads) =>
         Effect.forEach(
           loads,

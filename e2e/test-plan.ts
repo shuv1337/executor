@@ -20981,6 +20981,43 @@ export const scenarios = plan({
       local: na("Its app fetches a loopback service, which only self-host lets app code reach."),
     },
   },
+  mcpSkillsExtensionBoundedBackgroundLoads: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    serverEnvironment: { EXECUTOR_MCP_SESSION_IDLE_MS: "1000" },
+    title:
+      "Skills extension loads still running after their listings share one allowance across every app and listing, keep their MCP client from being forgotten as idle, and end when the server stops",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionQueuedAppElsewhere: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings by another member serve a fast app at once while the owner's client still queues it behind eight stalled skill sources",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
+  mcpSkillsExtensionQueuedAppTurn: {
+    managementApps: ["owner"],
+    fixtures: "actors",
+    file: "mcp-skills-extension.spec.ts",
+    title:
+      "Skills extension listings give a healthy app queued behind eight stalled skill sources its turn once their time runs out, while they stay stalled",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+      local: na("Its apps fetch a loopback service, which only self-host lets app code reach."),
+    },
+  },
   mcpSkillsExtensionLoadsTogether: {
     managementApps: ["owner"],
     fixtures: "actors",
