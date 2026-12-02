@@ -106,10 +106,11 @@ export const skillCatalog = <E extends Error>(
         return mark;
       }),
     );
-    let admitted = false;
+    let queuedAt = 0;
+    let admittedAt: number | undefined;
     const load = loads.turns.withPermits(1)(
-      Effect.suspend(() => {
-        admitted = true;
+      Effect.flatMap(Clock.currentTimeMillis, (now) => {
+        admittedAt = now;
         loads.missed.delete(key);
         return Effect.acquireUseRelease(
           claim,
@@ -128,28 +129,39 @@ export const skillCatalog = <E extends Error>(
     );
     return FiberSet.run(loads.fibers)(
       Effect.acquireUseRelease(
-        Effect.sync(() => {
-          if (loads.pending.has(key)) return false;
-          loads.pending.add(key);
-          return true;
-        }),
+        Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          Effect.sync(() => {
+            if (loads.pending.has(key)) return false;
+            loads.pending.add(key);
+            queuedAt = now;
+            return true;
+          }),
+        ),
         (queued) =>
           queued
             ? load.pipe(
                 Effect.timeoutOption(skillLoadMillis),
-                Effect.map((listed) => (listed._tag === "Some" ? listed.value : [])),
+                Effect.map((listed) => {
+                  if (listed._tag === "Some") return listed.value;
+                  const admittedLate =
+                    admittedAt !== undefined && admittedAt - queuedAt > skillLoadMillis / 2;
+                  if (admittedLate) loads.missed.add(key);
+                  return [];
+                }),
               )
             : Effect.succeed([]),
         (queued) =>
           Effect.sync(() => {
             if (!queued) return;
             loads.pending.delete(key);
-            if (!admitted) loads.missed.add(key);
+            if (admittedAt === undefined) loads.missed.add(key);
           }),
       ),
     );
   };
   const admissionOrder = (apps: ReadonlyArray<ListedApp>) => {
+    const current = new Set(apps.map(loadKey));
+    for (const key of loads.missed) if (!current.has(key)) loads.missed.delete(key);
     const missed = new Map([...loads.missed].map((key, index) => [key, index]));
     return apps
       .map((app, index) => ({ app, index, rank: missed.get(loadKey(app)) ?? missed.size }))
