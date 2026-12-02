@@ -1,7 +1,5 @@
-/** Telemetry configuration is parsed at composition roots; headers remain redacted. */
 import { Config, Context, Effect, Option, Schema } from "effect";
 
-/** Bound each collector request, including its acknowledgement; exporter retries retain the batch. */
 export const telemetryRequestTimeout = "5 seconds" as const;
 
 const Endpoint = Schema.String.check(
@@ -19,33 +17,23 @@ const Endpoint = Schema.String.check(
   ),
 );
 
-/** One private exporter target. Endpoints are complete signal URLs. */
 export const TelemetryTarget = Schema.Struct({
   url: Endpoint,
   headers: Schema.optional(Schema.RedactedFromValue(Schema.Record(Schema.String, Schema.String))),
 });
-/** Parsed target with redaction-safe headers. */
 export type TelemetryTarget = typeof TelemetryTarget.Type;
 
-/**
- * Which traces a process exporter records. A trace is kept when its head decision samples it (the
- * caller's sampled `traceparent`, or the trace ID's ratio under `rate`), when any of its spans fails
- * or answers with a server error, or when it runs for `slowMs` or longer. A rate of 1 records every
- * trace. Logs and metrics are never sampled.
- */
 export const TraceSampling = Schema.Struct({
   rate: Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 })),
   slowMs: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
 });
-/** Parsed trace sampling policy. */
+
 export type TraceSampling = typeof TraceSampling.Type;
 
-/** The fraction of ordinary traces self-hosted and local servers keep when the operator sets none. */
 export const defaultTraceSampleRate = 0.1;
-/** Root duration from which a trace is kept whatever its head decision. */
+
 export const defaultTraceSlowMs = 1000;
 
-/** Shared identity and independently selectable OTLP signals. */
 export const TelemetryConfig = Schema.Struct({
   service: Schema.NonEmptyString,
   version: Schema.NonEmptyString,
@@ -55,26 +43,18 @@ export const TelemetryConfig = Schema.Struct({
   logs: Schema.optional(TelemetryTarget),
   metrics: Schema.optional(TelemetryTarget),
   metricsProtocol: Schema.optional(Schema.Literals(["http/json", "http/protobuf"])),
-  /** Absent: record every trace. Only process exporters (`telemetryLayer`) apply it. */
+
   sampling: Schema.optional(TraceSampling),
-  /**
-   * The sampled flag this process's spans send to the services they call. Absent or `sampled`: the
-   * flag says the span was recorded. `unsampled`: spans are still recorded here, but callees apply
-   * their own sampling policy. Browser pages use it so a page cannot make the server keep every
-   * trace it starts.
-   */
+
   propagation: Schema.optional(Schema.Literals(["sampled", "unsampled"])),
 });
-/** Resolved telemetry configuration. */
 export type TelemetryConfig = typeof TelemetryConfig.Type;
 
-/** Host-only destinations; never copied into an app's invocation telemetry capability. */
 export const CurrentTelemetryConfig = Context.Reference<TelemetryConfig | undefined>(
   "executor/TelemetryConfig",
   { defaultValue: () => undefined },
 );
 
-/** Read OTLP endpoints uniformly for all signals; development chooses which signals to configure. */
 export const telemetryConfig = (service: string) =>
   Effect.gen(function* () {
     const base = yield* Config.URL("OTEL_EXPORTER_OTLP_ENDPOINT").pipe(Config.option);
@@ -87,7 +67,7 @@ export const telemetryConfig = (service: string) =>
     const metricsProtocol = yield* Config.String("OTEL_EXPORTER_OTLP_METRICS_PROTOCOL").pipe(
       Config.withDefault("http/protobuf"),
     );
-    // Cloud reads these too but exports through `isolateTelemetry`, which records every trace.
+
     const rate = yield* Config.Number("EXECUTOR_TRACE_SAMPLE_RATE").pipe(
       Config.withDefault(defaultTraceSampleRate),
     );

@@ -68,7 +68,7 @@ const fixture = Effect.gen(function* () {
   yield* Effect.addFinalizer(() =>
     api.request(actors.owner, "DELETE", `${prefix}/${app.id}`).pipe(Effect.ignore),
   );
-  // No SSE GET remains open: only the program, not a client's held request, can keep this entry.
+
   const post = (message: Readonly<Record<string, unknown>>, session?: string) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -195,9 +195,9 @@ layer(HostedLive, { excludeTestServices: true })("Self-host parked MCP programs"
         const { evidence, pause, resume, post, session } = yield* fixture;
         const first = yield* pause(["before-crash", "after-crash", "never-replayed"]);
         const second = yield* Schema.decodeUnknownEffect(Pending)(yield* resume(first.requestId));
-        // Kill, not graceful stop: no finalizer can turn the parked request into an ended record.
+
         yield* serverControl("kill");
-        // The existing runner clock seam lets the dead process's PGlite lock become stale.
+
         yield* serverControl("clock/advance", 200, { milliseconds: 100_000 });
         yield* serverControl("start");
         const lost = yield* evidence.step(
@@ -213,7 +213,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host parked MCP programs"
           yield* resume(first.requestId),
         );
         expect(answered.reason).toBe("answered");
-        // A second restart verifies reopening the retained metadata is repeat-safe.
+
         yield* serverControl("kill");
         yield* serverControl("clock/advance", 200, { milliseconds: 100_000 });
         yield* serverControl("start");

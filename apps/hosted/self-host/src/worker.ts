@@ -1,10 +1,10 @@
-/** Product Worker. One durable actor owns PostgreSQL, auth, sessions and background work. */
 import { Digest } from "effect/crypto";
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { PGlite } from "@electric-sql/pglite";
 import { PgliteClient } from "@effect/sql-pglite";
 import { executorSkillFiles } from "@executor-js/app-templates/executor";
+import { appsPlatformSetting, appsPlatformUnavailable } from "@executor-js/sdk/core";
 import { bindingWorkerdApps } from "@executor-js/sdk/workerd";
 import { ScheduleHostReady } from "@executor-js/sdk/scheduling";
 import { telemetryConfig, telemetryLayer } from "@executor-js/telemetry";
@@ -54,7 +54,16 @@ import {
   completeProductBootstrap,
 } from "./implementation/workerd/storage-migration.ts";
 import { endsWithRequest } from "./implementation/workerd/request-lifetime.ts";
+import { type AppsHostBindings, workerdAppsHost } from "./implementation/workerd/apps-host.ts";
+import {
+  selfHostAppAddress,
+  selfHostAppsHost,
+  selfHostMcpExtension,
+} from "./implementation/apps-host.ts";
+import { McpBackendExtension } from "@executor-js/hosted-server";
+import { SqlClient } from "effect/sql";
 import skills from "executor:skills";
+import newFormatReference from "executor:new-format-reference";
 import dashboard from "executor:dashboard";
 import pgliteWasmModule from "executor:pglite.wasm";
 import initdbWasmModule from "executor:initdb.wasm";
@@ -62,6 +71,7 @@ import pgliteData from "executor:pglite.data";
 
 interface ProductStub {
   fetch(request: Request): Promise<Response>;
+  appsHostControl(request: Request): Promise<Response>;
   workflow(request: Request): Promise<Response>;
   exportDatabase(): Promise<Response>;
 }
@@ -73,17 +83,28 @@ interface Environment {
   readonly DASHBOARD: HttpBinding;
   readonly PUBLIC_FETCH: HttpBinding;
   readonly PRIVATE_FETCH: HttpBinding;
-  /** The bundled collector's private Unix socket, which the host connects. */
   readonly COLLECTOR: HttpBinding;
-  /** This product's own `SelfOrigin` entrypoint, for requests to the dashboard origin. */
   readonly SELF: HttpBinding;
   readonly APPS: Fetcher;
+  readonly APPS_HOST?: HttpBinding;
+  readonly APPS_HOST_DATA?: HttpBinding;
+  readonly APPS_HOST_SHIPPED?: HttpBinding;
+  readonly APPS_HOST_AUTH?: string;
 }
 
-/**
- * The native host did not answer with its configuration; keeps its status or the request's cause.
- * A body that is not a record of strings keeps neither, because parse errors quote its values.
- */
+const appsHostBindings = (env: Environment): AppsHostBindings | undefined =>
+  env.APPS_HOST === undefined ||
+  env.APPS_HOST_DATA === undefined ||
+  env.APPS_HOST_SHIPPED === undefined ||
+  env.APPS_HOST_AUTH === undefined
+    ? undefined
+    : {
+        APPS_HOST: env.APPS_HOST,
+        APPS_HOST_DATA: env.APPS_HOST_DATA,
+        APPS_HOST_SHIPPED: env.APPS_HOST_SHIPPED,
+        APPS_HOST_AUTH: env.APPS_HOST_AUTH,
+      };
+
 class HostConfigurationUnavailable extends Schema.TaggedError<HostConfigurationUnavailable>()(
   "HostConfigurationUnavailable",
   { status: Schema.optionalKey(Schema.Int), cause: Schema.optionalKey(Schema.Defect()) },
@@ -106,7 +127,6 @@ const configuration = (native: HttpBinding) =>
     ),
   );
 
-/** The product actor's storage key for the release check's last answer. */
 const updateCheckKey = "update-check";
 
 const prepare = (state: DurableObjectState, env: Environment) =>
@@ -136,6 +156,7 @@ const prepare = (state: DurableObjectState, env: Environment) =>
         fetch: async (_request: Request) => new Response(null, { status: 503 }),
         workflow: async (_request: Request) => new Response(null, { status: 503 }),
         exportDatabase,
+        appsHostControl: async (_request: Request) => new Response(null, { status: 503 }),
       };
     const telemetry = yield* telemetryConfig("executor-selfhost");
     const common = yield* Layer.build(
@@ -168,17 +189,36 @@ const prepare = (state: DurableObjectState, env: Environment) =>
         }),
       };
       const blobs = bindingBlobStore(env.BLOBS);
+      const bound = appsHostBindings(env);
+      const appsHost = bound === undefined ? undefined : yield* workerdAppsHost(bound);
       const directory = yield* Config.NonEmptyString("EXECUTOR_REPOSITORIES_DIR");
       const services = yield* Layer.build(
-        selfHostExecutorServices(egress, () =>
-          Effect.gen(function* () {
-            const host = yield* bindingWorkerdApps({
-              binding: env.APPS,
-              authorization: "service-binding",
-              blobs,
-            });
-            return { ...host, blobs, repositories: bindingRepositories(env.NATIVE, directory) };
-          }),
+        Layer.merge(
+          selfHostExecutorServices(
+            egress,
+            () =>
+              Effect.gen(function* () {
+                const host = yield* bindingWorkerdApps({
+                  binding: env.APPS,
+                  authorization: "service-binding",
+                  blobs,
+                });
+                return {
+                  ...host,
+                  blobs,
+                  repositories: bindingRepositories(env.NATIVE, directory, appsHost !== undefined),
+                };
+              }),
+            appsHost === undefined
+              ? undefined
+              : selfHostAppsHost(Effect.succeed(appsHost.platform)),
+          ),
+          appsHost === undefined
+            ? Layer.empty
+            : Layer.effect(
+                McpBackendExtension,
+                Effect.map(SqlClient.SqlClient, selfHostMcpExtension),
+              ),
         ),
       );
       const routes = yield* selfHostRouteMap({
@@ -186,7 +226,8 @@ const prepare = (state: DurableObjectState, env: Environment) =>
         egress,
         executorServices: Layer.succeedContext(services),
         dashboard: bindingDashboard(env.DASHBOARD, dashboard),
-        // The release check's last answer, in the product actor's own storage.
+        appsHost: appsHost === undefined ? undefined : selfHostAppAddress,
+        newFormatReference: appsHost === undefined ? undefined : newFormatReference,
         updateCheckStore: {
           location: `the product's storage under the data volume's product directory, key "${updateCheckKey}"`,
           read: Effect.promise(() => state.storage.get<string>(updateCheckKey)).pipe(
@@ -227,20 +268,16 @@ const prepare = (state: DurableObjectState, env: Environment) =>
           workflow,
         ),
         exportDatabase,
+        appsHostControl:
+          appsHost === undefined
+            ? async (_request: Request) => new Response(null, { status: 404 })
+            : appsHost.control,
       };
     }).pipe(Effect.provideContext(common));
   });
 
-/** Media types of bodies that stay open until the client leaves: live app queries, MCP and NDJSON. */
 const openEnded = new Set(["text/event-stream", "application/x-ndjson"]);
 
-/**
- * workerd never cancels a Durable Object's response body when the client leaves; the request
- * signal is the only notice. Cancel an open-ended body then, so a live app query stops its work
- * and releases its connections instead of running until a restart. Every other body ends on its
- * own and keeps its length, which the host's compression reads. The handler gets a request
- * without that signal, so a client that leaves never interrupts its writes.
- */
 const endsWithClient = async (
   request: Request,
   handle: (request: Request) => Promise<Response>,
@@ -253,24 +290,10 @@ const endsWithClient = async (
   return new Response(relay.readable, response);
 };
 
-/**
- * The image's host asks /health every second to notice when the product stops answering; that
- * request records no trace, or it would fill the telemetry store. Only the host sends the header:
- * it removes it from every request it proxies, and `SelfOrigin` removes it from the requests apps
- * send to their own instance.
- */
 const hostProbeHeader = "x-executor-host-probe";
 const isHostProbe = (request: HttpServerRequest.HttpServerRequest) =>
   request.url === "/health" && request.headers[hostProbeHeader] === "1";
 
-/**
- * The product store has its own disk service, namespace and migration journal.
- *
- * Opening it runs schema migrations and data steps, which can take longer on a large install than
- * workerd allows a `blockConcurrencyWhile` callback: after 30 seconds workerd cancels the callback
- * and resets the object. So the store opens outside it, and every entry point waits for the open
- * product instead. Nothing is served, built or run in the background before the open finishes.
- */
 export class ExecutorProduct extends DurableObject<Environment> implements ProductStub {
   readonly #state: DurableObjectState;
   readonly #env: Environment;
@@ -279,10 +302,8 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
     super(state, env);
     this.#state = state;
     this.#env = env;
-    // Start at once, as after a restart; a failure is reported to the events that wait for it.
     this.#product().catch(() => undefined);
   }
-  /** The open product. A failed open releases what it acquired, and the next event retries it. */
   #product() {
     this.#opening ??= this.#open().catch((error: unknown) => {
       this.#opening = undefined;
@@ -291,14 +312,23 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
     return this.#opening;
   }
   async #open() {
+    const env = this.#env;
+    if (
+      env.APPS_HOST !== undefined ||
+      env.APPS_HOST_DATA !== undefined ||
+      env.APPS_HOST_SHIPPED !== undefined ||
+      env.APPS_HOST_AUTH !== undefined
+    )
+      throw new Error(appsPlatformUnavailable);
     const scope = Scope.makeUnsafe();
-    // Invalid operator settings say which setting and field, never a value, so they are reported
-    // as they are; any other failure keeps the storage report. Both keep the whole failure, with
-    // every concurrent failure, defect and interruption, as the cause.
     let settings: string | undefined;
     let failure: unknown;
     try {
-      const config = await Effect.runPromise(configuration(this.#env.NATIVE));
+      const config = await Effect.runPromise(configuration(env.NATIVE));
+      if (config[appsPlatformSetting] === "true") {
+        settings = appsPlatformUnavailable;
+        throw new Error(settings);
+      }
       const opened = await Effect.runPromiseExit(
         prepare(this.#state, this.#env).pipe(
           Effect.provideService(Scope.Scope, scope),
@@ -327,37 +357,30 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
       { cause: failure },
     );
   }
-  /** Dispatch the existing authenticated product routes. */
   async fetch(request: Request): Promise<Response> {
     return endsWithClient(request, (await this.#product()).fetch);
   }
-  /** Private workflow callbacks are reached only through the named service entrypoint. */
   async workflow(request: Request): Promise<Response> {
     return (await this.#product()).workflow(request);
   }
-  /** The offline export process owns the volume lock; no public socket serves this method. */
   async exportDatabase(): Promise<Response> {
     return (await this.#product()).exportDatabase();
   }
-  /** Restore the background owner after a restart even when no public request arrives. */
+  async appsHostControl(request: Request): Promise<Response> {
+    return (await this.#product()).appsHostControl(request);
+  }
   async alarm(): Promise<void> {
     await this.#product();
     await this.#state.storage.setAlarm(Date.now() + 30_000);
   }
 }
 
-/** Private service binding used by the workerd workflow engine. */
 export class WorkflowCallbacks extends WorkerEntrypoint<Environment> {
   async fetch(request: Request): Promise<Response> {
     return this.env.PRODUCT.getByName("product").workflow(request);
   }
 }
 
-/**
- * Requests this instance sends to its own dashboard origin, from app isolates or host egress.
- * They never cross the network, so they carry a fixed internal source instead of any client
- * address header the sender supplied.
- */
 export class SelfOrigin extends WorkerEntrypoint<Environment> {
   async fetch(request: Request): Promise<Response> {
     const internal = new Request(request);
@@ -367,14 +390,18 @@ export class SelfOrigin extends WorkerEntrypoint<Environment> {
   }
 }
 
-/** Only the offline supervisor binds a socket to this entrypoint. */
+export class AppsHostControl extends WorkerEntrypoint<Environment> {
+  async fetch(request: Request): Promise<Response> {
+    return this.env.PRODUCT.getByName("product").appsHostControl(request);
+  }
+}
+
 export class ProductExport extends WorkerEntrypoint<Environment> {
   async fetch(): Promise<Response> {
     return this.env.PRODUCT.getByName("product").exportDatabase();
   }
 }
 
-/** Public traffic can only reach the product's authenticated route map. */
 export default {
   fetch(request: Request, env: Environment): Promise<Response> {
     return env.PRODUCT.getByName("product").fetch(request);

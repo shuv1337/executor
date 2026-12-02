@@ -17,6 +17,7 @@ import {
 } from "apps/contracts";
 import { ApiError } from "@executor-js/utils/api-error";
 import { type ErrorPresentation, UserFacingError } from "@executor-js/utils/user-facing-error";
+import { isNewFormatFailure, newFormatFailure } from "./new-format-failure.ts";
 import { callPresentation, type CausePresentation, MayHaveWritten } from "./call-presentation.ts";
 /** Tool discovery and calls, using the accounts each operation names. */
 import { Context, type Effect, Match, Option, type Result, Schema } from "effect";
@@ -309,7 +310,9 @@ const refusalMessage =
       fields.mayHaveWritten === true ? refusalPresentation(copy)(fields) : undefined;
     return presented === undefined
       ? copy(fields).message
-      : `${presented.recovery.action} ${presented.description}`;
+      : isNewFormatFailure(fields)
+        ? presented.description
+        : `${presented.recovery.action} ${presented.description}`;
   };
 
 /**
@@ -327,7 +330,6 @@ export const mayHaveWritten = <A extends { readonly mayHaveWritten?: true | unde
   schema: Schema.Codec<A, I>,
   failure: A,
 ): A => {
-  // A failure that may have written never also says that nothing was sent.
   const { notSent: _, ...encoded } = Schema.encodeSync(schema)(failure) as I & {
     readonly notSent?: unknown;
   };
@@ -492,6 +494,11 @@ export interface SearchableTools {
   readonly version: VersionId;
   /** The accounts the listing was read with; a search target of this listing names them. */
   readonly accounts: AppAccounts;
+  /**
+   * The target the listing was indexed under, when it was indexed with one given rather than one
+   * named by `accounts`, as a list read per caller is.
+   */
+  readonly target?: string | undefined;
   /** The listing's routers that could not list their tools. */
   readonly routers: ReadonlyArray<ToolRouter>;
   /**
@@ -502,6 +509,20 @@ export interface SearchableTools {
     readonly listedAt: number;
     readonly failure: AppEvaluationFailed | AppProviderFailed;
   };
+  readonly unlinkedAccounts?: {
+    readonly names: ReadonlyArray<string>;
+    readonly url: string;
+  };
+  /** The caller's tool list had `listed` tools, and the listing holds only the first `held`. */
+  readonly partialList?: {
+    readonly listed: number;
+    readonly held: number;
+  };
+  readonly unavailableParts?: ReadonlyArray<{
+    readonly prefix: string | null;
+    readonly kind: string;
+    readonly message: string;
+  }>;
 }
 
 /**
@@ -522,6 +543,8 @@ export interface ToolSearchTarget {
    * this target's and finds nothing.
    */
   readonly accounts: AppAccounts;
+  /** The target the listing was indexed under, when `searchable` returned one; `accounts` is then not read. */
+  readonly target?: string | undefined;
   /** Words every tool of the target also matches, such as its app's name. */
   readonly labels: ReadonlyArray<string>;
   readonly scopes: ReadonlyArray<ToolSearchScope>;
@@ -792,8 +815,6 @@ export const mcpFailurePresentation = ({
     "Use the reported phase and error to identify the failure. Check the server URL, transport or access settings only when relevant. Do not expose credentials.";
   switch (reason) {
     case "timeout":
-      // A server that did not answer one call may answer the next, so a read may be repeated
-      // once; a second timeout is investigated before repeating it again.
       if (phase === "call")
         return {
           title: "MCP server did not answer the tool call",
@@ -828,7 +849,6 @@ export const mcpFailurePresentation = ({
     case "invalid_response":
       return {
         title: "MCP server response not supported",
-        // Includes Executor refusing to follow the server to another origin.
         description: `The app’s MCP server returned a response Executor could not use while ${stage}, such as an unreadable message or an address on another origin.${answered}`,
         recovery: {
           action: "Check the response compatibility and the app’s MCP server configuration.",
@@ -837,7 +857,6 @@ export const mcpFailurePresentation = ({
         retryable: false,
       };
     case "invalid_input":
-      // The app reports this reason, so the copy does not claim the call was not sent.
       return phase === "call"
         ? {
             title: "Tool input could not be used",
@@ -857,7 +876,6 @@ export const mcpFailurePresentation = ({
             retryable: false,
           };
     case "request":
-      // Request Timeout and Too Early ask the client to retry the same request later.
       if (status === 408 || status === 425)
         return {
           title: "MCP server asked to retry",
@@ -869,10 +887,6 @@ export const mcpFailurePresentation = ({
           },
           retryable: true,
         };
-      // A server may answer a request carrying the session it issued with 404 when it no longer
-      // has that session, such as one run on several instances that do not share sessions. A new
-      // listing opens another. `session` comes from the app, so the copy only says the session
-      // may have expired. Without a session, a 404 is an ordinary refusal.
       if (status === 404 && phase === "discover" && session === true)
         return {
           title: "MCP session may have expired",
@@ -894,10 +908,6 @@ export const mcpFailurePresentation = ({
           },
           retryable: false,
         };
-      // A JSON-RPC error inside a successful response, such as arguments a tool rejects, states
-      // the server's error. Without one, a transport failure got no answer from the server: it
-      // may not be reachable, or Executor's own request failed. A tool call that failed without an
-      // answer, such as on a dropped connection, may have run.
       return upstream === undefined
         ? phase === "transport"
           ? {
@@ -1028,11 +1038,6 @@ const workerPresentation = (failure: RuntimeFailure | undefined) => {
     case "too-large":
       return {
         description,
-        // One retry can help: a first load can do work the next reuses, such as compiling a large
-        // API definition into the app's cache. The limit is matched from text, and a later attempt
-        // can still pass, so a repeat proves nothing about the cause: the copy stops unchanged
-        // retries and says what to check. The host does not know the app's apps version here, so
-        // rebuilding is advised only for an app on an older one.
         recovery: retryOnce(
           "stop retrying it unchanged and investigate. If the app was built on an older apps version than this host’s, rebuild it on this host’s version and deploy it again; if it already runs this host’s version, or still fails, reduce the work the app does to list its tools.",
           "A resource limit matches this failure. A first load can do work the next one reuses, such as compiling a large API definition into the app's cache, so one retry may succeed. If it fails the same way, stop retrying the unchanged request, even though a later attempt might succeed, and investigate what listing the app's tools costs. Compare the apps version in the app's package.json with framework.release, the version this host runs. If the app's version is older, for example a catalog app installed before a framework fix, pin this host's version and deploy the app again: an older apps version can spend far more work listing a large API. If the versions are the same, or the rebuilt app still fails, find what the app's factory and tool loaders do while listing, such as fetching or parsing a large API definition or building many tools, and reduce it: expose fewer tools, or keep a large definition in the app's cache.",
@@ -1374,6 +1379,74 @@ export const ToolSearchStale = UserFacingError.define({
 });
 export type ToolSearchStale = typeof ToolSearchStale.Type;
 
+export const ToolSearchAccountsNotLinked = UserFacingError.define({
+  tag: "ToolSearchAccountsNotLinked",
+  status: 409,
+  fields: {
+    app: AppId,
+    names: Schema.Array(Schema.String),
+    url: Schema.String,
+  },
+  recorded: () =>
+    "Search showed an app's tools without those of accounts the caller has not linked",
+  presentation: ({ names, url }) => ({
+    title: "Link your account to see more of this app's tools",
+    description: `Some of this app's tools come from your own ${names.join(", ")} account, which you have not linked. Link it at ${url} to see and use them.`,
+    retryable: true,
+    recovery: {
+      action: `Link ${names.join(", ")} at ${url}, then search again.`,
+      instructions: `Tell the user this app has more tools once they link their own ${names.join(", ")} account at ${url}. Never link or substitute another person's account. The tools shown can be used now.`,
+    },
+  }),
+});
+export type ToolSearchAccountsNotLinked = typeof ToolSearchAccountsNotLinked.Type;
+
+export const ToolSearchListPartial = UserFacingError.define({
+  tag: "ToolSearchListPartial",
+  status: 413,
+  fields: {
+    app: AppId,
+    listed: Schema.Number,
+    held: Schema.Number,
+  },
+  recorded: () => "Search showed the part of a caller's tool list that it holds",
+  presentation: ({ listed, held }) => {
+    const missing = `${(listed - held).toLocaleString("en")} ${listed - held === 1 ? "is" : "are"}`;
+    const fact = `Your tool list from this app has ${listed.toLocaleString("en")} tools; search holds the first ${held.toLocaleString("en")}, so ${missing} not shown. They can still be called by name.`;
+    return {
+      title: "Search shows part of this app's tools",
+      description: fact,
+      retryable: false,
+      recovery: { action: `${missing} not shown.`, instructions: fact },
+    };
+  },
+});
+export type ToolSearchListPartial = typeof ToolSearchListPartial.Type;
+
+export const ToolSearchPartUnavailable = UserFacingError.define({
+  tag: "ToolSearchPartUnavailable",
+  status: 502,
+  fields: {
+    app: AppId,
+    prefix: Schema.NullOr(Schema.String),
+    kind: Schema.String,
+    cause: Schema.String,
+  },
+  recorded: () => "Search showed an app's tools without a part that did not list",
+  presentation: ({ prefix, cause }) => {
+    const part = prefix === null ? "The app's own tools" : `The tools under “${prefix}”`;
+    const said = cause.trimEnd();
+    const fact = `${part} did not list: ${said}${/[.!?]$/u.test(said) ? "" : "."} The rest of this app's tools are listed.`;
+    return {
+      title: "Part of this app's tools did not list",
+      description: fact,
+      retryable: false,
+      recovery: { action: `${part} did not list.`, instructions: fact },
+    };
+  },
+});
+export type ToolSearchPartUnavailable = typeof ToolSearchPartUnavailable.Type;
+
 /** Why renewing an account's refused credentials failed, as resolving them reports it. */
 export const RenewalFailure = Schema.Union([
   OAuthReconnectRequired,
@@ -1492,8 +1565,6 @@ export const AppProviderFailed = UserFacingError.define({
               },
               retryable: false,
             };
-          // The renewal's own error says what failed. Only a call that may write reports it, so
-          // its recovery is the one for such a call, never repeating it.
           if (renewalFailure !== undefined)
             return {
               title: renewalFailure.title,
@@ -1734,6 +1805,31 @@ export type InputInvalid = typeof InputInvalid.Type;
  * server errors, such as 501 Not Implemented or 505 HTTP Version Not Supported, do not. A declared
  * error states no retry policy of its own, so its status decides.
  */
+/** The ways the platform itself ends a call, each with its own tag; the same tag is on the call's row. */
+export const PlatformStop = Schema.Struct({
+  tag: Schema.Literals([
+    "CpuLimitExceeded",
+    "AppHostRestarted",
+    "FirstResponseTimeout",
+    "StoppedByPlatform",
+    "NotStarted",
+    "BegunElsewhere",
+  ]),
+  message: Schema.String,
+  action: Schema.String,
+  retryable: Schema.Boolean,
+});
+export type PlatformStop = typeof PlatformStop.Type;
+
+const platformStopTitles: Record<PlatformStop["tag"], string> = {
+  CpuLimitExceeded: "The app used more CPU than one call may",
+  AppHostRestarted: "The app host restarted while the call was running",
+  FirstResponseTimeout: "The app did not start answering in time",
+  StoppedByPlatform: "The platform stopped the app's code before the call ended",
+  NotStarted: "The app host was reset before the call reached the app",
+  BegunElsewhere: "The call had already begun when it was sent again",
+};
+
 const temporaryStatus = (status: number) =>
   status === 408 ||
   status === 425 ||
@@ -1803,119 +1899,129 @@ export const ToolCallFailed = UserFacingError.define({
      */
     notSent: Schema.optional(Schema.Literal(true)),
     mayHaveWritten: MayHaveWritten,
+    /** The platform, not the app, ended the call: the tag says how, and the call's row carries the same tag. */
+    stopped: Schema.optional(PlatformStop),
   },
-  recorded: ({ failure, mcp, response, rpcLimitMatched, notSent }) =>
-    notSent === true
-      ? "The tool call was not sent: the app runtime could not be reached"
-      : rpcLimitMatched === true
-        ? "The tool's failure matched the Workers RPC size limit's message"
-        : mcp !== undefined
-          ? `The tool failed: ${recordedMcp(mcp)}`
-          : failure !== undefined
-            ? `The tool failed: ${recordedApp(failure)}`
-            : response !== undefined
-              ? "The tool failed after starting"
-              : "The tool failed without further detail",
-  presentation: callPresentation(({ reason, response, failure, mcp, rpcLimitMatched, notSent }) => {
-    // The host's own fact, never the app's: the call did not leave the host.
-    if (notSent === true)
-      return {
-        title: "Tool call was not sent",
-        description: reason,
-        recovery: {
-          action: "Try the call again.",
-          instructions:
-            "Executor could not open its connection to the app runtime, so it sent nothing of this call and the tool did not run. Repeating the call is safe. If it fails the same way again, the app runtime may have stopped; Executor's log records when it stops or is replaced.",
-        },
-        retryable: true,
-      };
-    if (mcp !== undefined) return mcpFailurePresentation(mcp);
-    // App code can produce the runtime's text, so the match names a likely cause and keeps a read's
-    // bounded retry. Executor sets no size limit of its own on a result.
-    if (rpcLimitMatched === true)
-      return {
-        title: "Tool result may have been too large to transfer",
-        description: `${reason} The failure looks like the runtime’s ${workersRpcLimit} limit on one value carried between the app’s Worker and Executor, which the tool’s result or arguments may have exceeded. The error reached Executor through the app’s Worker, so this is not confirmed.`,
-        recovery: {
-          action:
-            "If the result could be that large, ask the tool for less, such as one page, fewer fields or a filter. Otherwise try once more.",
-          instructions: `The failure matched the runtime’s message for its ${workersRpcLimit} limit on one value crossing Workers RPC; Executor sets no result limit of its own. App code can produce the same message, so the match is not confirmed. If the result or the arguments could exceed ${workersRpcLimit}, request a smaller result, for example by paging or selecting fields if the tool supports that, or split large arguments into several calls. Otherwise, for a read, one further attempt may help; if it fails the same way, ask for less.`,
-        },
-        retryable: true,
-      };
-    // The API's own recovery, when it stated one, is shown as the API wrote it.
-    if (response !== undefined)
-      return {
-        title: "The app’s API returned an error",
-        description: response.message,
-        ...(response.recovery === undefined
-          ? {
-              recovery: {
-                action: "Read the API’s error to determine the next step.",
-                instructions: `An API the app calls returned an error its OpenAPI document declares (${response.code}, HTTP ${response.status}). Read its message to decide whether the input, the account's access or the API is at fault.${temporaryStatus(response.status) ? ` HTTP ${response.status} can be temporary: for a read, one later attempt may help.` : ""}`,
-              },
-            }
-          : { recovery: response.recovery, declared: true as const }),
-        retryable: temporaryStatus(response.status),
-      };
-    if (failure === undefined)
-      return {
-        title: "Tool failed",
-        description: `${reason.endsWith(".") ? reason : `${reason}.`} No further failure detail is available.`,
-        recovery: {
-          action:
-            "Try once more. If it fails again, inspect the available diagnostics or report the failure.",
-          instructions:
-            "No further failure detail is available, and this error does not establish whether the tool completed. For a read, one further attempt may help. If it fails again, inspect the available diagnostics or report the failure.",
-        },
-        retryable: true,
-      };
-    switch (failure.source) {
-      case "service":
+  recorded: ({ failure, mcp, response, rpcLimitMatched, notSent, stopped }) =>
+    stopped !== undefined
+      ? `The platform stopped the call: ${stopped.tag}`
+      : notSent === true
+        ? "The tool call was not sent: the app runtime could not be reached"
+        : rpcLimitMatched === true
+          ? "The tool's failure matched the Workers RPC size limit's message"
+          : mcp !== undefined
+            ? `The tool failed: ${recordedMcp(mcp)}`
+            : failure !== undefined
+              ? `The tool failed: ${recordedApp(failure)}`
+              : response !== undefined
+                ? "The tool failed after starting"
+                : "The tool failed without further detail",
+  presentation: callPresentation(
+    ({ reason, response, failure, mcp, rpcLimitMatched, notSent, stopped }) => {
+      if (stopped !== undefined)
         return {
-          title: "The app’s service integration failed",
-          description: reason,
-          recovery: {
-            action: "Read the reported error and check the corresponding request or configuration.",
-            instructions: `The app’s service integration failed (${failureName(failure)}). The reported details do not establish whether the cause is the request, the service or Executor.${failure.errorName !== "OpenapiError" ? "" : failure.code === "invalid_definition" ? " The API's OpenAPI document describes this operation in a way Executor cannot use. Check the operation's definition in that document." : " The message names the API operation when it is known and, when a response arrived, its status, media type and length; the response body is not shown. Check the operation's parameters, the API's status, and whether its OpenAPI document declares this error."}${failure.errorName === "GraphqlError" ? graphqlServiceDetail : ""}`,
-          },
-          retryable: false,
+          title: platformStopTitles[stopped.tag],
+          description: `${stopped.message} ${stopped.action}`,
+          recovery: { action: stopped.action, instructions: stopped.message },
+          retryable: stopped.retryable,
         };
-      case "storage":
-        return temporaryStorage(failure)
-          ? {
-              title: "App storage did not complete the operation",
-              description: reason,
-              recovery: {
-                action:
-                  "Retry once after a short wait. If it fails again, report that the app’s storage is failing.",
-                instructions: `The app's storage did not complete this operation (${failureName(failure)}), such as on a timeout, a temporary failure or a cache that was unavailable for it. For a read, a bounded retry may help. If the same failure repeats, the host may not provide the storage the app uses.`,
-              },
-              retryable: true,
-            }
-          : {
-              title: "App storage rejected the operation",
-              description: reason,
-              recovery: {
-                action: "Change the operation to stay within the storage rule or limit it names.",
-                instructions: `The app's storage refused this operation (${failureName(failure)}): it breaks a schema or limit rule, so the same operation is expected to fail again. Correct the operation, such as the app's query, mutation or cache use, before another attempt.`,
-              },
-              retryable: false,
-            };
-      case "app":
+      if (notSent === true)
         return {
-          title: "The app’s tool failed",
+          title: "Tool call was not sent",
           description: reason,
           recovery: {
-            action:
-              "Read the error to determine whether input, app code, configuration or Executor needs attention.",
+            action: "Try the call again.",
             instructions:
-              "This error arose while running the app’s tool. Corrected input is a new call. For a read with an uncertain temporary cause, one further attempt may help.",
+              "Executor could not open its connection to the app runtime, so it sent nothing of this call and the tool did not run. Repeating the call is safe. If it fails the same way again, the app runtime may have stopped; Executor's log records when it stops or is replaced.",
           },
           retryable: true,
         };
-    }
-  }),
+      if (mcp !== undefined) return mcpFailurePresentation(mcp);
+      if (rpcLimitMatched === true)
+        return {
+          title: "Tool result may have been too large to transfer",
+          description: `${reason} The failure looks like the runtime’s ${workersRpcLimit} limit on one value carried between the app’s Worker and Executor, which the tool’s result or arguments may have exceeded. The error reached Executor through the app’s Worker, so this is not confirmed.`,
+          recovery: {
+            action:
+              "If the result could be that large, ask the tool for less, such as one page, fewer fields or a filter. Otherwise try once more.",
+            instructions: `The failure matched the runtime’s message for its ${workersRpcLimit} limit on one value crossing Workers RPC; Executor sets no result limit of its own. App code can produce the same message, so the match is not confirmed. If the result or the arguments could exceed ${workersRpcLimit}, request a smaller result, for example by paging or selecting fields if the tool supports that, or split large arguments into several calls. Otherwise, for a read, one further attempt may help; if it fails the same way, ask for less.`,
+          },
+          retryable: true,
+        };
+      if (response !== undefined)
+        return {
+          title: "The app’s API returned an error",
+          description: response.message,
+          ...(response.recovery === undefined
+            ? {
+                recovery: {
+                  action: "Read the API’s error to determine the next step.",
+                  instructions: `An API the app calls returned an error its OpenAPI document declares (${response.code}, HTTP ${response.status}). Read its message to decide whether the input, the account's access or the API is at fault.${temporaryStatus(response.status) ? ` HTTP ${response.status} can be temporary: for a read, one later attempt may help.` : ""}`,
+                },
+              }
+            : { recovery: response.recovery, declared: true as const }),
+          retryable: temporaryStatus(response.status),
+        };
+      if (failure === undefined)
+        return {
+          title: "Tool failed",
+          description: `${reason.endsWith(".") ? reason : `${reason}.`} No further failure detail is available.`,
+          recovery: {
+            action:
+              "Try once more. If it fails again, inspect the available diagnostics or report the failure.",
+            instructions:
+              "No further failure detail is available, and this error does not establish whether the tool completed. For a read, one further attempt may help. If it fails again, inspect the available diagnostics or report the failure.",
+          },
+          retryable: true,
+        };
+      switch (failure.source) {
+        case "service":
+          return {
+            title: "The app’s service integration failed",
+            description: reason,
+            recovery: {
+              action:
+                "Read the reported error and check the corresponding request or configuration.",
+              instructions: `The app’s service integration failed (${failureName(failure)}). The reported details do not establish whether the cause is the request, the service or Executor.${failure.errorName !== "OpenapiError" ? "" : failure.code === "invalid_definition" ? " The API's OpenAPI document describes this operation in a way Executor cannot use. Check the operation's definition in that document." : " The message names the API operation when it is known and, when a response arrived, its status, media type and length; the response body is not shown. Check the operation's parameters, the API's status, and whether its OpenAPI document declares this error."}${failure.errorName === "GraphqlError" ? graphqlServiceDetail : ""}`,
+            },
+            retryable: false,
+          };
+        case "storage":
+          return temporaryStorage(failure)
+            ? {
+                title: "App storage did not complete the operation",
+                description: reason,
+                recovery: {
+                  action:
+                    "Retry once after a short wait. If it fails again, report that the app’s storage is failing.",
+                  instructions: `The app's storage did not complete this operation (${failureName(failure)}), such as on a timeout, a temporary failure or a cache that was unavailable for it. For a read, a bounded retry may help. If the same failure repeats, the host may not provide the storage the app uses.`,
+                },
+                retryable: true,
+              }
+            : {
+                title: "App storage rejected the operation",
+                description: reason,
+                recovery: {
+                  action: "Change the operation to stay within the storage rule or limit it names.",
+                  instructions: `The app's storage refused this operation (${failureName(failure)}): it breaks a schema or limit rule, so the same operation is expected to fail again. Correct the operation, such as the app's query, mutation or cache use, before another attempt.`,
+                },
+                retryable: false,
+              };
+        case "app":
+          return {
+            title: "The app’s tool failed",
+            description: reason,
+            recovery: {
+              action:
+                "Read the error to determine whether input, app code, configuration or Executor needs attention.",
+              instructions:
+                "This error arose while running the app’s tool. Corrected input is a new call. For a read with an uncertain temporary cause, one further attempt may help.",
+            },
+            retryable: true,
+          };
+      }
+    },
+  ),
 });
 export type ToolCallFailed = typeof ToolCallFailed.Type;
 
@@ -2121,13 +2227,16 @@ export type ToolCallResult = typeof ToolCallResult.Type;
  * code asked for the approval after it received the call, so a call that may write (not a query)
  * may already have made its change.
  */
-export const approvalRequired = ({ invocation }: Pick<typeof ToolPending.Type, "invocation">) =>
-  new ToolApprovalRequired({
+export const approvalRequired = (pending: Pick<typeof ToolPending.Type, "invocation">) => {
+  const { invocation } = pending;
+  const refused = new ToolApprovalRequired({
     app: invocation.app,
     version: invocation.version,
     tool: invocation.tool,
     ...(invocation.kind === "query" ? {} : { mayHaveWritten: true as const }),
   });
+  return isNewFormatFailure(pending) ? newFormatFailure(refused) : refused;
+};
 /** Every way a live call fails. A resumed call is the same call, so it fails the same ways. */
 const toolCallErrors = [
   StorageError,

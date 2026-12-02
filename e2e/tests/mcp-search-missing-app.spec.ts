@@ -1,8 +1,3 @@
-/**
- * A search that names an app the caller can no longer use, by its namespace or a tool path, such as
- * one removed since the agent last saw it, gets a notice that Executor keeps no record of removed
- * apps and how to find out, instead of a bare empty page.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -21,7 +16,6 @@ export default defineApp({}, async () => ({ tools: router({
     async (_ctx, { text }) => ({ text })),
 }) }));`;
 
-// Kept for the whole run, so dotted prose queries have real matches.
 const proseSource = `import { defineApp, query, object, router } from "apps";
 export default defineApp({}, async () => ({ tools: router({
   build: query({ input: object({}), description: "Check a node.js and socket.io build for the prose fixture" },
@@ -95,7 +89,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search missing app", (it) 
             return yield* Schema.decodeUnknownEffect(Searched)(result.structuredContent);
           });
 
-        // An app the caller can use lists its tools with no notice.
         const present = yield* search("Search a present app", { namespace: app.slug });
         expect(present.items.length).toBeGreaterThan(0);
         expect(present.notice).toBeUndefined();
@@ -103,7 +96,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search missing app", (it) 
         const removed = yield* api.request(actors.owner, "DELETE", `${prefix}/apps/${app.id}`);
         expect(removed.status).toBe(200);
 
-        // Its namespace, once the app is removed, says why the page is empty and what to do.
         const missing = yield* search("Search a removed app", { namespace: app.slug });
         expect(missing.items).toEqual([]);
         expect(missing.notice).toContain(`No app '${app.slug}' is available to you.`);
@@ -114,8 +106,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search missing app", (it) 
         });
         expect(below.notice).toContain(`No app '${app.slug}' is available to you.`);
 
-        // A query written as one of its tool paths gets the same notice beside any ranked matches:
-        // as a tool expression, or with an operation-kind segment.
         for (const query of [
           `tools[${JSON.stringify(app.slug)}].echo`,
           `${app.slug}.queries.list_threads`,
@@ -123,7 +113,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP search missing app", (it) 
           const byPath = yield* search(`Search a removed app's tool path ${query}`, { query });
           expect(byPath.notice, query).toContain(`No app '${app.slug}' is available to you.`);
         }
-        // Dotted prose that matches tools gets no notice, though its first word is no app's slug.
+
         for (const query of ["node.js", "socket.io"]) {
           const dotted = yield* search(`Search dotted prose ${query}`, { query });
           expect(dotted.items.map((item) => item.path).join(" "), query).toContain(proseApp.slug);
@@ -132,7 +122,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search missing app", (it) 
         const words = yield* search("Search prose", { query: "echo text" });
         expect(words.notice).toBeUndefined();
 
-        // A program's tools.search returns the same notice.
         const executed = yield* client.use("Program search of a removed app", (client, signal) =>
           client.callTool(
             {

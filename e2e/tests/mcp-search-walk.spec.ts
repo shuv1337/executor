@@ -1,10 +1,3 @@
-/**
- * Paging `tools.search` through the whole catalog, with neither query nor namespace, ranked every
- * row the catalog holds again for each page, so a walk of n tools cost n squared over the page
- * size on the product's one thread. On Nov 18 2026 three such walks over 11,467 tools held a
- * self-hosted product at full CPU for minutes. A search now ranks once and keeps the order for its
- * later pages: past the second, a page reads only its own rows, however large the catalog.
- */
 import { expect, layer } from "@effect/vitest";
 import { Console, Effect, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -21,7 +14,6 @@ const apps = 16;
 const toolsPerApp = 500;
 const pageItems = 150;
 
-/** An app of `toolsPerApp` small tools, generated when it evaluates. */
 const walkSource = (
   index: number,
 ) => `import { defineApp, object, query, router, string } from "apps";
@@ -35,7 +27,6 @@ export default defineApp({}, async () => {
   return { tools: router(tools) };
 });`;
 
-/** Every page of a search with neither query nor namespace, counting the probes it lists. */
 const walk = `let next = { limit: ${pageItems} };
 let seen = 0;
 let pages = 0;
@@ -102,7 +93,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search walk", (it) => {
         );
         const client = yield* mcp.connect(token.key, "pat", { organization });
 
-        /** Walk the whole catalog in one execute, and read each page's search span and SQL time. */
         const walkOnce = (operation: string) =>
           Effect.gen(function* () {
             const started = Date.now();
@@ -161,9 +151,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search walk", (it) => {
             return { ...walked.structuredContent.execution.value, elapsed, searches };
           });
 
-        // The first walk ranks the catalog for its first page, and again for its second, keeping
-        // that order; every later page reads its rows by it. The second walk, over the same
-        // listings, ranks its first page and reads every later one by the order the first kept.
         const firstWalk = yield* walkOnce("Walk the whole catalog for the first time");
         const secondWalk = yield* walkOnce("Walk the whole catalog again");
         const summarize = (walked: typeof firstWalk) => {
@@ -204,8 +191,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP search walk", (it) => {
         const kept = (count: number) => Array.from({ length: count }, () => "kept");
         expect(summary.first.orders).toEqual(["ranked", "ordered", ...kept(firstWalk.pages - 2)]);
         expect(summary.again.orders).toEqual(["ranked", ...kept(secondWalk.pages - 1)]);
-        // A kept page reads only its own rows: the typical one costs well under the ranking the
-        // first page does, where every page used to cost a ranking.
+
         for (const walked of [summary.first, summary.again])
           expect(
             walked.medianLaterPageSqlMs,

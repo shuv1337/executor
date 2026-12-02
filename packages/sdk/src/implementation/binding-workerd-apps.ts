@@ -1,4 +1,3 @@
-/** Worker service-binding transport for the shared app protocol. */
 import type { Fetcher } from "@cloudflare/workers-types";
 import { newWebSocketRpcSession, type RpcStub } from "capnweb";
 import { Cause, Effect, Queue, Schema, Stream } from "effect";
@@ -16,7 +15,6 @@ import { connectedWorkerdApps, TransportClosed } from "./workerd-client.ts";
 
 const failed = () => new RuntimeProtocolFailed();
 
-/** Connect through a private binding. Authored app Workers never receive this capability. */
 export const bindingWorkerdApps = (options: {
   readonly binding: Fetcher;
   readonly authorization: string;
@@ -49,20 +47,16 @@ export const bindingWorkerdApps = (options: {
           (controller) => Effect.sync(() => controller.abort()),
         );
         const socket = yield* connect("/rpc");
-        // The session breaks when the app process stops, such as when its watchdog restarts it.
+
         let broken = false;
         const peer = yield* Effect.acquireRelease(
           Effect.sync(() => {
-            // Registered before Cap'n Web's own listeners, so the session knows its socket closed
-            // by the time it breaks; see `TransportClosed`.
             let closed = false;
             const close = () => {
               closed = true;
             };
             socket.addEventListener("close", close);
             socket.addEventListener("error", close);
-            // SAFETY: workerd sockets implement Cap'n Web's EventTarget, send and close
-            // transport. Native DOM WebSocket constructor fields are not used here.
             const peer = newWebSocketRpcSession<WorkerdAppApi>(
               socket as unknown as WebSocket,
               undefined,
@@ -85,7 +79,7 @@ export const bindingWorkerdApps = (options: {
               }
             }).pipe(Effect.catchCause(() => Effect.void)),
         );
-        // A call cut off by a broken session fails as `disconnected`, whatever the stub reported.
+
         return yield* work(peer, lifetime.signal).pipe(
           Effect.catchCause((cause): Effect.Effect<never, E | RuntimeProtocolFailed> =>
             broken && !Cause.hasInterrupts(cause)

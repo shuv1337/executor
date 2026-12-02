@@ -468,7 +468,12 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 	return b.Buffer.Write(data)
 }
 
+const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
+
 func serve(mode string) error {
+	if os.Getenv(appsPlatformSetting) == "true" {
+		return fmt.Errorf("%s is unavailable in this fork until issue #138 is fixed.", appsPlatformSetting)
+	}
 	trustedProxy, err := trustedProxyConfiguration()
 	if err != nil {
 		return err
@@ -535,12 +540,20 @@ func serve(mode string) error {
 	if os.SameFile(productInfo, telemetryInfo) {
 		return errors.New("Telemetry and product data cannot share a datastore")
 	}
+	appsPlatform := values[appsPlatformSetting] == "true"
 	paths := map[string]string{"product-data": filepath.Join(directory, "product"), "legacy-data": filepath.Join(directory, "hosted.pglite"), "app-data": filepath.Join(directory, "workerd"), "workflow-data": filepath.Join(directory, "workerd", "workflows"), "builds": filepath.Join(directory, "builds")}
+	if appsPlatform {
+		paths["apps-host-data"] = filepath.Join(directory, "apps-host", "data")
+		paths["apps-host-objects"] = filepath.Join(directory, "apps-host", "objects")
+	}
 	if mode == "export" {
 		// Export must not wake retained workflow alarms while their product callbacks
 		// are offline. Only the product actor opens its live durable store.
 		paths["app-data"] = filepath.Join(temporary, "apps")
 		paths["workflow-data"] = filepath.Join(temporary, "workflows")
+		if appsPlatform {
+			paths["apps-host-objects"] = filepath.Join(temporary, "apps-host-objects")
+		}
 	}
 	for _, path := range paths {
 		if err = os.MkdirAll(path, 0700); err != nil {
@@ -576,7 +589,11 @@ func serve(mode string) error {
 	defer closeBridge()
 	serverError := make(chan error, 2)
 	go func() { serverError <- server.Serve(listener) }()
-	config, err := os.ReadFile(filepath.Join(runtime, "workerd.capnp"))
+	configFile := "workerd-without-apps-platform.capnp"
+	if appsPlatform {
+		configFile = "workerd.capnp"
+	}
+	config, err := os.ReadFile(filepath.Join(runtime, configFile))
 	if err != nil {
 		return err
 	}
@@ -607,6 +624,17 @@ func serve(mode string) error {
 		return errors.New("EXECUTOR_APPS_ALLOW_PRIVATE_FETCH must be true or false")
 	}
 	config = substitute(config, []byte("@@APPS_PRIVATE_FETCH@@"), []byte(privateFetch))
+	allowedOrigins := []string{}
+	if value := values["EXECUTOR_URL_ALLOW_HTTP_ORIGINS"]; value != "" {
+		if err := json.Unmarshal([]byte(value), &allowedOrigins); err != nil {
+			return errors.New("EXECUTOR_URL_ALLOW_HTTP_ORIGINS must be a JSON array of origins")
+		}
+	}
+	allowedJSON, err := json.Marshal(allowedOrigins)
+	if err != nil {
+		return err
+	}
+	config = substitute(config, []byte(`"@@APPS_ALLOWED_ORIGINS@@"`), []byte(strconv.Quote(string(allowedJSON))))
 	// The most app Workers workerd keeps loaded; the apps Worker applies its default for null.
 	appWorkers := "null"
 	if value := values["EXECUTOR_APP_WORKERS"]; value != "" {
@@ -627,6 +655,24 @@ func serve(mode string) error {
 		appWorkerIdle = strconv.Itoa(number)
 	}
 	config = substitute(config, []byte("@@APP_WORKER_IDLE_SECONDS@@"), []byte(appWorkerIdle))
+	appsHostIdleGap := "null"
+	if value := values["EXECUTOR_TEST_APPS_HOST_IDLE_GAP_MS"]; values["EXECUTOR_ENVIRONMENT"] == "e2e" && value != "" {
+		number, err := strconv.Atoi(value)
+		if err != nil || number < 0 {
+			return errors.New("EXECUTOR_TEST_APPS_HOST_IDLE_GAP_MS must be a non-negative integer")
+		}
+		appsHostIdleGap = strconv.Itoa(number)
+	}
+	config = substitute(config, []byte("@@APPS_HOST_IDLE_GAP_MS@@"), []byte(appsHostIdleGap))
+	appsHostIdleHold := "null"
+	if value := values["EXECUTOR_TEST_APPS_HOST_IDLE_HOLD_MS"]; values["EXECUTOR_ENVIRONMENT"] == "e2e" && value != "" {
+		number, err := strconv.Atoi(value)
+		if err != nil || number < 0 {
+			return errors.New("EXECUTOR_TEST_APPS_HOST_IDLE_HOLD_MS must be a non-negative integer")
+		}
+		appsHostIdleHold = strconv.Itoa(number)
+	}
+	config = substitute(config, []byte("@@APPS_HOST_IDLE_HOLD_MS@@"), []byte(appsHostIdleHold))
 	stall, err := readStallSettings(values)
 	if err != nil {
 		return err
@@ -642,6 +688,39 @@ func serve(mode string) error {
 		}
 	}
 	config = substitute(config, []byte("@@NPM_REGISTRY@@"), []byte(strconv.Quote(registry)))
+	if appsPlatform {
+		// The vendor sets this release ships; an e2e run may name another directory to stand in for another release.
+		shipped := filepath.Join(runtime, "apps-host-shipped", "vendor")
+		if values["EXECUTOR_ENVIRONMENT"] == "e2e" && values["EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR"] != "" {
+			shipped = values["EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR"]
+		}
+		if err := os.MkdirAll(shipped, 0o755); err != nil && !exists(shipped) {
+			return err
+		}
+		config = substitute(config, []byte("@@APPS_HOST_SHIPPED@@"), []byte(strings.Trim(strconv.Quote(shipped), "\"")))
+		shippedSets := []byte("[]")
+		if manifest, err := os.ReadFile(filepath.Join(shipped, "supported.json")); err == nil {
+			if !json.Valid(manifest) {
+				return errors.New("the shipped vendor sets' supported.json is not JSON")
+			}
+			shippedSets = manifest
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		config = substitute(config, []byte(`"@@APPS_HOST_SHIPPED_SETS@@"`), []byte(strconv.Quote(string(shippedSets))))
+		pageVendor := []byte("null")
+		if set, err := os.ReadFile(filepath.Join(shipped, "page-files.json")); err == nil {
+			if !json.Valid(set) {
+				return errors.New("the shipped page vendor set's page-files.json is not JSON")
+			}
+			pageVendor = set
+		} else if errors.Is(err, os.ErrNotExist) {
+			fmt.Fprintln(os.Stderr, "The app host ships no page vendor set, so it builds no page without its own build configuration: such a deploy is refused with the page's own words")
+		} else {
+			return err
+		}
+		config = substitute(config, []byte(`"@@APPS_HOST_PAGE_VENDOR@@"`), []byte(strconv.Quote(string(pageVendor))))
+	}
 	config = substitute(config, []byte("@@RUNTIME@@"), []byte(strings.Trim(strconv.Quote(runtime), "\"")))
 	service := `"product"`
 	if mode == "export" {
@@ -698,7 +777,11 @@ func serve(mode string) error {
 	callbacksSocket := filepath.Join(temporary, "product-callbacks.sock")
 	appsConfigPath := filepath.Join(temporary, "apps.capnp")
 	if separate {
-		for name, target := range map[string]string{"product.capnp": filepath.Join(temporary, "product.capnp"), "apps.capnp": appsConfigPath} {
+		productTemplate := "product.capnp"
+		if appsPlatform {
+			productTemplate = "product-with-apps-platform.capnp"
+		}
+		for name, target := range map[string]string{productTemplate: filepath.Join(temporary, "product.capnp"), "apps.capnp": appsConfigPath} {
 			rendered, err := render(name)
 			if err != nil {
 				return err

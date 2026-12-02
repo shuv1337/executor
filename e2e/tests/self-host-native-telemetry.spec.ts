@@ -1,9 +1,8 @@
-/** Telemetry ingest through the packaged Go/workerd host never stalls product requests. */
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
-import { Effect, Fiber, FileSystem, Schedule, Schema } from "effect";
+import { Config, Effect, Fiber, FileSystem, Path, Schedule, Schema, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { appsManifest } from "../support/apps-release.ts";
@@ -15,7 +14,6 @@ import { scenarios } from "../test-plan.ts";
 const hex = (bytes: number) => randomBytes(bytes).toString("hex");
 const attribute = (key: string, value: string) => ({ key, value: { stringValue: value } });
 
-/** One export near the collector's 16 MiB limit: traces of 40 spans with statement-sized tags. */
 const traceExport = (spans: number) => {
   const now = BigInt(Date.now()) * 1_000_000n;
   let traceId = hex(16);
@@ -81,7 +79,6 @@ const productHealth = (origin: string) =>
     );
   });
 
-/** Sends a traced product request and waits for its spans to reach the collector. */
 const deliveredProductTrace = (origin: string, socket: string) =>
   Effect.gen(function* () {
     const traceId = hex(16);
@@ -109,6 +106,37 @@ const productSpans = (socket: string, traceId: string) =>
       return yield* Effect.fail("The product span has not reached the collector");
     return trace;
   });
+
+it.live(scenarios.selfHostNativeAppsPlatformRefused.title, () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const binary = yield* Config.String("EXECUTOR_E2E_NATIVE_HOST").pipe(
+      Config.withDefault(path.resolve(".local/native-auth/executor-host")),
+    );
+    const directory = yield* fs.makeTempDirectoryScoped();
+    const dataDirectory = path.join(directory, "data");
+    const child = yield* processes.spawn(
+      ChildProcess.make(binary, [], {
+        extendEnv: false,
+        env: {
+          EXECUTOR_APPS_PLATFORM: "true",
+          EXECUTOR_DATA_DIR: dataDirectory,
+          EXECUTOR_MOTEL_DATA_DIR: path.join(directory, "telemetry"),
+          EXECUTOR_RUNTIME_DIR: path.join(directory, "no-runtime"),
+        },
+      }),
+    );
+    const [stderr, exitCode] = yield* Effect.all(
+      [child.stderr.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+      { concurrency: 2 },
+    );
+    expect(exitCode, stderr).not.toBe(0);
+    expect(stderr).toContain("EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138");
+    expect(yield* fs.exists(dataDirectory)).toBe(false);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.live(scenarios.selfHostNativeTelemetry.title, () =>
   Effect.scoped(
@@ -138,7 +166,7 @@ it.live(scenarios.selfHostNativeTelemetry.title, () =>
           Effect.scoped(
             Effect.gen(function* () {
               const response = yield* collectorRequest(host.collectorSocket, "/v1/traces", body);
-              // The collector explains a refused export in its body, such as a full ingest queue.
+
               expect(response.status, response.text.slice(0, 500)).toBe(200);
               const result = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Ingested))(
                 response.text,
@@ -148,18 +176,16 @@ it.live(scenarios.selfHostNativeTelemetry.title, () =>
           ),
         { concurrency: 1 },
       );
-      // A health request that waited behind the last export completes just after it.
+
       yield* Effect.sleep("250 millis");
       exporting = false;
-      // Joining, not interrupting, fails the scenario on any failed or non-200 health request.
+
       yield* Fiber.join(poll).pipe(Effect.timeout("1 second"));
       expect(inserted).toEqual(Array.from({ length: exports }, () => spans));
       expect(health.length).toBeGreaterThan(0);
-      // Storing each export holds the collector's thread for about a second or more. Product
-      // requests must not wait behind it.
+
       expect(Math.max(...health)).toBeLessThan(750);
 
-      // The product still delivers its own spans to the collector in the other process.
       yield* deliveredProductTrace(host.origin, host.collectorSocket);
     }),
   ).pipe(Effect.provide(NodeServices.layer), Effect.provide(FetchHttpClient.layer)),
@@ -170,10 +196,7 @@ it.live(scenarios.selfHostNativeTelemetryLifecycle.title, () =>
     Effect.gen(function* () {
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
       const host = yield* nativeSelfHost({});
-      // The collector's command line names this fixture's motel directory. The capnp it serves
-      // lives in the host's temporary directory, not under the shared runtime. pgrep -f is an
-      // extended regex, and a pattern that starts with `-` is an option, so the flag is escaped
-      // and passed after `--`. A missing pgrep fails the scenario; no match is an empty list.
+
       const collectors = processes
         .lines(
           ChildProcess.make("pgrep", [
@@ -194,8 +217,6 @@ it.live(scenarios.selfHostNativeTelemetryLifecycle.title, () =>
       const retained = yield* deliveredProductTrace(host.origin, host.collectorSocket);
       const crashed = yield* onlyCollector;
 
-      // A crashed collector never takes the product down. The supervisor waits one second, then
-      // doubles up to 30s, and restarts on the same store.
       yield* Effect.sync(() => process.kill(crashed, "SIGKILL"));
       const exitedAt = yield* collectors.pipe(
         Effect.flatMap((pids) =>
@@ -217,7 +238,6 @@ it.live(scenarios.selfHostNativeTelemetryLifecycle.title, () =>
       ).toBeGreaterThanOrEqual(900);
       yield* productSpans(host.collectorSocket, retained);
 
-      // An unfinished request keeps the product draining after a stop signal.
       const held = yield* Effect.acquireRelease(
         Effect.sync(() => {
           const pending = request(`${host.origin}/api/auth/oauth2/register`, {
@@ -231,9 +251,7 @@ it.live(scenarios.selfHostNativeTelemetryLifecycle.title, () =>
         (pending) => Effect.sync(() => pending.destroy()),
       );
       yield* Effect.sleep("500 millis");
-      // Signal the collector and host separately to exercise a collector exit as the host starts
-      // draining. The host holds the supervisor so the collector stays down past its one-second
-      // restart backoff. Terminal Ctrl-C on Linux signals only the host's group.
+
       const signalled = performance.now();
       yield* Effect.sync(() => {
         process.kill(restarted, "SIGINT");
@@ -261,7 +279,6 @@ type NativeRequest = {
   readonly body?: object;
 };
 
-/** Dial the fixture listener directly, including when the app has a different Host. */
 const nativeRequest = (origin: string, options: NativeRequest) => {
   const body = options.body === undefined ? undefined : JSON.stringify(options.body);
   return request(new URL(options.path, origin), {
@@ -476,7 +493,7 @@ export default defineApp({}, { tools: router({ latest }) });`,
         host.origin,
         {
           path: "/mcp",
-          // Streamable HTTP here exposes subscriptions/listen as POST, not GET /mcp.
+
           headers: {
             authorization: `Bearer ${key.key}`,
             "x-executor-organization": organization.id,
@@ -504,7 +521,7 @@ export default defineApp({}, { tools: router({ latest }) });`,
 
       const signalled = performance.now();
       yield* Effect.sync(() => process.kill(host.pid, "SIGTERM"));
-      // Observe the whole stop even if it exceeds the expected shutdown window.
+
       const exitCode = yield* host.exitCode.pipe(Effect.timeout("25 seconds"));
       const elapsed = performance.now() - signalled;
       yield* driver("both streams ended", () =>
@@ -514,7 +531,7 @@ export default defineApp({}, { tools: router({ latest }) });`,
       yield* Effect.log(
         `SIGTERM to host exit: ${Math.round(elapsed)}ms, exit code ${exitCode}, log at ${host.dataDirectory}/../server.log`,
       );
-      // drainGrace in apps/hosted/self-host/native/shutdown.go gives POST streams 10 seconds.
+
       const drainGraceMs = 10_000;
       expect
         .soft(elapsed, "POST streams get the drain window")

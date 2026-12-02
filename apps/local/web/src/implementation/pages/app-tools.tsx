@@ -1,3 +1,4 @@
+import { activeId } from "@executor-js/sdk";
 import type { AppId } from "@executor-js/sdk";
 import { AsyncResult } from "effect/reactivity";
 import { Failure } from "../components/common.tsx";
@@ -24,7 +25,6 @@ import { Link, useNavigate } from "@tanstack/react-router";
 
 interface AppToolsProps {
   readonly app: App;
-  /** The app's requirements with their linked accounts. */
   readonly requirements: readonly RequirementAccounts<DashboardAccount>[];
   readonly selected: string | undefined;
 }
@@ -56,7 +56,6 @@ function AccountSetup({
   );
 }
 
-/** Incomplete account setup is a product state; do not start tool discovery until it is resolved. */
 export function AppTools(props: AppToolsProps) {
   const readiness = appToolReadiness(props.app, props.requirements);
   switch (readiness.state) {
@@ -70,7 +69,6 @@ export function AppTools(props: AppToolsProps) {
       return (
         <AccountReconnect app={props.app.id} accounts={readiness.accounts} status="Needs sign-in" />
       );
-    // A sign-in that expired or must be renewed by hand is `reconnect` above.
     case "rejected":
       return (
         <AccountReconnect
@@ -90,7 +88,6 @@ export function AppTools(props: AppToolsProps) {
   }
 }
 
-/** An expired sign-in is an account action, not an empty tool browser or retryable request. */
 function AccountReconnect({
   app,
   accounts,
@@ -128,10 +125,9 @@ function AccountReconnect({
   );
 }
 
-/** Browse the complete live tool catalog with a stable, separate schema inspector. */
 function LiveAppTools({ app, requirements, selected }: AppToolsProps) {
   const navigate = useNavigate();
-  const catalog = { app: app.id, version: app.activeVersion };
+  const catalog = { app: app.id, version: activeId(app) };
   const atom = toolsAtom(catalog);
   const result = useAtomValue(atom);
   const setup = AsyncResult.isFailure(result) ? accountSetupFailure(result.cause) : Option.none();
@@ -153,7 +149,7 @@ function LiveAppTools({ app, requirements, selected }: AppToolsProps) {
   return (
     <ToolBrowser
       Failure={Failure}
-      key={`${app.id}:${app.activeVersion}`}
+      key={`${app.id}:${activeId(app)}`}
       query={toolCatalogAtom(catalog)}
       detail={(tool) => toolDetailAtom({ ...catalog, tool: tool.name })}
       selected={selected}
@@ -175,7 +171,7 @@ function LiveAppTools({ app, requirements, selected }: AppToolsProps) {
           tool={tool.name}
           call={callToolAtom({
             app: app.id,
-            version: app.activeVersion ?? undefined,
+            version: activeId(app) ?? undefined,
             tool: tool.name,
             kind: tool.readOnly === true ? "query" : "mutation",
           })}

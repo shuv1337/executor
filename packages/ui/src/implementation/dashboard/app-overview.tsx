@@ -1,3 +1,4 @@
+import { isDeployed } from "@executor-js/sdk";
 import { OverviewCatalog } from "./overview-catalog.tsx";
 import type { App, ToolSummary } from "@executor-js/sdk";
 import type { AppAuthoringMetadata } from "@executor-js/app-management/contracts";
@@ -16,7 +17,6 @@ import { AppProviderIcon } from "./common.tsx";
 import { Button } from "../components/button.tsx";
 import { cn } from "../lib/utils.ts";
 
-/** The app home shows current configuration; hosts supply independent tool, account, and source reads. */
 export function AppOverview({
   app,
   accounts,
@@ -33,7 +33,7 @@ export function AppOverview({
   readonly entries: ReactNode;
 }) {
   const { AppLink } = useDashboard();
-  const undeployed = app.activeVersion === null;
+  const undeployed = !isDeployed(app);
   if (undeployed)
     return (
       <div className="p-7 max-[740px]:p-4">
@@ -128,7 +128,6 @@ export function AppOverview({
   );
 }
 
-/** The overview lists each tool once; the Tools tab runs them. */
 export function AppOverviewTools<E>({
   app,
   sources,
@@ -143,13 +142,12 @@ export function AppOverviewTools<E>({
   }[];
   readonly Failure: ComponentType<FailureProps<E>>;
   readonly empty: ReactNode;
-  /** Every source lists tools per account and has none linked, so an empty list is expected. */
   readonly accountsNeeded?: boolean;
 }) {
   const { AppLink } = useDashboard();
   return (
     <ToolsPreviewFrame app={app}>
-      {app.activeVersion === null ? (
+      {!isDeployed(app) ? (
         <EmptyState size="card" heading="h3" title="No version yet">
           Deploy source to make tools available.
         </EmptyState>
@@ -214,7 +212,7 @@ function ToolsPreviewFrame({ app, children }: { readonly app: App; readonly chil
     <>
       <div className="flex min-h-9 shrink-0 items-center justify-between gap-3 border-b pb-3">
         <h3 className="text-sm font-medium">Tools</h3>
-        {app.activeVersion !== null && (
+        {isDeployed(app) && (
           <AppLink
             app={app.id}
             view="tools"
@@ -230,16 +228,11 @@ function ToolsPreviewFrame({ app, children }: { readonly app: App; readonly chil
   );
 }
 
-/**
- * Summarize each requirement's linked accounts: the app links of an app requirement, the caller's
- * links of a user requirement. Linking lives in Accounts.
- */
 export function AppOverviewAccounts({
   app,
   requirements,
 }: {
   readonly app: App;
-  /** Each requirement with its linked accounts. */
   readonly requirements: readonly RequirementAccounts<AccountSummary>[];
 }) {
   if (requirements.length === 0)
@@ -247,9 +240,9 @@ export function AppOverviewAccounts({
       <EmptyState
         size="card"
         heading="h3"
-        title={app.activeVersion === null ? "No version yet" : "No accounts required"}
+        title={!isDeployed(app) ? "No version yet" : "No accounts required"}
       >
-        {app.activeVersion === null
+        {!isDeployed(app)
           ? "Account requirements appear after deploying."
           : "This app can run without a saved account."}
       </EmptyState>
@@ -299,7 +292,6 @@ export function AppOverviewAccounts({
   );
 }
 
-/** Keep source approachable on the overview; repository details belong on the Source page. */
 export function AppOverviewSource({
   source,
 }: {

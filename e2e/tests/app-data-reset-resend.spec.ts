@@ -1,24 +1,14 @@
-/**
- * Requests that reach an app's data supervisor as it resets itself are sent once more and run
- * once. The run holds a supervisor's incoming requests for a moment before it resets
- * (`EXECUTOR_TEST_SUPERVISOR_RESET_HOLD_MS`, e2e only), so a request sent then is accepted but
- * cannot start, and the reset meets it every time. With an app Worker limit of one, a call to app
- * B unloads app A's facet and starts A's held reset; what is sent to A during the hold meets it:
- * a write, a change subscription, and the cache traffic of listing A's tools.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schedule, Schema, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { Api, body, type Session } from "../support/api.ts";
 import { appsManifest } from "../support/apps-release.ts";
 import { TestLive, withCase } from "../support/case.ts";
-import { Telemetry } from "../support/evidence.ts";
+import { type DeliveredSpan, Telemetry } from "../support/evidence.ts";
 import { Target } from "../support/platform.ts";
 import { scenarios } from "../test-plan.ts";
 
-// Its definition writes the app cache: listing its tools runs it in the app's Worker, outside the
-// data facet, so that cache traffic goes to the app's data supervisor on its own.
 const source = `import { defineApp, query, mutation, router, object, number } from "apps";
 export default defineApp({}, async (ctx) => {
   await ctx.cache.write([{ key: "listed", value: Date.now() }], "1 minute");
@@ -89,27 +79,121 @@ layer(TestLive, { excludeTestServices: true })("App data reset resend", (it) => 
                 return Effect.map(body(Counted, response), (counted) => counted.value);
               },
             );
-          const resentSpans = telemetry.spans(
-            "runtime.workerd.call",
-            { app: a },
-            { "executor.runtime.resent": "true" },
-          );
+          const write = (label: string) =>
+            Effect.gen(function* () {
+              const traceId = randomBytes(16).toString("hex");
+              const response = yield* api.request(
+                agent,
+                "POST",
+                "/v1/tools/call",
+                { app: a, tool: "add", kind: "mutation", input: {} },
+                { traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01` },
+              );
+              expect(
+                response.status,
+                `${label}: ${JSON.stringify(response.body).slice(0, 400)}`,
+              ).toBe(200);
+              return { label, traceId, value: (yield* body(Counted, response)).value };
+            });
+          const callSpans = (spans: ReadonlyArray<DeliveredSpan>) =>
+            spans.filter((span) => span.operationName === "runtime.workerd.call");
+          const unreported = (spans: ReadonlyArray<DeliveredSpan>) => [
+            ...(spans.some((span) => span.operationName.startsWith("http.server "))
+              ? []
+              : ["its request span"]),
+            ...(callSpans(spans).length > 0 ? [] : ["its runtime.workerd.call span"]),
+          ];
+          const wasResent = (spans: ReadonlyArray<DeliveredSpan>) =>
+            callSpans(spans)[0]?.tags["executor.runtime.resent"] === "true";
 
-          // 1. A call: A's facet loads, B's call unloads it and starts A's held reset, and the
-          // next call to A arrives during the hold.
-          expect(yield* call(a, "add", "mutation")).toBe(1);
+          const first = yield* write("the first write");
+          expect(first.value).toBe(1);
           yield* call(b, "count", "query");
-          expect(yield* call(a, "add", "mutation"), "the resent write ran once").toBe(2);
-          const resent = yield* resentSpans.pipe(
-            Effect.flatMap((spans) =>
-              spans.length > 0 ? Effect.succeed(spans) : Effect.fail("No resent call reported yet"),
-            ),
+          const second = yield* write("the write sent after B's call");
+          expect(second.value, "the resent write ran once").toBe(2);
+          const unreadable = (what: string) => () => `${what}: the collector could not be read`;
+          const resentCallsToA = telemetry
+            .search("runtime.workerd.call", { app: a }, { "executor.runtime.resent": "true" })
+            .pipe(
+              Effect.map((found) => found.data.map(({ traceId }) => traceId)),
+              Effect.mapError(unreadable("the app-wide search for app A's resent calls")),
+            );
+          const { writes, resentToA } = yield* Effect.all(
+            {
+              writes: Effect.forEach(
+                [first, second],
+                (written) =>
+                  telemetry.query(written.traceId).pipe(
+                    Effect.map((found) => ({
+                      ...written,
+                      spans: found.data.map(({ span }) => span),
+                    })),
+                    Effect.mapError(
+                      unreadable(`reading ${written.label} (trace ${written.traceId})`),
+                    ),
+                  ),
+                { concurrency: "unbounded" },
+              ),
+              resentToA: resentCallsToA,
+            },
+            { concurrency: "unbounded" },
+          ).pipe(
+            Effect.flatMap((read) => {
+              const missing = read.writes.flatMap(({ label, traceId, spans }) => {
+                const absent = unreported(spans);
+                return absent.length === 0
+                  ? []
+                  : [`${label} (trace ${traceId}) has not reported ${absent.join(" or ")}`];
+              });
+              const unsearched =
+                missing.length > 0
+                  ? []
+                  : read.writes
+                      .filter(
+                        ({ traceId, spans }) =>
+                          wasResent(spans) && !read.resentToA.includes(traceId),
+                      )
+                      .map(
+                        ({ label, traceId }) =>
+                          `the app-wide search has not reported ${label}'s resent call (trace ${traceId})`,
+                      );
+              const waiting = [...missing, ...unsearched];
+              return waiting.length === 0 ? Effect.succeed(read) : Effect.fail(waiting.join("; "));
+            }),
             Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 40 }),
           );
-          expect(resent.length, "exactly one call met the reset").toBe(1);
+          const [firstCall, secondCall] = writes.map(({ spans }) => callSpans(spans)[0]?.tags);
+          const resent = writes.map(({ spans }) => wasResent(spans));
+          yield* Effect.logInfo(
+            `APP_DATA_RESET_RESEND_CALLS ${JSON.stringify(
+              writes.map(({ label, traceId, spans }) => ({
+                label,
+                traceId,
+                wasResent: wasResent(spans),
+                supervisorGapMs: callSpans(spans)[0]?.tags["executor.supervisor.gap_ms"],
+              })),
+            )}`,
+          );
+          for (const { label, spans } of writes)
+            expect(
+              callSpans(spans).map((span) => span.tags["executor.app.id"]),
+              `${label} made exactly one call, to app A`,
+            ).toEqual([a]);
+          expect(
+            resent[1],
+            "the write sent after B's call met A's reset and was sent once more",
+          ).toBe(true);
+          expect(
+            resentToA.toSorted(),
+            "the resent calls to app A are exactly the writes whose own trace shows a resend",
+          ).toEqual(
+            writes
+              .filter((_, index) => resent[index])
+              .map(({ traceId }) => traceId)
+              .toSorted(),
+          );
           expect(yield* call(a, "count", "query"), "each write ran once").toBe(2);
 
-          // 2. A change subscription opened during A's held reset still delivers A's changes.
           yield* call(b, "count", "query");
           const values: Array<number> = [];
           const request = HttpClientRequest.post(
@@ -129,26 +213,27 @@ layer(TestLive, { excludeTestServices: true })("App data reset resend", (it) => 
             Stream.tap((value) =>
               Effect.gen(function* () {
                 values.push(value);
-                // The first value is the current count; a write after it must arrive as a change.
                 if (values.length === 1) yield* Effect.forkChild(call(a, "add", "mutation"));
               }),
             ),
             Stream.take(2),
             Stream.runDrain,
-            // The first value comes as the 10 s hold ends; the subscription's own re-read would
-            // come 15 s after it, so only the change signal delivers the second value in time.
             Effect.timeout("14 seconds"),
             Effect.scoped,
             Effect.result,
           );
           yield* Effect.logInfo(
-            `APP_DATA_RESET_RESEND ${JSON.stringify({ resent: resent.length, values })}`,
+            `APP_DATA_RESET_RESEND ${JSON.stringify({
+              wasResent: resent,
+              supervisorGapMs: [firstCall, secondCall].map(
+                (tags) => tags?.["executor.supervisor.gap_ms"],
+              ),
+              values,
+            })}`,
           );
           expect(read._tag, `the subscription delivered ${JSON.stringify(values)}`).toBe("Success");
           expect(values).toEqual([2, 3]);
 
-          // 3. Listing A's tools during A's held reset: its definition's cache write meets the
-          // reset and is sent again. Give the closed subscription's socket time to close first.
           yield* Effect.sleep("2 seconds");
           yield* call(b, "count", "query");
           const index = yield* api.request(agent, "GET", `/v1/tools/index?app=${a}`);

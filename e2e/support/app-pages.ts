@@ -1,7 +1,8 @@
-/** Follow a new app origin's sign-in navigations before asserting its authored UI. */
 import { expect } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 import { Api, body, type Session } from "./api.ts";
+import { Actors } from "./actors.ts";
+import { Target } from "./platform.ts";
 import { Browser } from "./browser.ts";
 import { Evidence } from "./evidence.ts";
 import { recordAppOpening } from "./app-open-timeline.ts";
@@ -13,9 +14,9 @@ const AppLocation = Schema.Union([
     url: Schema.Null,
   }),
 ]);
+const DeployedApp = Schema.Struct({ id: Schema.String, slug: Schema.String });
 class DomainPending extends Schema.TaggedError<DomainPending>()("DomainPending", {}) {}
 
-/** Pending provisioning exposes no URL; only a ready domain may enter the browser. */
 export const waitForAppUrl = (session: Session, path: string) =>
   Effect.gen(function* () {
     const api = yield* Api;
@@ -43,7 +44,6 @@ export const waitForAppUrl = (session: Session, path: string) =>
     return url;
   });
 
-/** The dashboard is signed in; the new app must complete its own browser-bound handshake. */
 export const openPrivateApp = (url: string) =>
   Effect.gen(function* () {
     const browser = yield* Browser;
@@ -51,8 +51,6 @@ export const openPrivateApp = (url: string) =>
     const origin = destination.origin;
     yield* browser.use("A new app origin redirects through its sign-in callback", (page) =>
       Promise.all([
-        // The callback is a redirect, never a rendered page. A previous page can still be
-        // navigating when this starts; only this origin's callback response counts.
         page.waitForResponse((response) => {
           const value = new URL(response.url());
           return (
@@ -70,3 +68,41 @@ export const openPrivateApp = (url: string) =>
       page.waitForURL(destination.href, { waitUntil: "domcontentloaded" }),
     );
   }).pipe(recordAppOpening, Effect.asVoid);
+
+export const cloudPagesSetup = Effect.gen(function* () {
+  const api = yield* Api,
+    actors = yield* Actors;
+  const prefix = `/api/organizations/${actors.organization.id}/apps`;
+  const deploy = (actor: Session, name: string, files: ReadonlyArray<unknown>) =>
+    Effect.gen(function* () {
+      const deployed = yield* api.request(actor, "POST", `${prefix}/deploy`, { name, files });
+      expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
+      const app = yield* body(DeployedApp, deployed);
+      yield* Effect.addFinalizer(() =>
+        api.request(actors.owner, "DELETE", `${prefix}/${app.id}`).pipe(Effect.ignore),
+      );
+      return app;
+    });
+  const everyone = (app: string) =>
+    Effect.gen(function* () {
+      const access = yield* body(
+        Schema.Struct({ revision: Schema.String }),
+        yield* api.request(actors.owner, "GET", `${prefix}/${app}/access`),
+      );
+      const changed = yield* api.request(actors.owner, "PATCH", `${prefix}/${app}/access`, {
+        revision: access.revision,
+        audience: { kind: "everyone" },
+      });
+      expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    });
+  const origin = new URL((yield* Target).metadata.origin);
+  const appUiHost = origin.hostname.replace(/\.executor\.engineering$/u, ".executor.website");
+  const addressOf = (app: { readonly slug: string }) =>
+    `https://${app.slug}.${actors.organization.slug}.${appUiHost}`;
+  const pageUrlOf = (app: { readonly id: string; readonly slug: string }) =>
+    Effect.gen(function* () {
+      expect(yield* waitForAppUrl(actors.owner, `${prefix}/${app.id}/ui`)).toBe(addressOf(app));
+      return addressOf(app);
+    });
+  return { api, actors, deploy, everyone, addressOf, pageUrlOf };
+});

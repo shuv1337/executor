@@ -4,10 +4,9 @@ import { HostedApi, hostedApiDocument } from "@executor-js/hosted-server/contrac
 import { HostedOrganizationRemoval, HostedUserRemoval } from "@executor-js/hosted-server";
 import { billingGroup } from "./billing.ts";
 import { onboardingGroup, setupGroup } from "./onboarding.ts";
-import { RequestRejection } from "@executor-js/sdk/core";
+import { RequestRejection, withoutAnswers } from "@executor-js/sdk/core";
 import { OpenApi } from "effect/http-api";
 
-/** Complete Executor Cloud API. Compose every Cloud product endpoint here. */
 export const ExecutorCloudApi = HostedApi.add(HostedAppUi, billingGroup)
   .add(onboardingGroup)
   .add(setupGroup)
@@ -16,6 +15,8 @@ export const ExecutorCloudApi = HostedApi.add(HostedAppUi, billingGroup)
   .middleware(RequestRejection)
   .annotate(OpenApi.Title, "Executor Cloud");
 
-/** The exact product contract used by the router, published spec and generated Executor app. */
 export const executorCloudApiDocument = (origin: string) =>
-  hostedApiDocument(ExecutorCloudApi, origin, cloudSessionCookiePrefix(origin));
+  withoutAnswers(hostedApiDocument(ExecutorCloudApi, origin, cloudSessionCookiePrefix(origin)), [
+    "DeployLimitReached",
+    "NewFormatAppsOff",
+  ]);

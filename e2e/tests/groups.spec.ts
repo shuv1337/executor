@@ -1,4 +1,3 @@
-/** Persisted groups are exercised only through hosted HTTP and browser boundaries. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -459,7 +458,7 @@ layer(HostedLive, { excludeTestServices: true })("Organization groups", (it) => 
         );
         expect(orgResponse.status).toBe(200);
         const other = yield* body(Organization, orgResponse);
-        // Self-host cannot remove organizations; the scenario's own server is discarded instead.
+
         if ((yield* Target).metadata.target === "cloud")
           yield* Effect.addFinalizer(() =>
             api.request(actors.owner, "DELETE", `/api/organizations/${other.id}`).pipe(

@@ -1,4 +1,3 @@
-/** Source self-host's synchronous metadata adapter; packaged self-host uses its actor's KV. */
 import { DatabaseSync } from "node:sqlite";
 import { Effect, FileSystem, Layer, Path, Schema } from "effect";
 import { dataDirectory } from "../contracts/config.ts";
@@ -12,8 +11,7 @@ export const nativeMcpStorage = Layer.effect(
     const directory = path.resolve(yield* dataDirectory);
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
     const file = path.join(directory, "mcp.sqlite");
-    // Create the file with its final 0600 mode before SQLite opens it: SQLite would otherwise
-    // create it at umask permissions, and the chmod below only follows that.
+
     yield* Effect.scoped(fs.open(file, { flag: "a", mode: 0o600 }).pipe(Effect.asVoid));
     const database = yield* Effect.acquireRelease(
       Effect.sync(() => {
@@ -25,7 +23,7 @@ export const nativeMcpStorage = Layer.effect(
       }),
       (database) => Effect.sync(() => database.close()),
     );
-    // Tightens a file an earlier release created at umask permissions; a new file is already 0600.
+
     yield* fs.chmod(file, 0o600);
     const read = database.prepare("SELECT value FROM mcp_metadata WHERE key = ?");
     const write = database.prepare(

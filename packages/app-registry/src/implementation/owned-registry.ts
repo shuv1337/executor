@@ -1,4 +1,3 @@
-/** An organization reads only what it published; other owners' listings do not exist for it. */
 import { Effect } from "effect";
 import {
   RegistryError,
@@ -13,31 +12,19 @@ import {
 } from "@executor-js/sdk/core";
 import type { RegistryStorage } from "./storage.ts";
 
-/**
- * A copy snapshot with the reader for its stored public files. The SDK's copy reads `stored` for
- * each stored file the new app's store lacks, one large file at a time, and checks the bytes
- * against the file's Git object, as it does for its own publication copies.
- */
 export type OwnedCopySnapshot = AppCopySnapshot & {
   readonly stored: (file: {
     readonly path: string;
     readonly object: string;
   }) => Effect.Effect<Uint8Array, SourceError>;
 };
-/** A narrowed catalog also resolves the copies its reader is allowed to make. */
+
 export interface OwnedRegistry extends Registry {
-  /** The reviewed source of a listing this reader may copy. No app is created here. */
   readonly copy: (
     reference: PublicationReference,
   ) => Effect.Effect<OwnedCopySnapshot, RegistryError>;
 }
 
-/**
- * Narrow the executor's stored catalog to one owner's publications. Listing filters the rows;
- * a snapshot checks the row's owner before the executor's own catalog reads the retained source,
- * so the files come from the same place every other read uses. A copy records `sourcePath` on
- * `origin` as its provenance: the authenticated route that serves this catalog's source.
- */
 export const ownedRegistry = (
   storage: RegistryStorage,
   catalog: Executor["registry"],

@@ -1,4 +1,3 @@
-/** Real organizations on one host exercise tenant boundaries through the hosted API. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -33,7 +32,7 @@ layer(HostedLive, { excludeTestServices: true })("Resource isolation", (it) => {
             keepCurrentActiveOrganization: true,
           }),
         );
-        // Self-host cannot remove organizations; the scenario's own server is discarded instead.
+
         if ((yield* Target).metadata.target === "cloud")
           yield* Effect.addFinalizer(() =>
             api.request(actors.owner, "DELETE", `/api/organizations/${other.id}`).pipe(
@@ -132,8 +131,6 @@ layer(HostedLive, { excludeTestServices: true })("Resource isolation", (it) => {
           ),
         );
         saved.push(account.id);
-        // An account of one organization cannot be linked to another's app, so that app's calls
-        // never run with it.
         expect(
           (yield* linkAccountResponse(
             actors.owner,

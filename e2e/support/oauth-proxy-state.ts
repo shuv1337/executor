@@ -1,8 +1,3 @@
-/**
- * An OAuth proxy state package encrypted the way better-auth 1.7.16 encrypts one:
- * HKDF purpose keys `oauth-proxy-state` and `oauth-proxy-package`, then `symmetricEncrypt`.
- * Resolved from the Cloud package so the scenario uses that install's patched export.
- */
 import { createRequire } from "node:module";
 import { Effect, Schema } from "effect";
 
@@ -21,7 +16,6 @@ export class OauthProxyStateFailed extends Schema.TaggedError<OauthProxyStateFai
   { message: Schema.String },
 ) {}
 
-/** The `state` query production's callback receives for a proxied sign-in to `callbackURL`. */
 export const oauthProxyState = (secret: string, callbackURL: string) =>
   Effect.tryPromise({
     try: () => {

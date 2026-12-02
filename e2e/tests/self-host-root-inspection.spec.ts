@@ -1,10 +1,3 @@
-/**
- * The offline root-record gate (`scripts/inspect-self-host-root.ts`) run as an operator runs it:
- * a separate Node process over a PGlite data-directory archive and a recorded baseline. The
- * archives are real PGlite dumps with the product's table and column names. Every case checks
- * the exit code, the fixed report, and that neither stream carries rows, SQL errors, stack
- * traces or the session token planted in each archive.
- */
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
@@ -34,10 +27,9 @@ const recorded = [`insert into "selfHostRoot" values ('root', '${root}')`];
 const journal = [
   `insert into private_self_host_migrations (migration_id, name) values (1, 'root_organization')`,
 ];
-/** An upgraded install whose root has two legitimate owners. */
+
 const valid = [...schema, rootTable, journalTable, ...organizations, ...recorded, ...journal];
 
-/** Builds one archive: `node --eval builder <statements.json> <out.tar>`. */
 const builder = `
 import { readFileSync, writeFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
@@ -51,7 +43,6 @@ try {
 }
 `;
 
-/** The full journals 7c4922535596a6fe86938a8acbe0078107ce2bca (#81) writes on self-host. */
 const hostedTable = `create table private_hosted_migrations (migration_id integer primary key, created_at timestamptz not null default now(), name text not null)`;
 const hostedJournal = [
   "baseline",
@@ -67,7 +58,7 @@ const hostedJournal = [
   (name, index) =>
     `insert into private_hosted_migrations (migration_id, name) values (${index + 1}, '${name}')`,
 );
-/** An install #81 just upgraded: one organization and exactly the journals #81 writes. */
+
 const rolloutReady = [
   ...schema,
   rootTable,
@@ -109,10 +100,7 @@ const workspace = Effect.gen(function* () {
         : fs.writeFile(target, contents);
       return target;
     });
-  /**
-   * A PGlite data-directory dump of a database built from `statements`, as export writes it. The
-   * dump is made in its own Node process with the repository's pinned PGlite.
-   */
+
   const dump = (statements: readonly string[]) =>
     Effect.gen(function* () {
       const input = yield* file(JSON.stringify(statements));
@@ -125,7 +113,7 @@ const workspace = Effect.gen(function* () {
       return yield* fs.readFile(output);
     });
   const archive = (statements: readonly string[]) => Effect.flatMap(dump(statements), file);
-  /** Run the gate as `node <script> ...args` from `cwd` and read both streams and the exit code. */
+
   const run = (args: readonly string[], options: { script?: string; cwd?: string } = {}) =>
     Effect.scoped(
       Effect.gen(function* () {
@@ -174,7 +162,7 @@ it.live(
           missingOwners: [],
           unexpectedOwners: 0,
         });
-        // Owner order in the baseline does not matter.
+
         const reordered = yield* gate.run([
           archive,
           yield* gate.file(baseline(owners.toReversed())),
@@ -276,8 +264,7 @@ it.live(
           baseline(),
           ["rootIdIsRoot"],
         );
-        // A structurally valid record naming another organization, whose owners would gain
-        // creation, against the recorded identity.
+
         yield* fails(
           "a root record naming another organization",
           [
@@ -446,8 +433,7 @@ it.live(
           [yield* gate.file(`not a tar ${canary}`), known],
           "archive cannot be loaded as a PGlite data directory",
         );
-        // Each PG_VERSION file in the dump says which Postgres wrote that directory; Postgres
-        // refuses another. Tar headers are 512-byte aligned and a file's bytes follow its header.
+
         const versioned = Buffer.from(yield* gate.dump(valid));
         let patched = 0;
         for (
@@ -467,7 +453,6 @@ it.live(
           "archive cannot be loaded as a PGlite data directory",
         );
 
-        // The script copied out of the repository cannot resolve PGlite at all.
         const outside = yield* fs.makeTempDirectoryScoped({ prefix: "executor-root-gate-copy-" });
         const copy = path.join(outside, "inspect-self-host-root.ts");
         yield* fs.copyFile(path.resolve("scripts/inspect-self-host-root.ts"), copy);
@@ -476,7 +461,7 @@ it.live(
           script: copy,
           cwd: outside,
         });
-        // A PGlite other than the product's pinned one is refused before it opens the archive.
+
         const stub = path.join(outside, "node_modules/@electric-sql/pglite");
         yield* fs.makeDirectory(stub, { recursive: true });
         yield* fs.writeFileString(
@@ -512,8 +497,7 @@ it.live(
         const passed = yield* gate.run(["--rollout", "pr81", ready, known]);
         expect(passed.code).toBe(0);
         expect(passed.report).toMatchObject({ gate: "pass" });
-        // The general gate accepts an install that already holds several organizations; the
-        // rollout gate does not.
+
         const general = yield* gate.run([
           yield* gate.archive([...valid, hostedTable, ...hostedJournal]),
           known,

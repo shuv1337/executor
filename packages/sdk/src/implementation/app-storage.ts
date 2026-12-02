@@ -1,4 +1,3 @@
-/** Configured-app data dispatch. Platform storage never holds authored rows. */
 import { Effect, Schema, Stream } from "effect";
 import type { WorkflowHostControls } from "apps/contracts";
 import { Json } from "../contracts/shared.ts";
@@ -20,12 +19,6 @@ import type { HostApi } from "../contracts/executor.ts";
 import { versionHostApi } from "./declarations.ts";
 import { refreshAtMostEvery } from "./live-refresh.ts";
 
-/**
- * Refuse a call pinned to a superseded version of an app with a database. The database follows the
- * active version's migrations, and its data facet holds one build at a time: a page or client left
- * on an old version would run old code against the new schema and, on every refresh, replace the
- * active build's warm facet, so the app's next call would cold-start.
- */
 const activeData = <S extends InvocationSnapshot>(input: AppDataInput, state: S) =>
   input.version !== undefined &&
   ownsDatabase(state.version.requirements) &&
@@ -39,7 +32,6 @@ const activeData = <S extends InvocationSnapshot>(input: AppDataInput, state: S)
       )
     : Effect.succeed(state);
 
-/** Bind data calls to the current app version and the named accounts. */
 export const makeAppData = (
   storage: ExecutorDatabase,
   resolveAccount: ReturnType<typeof makeOAuth>["resolveSelected"],
@@ -89,14 +81,11 @@ export const makeAppData = (
               Effect.sync(() => {
                 let observedRevision: number | undefined;
                 return Stream.tick("15 seconds").pipe(
-                  // A pinned version that is superseded ends the stream at the next tick.
                   Stream.mapEffect(() =>
                     snapshot(db, input).pipe(Effect.flatMap((state) => activeData(input, state))),
                   ),
                   Stream.changesWith((a, b) => a.version.id === b.version.id),
                   Stream.switchMap((state) => {
-                    // The version's first query uses the selections just read for it.
-                    // Later executions reread them, so they see account changes.
                     let fresh: InvocationSnapshot | undefined = state;
                     const current = Effect.suspend(() => {
                       const known = fresh;
@@ -104,9 +93,6 @@ export const makeAppData = (
                       return known === undefined ? snapshot(db, input) : Effect.succeed(known);
                     });
                     return Stream.merge(
-                      // First data does not wait for the notification connection.
-                      // The initial notification is skipped only if its writes were
-                      // already observed by a successful query. Setup races still reread.
                       Stream.succeed(undefined),
                       !ownsDatabase(state.version.requirements)
                         ? Stream.empty
@@ -117,11 +103,9 @@ export const makeAppData = (
                           ),
                     ).pipe(
                       Stream.merge(Stream.tick("15 seconds").pipe(Stream.drop(1))),
-                      // Under a burst of writes each subscriber reruns its query at most once
-                      // a second, and the run after the burst reads its last write.
+
                       (notifications) =>
                         refreshAtMostEvery(notifications, {
-                          // A notification without a revision always runs.
                           combine: (pending, next) =>
                             typeof pending === "number" && typeof next === "number"
                               ? Math.max(pending, next)

@@ -1,12 +1,3 @@
-/**
- * A search past its first page keeps its order for its later pages (see mcp-search-walk), in a
- * cache of at most 32 searches and 6 MB. Two ways a new search could push out one still being
- * paged: many new searches ranking at once each found room before their ranking and evicted the
- * least recently read search after it, idle or not; and a search with a key too large to keep was
- * remembered in the same cache with its key's bytes, past the 6 MB, which evicted every kept
- * search. A search read in the last 30 s is now never evicted, and a search too large to keep is
- * remembered apart from kept orders, or not at all when its key alone is too large.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -22,7 +13,6 @@ import { scenarios } from "../test-plan.ts";
 const apps = 2;
 const toolsPerApp = 60;
 
-/** An app of `toolsPerApp` small tools, generated when it evaluates. */
 const probeSource = (
   index: number,
 ) => `import { defineApp, object, query, router, string } from "apps";
@@ -36,21 +26,15 @@ export default defineApp({}, async () => {
   return { tools: router(tools) };
 });`;
 
-/** Pages a search to its second page, so its order is kept, and returns the third page's request. */
 const secondPage = (query: string) => `
 const first = await tools.search({ query: ${JSON.stringify(query)}, limit: 10 });
 const second = await tools.search(first.next);
 return second.next;`;
 
-/** Reads the page a request returned by {@link secondPage} names. */
 const thirdPage = (next: unknown) => `
 const third = await tools.search(${JSON.stringify(next)});
 return third.items.length;`;
 
-/**
- * Pages one search to its second page, then pages a search whose 500 distinct 8,000-character
- * words make a key of about 4 million characters, then reads the first search's third page.
- */
 const huge = `
 const first = await tools.search({ query: 'kept probe again', limit: 10 });
 const second = await tools.search(first.next);
@@ -112,7 +96,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search kept orders", (it) 
         );
         const client = yield* mcp.connect(token.key, "pat", { organization });
 
-        /** Run a program and return its value. */
         const execute = (operation: string, code: string) =>
           client
             .use(operation, (client, signal) =>
@@ -122,10 +105,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP search kept orders", (it) 
               Effect.flatMap(Schema.decodeUnknownEffect(Ran)),
               Effect.map((ran) => ran.structuredContent.execution.value),
             );
-        /**
-         * Run a program alone and read its value and how each of its searches got its page, in
-         * order, from the trace of the last MCP request.
-         */
+
         const orders = (operation: string, code: string, searches: number) =>
           Effect.gen(function* () {
             const value = yield* execute(operation, code);
@@ -151,13 +131,11 @@ layer(HostedLive, { excludeTestServices: true })("MCP search kept orders", (it) 
             return { value, orders: traced };
           });
 
-        // A search with a key too large to keep ranks each page and evicts nothing.
         const large = yield* orders("Page a search beside one too large to keep", huge, 5);
         yield* evidence.json("huge-orders.json", large.orders);
         expect(large.value).toBe(10);
         expect(large.orders).toEqual(["ranked", "ordered", "ranked", "ranked", "kept"]);
 
-        // Forty new searches keeping their orders at once leave the one being paged kept.
         const paged = yield* orders(
           "Page a search to its second page",
           secondPage("kept probe"),

@@ -1,10 +1,3 @@
-/**
- * An MCP search inside execute reaches every app of the organization. Each app's search target was
- * one product operation for its linked accounts and one for its search rows, each with its own
- * statements, so an organization-wide search cost a few statements per app on the thread every
- * other session's call shares. Once the rows are kept, the product reads them for every app at
- * once: adding apps adds no statement and no product operation to a search.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -78,7 +71,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search statements", (it) =
             return path;
           });
 
-        // One saved key account, linked to every app that needs one.
         const first = yield* deploy("Search statements 0", accountSource(0));
         const pending = yield* api.request(
           actors.owner,
@@ -99,7 +91,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP search statements", (it) =
           api.request(actors.owner, "DELETE", `${prefix}/accounts/${account}`).pipe(Effect.orDie),
         );
         expect(yield* linkedAccountIds(actors.owner, first)).toEqual([account]);
-        /** Deploy apps `from` to `to`: every other one needs the linked account. */
+
         const deployApps = (from: number, to: number) =>
           Effect.forEach(
             Array.from({ length: to - from }, (_, offset) => from + offset),
@@ -126,7 +118,6 @@ layer(HostedLive, { excludeTestServices: true })("MCP search statements", (it) =
         const code = `const page = await tools.search({ query: "statement probe", limit: 50 });
 return page.items.length;`;
 
-        /** Search every app, and count the statements and product operations the search made. */
         const search = (operation: string, apps: number) =>
           Effect.gen(function* () {
             const called = yield* client.use(operation, (client, signal) =>
@@ -151,7 +142,7 @@ return page.items.length;`;
                 if (root === undefined || !complete)
                   return Effect.fail(new Error("The completed server trace must reach Motel"));
                 const byId = new Map(result.data.map(({ span }) => [span.spanId, span]));
-                /** Whether a span lies under the execute and outside any app's own runtime. */
+
                 const product = (spanId: string | null) => {
                   const visited = new Set<string>();
                   let parent = spanId;
@@ -194,7 +185,7 @@ return page.items.length;`;
           });
 
         yield* deployApps(1, 6);
-        // The first search writes every app's search rows; the next reads the kept rows.
+
         yield* search("Search six apps for the first time", 6);
         const six = yield* search("Search six apps again", 6);
         yield* deployApps(6, 12);

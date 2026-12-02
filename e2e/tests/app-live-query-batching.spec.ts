@@ -1,7 +1,3 @@
-/**
- * A live app query reruns at most once a second under a burst of writes, still shows the burst's
- * last write, and is not delayed when the first value or a lone write arrives.
- */
 import { expect, layer } from "@effect/vitest";
 import { Duration, Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -72,9 +68,8 @@ const Update = Schema.Struct({ at: Schema.Number, count: Schema.Number, last: Sc
 const Updates = Schema.Array(Update);
 const Latest = Schema.Struct({ count: Schema.Number, last: Schema.Number });
 
-/** Writes in the burst, about ten a second. */
 const burst = 20;
-/** A rerun that waited for the one-second spacing would take at least this long. */
+
 const prompt = 1_000;
 
 layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => {
@@ -113,7 +108,7 @@ layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => 
             input: {},
           })
           .pipe(Effect.flatMap((response) => body(Latest, response)));
-        // Load the app before the page opens, so the first value measures the subscription.
+
         expect(yield* stored).toEqual({ count: 0, last: 0 });
         const url = yield* waitForAppUrl(actors.owner, `${prefix}/${app.id}/ui`);
         yield* browser.login(actors.owner);
@@ -146,10 +141,9 @@ layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => 
         expect(first, "first value").toBeDefined();
         expect(subscribed, "subscription request").toBeDefined();
         const firstLatency = (first?.at ?? 0) - (subscribed ?? 0);
-        // The first run does not wait out a batching window.
+
         expect(firstLatency, "first value after subscribing").toBeLessThan(prompt);
 
-        // A lone write after an idle second is not held back either.
         yield* Effect.sleep(Duration.millis(1_500));
         const loneStarted = Date.now();
         yield* write(1);
@@ -165,13 +159,12 @@ layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => 
           yield* Effect.sleep(Duration.millis(100));
         }
         const burstEnded = Date.now();
-        // No lost update: the page settles on the burst's last write.
+
         yield* showing(burst + 1, "The page shows the burst's last write");
         const all = yield* updates;
         const duringBurst = all.filter((update) => update.at >= burstStarted);
         const settled = all.at(-1);
-        // Reruns start at least a second apart. One more covers the run that reads the burst's
-        // last write, and one more covers runs whose results arrive with uneven latency.
+
         const allowed = Math.ceil((burstEnded - burstStarted) / 1_000) + 2;
         yield* evidence.json("live-query-batching.json", {
           firstLatency,
@@ -180,7 +173,7 @@ layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => 
           updates: all,
         });
         expect(settled).toMatchObject({ count: burst + 1, last: burst + 1 });
-        // The burst's last write is read by the next spaced run, not left for the 15-second refresh.
+
         expect(
           (settled?.at ?? Number.POSITIVE_INFINITY) - burstEnded,
           "last write to page",
@@ -190,7 +183,7 @@ layer(HostedLive, { excludeTestServices: true })("Live query batching", (it) => 
           duringBurst.length,
           `page updates for ${burst} writes in ${burstEnded - burstStarted} ms`,
         ).toBeLessThanOrEqual(allowed);
-        // Batching keeps the page current through the burst instead of waiting for it to end.
+
         expect(duringBurst.length, "updates while writes continue").toBeGreaterThan(1);
       }),
     ),

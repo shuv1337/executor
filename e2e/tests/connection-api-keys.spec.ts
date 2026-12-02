@@ -1,9 +1,3 @@
-/**
- * Agents are provisioned without a browser: an API key creates a scoped connection for its own
- * user, the same key runs at the connection's URL with only that connection's narrower policy,
- * and revoking it stops those calls. A member's key manages that member's connections and cannot
- * see or change another member's.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Exit, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -77,14 +71,12 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
         });
         const asKey = (key: typeof admin, method: "GET" | "POST", path: string, data?: unknown) =>
           Effect.gen(function* () {
-            // A fresh session with no cookies: the request carries only the key.
             return yield* api.request(yield* api.session(), method, path, data, bearer(key));
           });
         const policy = [
           { app: scopedApp.app.id, runsAs: [{ kind: "app" }], tools: { kind: "readOnly" } },
         ];
 
-        // A member's key creates that member's own connection.
         const memberCreated = yield* asKey(member, "POST", `${prefix}/mcp-connections`, {
           id: randomUUID(),
           name: "Member connection",
@@ -93,7 +85,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
         expect(memberCreated.status, JSON.stringify(memberCreated.body)).toBe(200);
         const memberOwned = yield* body(ConnectionView, memberCreated);
 
-        // An admin's key creates one and lists it, with no browser session.
         const created = yield* asKey(admin, "POST", `${prefix}/mcp-connections`, {
           id: randomUUID(),
           name: `Agent ${randomUUID().slice(0, 6)}`,
@@ -106,7 +97,7 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
         expect(listed.status).toBe(200);
         expect(JSON.stringify(listed.body)).toContain(connection.id);
         expect(JSON.stringify(listed.body)).not.toContain(memberOwned.id);
-        // The member's key lists only their connection and cannot revoke the admin's.
+
         const memberListed = yield* asKey(member, "GET", `${prefix}/mcp-connections`);
         expect(memberListed.status).toBe(200);
         expect(JSON.stringify(memberListed.body)).toContain(memberOwned.id);
@@ -116,7 +107,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
             .status,
         ).toBe(404);
 
-        // The same key at the connection's URL runs with only the connection's policy.
         const scoped = yield* mcp.connect(admin.key, "key-at-connection", {
           organization,
           connection: connection.id,
@@ -153,7 +143,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
           false,
         );
 
-        // Without the connection, the key keeps its full access.
         const full = yield* mcp.connect(admin.key, "key-full", { organization });
         const other = yield* full
           .use("Read another app with the full key", (client, signal) =>
@@ -170,7 +159,6 @@ layer(HostedLive, { excludeTestServices: true })("Connection API keys", (it) => 
           );
         expect(other.execution).toEqual({ ok: true, value: { read: otherApp.receipt } });
 
-        // Revoking it with the key stops the key's calls at that URL.
         expect(
           (yield* asKey(admin, "POST", `${prefix}/mcp-connections/${connection.id}/revoke`)).status,
         ).toBeLessThan(300);

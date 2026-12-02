@@ -1,4 +1,3 @@
-/** Cold discovery must serve a newly activated generated catalog, including concurrent readers. */
 import { expect, layer } from "@effect/vitest";
 import { Clock, Console, Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -12,7 +11,6 @@ import { appsManifest } from "../support/apps-release.ts";
 import { saveAndDeploy } from "../support/app-authoring.ts";
 import { McpClient } from "../support/mcp-client.ts";
 
-/** Graph-sized operation count; cyclic shared definitions make duplicate projections costly. */
 const count = 8_549;
 const source = (revision: string) => `import { defineApp } from "apps";
 import { liveOpenapiRouter } from "apps/openapi";
@@ -101,8 +99,7 @@ layer(HostedLive, { excludeTestServices: true })("Cold OpenAPI discovery", (it) 
           concurrency: "unbounded",
         });
         yield* search("warm", "Updated");
-        // Faster discovery must not omit the shared cyclic schemas. Read through the public
-        // tool endpoint only after the cold searches, so this cannot prewarm their catalog.
+
         const described = yield* body(
           Schema.Struct({
             description: Schema.String,
@@ -126,7 +123,7 @@ layer(HostedLive, { excludeTestServices: true })("Cold OpenAPI discovery", (it) 
         expect(described.outputSchema.$defs.Root).toMatchObject({
           properties: { record599: { $ref: "#/$defs/Record599" } },
         });
-        // Walk public search pages, not the management index, so no prewarm can hide the cold path.
+
         const paged = yield* client.use("Walk the updated catalog", (client, signal) =>
           client.callTool(
             {

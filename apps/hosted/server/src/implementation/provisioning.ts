@@ -1,4 +1,3 @@
-/** Host-owned lifecycle jobs. No browser session, secrets, or live request enters the queue. */
 import {
   BuildStage,
   RegistryBuildFailureFields,
@@ -17,7 +16,6 @@ import {
   OrganizationDefaultsPending,
 } from "../contracts/organization-defaults.ts";
 
-/** Parsed durable event; constraints in the table mirror these variants. */
 export const ProvisioningJob = Schema.Union([
   Schema.Struct({ id: Schema.String, kind: Schema.Literal("user"), user_id: Schema.String }),
   Schema.Struct({
@@ -33,18 +31,15 @@ export const ProvisioningJob = Schema.Union([
   }),
 ]);
 const Manager = Schema.Struct({ userId: Schema.String, name: Schema.String });
-/**
- * The part of a failure a background log may name. Messages, stacks, URLs and headers never enter
- * it: a registry is reduced to its origin, so an operator's credentials and path stay out.
- */
+
 const FailureCause = Schema.Struct({
   tag: Schema.String,
-  /** The build step a failed build names, such as `dependencies`; a closed set, never text. */
+
   stage: Schema.optional(BuildStage),
   ...RegistryBuildFailureFields,
 });
 type FailureCause = typeof FailureCause.Type;
-/** Only a tag an error class names, so a response cannot choose the text logged. */
+
 const causeTag = (value: unknown) =>
   typeof value === "object" &&
   value !== null &&
@@ -53,11 +48,7 @@ const causeTag = (value: unknown) =>
   /^[A-Za-z][A-Za-z0-9]{0,63}$/u.test(value._tag)
     ? value._tag
     : undefined;
-/**
- * Project a failure onto the fields that may reach a background log: its tagged name and, when an
- * error or its cause chain states them as typed fields, the build stage, package, version, registry
- * origin and HTTP status. An error that states none of them is named by its tag alone.
- */
+
 const failureCause = (error: unknown): FailureCause => {
   let tag = "Unknown";
   let packageName: string | undefined;
@@ -85,34 +76,25 @@ const failureCause = (error: unknown): FailureCause => {
     ...(status === undefined ? {} : { status }),
   };
 };
-/** A safe failure projection for background logs and workflow retries. */
+
 export class ProvisioningFailed extends Schema.TaggedError<ProvisioningFailed>()(
   "ProvisioningFailed",
   { cause: Schema.optional(FailureCause) },
 ) {}
-/** Optional product services stay owned by the host, not by shared auth or the SDK. */
 export interface ProvisioningServices {
   readonly requireVerifiedEmail: boolean;
   readonly user: (id: string) => Effect.Effect<void, ProvisioningFailed>;
   readonly billing: (id: OrganizationId) => Effect.Effect<void, ProvisioningFailed>;
   readonly domain: Effect.Effect<void, ProvisioningFailed>;
 }
-/** Self-host has no cloud welcome mail, billing, or managed DNS. */
 export const selfHostProvisioningServices: ProvisioningServices = {
   requireVerifiedEmail: false,
   user: () => Effect.void,
   billing: () => Effect.void,
   domain: Effect.void,
 };
-/** Another attempt claimed the job and may still be running it. */
 class ClaimInFlight extends Schema.TaggedError<ClaimInFlight>()("ClaimInFlight", {}) {}
 const Claimed = Schema.Struct({ attempts: Schema.Number });
-/**
- * Wait while another attempt's claim is fresh. A failed or cut-short attempt releases its claim
- * at once; a killed one cannot, so a claim expires after 20 seconds, longer than the request
- * runner's 15-second bound. Dispatch marks a job `running` without claiming it (`attempts` is
- * unchanged), so a job nobody has attempted never waits.
- */
 const awaitClaims = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -127,15 +109,6 @@ const awaitClaims = (id: string) =>
     }),
     Effect.catchTag("ClaimInFlight", () => Effect.void),
   );
-/**
- * Start one attempt at a committed event, or stop when another runner already finished it.
- * Claiming is one statement, so an attempt that starts after success cannot reopen the job.
- * `kind` limits the attempt to that job kind; other jobs are left untouched.
- *
- * The request runner claims at once: it starts right after the job's workflow is created, which
- * then finds the claim and waits for it instead of repeating the same work beside it. An attempt
- * that fails or is cut short returns the job to `queued`, so the waiting runner continues.
- */
 const attempt = <E, R>(
   id: string,
   runner: "request" | "background",
@@ -154,7 +127,6 @@ const attempt = <E, R>(
       where id = ${id} and status <> 'succeeded'
         and (${kind ?? null}::text is null or kind = ${kind ?? null}::text)
       returning *`;
-    // Another runner finished this job, or it is not of the requested kind.
     if (rows.length === 0)
       return yield* Effect.annotateCurrentSpan("executor.provisioning.claimed", false);
     yield* Effect.annotateCurrentSpan("executor.provisioning.claimed", true);
@@ -165,7 +137,6 @@ const attempt = <E, R>(
       ...(job.kind === "user" ? {} : { "executor.organization.id": job.organization_id }),
     });
     yield* run(job).pipe(
-      // Release only this attempt's own claim; a later claim belongs to another runner.
       Effect.onExit((exit) =>
         Exit.isSuccess(exit)
           ? Effect.void
@@ -190,7 +161,6 @@ const attempt = <E, R>(
     Effect.withSpan("hosted.provision"),
   );
 
-/** Organization members whose personal managed key setup links; read live. */
 const managers = (organization: OrganizationId, requireVerifiedEmail: boolean, user?: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -202,14 +172,10 @@ const managers = (organization: OrganizationId, requireVerifiedEmail: boolean, u
     );
   });
 
-/** Install the organization's defaults. Concurrent runs are safe: defaults install one app. */
 const installTeam = (organization: OrganizationId, requireVerifiedEmail: boolean, id: string) =>
   Effect.gen(function* () {
     const initialize = yield* OrganizationDefaults;
     yield* initialize(organization);
-    // Member jobs that ran before installation finished wait for their retry delay. Set up
-    // those members now, so their managed key is linked once the app is installed. Their
-    // own jobs still own member setup and find it done.
     for (const member of yield* managers(organization, requireVerifiedEmail))
       yield* initialize(organization, member).pipe(
         Effect.catch((error) =>
@@ -223,7 +189,6 @@ const installTeam = (organization: OrganizationId, requireVerifiedEmail: boolean
       );
   });
 
-/** Execute one committed event. Membership is read live and checked again by defaults under its lock. */
 export const provision = (id: string, services: ProvisioningServices) =>
   attempt(id, "background", undefined, (job) =>
     Effect.gen(function* () {
@@ -250,11 +215,6 @@ export const provision = (id: string, services: ProvisioningServices) =>
     }),
   );
 
-/**
- * Run a team installation job now, beside its durable runner. Call this only after that runner
- * exists: an attempt that fails or is cut short leaves the job `running` for the durable runner
- * to finish. Other job kinds are not touched.
- */
 export const provisionTeam = (id: string, requireVerifiedEmail: boolean) =>
   attempt(id, "request", "team", (job) =>
     job.kind === "team"
@@ -262,7 +222,6 @@ export const provisionTeam = (id: string, requireVerifiedEmail: boolean) =>
       : Effect.die(new Error("Claimed a job of another kind")),
   );
 
-/** Recover process interruption and retry with bounded exponential delay on the single self-host worker. */
 export const drainProvisioning = (services: ProvisioningServices) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -272,8 +231,6 @@ export const drainProvisioning = (services: ProvisioningServices) =>
       Effect.flatMap(
         Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: Schema.String }))),
       ),
-      // Self-host polls every second. The poll records nothing, unless it fails; the jobs it
-      // finds are traced.
       Effect.withTracerEnabled(false),
       traceFailure("hosted.provisioning.poll"),
     );
@@ -310,10 +267,6 @@ export const drainProvisioning = (services: ProvisioningServices) =>
       );
   }).pipe(Effect.mapError(() => new ProvisioningFailed()));
 
-/**
- * Read whether initial team installation is active and its app is still absent. Never restarts
- * setup. The caller reads the app's presence through the SDK and passes it in.
- */
 export const teamAppPending = (organization: OrganizationId, appInstalled: boolean) =>
   Effect.gen(function* () {
     if (appInstalled) return false;

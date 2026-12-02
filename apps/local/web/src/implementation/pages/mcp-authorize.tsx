@@ -16,10 +16,6 @@ import {
 } from "@executor-js/ui/dashboard/mcp-consent";
 import { localMcpClientAtom, localMcpConsentAtom } from "../../contracts/mcp.ts";
 
-/**
- * Pairing establishes the operator. The page approves the access the MCP URL names, and where
- * approvals are answered, which the URL only preselects.
- */
 export function LocalMcpAuthorizePage() {
   const page = usePageUrl();
   const query = page.search.slice(1),
@@ -32,7 +28,9 @@ export function LocalMcpAuthorizePage() {
   const pending = useAtomValue(localMcpConsentAtom);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<ApprovalMode | undefined>(
-    target?.kind === "mcp" ? preselectedApprovalMode(target.mode) : undefined,
+    target?.kind === "mcp" && target.app === undefined
+      ? preselectedApprovalMode(target.mode)
+      : undefined,
   );
   const decide = async (accept: boolean) => {
     setError(null);

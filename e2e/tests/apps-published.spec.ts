@@ -1,10 +1,3 @@
-/**
- * `scripts/releases/apps-published.ts` refuses to ship a host whose `apps` release npm does not
- * serve exactly as this checkout builds it. These cases run it as a process, the way the deploy
- * and the `check` job do, against a local registry that replays what npm serves right after a
- * publish: the version is listed while its archive still answers 404. Run `bun run apps:build`
- * first; the cases pack the staged package as the archive the registry serves.
- */
 import { expect, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { createHash } from "node:crypto";
@@ -22,10 +15,8 @@ const integrityOf = (bytes: Uint8Array) =>
 
 type Flag = "" | "--allow-unpublished" | "--await" | "--publish";
 
-/** One answer of the registry for the archive URL. */
 type Archive = { readonly status: number; readonly bytes?: Uint8Array };
 
-/** Pack `directory` with npm, as the script packs the staged package. */
 const pack = (directory: string, destination: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -44,10 +35,6 @@ const pack = (directory: string, destination: string) =>
     return yield* fs.readFile(path.join(destination, packed[0].filename));
   });
 
-/**
- * The staged package's version and archive, and an archive of the same version whose README
- * differs: a release published from other content.
- */
 const archives = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -65,16 +52,6 @@ const archives = Effect.gen(function* () {
   return { version, local, different: yield* pack(other, path.join(directory, "packed-other")) };
 });
 
-/**
- * A registry that lists `version` with `integrity` and answers the archive like npm.
- *
- * `archive` is either the origin's answers in order, repeating the last, or `stored`: 404 until
- * `afterMs` after the first archive request, then the archive. A request for the archive's own
- * URL that gets a 404 is cached for `cachedMs` when given, as npm's CDN does for five minutes: the
- * own URL then answers 404 without asking the origin. A request with a query string is a separate
- * cache entry, so it always reaches the origin. It counts all requests, probes (with a query
- * string) and requests for the archive's own URL, and those of them that got a 404.
- */
 const registry = (
   version: string,
   integrity: string,
@@ -83,15 +60,13 @@ const registry = (
     | { readonly stored: { readonly afterMs: number; readonly bytes: Uint8Array } },
   options: {
     readonly cachedMs?: number;
-    /** The archive's own URL answers 404 for this many requests while fresh URLs reach the origin. */
     readonly ownMissing?: number;
-    /** The archive's own URL serves these bytes instead of the origin's. */
     readonly ownBytes?: Uint8Array;
-    /** The tarball URL the version's metadata advertises, instead of the registry's own. */
+
     readonly tarball?: string;
-    /** The archive's own URL answers this redirect instead of an archive. */
+
     readonly redirect?: string;
-    /** The redirect's status; 302 when not given. */
+
     readonly redirectStatus?: number;
   } = {},
 ) => {
@@ -103,7 +78,7 @@ const registry = (
   let firstArchiveRequest: number | undefined;
   let cachedUntil = 0;
   const tarball = `/apps/-/apps-${version}.tgz`;
-  /** Where a same-origin redirect can send the archive request; it serves the origin's answer. */
+
   const moved = `/apps/-/moved/apps-${version}.tgz`;
   const origin = (): Archive => {
     if (Array.isArray(archive)) return archive[Math.min(originRequests, archive.length - 1)]!;
@@ -183,10 +158,6 @@ const registry = (
   );
 };
 
-/**
- * A second origin that serves `bytes` at every path and counts requests. The gate must never
- * ask it for an SDK the builder registry advertises elsewhere.
- */
 const otherOrigin = (bytes: Uint8Array) => {
   let requests = 0;
   const server = createServer((_request, response) => {
@@ -210,10 +181,6 @@ const otherOrigin = (bytes: Uint8Array) => {
   );
 };
 
-/**
- * Run the check with `flag` against `url` and return its exit code and combined output. The
- * release check passes no flag; the production deploy's flags refuse another registry.
- */
 const check = (
   url: string,
   flag: Flag,
@@ -237,7 +204,6 @@ const check = (
         },
       ),
     );
-    // The runtime logs a failure to stdout, so the cases read both streams together.
     const [log, exitCode] = yield* Effect.all(
       [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
       { concurrency: "unbounded" },
@@ -282,7 +248,7 @@ layer(NodeServices.layer)("apps release check", (it) => {
         expect(run.log).toContain(npm.url());
         expect(run.log).toContain(outside.url());
       }
-      // The gate refuses before it asks the other origin for the archive.
+
       expect(outside.requests()).toBe(0);
       const same = yield* registry(version, integrity, [{ status: 200, bytes: local }]);
       const pass = yield* check(same.url(), "", {}, true);
@@ -295,8 +261,7 @@ layer(NodeServices.layer)("apps release check", (it) => {
     Effect.gen(function* () {
       const { version, local } = yield* archives;
       const integrity = integrityOf(local);
-      // The builder follows 301, 302, 303, 307 and 308 and treats any other 3xx as a failed
-      // download, so a same-origin 300 or 304 carrying a Location must not pass the gate.
+
       for (const [redirectStatus, succeeds] of [
         [300, false],
         [304, false],
@@ -491,7 +456,6 @@ layer(NodeServices.layer)("apps release check", (it) => {
     () =>
       Effect.gen(function* () {
         const { version, local } = yield* archives;
-        // npm's CDN answered 404 for the archive of apps@0.0.1-beta.39 for seconds after listing it.
         const answers = [{ status: 404 }, { status: 404 }, { status: 200, bytes: local }];
         const runs = yield* Effect.forEach(
           ["", "--allow-unpublished"] as const,
@@ -513,7 +477,6 @@ layer(NodeServices.layer)("apps release check", (it) => {
           );
           expect(run.log, flag).toContain(`apps@${version} is published on npm and matches`);
           expect(run.exitCode, flag).toBe(0);
-          // The archive's own URL is asked once, after a fresh URL showed npm serves it.
           expect(probes, flag).toBe(3);
           expect(own, flag).toBe(1);
         }
@@ -525,9 +488,6 @@ layer(NodeServices.layer)("apps release check", (it) => {
     () =>
       Effect.gen(function* () {
         const { version, local } = yield* archives;
-        // npm listed apps@0.0.1-beta.135 before it stored the archive, and the deploy's request
-        // for the archive at that moment was cached as a 404 for five minutes (300 s). Here npm
-        // stores it 2 s after the first archive request, and caches a 404 for 60 s.
         const npm = yield* registry(
           version,
           integrityOf(local),
@@ -539,10 +499,8 @@ layer(NodeServices.layer)("apps release check", (it) => {
         const seconds = (Date.now() - started) / 1000;
         expect(run.exitCode, run.log).toBe(0);
         expect(run.log).toContain(`apps@${version} is published on npm and matches`);
-        // No request for the archive's own URL, which app builds read, got a 404 to cache.
         expect(npm.own404()).toBe(0);
         expect(npm.ownRequests()).toBe(1);
-        // One wait between attempts (10 s), not the cached 404's 60 s.
         expect(seconds).toBeLessThan(30);
       }).pipe(Effect.scoped),
   );
@@ -558,7 +516,6 @@ layer(NodeServices.layer)("apps release check", (it) => {
           [{ status: 200, bytes: local }],
           { ownMissing: Number.POSITIVE_INFINITY },
         );
-        // Two retries instead of 42, so the test reaches the end of the wait.
         const run = yield* check(missing.url(), "", { APPS_ARCHIVE_ATTEMPTS: "2" });
         expect(run.exitCode, run.log).toBe(1);
         expect(run.log).toContain(
@@ -581,7 +538,6 @@ layer(NodeServices.layer)("apps release check", (it) => {
   it.effect("the check compares the archive's own URL, never what a fresh URL served", () =>
     Effect.gen(function* () {
       const { version, local, different } = yield* archives;
-      // The fresh URL serves this build's archive; the URL app builds read serves other content.
       const npm = yield* registry(version, integrityOf(local), [{ status: 200, bytes: local }], {
         ownBytes: different,
       });

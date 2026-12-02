@@ -1,4 +1,3 @@
-/** Self-host publications share a pinned snapshot only within the authenticated organization. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -67,7 +66,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
         );
         const commit = source.revision.commit;
         const query = `name=${encodeURIComponent(name)}&commit=${commit}`;
-        // Self-host admits only its configured organization; another organization must fail closed.
+
         const foreign = `/api/organizations/other-${randomUUID()}`;
         yield* browser.login(actors.owner);
         yield* browser.use("Open the unpublished team app", (page) =>
@@ -140,7 +139,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
           from: { package: name, commit },
         });
         expect(memberCopy.status).toBe(200);
-        // Provenance names the organization's own source route, not the public registry's.
+
         expect((yield* body(CopiedApp, memberCopy)).copiedFrom).toEqual({
           reference: new URL(`${prefix}/app-publications/source?${query}`, origin).href,
           name,
@@ -181,7 +180,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
         expect(
           (yield* api.request(actors.member, "GET", `${foreign}/app-publications`)).status,
         ).toBe(403);
-        // Working changes remain private until explicitly republished.
+
         const edited = files.map((file) =>
           file.path === "README.md" ? { ...file, content: "Unpublished changes" } : file,
         );
@@ -233,9 +232,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
             yield* api.request(actors.owner, "GET", `${prefix}/apps/${copied.id}/workspace`),
           )).files,
         ).toEqual(files);
-        // A grant limited to particular apps discovers only publications of those apps, and
-        // never reads source: it delegates discovery and running, not reading. Narrowing can
-        // only shrink a grant, so the same grant first covers the published app, then not.
+
         const grant = yield* oauth.authorizeApi;
         const bearer = { authorization: `Bearer ${Redacted.value(grant.tokens).access_token}` };
         const narrow = (apps: readonly string[]) =>
@@ -286,7 +283,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
             yield* api.request(actors.owner, "GET", `${prefix}/apps/${copied.id}/workspace`),
           )).files,
         ).toEqual(files);
-        // A listing's binary public files are stored by blob, and a member's copy reads them from it.
+
         const assetsName = `${name}-assets`;
         const assets = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: "Team assets",
@@ -303,7 +300,6 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
               encoding: "base64",
             },
             {
-              // Above the SDK's one-at-a-time size, so the copy reads it alone.
               path: "ui/public/large.bin",
               content: Buffer.from(
                 Uint8Array.from({ length: 1536 * 1024 }, (_, index) => index % 251),
@@ -348,7 +344,7 @@ layer(HostedLive, { excludeTestServices: true })("Team registry", (it) => {
           expect(copiedAssets.files.find((file) => file.path === path)).toEqual(
             assetsSource.files.find((file) => file.path === path),
           );
-        // Revocation is evaluated on each request, even while the old session remains valid.
+
         expect(
           (yield* api.request(actors.owner, "POST", "/api/auth/organization/remove-member", {
             organizationId: actors.organization.id,

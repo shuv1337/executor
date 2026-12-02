@@ -8,7 +8,6 @@ import { Option, Schema } from "effect";
 import { BrowserAtoms } from "../../contracts/telemetry.ts";
 const approvals = browserApprovalAtoms(BrowserAtoms);
 const Address = Schema.Struct({ requestId: InteractionId, ...HostedApprovalQuery.fields });
-/** Both hosted products use their existing AuthBoundary and the same browser review page. */
 export function McpApprovePage() {
   const page = usePageUrl();
   const location = useLocation();
@@ -16,7 +15,7 @@ export function McpApprovePage() {
   const address = Schema.decodeUnknownOption(Address)({
     requestId: location.pathname.split("/").at(-1),
     sessionId: query.get("sessionId"),
-    // Forward only what the link carries; a caller-mode request is addressed by its mode.
+
     ...Object.fromEntries(
       (["grant", "grantId", "mode"] as const).flatMap((name) => {
         const value = query.get(name);

@@ -3,10 +3,15 @@ import {
   SourceDisplayFile,
   SourceDisplayFileQuery,
 } from "@executor-js/app-management/contracts/source-display";
+import { DeployedAppWithFacts } from "@executor-js/sdk/core";
 import { RequiredAction } from "./authorization.ts";
-import { AppWorkflowsActive } from "@executor-js/sdk/core";
+import {
+  ActivatedApp,
+  AppWorkflowsActive,
+  DeployLimitReached,
+  NewFormatAppsOff,
+} from "@executor-js/sdk/core";
 import { AppWebhooksActive } from "@executor-js/sdk/core";
-/** App installation and configuration. Owners always come from authenticated organization context. */
 import {
   CatalogImport,
   CatalogImportFailed,
@@ -32,6 +37,7 @@ import {
   VersionBuildFailed,
   BuildMemoryExceeded,
   MarkdownUnavailable,
+  AppHostUnavailable,
   SkillDefinitionInvalid,
   SourceFiles,
   sourceErrors,
@@ -46,9 +52,7 @@ import {
   RequireOrganization,
 } from "./organization.ts";
 
-/** Catalog installation is create-only: it cannot overwrite another app by name. */
 export const InstallApp = Schema.Struct({ ...CatalogImport.fields, name: Schema.NonEmptyString });
-/** Deploying source directly uses the same runtime as generated catalog apps. */
 export const DeployApp = Schema.Struct({ name: Schema.NonEmptyString, files: SourceFiles });
 const params = { organization: OrganizationReference };
 const app = { ...params, app: AppId };
@@ -59,6 +63,8 @@ const deployErrors = [
   VersionBuildFailed,
   BuildMemoryExceeded,
   MarkdownUnavailable,
+  AppHostUnavailable,
+  DeployLimitReached,
   SkillDefinitionInvalid,
   ...sourceErrors,
   AppNameTaken,
@@ -68,8 +74,6 @@ const deployErrors = [
   OrganizationForbidden,
 ] as const;
 const prefix = "/api/organizations/:organization/apps";
-// Versions were called deployments. The former paths and field names stay accepted, and responses
-// repeat the former field names, so API callers written before the rename keep working.
 const versionsOptions = {
   params: app,
   success: Schema.Array(VersionSummary),
@@ -91,7 +95,6 @@ const sourceDisplayFileOptions = {
     ...sourceErrors,
   ],
 };
-/** Shared app routes; both hosts supply the same handlers. */
 export const HostedApps = HttpApiGroup.make("apps")
   .add(
     HttpApiEndpoint.post("install", `${prefix}/install`, {
@@ -123,7 +126,7 @@ export const HostedApps = HttpApiGroup.make("apps")
     HttpApiEndpoint.post("deploy", `${prefix}/deploy`, {
       params,
       payload: DeployApp,
-      success: DeployedApp,
+      success: DeployedAppWithFacts,
       error: deployErrors,
     }).annotate(RequiredAction, "manage"),
   )
@@ -138,7 +141,13 @@ export const HostedApps = HttpApiGroup.make("apps")
     HttpApiEndpoint.delete("remove", `${prefix}/:app`, {
       params: app,
       success: Schema.Struct({ app: AppId }),
-      error: [StorageError, AppWebhooksActive, AppWorkflowsActive, OrganizationForbidden],
+      error: [
+        StorageError,
+        AppWebhooksActive,
+        AppWorkflowsActive,
+        NewFormatAppsOff,
+        OrganizationForbidden,
+      ],
     }).annotate(RequiredAction, "manage"),
   )
   .add(
@@ -191,11 +200,17 @@ export const HostedApps = HttpApiGroup.make("apps")
         version: VersionId,
         expectedVersion: Schema.NullOr(VersionId),
       }).pipe(withLegacyKeys({ version: "deployment", expectedVersion: "expectedDeployment" })),
-      success: App,
+      success: ActivatedApp,
       error: [
         StorageError,
         AppNotFound,
         AppNotDeployed,
+        ...sourceErrors,
+        VersionBuildFailed,
+        BuildMemoryExceeded,
+        MarkdownUnavailable,
+        AppHostUnavailable,
+        DeployLimitReached,
         VersionNotFound,
         AppVersionChanged,
         AccountNotFound,

@@ -1,11 +1,3 @@
-/**
- * One app isolate in a synchronous loop holds the image's only workerd JavaScript thread, so the
- * product and every other app stop answering, and no timeout inside workerd can fire. OSS workerd
- * enforces no CPU limit, so the host's watchdog bounds the outage: after a run of failed health
- * probes, it sends SIGTERM and kills workerd five seconds later if it is still running. The host
- * exits, and the container's restart policy starts a fresh process in which the other apps answer
- * again.
- */
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Schedule, Schema } from "effect";
@@ -28,7 +20,7 @@ it.live("released image restarts after an app isolate spins, and other apps answ
         environment: {
           EXECUTOR_WATCHDOG_INTERVAL: "1",
           EXECUTOR_WATCHDOG_FAILURES: "3",
-          // The whole-host watchdog: with app code in the product's process, as before isolation.
+
           EXECUTOR_APP_PROCESS: "shared",
         },
         restart: "unless-stopped",
@@ -58,7 +50,6 @@ it.live("released image restarts after an app isolate spins, and other apps answ
       expect(yield* ping).toBe("pong");
       expect(yield* server.restartCount).toBe(0);
 
-      // The spinning call never returns; it ends when its process does.
       yield* Effect.forkScoped(
         Effect.ignore(
           server.request(`${server.prefix}/apps/${spinning.id}/tools/call`, {
@@ -68,7 +59,7 @@ it.live("released image restarts after an app isolate spins, and other apps answ
           }),
         ),
       );
-      // While it spins, the product and every other app stop answering.
+
       yield* healthy.pipe(
         Effect.filterOrFail(
           (ok) => !ok,
@@ -78,7 +69,6 @@ it.live("released image restarts after an app isolate spins, and other apps answ
       );
       const stalled = Date.now();
 
-      // The watchdog restarts the container, and the other app answers again within a minute.
       yield* server.restartCount.pipe(
         Effect.filterOrFail(
           (count) => count >= 1,

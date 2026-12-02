@@ -1,3 +1,4 @@
+import { activeId } from "@executor-js/sdk";
 import { EmptyStatePanel } from "@executor-js/ui/dashboard/empty-state";
 import { AppVersionsLoading } from "@executor-js/ui/dashboard/app-loading";
 import { AppWorkspace } from "@executor-js/ui/dashboard/app-workspace";
@@ -29,11 +30,10 @@ import type { HostedError } from "../../contracts/errors.ts";
 import { HostedFailure } from "../components/dashboard-bindings.tsx";
 import { useOrganizationRoute } from "../components/organization.tsx";
 
-/** Hosts own reads and activation authority; source browsing shares the local presentation. */
 export function AppVersions({ app }: { readonly app: App }) {
   const { organization } = useOrganizationRoute();
   const [selected, setSelected] = useState<VersionId>();
-  const version = selected ?? app.activeVersion;
+  const version = selected ?? activeId(app);
   if (version === null)
     return (
       <EmptyStatePanel title="No versions yet">
@@ -58,7 +58,7 @@ export function AppVersions({ app }: { readonly app: App }) {
             file={(version, path) => sourceFileAtom({ organization, app: app.id, version, path })}
             Failure={HostedFailure}
             actions={
-              version !== app.activeVersion && (
+              version !== activeId(app) && (
                 <ActivateVersion key={version} app={app} version={version} />
               )
             }
@@ -69,7 +69,6 @@ export function AppVersions({ app }: { readonly app: App }) {
   );
 }
 
-/** The shown version is known from the app, so its source loads alongside the version list. */
 function ReadSourceEarly({ app, version }: { readonly app: App; readonly version: VersionId }) {
   const { organization } = useOrganizationRoute();
   const source = sourceAtom({ organization, app: app.id, version });
@@ -99,7 +98,7 @@ function ActivateVersion({ app, version }: { readonly app: App; readonly version
         variant="outline"
         disabled={!AsyncResult.isSuccess(source)}
         onClick={() => {
-          setExpected(app.activeVersion);
+          setExpected(activeId(app));
           setError(undefined);
         }}
       >
@@ -158,7 +157,6 @@ function ActivateVersion({ app, version }: { readonly app: App; readonly version
   );
 }
 
-/** Source inspection, publication, and version history belong to this app's detail page. */
 export function AppSource({
   app,
   view,
@@ -168,6 +166,7 @@ export function AppSource({
 }) {
   const { organization } = useOrganizationRoute();
   const atoms = appManagement(organization);
+  const active = activeId(app);
   return (
     <AppWorkspace
       Failure={HostedFailure}
@@ -180,9 +179,7 @@ export function AppSource({
       }}
       view={view}
       live={
-        app.activeVersion === null
-          ? undefined
-          : sourceAtom({ organization, app: app.id, version: app.activeVersion })
+        active === null ? undefined : sourceAtom({ organization, app: app.id, version: active })
       }
     />
   );

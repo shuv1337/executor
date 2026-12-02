@@ -8,7 +8,6 @@ import type { HttpClientError } from "effect/http";
 import { outdatedPageMessage, pageOutdated } from "@executor-js/dashboard-start/build-change";
 
 type Groups = (typeof HostedApi.groups)[keyof typeof HostedApi.groups];
-/** The hosted API owns its error algebra, including membership and authentication failures. */
 export type HostedError =
   | HttpApiEndpoint.Errors<HttpApiGroup.Endpoints<Groups>>
   | HttpClientError.HttpClientError
@@ -85,6 +84,8 @@ const errorMessage = Match.type<HostedError>().pipe(
       "The app could not be built. Check its source or try a different catalog entry.",
     BuildMemoryExceeded: (error) => `${error.description} ${error.recovery.action}`,
     MarkdownUnavailable: (error) => `${error.description} ${error.recovery.action}`,
+    AppHostUnavailable: (error) =>
+      `${error.description} ${error.recovery.action} (${error.reason})`,
     CatalogImportFailed: ({ reason }) => `The app could not be imported. ${reason}`,
     AccountRequired: ({ scope }) =>
       scope === "app"
@@ -92,6 +93,8 @@ const errorMessage = Match.type<HostedError>().pipe(
         : "Link an account to load this app’s tools.",
     AccountChoiceUnsupported: () =>
       "Accounts are no longer chosen per call. Change the accounts this app uses in its Accounts tab.",
+    NewFormatAppAccounts: () =>
+      "This app is built with apps 2 or later and links its accounts on its own Accounts page.",
     RequirementMismatch: ({ reason }) =>
       reason === "provider"
         ? "This requirement uses another kind of account. Link an account of the kind it names."
@@ -110,8 +113,8 @@ const errorMessage = Match.type<HostedError>().pipe(
       "The app’s account setup changed. Close this form and try again.",
     AccountConnectionRefused: () =>
       "Your access doesn’t allow connecting this account for the app. Check your access to the app, then start account setup again.",
+    AccountCheckRefused: (error) => error.appMessage,
     ProviderNotFound: () => "This provider is no longer available. Reload the app and try again.",
-    // An app's own account is reconnected by people who can edit the app; a caller cannot replace it.
     OAuthReconnectRequired: ({ appRequirement }) =>
       appRequirement === undefined
         ? "This account needs to sign in again."
@@ -183,6 +186,9 @@ const errorMessage = Match.type<HostedError>().pipe(
       "This key works only at its MCP connection's URL. Use an API key for the Executor API.",
     Forbidden: () => "You do not have permission to make this request.",
     AuthenticationUnavailable: () => "Sign-in is unavailable. Try again shortly.",
+    NewFormatAppsOff: ({ message }) => message,
+    DeployLimitReached: ({ retryAfterSeconds }) =>
+      `This organisation has deployed as often this hour as Executor allows. Try again in ${Math.ceil(retryAfterSeconds / 60)} minutes.`,
     AppWorkflowsActive: () =>
       "Wait for this app’s workflows to finish or terminate them before deleting it.",
     AccountWorkflowsActive: () =>
@@ -199,7 +205,6 @@ const errorMessage = Match.type<HostedError>().pipe(
     ToolCallLogBusy: () =>
       "Tool calls took too long to read. Try again, or narrow the time range, filters or search.",
     AccountNotFound: () => "This account is no longer available in this organization.",
-    // The wire form carries an agent's next step; people get the dashboards' wording of it.
     CatalogUnavailable: () => {
       const { description, recovery } = new CatalogFeedUnavailable();
       return `${description} ${recovery.action}`;
@@ -216,11 +221,6 @@ const errorMessage = Match.type<HostedError>().pipe(
         : "The server returned an unexpected response. Reload and try again.",
   }),
 );
-/**
- * Safe copy for all expected failures. Defects never render their raw cause. A failed call that may
- * have written shows the presentation every surface shows for it, with the write warning as its
- * action, instead of the fixed copy above, which may advise another call.
- */
 export const appError = (cause: Cause.Cause<HostedError>): string =>
   Option.match(Cause.findErrorOption(cause), {
     onSome: (error) => {

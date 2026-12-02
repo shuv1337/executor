@@ -1,4 +1,3 @@
-/** Atomic setup and invitation redemption over Better Auth's transaction adapter. */
 import { getCurrentAdapter, runWithTransaction } from "@better-auth/core/context";
 import type {
   BetterAuthOptions,
@@ -55,7 +54,6 @@ const decode = <S extends Schema.Top>(schema: S, value: unknown) =>
     ),
   );
 const deny = (message: string) => Effect.fail(new APIError("FORBIDDEN", { message }));
-/** Better Auth returns a coded refusal of its callback to the login page, which explains it. */
 const refuseSso = (code: (typeof SsoRefusal)[keyof typeof SsoRefusal], message: string) =>
   Effect.fail(new APIError("FORBIDDEN", { code, message }));
 const adapterFor = (ctx: GenericEndpointContext) =>
@@ -64,10 +62,6 @@ const isSsoCallback = (ctx: GenericEndpointContext) =>
   ctx.path === "/callback/:id" && ctx.params?.id === "sso";
 const notMember = "Your account is not a member of this instance.";
 
-/**
- * Invitations are the only way in after setup. SSO signs in people who already belong to an
- * organization; it never creates an account or a membership.
- */
 export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSettings>) =>
   ({
     user: {
@@ -78,7 +72,7 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
               if (ctx?.path === "/self-host/setup" || ctx?.path === "/self-host/register") return;
               if (!ctx || !isSsoCallback(ctx) || settings.sso === null)
                 return yield* deny("Create the first account through setup, or use an invitation.");
-              // A provider problem is explained before the missing membership is.
+
               if (!user.emailVerified)
                 return yield* refuseSso(
                   SsoRefusal.emailUnverified,
@@ -136,8 +130,6 @@ const register = (
         await runWithTransaction(ctx.context.adapter, () =>
           run(
             Effect.gen(function* () {
-              // PGlite reserves its only connection for this whole transaction. Concurrent
-              // first-run requests therefore cannot both observe an empty user table.
               const adapter = yield* adapterFor(ctx);
               const email = input.email.toLowerCase();
               let organizationId: string;
@@ -202,7 +194,6 @@ const register = (
               );
               const user = yield* Effect.gen(function* () {
                 if (existing) {
-                  // A new invitation can readmit a removed member, but cannot replace their password.
                   const account = existing.accounts.find(
                     (account) => account.providerId === "credential",
                   );
@@ -255,7 +246,6 @@ const register = (
     ),
   );
 
-/** Public capability discovery contains no users, emails, or SSO credentials. */
 export const selfHostRegistration = (settings: Effect.Success<typeof selfHostAuthSettings>) =>
   ({
     id: "executor-self-host-registration",
@@ -287,8 +277,6 @@ export const selfHostRegistration = (settings: Effect.Success<typeof selfHostAut
         (ctx) => register(ctx, ctx.body, { invitation: ctx.body.invitation }),
       ),
     },
-    // Both routes check a password (registration does for an existing account), so they take
-    // Better Auth's sign-in limit: three requests per address every ten seconds.
     rateLimit: [
       {
         pathMatcher: (path) => path === "/self-host/setup" || path === "/self-host/register",

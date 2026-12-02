@@ -4,7 +4,10 @@ import {
   selfHostSsoDiscovery,
 } from "./implementation/auth-options.ts";
 import { selfHostRegistration, selfHostUserHooks } from "./implementation/registration.ts";
-/** Better Auth over the host's shared, persisted PGlite database. */
+import {
+  SelfHostMemberDeparted,
+  selfHostMemberDeparture,
+} from "./implementation/member-departure.ts";
 import { betterAuth } from "better-auth";
 import { HostedAppSessions, hostedAppSessions } from "@executor-js/hosted-server/app-ui";
 import {
@@ -30,6 +33,9 @@ import {
   authEndpointTemplates,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
+import { appGrant, bindAppGrant } from "@executor-js/apps-host/mcp-grants";
+import { appGrantPlugin } from "@executor-js/mcp-auth/app-grants";
+import { appsPlatformOn } from "@executor-js/sdk/core";
 import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { AuthDatabase } from "./contracts/database.ts";
@@ -47,16 +53,59 @@ const oauthRateLimitPaths = new Set([
   "/api/auth/oauth2/token",
 ]);
 
-/** Initialize auth before listening; the database owns persistent users and sessions. */
 export const selfHostAuth = Effect.gen(function* () {
   const settings = yield* selfHostAuthSettings;
   const database = yield* AuthDatabase;
   const sql = yield* SqlClient.SqlClient;
   const discovery = yield* selfHostSsoDiscovery(settings);
-  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery);
+  const appsOn = yield* appsPlatformOn;
+  const run = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
+    Effect.runPromise(effect.pipe(Effect.provideService(SqlClient.SqlClient, sql)));
+  const appResource = appsOn
+    ? (app: string, caller: string | undefined) =>
+        Effect.runPromise(
+          sql<{ readonly anywhere: boolean; readonly to_caller: boolean }>`select
+              exists (select 1 from executor_apps a join apps_host_active h on h.app = a.id
+                where a.slug = ${app} and a.active_deployment is null) as anywhere,
+              exists (select 1 from executor_apps a join apps_host_active h on h.app = a.id
+                join member m on a.owner = 'organization:' || m."organizationId"
+                where a.slug = ${app} and a.active_deployment is null
+                and m."userId" = ${caller ?? null}) as to_caller`.pipe(
+            Effect.map((rows) => ({
+              anywhere: rows[0]?.anywhere === true,
+              toCaller: rows[0]?.to_caller === true,
+            })),
+          ),
+        )
+    : undefined;
+  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery, {
+    appResource,
+  });
+  const appGrants = appsOn
+    ? [
+        appGrantPlugin({
+          resourceOrigins: settings.resourceOrigins,
+          bindAppGrant: (input) =>
+            run(
+              bindAppGrant({
+                grant: input.grant,
+                slug: input.app,
+                owner: `organization:${input.organization}`,
+              }),
+            ),
+          appGrant: (grant) => run(appGrant(grant)),
+        }),
+      ]
+    : [];
+  const departed = yield* SelfHostMemberDeparted;
   const options = {
     ...base,
-    plugins: [...base.plugins, selfHostRegistration(settings)],
+    plugins: [
+      ...base.plugins,
+      selfHostRegistration(settings),
+      ...appGrants,
+      ...(departed === undefined ? [] : [selfHostMemberDeparture(departed)]),
+    ],
     databaseHooks: selfHostUserHooks(settings),
     database,
     secret: Redacted.value(settings.secret),
@@ -144,8 +193,13 @@ export const selfHostAuth = Effect.gen(function* () {
   });
   const apiIdentity = Layer.succeed(BearerAuthentication, {
     ...origins,
-    authenticate: (headers, organization) =>
-      apiBearerAccess(origins, { headers, organization }).pipe(
+    authenticate: (headers, organization, options) =>
+      apiBearerAccess(origins, {
+        headers,
+        organization,
+        desktop: options?.desktop,
+        tools: options?.tools,
+      }).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.tap(({ access, userId }) =>
           Effect.annotateCurrentSpan(callerSpanAttributes(access.organization, userId)),
@@ -159,7 +213,6 @@ export const selfHostAuth = Effect.gen(function* () {
     const incoming = yield* HttpServerRequest.toWeb(request);
     yield* routes.record(new URL(incoming.url).pathname);
     const web = new Request(incoming, { headers: new Headers(incoming.headers) });
-    // The socket address is trusted. Never accept a client-supplied forwarding header.
     web.headers.delete("x-executor-client-ip");
     if (Option.isSome(request.remoteAddress))
       web.headers.set("x-executor-client-ip", request.remoteAddress.value);
@@ -167,9 +220,7 @@ export const selfHostAuth = Effect.gen(function* () {
       try: () => auth.handler(web),
       catch: () => new AuthenticationUnavailable(),
     });
-    // Better Auth limits registration to five requests per minute. Its limiter
-    // runs before the OAuth plugin and returns a generic message plus its own
-    // cooldown header, which MCP clients cannot parse as an OAuth error.
+
     if (response.status === 429 && oauthRateLimitPaths.has(new URL(web.url).pathname)) {
       const parsed = yield* Effect.tryPromise({
         try: () => response.clone().text(),
@@ -221,7 +272,6 @@ export const selfHostAuth = Effect.gen(function* () {
   };
 });
 
-/** The one auth instance, built before startup data steps and shared with the routes. */
 export class SelfHostAuth extends Context.Service<
   SelfHostAuth,
   Effect.Success<typeof selfHostAuth>

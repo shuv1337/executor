@@ -1,9 +1,7 @@
-/** Explicit feedback filed as issues in an operator-owned GitHub repository. */
 import { FeedbackUnavailable } from "@executor-js/telemetry/product-analytics";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 
-/** What an issue says about one submission; the operator's repository sees the sender. */
 export interface FeedbackReport {
   readonly message: string;
   readonly submittedAt: string;
@@ -14,7 +12,7 @@ export interface FeedbackReport {
 }
 
 const Created = Schema.Struct({ html_url: Schema.String, number: Schema.Int });
-/** The issue GitHub created for a submission. */
+
 export interface FeedbackIssue {
   readonly url: string;
   readonly number: number;
@@ -23,14 +21,13 @@ export interface FeedbackIssue {
 const Repository = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[\w.-]+$/u;
 const titleLimit = 120;
 
-/** The first line that says something, without Markdown heading or list markers. */
 const issueTitle = (message: string) => {
   const line =
     message
       .split("\n")
       .map((text) => text.replace(/^[\s#>*-]+/u, "").trim())
       .find((text) => text !== "") ?? "Executor feedback";
-  // By code point: a cut surrogate pair is not valid text for GitHub.
+
   const characters = Array.from(line);
   return characters.length > titleLimit ? `${characters.slice(0, titleLimit - 1).join("")}…` : line;
 };
@@ -57,10 +54,6 @@ const optionalText = (name: string) =>
     Effect.map(Option.filter((text) => text !== "")),
   );
 
-/**
- * A repository leaves issue filing off when unset. The returned effect needs an HTTP client and
- * fails for any refusal; the caller bounds, reports and hides it.
- */
 export const selfHostFeedbackIssues = Effect.gen(function* () {
   const repository = yield* optionalText("EXECUTOR_FEEDBACK_GITHUB_REPOSITORY");
   if (Option.isNone(repository)) return undefined;

@@ -1,8 +1,3 @@
-/**
- * A self-host whose npm registry cannot serve the `apps` package keeps failing its default app
- * installation. The provisioning log names the failed step and package without quoting the
- * registry's credentials, path, query or response.
- */
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { expect, layer } from "@effect/vitest";
@@ -22,7 +17,7 @@ const LogRecord = Schema.fromJsonString(
     ]),
   }),
 );
-/** Log records with one message, and the fields logged beside it, in file order. */
+
 const records = (text: string, message: string) =>
   text.split("\n").flatMap((line) => {
     const at = line.indexOf("{");
@@ -33,7 +28,6 @@ const records = (text: string, message: string) =>
     return Array.isArray(logged) && logged[0] === message ? [{ fields: logged[1] }] : [];
   });
 
-/** An npm registry answering every request with 404, reached through a credentialed URL. */
 const refusingRegistry = Effect.gen(function* () {
   const user = `synthetic-user-${randomUUID().slice(0, 8)}`;
   const password = `synthetic-password-${randomUUID().slice(0, 8)}`;
@@ -97,8 +91,6 @@ layer(TestLive, { excludeTestServices: true })("Self-host provisioning failure",
             })).status,
           ).toBe(200);
 
-          // The default app pins the `apps` package this host ships; its build asks the registry
-          // for it, and the refusal fails the team's installation.
           const fs = yield* FileSystem.FileSystem;
           const { text, step, attempt } = yield* fs.readFileString(server.log).pipe(
             Effect.map((text) => ({
@@ -135,7 +127,6 @@ layer(TestLive, { excludeTestServices: true })("Self-host provisioning failure",
           expect(retried.fields["outcome"]).toBe("requeued");
           expect(retried.fields["cause"]).toEqual(cause);
 
-          // The registry's credentials, path, query and response stay out of the server log.
           for (const line of text.split("\n"))
             for (const secret of registry.secrets)
               expect(line, "the failure omits private registry details").not.toContain(secret);

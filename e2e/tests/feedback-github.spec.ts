@@ -1,4 +1,3 @@
-/** Real self-host feedback requests file issues through the operator's GitHub API. */
 import { expect, layer } from "@effect/vitest";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Effect, FileSystem, Layer, Schema } from "effect";
@@ -41,7 +40,6 @@ const exercise = Effect.gen(function* () {
   let github = 201;
   let webhook = 204;
   const routes = Layer.mergeAll(
-    // A base URL with a path, as GitHub Enterprise Server has.
     HttpRouter.add(
       "POST",
       "/api/v3/repos/acme/feedback/issues",
@@ -85,7 +83,6 @@ const exercise = Effect.gen(function* () {
       yield* serverControl("start");
     });
 
-  // GitHub alone: the issue is the receipt.
   yield* configure({
     EXECUTOR_FEEDBACK_GITHUB_REPOSITORY: "acme/feedback",
     EXECUTOR_FEEDBACK_GITHUB_TOKEN: token,
@@ -120,13 +117,12 @@ const exercise = Effect.gen(function* () {
   expect(refused.body).toMatchObject({ _tag: "FeedbackUnavailable" });
   expect(JSON.stringify(refused.body)).not.toContain(receiver);
   expect(issues).toHaveLength(2);
-  // A redirect is refused, not followed with the token.
+
   github = 307;
   expect((yield* post("GitHub redirects this issue")).status).toBe(503);
   expect(issues).toHaveLength(3);
   expect(notifications).toHaveLength(0);
 
-  // With a webhook too, the notification links the issue and either receiver is a receipt.
   yield* configure({ EXECUTOR_FEEDBACK_WEBHOOK_URL: `${receiver}/hook` });
   github = 201;
   expect((yield* post("Both receivers")).status).toBe(200);
@@ -158,7 +154,6 @@ const exercise = Effect.gen(function* () {
   expect(issues).toHaveLength(7);
   expect(notifications).toHaveLength(4);
 
-  // A repository without a usable token refuses feedback without calling GitHub.
   yield* configure({ EXECUTOR_FEEDBACK_WEBHOOK_URL: "", EXECUTOR_FEEDBACK_GITHUB_TOKEN: "" });
   github = 201;
   expect((yield* post("No token")).status).toBe(503);

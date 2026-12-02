@@ -1,8 +1,3 @@
-/**
- * The instance's root organization: the one setup created. Its owners control the instance. The
- * record is written once, by setup or by the upgrade step below, and never inferred from dates or
- * names. A database without it has no root, and every root-only operation is refused.
- */
 import type { AuthContext } from "@better-auth/core";
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthEndpoint, sessionMiddleware } from "better-auth/api";
@@ -10,7 +5,6 @@ import { migrateProductSteps } from "@executor-js/hosted-server/migrations";
 import { Cause, Effect, Exit, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-/** The only ID the record ever has, so the primary key admits one root. */
 export const rootRecordId = "root";
 export const rootModel = "selfHostRoot";
 
@@ -24,7 +18,6 @@ const read = <A>(run: () => Promise<A>) =>
       new APIError("SERVICE_UNAVAILABLE", { message: "Authentication is unavailable. Try again." }),
   });
 
-/** Whether `userId` owns the root organization. Without a root record, no one does. */
 const ownsRoot = (adapter: AuthContext["adapter"], userId: string) =>
   Effect.gen(function* () {
     const root = Schema.decodeUnknownOption(Root)(
@@ -60,11 +53,6 @@ const runOwnsRoot = (adapter: AuthContext["adapter"], userId: string) =>
     }),
   );
 
-/**
- * The root record's table, the check organization creation asks, and the signed-in user's
- * answer to it, which the dashboard reads to offer creation. It must follow the
- * organization plugin: Better Auth creates tables in plugin order.
- */
 export const selfHostRoot = () => {
   let adapter: AuthContext["adapter"] | undefined;
   return {
@@ -105,10 +93,6 @@ export const selfHostRoot = () => {
   };
 };
 
-/**
- * An install from before the record had exactly one organization, its setup's, since nothing
- * else could create one. Any other count leaves the root unset.
- */
 const recordSoleOrganization = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`insert into ${sql(rootModel)} ("id", "organizationId", "createdAt")

@@ -1,39 +1,10 @@
-/**
- * Offline gate for the self-host root organization record.
- *
- *   node scripts/inspect-self-host-root.ts [--rollout pr81] <export.tar> <baseline.json>
- *
- * `export.tar` is an `executor-host export` archive of a stopped volume copy: a PGlite
- * data-directory dump, loaded here into an in-memory database, never the live volume.
- * `baseline.json` is the identity the operator recorded before the upgrade:
- *
- *   { "version": 1, "organizationId": "<id>", "ownerUserIds": ["<user id>", ...] }
- *
- * The gate passes only when the archive holds exactly one root record, `id = 'root'`, naming that
- * organization; the organization's owners are exactly the recorded set; and the self-host journal
- * records `1 root_organization`. Nothing is taken from the archive as the expected value.
- *
- * `--rollout pr81` adds the gate for rolling out #81 onto an install: the archive must hold exactly
- * one organization, and both journals #81 writes must be exactly the pinned ones, nothing missing
- * and nothing extra.
- *
- * Exit codes: 0 pass, 1 gate failed, 2 invalid invocation or baseline, 3 the archive or PGlite
- * could not be used. Output is a fixed report: no rows, SQL errors or stack traces are printed.
- */
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
-/** The PGlite the self-host product bundles, and the Postgres major it runs. */
 const pgliteVersion = "0.5.8";
 const postgresMajor = 18;
 
-/**
- * The journals 7c4922535596a6fe86938a8acbe0078107ce2bca (#81) writes on self-host, in full:
- * `hostedProductMigrations` in apps/hosted/server/src/implementation/migrations.ts and
- * `migrateSelfHostSteps` in apps/hosted/self-host/src/implementation/root-organization.ts. Effect's
- * migrator stores each `<id>_<name>` key as that id and name.
- */
 const rollouts = {
   pr81: {
     organizations: 1,
@@ -94,7 +65,6 @@ const parseBaseline = (text: string): Baseline | string => {
   return { organizationId, ownerUserIds: ownerUserIds as string[] };
 };
 
-/** The installed PGlite's version, read from its own package, or undefined when it is not one. */
 const installedPgliteVersion = async (entry: string) => {
   for (let directory = dirname(entry); directory !== dirname(directory);) {
     try {
@@ -104,9 +74,7 @@ const installedPgliteVersion = async (entry: string) => {
       };
       if (manifest.name === "@electric-sql/pglite")
         return typeof manifest.version === "string" ? manifest.version : undefined;
-    } catch {
-      // No manifest at this level; keep walking up.
-    }
+    } catch {}
     directory = dirname(directory);
   }
   return undefined;
@@ -133,7 +101,6 @@ const inspect = async (
     return unusable("archive file cannot be read");
   }
 
-  // The version is checked before PGlite's code runs, so another PGlite never opens the archive.
   let entry: string;
   try {
     entry = createRequire(import.meta.url).resolve("@electric-sql/pglite");

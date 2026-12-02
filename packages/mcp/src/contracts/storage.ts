@@ -1,4 +1,3 @@
-/** Synchronous metadata storage. It holds no call arguments, answers or authority. */
 export interface McpMetadataStorage {
   readonly get: (key: string) => unknown;
   readonly put: (key: string, value: unknown) => void;
@@ -6,7 +5,6 @@ export interface McpMetadataStorage {
   readonly list: (options: { readonly prefix: string }) => Iterable<[string, unknown]>;
 }
 
-/** Partition records by the authenticated caller before a protocol or interaction reads them. */
 export const callerMcpStorage = (
   storage: McpMetadataStorage,
   caller: string,

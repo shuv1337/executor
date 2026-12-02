@@ -3,7 +3,6 @@ import { GrantId, grantRefusal, permitsBrowserApproval } from "@executor-js/mcp-
 import { localMcpBackend } from "./mcp.ts";
 import type { LocalMcpOAuth } from "./mcp-oauth.ts";
 import { invocationAccounts, type Executor } from "@executor-js/sdk/core";
-/** Browser approval access uses paired dashboard cookies, never the programmatic bearer key. */
 import {
   BrowserApprovalAddress,
   BrowserApprovalAnswer,
@@ -22,7 +21,6 @@ const ApprovalQuery = Schema.Struct({
   mode: Schema.optionalKey(BrowserApprovalMode),
 });
 
-/** Local endpoints share the execution manager with /mcp while retaining separate cookie/Origin checks. */
 export const localMcpApproval = (
   approvals: BrowserApprovals,
   auth: LocalAuth,
@@ -61,7 +59,7 @@ export const localMcpApproval = (
             target: { kind: "mcp" as const, mode: address.mode ?? ("browser" as const) },
           }
         : (yield* oauth.browserGrant(headers, query.grantId)).grant;
-    // Browser-mode links name an MCP session; person-only caller-mode links name a grant and mode.
+
     const permitted =
       address.mode === undefined
         ? permitsBrowserApproval(grant)
@@ -85,8 +83,7 @@ export const localMcpApproval = (
               accounts: invocationAccounts(view.request.invocation),
             }
           : view.request.tool;
-      // The same grant checks as the MCP route, including runs-as targets and read-only tools.
-      const allowed = yield* localMcpBackend(sql, executor, grant.id, Effect.succeed(grant))
+      const allowed = yield* localMcpBackend(sql, executor, grant, Effect.succeed(grant))
         .authorizeElicitation(tool)
         .pipe(
           Effect.as(true),
@@ -110,7 +107,6 @@ export const localMcpApproval = (
     );
   }).pipe(
     Effect.catchTags({
-      // Pairing was checked above; an unresolvable grant is forbidden.
       LocalMcpUnauthorized: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
       LocalMcpAuthUnavailable: () => Effect.succeed(HttpServerResponse.empty({ status: 503 })),
       AppNotFound: () => Effect.succeed(HttpServerResponse.jsonUnsafe({ status: "unavailable" })),

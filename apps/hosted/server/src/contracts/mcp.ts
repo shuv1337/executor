@@ -14,64 +14,54 @@ import {
 } from "@executor-js/mcp-auth/connections";
 import type { ConnectedAgent, ConnectedAgentNotFound } from "@executor-js/mcp-auth/agents";
 import { UserFacingError, type ErrorPresentation } from "@executor-js/utils/user-facing-error";
+import type { McpBackend } from "@executor-js/mcp";
+import type {
+  AppId,
+  ApprovalRequestId,
+  Executor,
+  ToolCallResult,
+  ToolResumeResult,
+} from "@executor-js/sdk/core";
+import type { ToolIdentity } from "@executor-js/authorization";
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
 import { OrganizationAccess, type OrganizationReference } from "./organization.ts";
 import { AuthenticationUnavailable } from "./auth.ts";
 import type { ConnectionKeyNotFound, ConnectionKeySummary } from "./mcp-connections.ts";
 
-/** MCP authority from OAuth or a PAT and current membership. Tokens never become browser sessions. */
 export const McpAccess = Schema.Struct({
   userId: Schema.NonEmptyString,
-  /** The user's email, for `ctx.caller`; null when the account has none. */
+
   email: Schema.optionalKey(Schema.NullOr(Schema.String)),
   clientId: Schema.NonEmptyString,
   access: OrganizationAccess,
   grant: Grant,
-  /** A verified stored row ID when a legacy grant target carries a public alias instead. */
+
   verifiedConnection: Schema.optionalKey(ConnectionId),
-  /** Host-only cache revision for the live connection checked with this credential. */
+
   connectionRevision: Schema.optionalKey(Schema.String),
 });
 export type McpAccess = typeof McpAccess.Type;
 
-/** The connection to bind to nested requests, independent of its public address. */
 export const mcpCallerConnection = (access: McpAccess) =>
   access.verifiedConnection ??
   (access.grant.target.kind === "mcp" ? access.grant.target.connection : undefined);
 
-/**
- * The grant an MCP request authenticated with. Event subscriptions belong to it, so revoking the
- * grant stops them. Unset outside MCP requests.
- */
 export const CurrentMcpGrant = Context.Reference<GrantId | undefined>("hosted/CurrentMcpGrant", {
   defaultValue: () => undefined,
 });
 
-/**
- * The MCP session the request named in `Mcp-Session-Id`: the ID the server issued at `initialize`
- * on revisions that have sessions. The protocol server refuses a request naming one it did not
- * issue (404) before any tool runs. Unset for sessionless revisions and outside MCP requests.
- */
 export const CurrentMcpSession = Context.Reference<string | undefined>("hosted/CurrentMcpSession", {
   defaultValue: () => undefined,
 });
 
-/**
- * An MCP session ID in the form this server issues: Effect's protocol server names a session with
- * a random UUID, and Cloud's session objects prefix it with their object ID and its signature
- * (`<objectId>.<mac>.<sessionId>`, see Cloud's `mcp-session-id.ts`). Anything else is not one of
- * ours, whatever header carried it.
- */
 export const IssuedMcpSessionId = Schema.String.check(
   Schema.isPattern(
     /^(?:[0-9a-f]{64}\.[A-Za-z0-9_-]{43}\.)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
   ),
 );
 
-/** Invalid/revoked bearer grants need a fresh OAuth connection. */
 export class McpUnauthorized extends Schema.TaggedError<McpUnauthorized>()("McpUnauthorized", {}) {}
-/** Why a valid credential may not make an MCP request. Each reason needs a different fix. */
 export const McpForbiddenReason = Schema.Literals([
   "organization_required",
   "organization_mismatch",
@@ -134,7 +124,6 @@ const forbidden: { readonly [Reason in McpForbiddenReason]: ErrorPresentation } 
     },
   },
 };
-/** A valid credential that may not make this MCP request, with the reason it was refused. */
 export const McpForbidden = UserFacingError.define({
   tag: "McpForbidden",
   status: 403,
@@ -143,18 +132,15 @@ export const McpForbidden = UserFacingError.define({
   presentation: ({ reason }) => forbidden[reason],
 });
 export type McpForbidden = typeof McpForbidden.Type;
-/** The signed-in browser may not review this grant's requests. Approval pages state no cause. */
 export class McpApprovalForbidden extends Schema.TaggedError<McpApprovalForbidden>()(
   "McpApprovalForbidden",
   {},
 ) {}
 
-/** The verified owner of connection records: one user in one organization. */
 export interface ConnectionOwner {
   readonly userId: string;
   readonly resource: string;
 }
-/** Grant storage owns connection records so grants can read them on every authentication. */
 export interface McpConnectionStore {
   readonly list: (
     owner: ConnectionOwner,
@@ -167,22 +153,14 @@ export interface McpConnectionStore {
     owner: ConnectionOwner,
     input: { readonly id: ConnectionId; readonly name: string; readonly policy: ConnectionPolicy },
   ) => Effect.Effect<Connection, ConnectionNotFound | AuthenticationUnavailable>;
-  /**
-   * Revoke the connection, every grant issued through it, and their tokens. Succeeds with the
-   * stored connection's ID once every step is stored.
-   */
   readonly revoke: (
     owner: ConnectionOwner,
     id: ConnectionId,
   ) => Effect.Effect<ConnectionId, ConnectionNotFound | AuthenticationUnavailable>;
-  /** The owner's authorized MCP and API clients, one per live grant. */
   readonly agents: (
     owner: ConnectionOwner,
   ) => Effect.Effect<readonly ConnectedAgent[], AuthenticationUnavailable>;
-  /**
-   * Mint a key bound to one of the owner's standing connections. It expires, works only at the
-   * connection's MCP URL, and is deleted when the connection is revoked.
-   */
+
   readonly mintKey: (
     owner: ConnectionOwner,
     input: { readonly id: ConnectionId; readonly name: string; readonly expiresIn: number },
@@ -190,7 +168,7 @@ export interface McpConnectionStore {
     { readonly id: string; readonly key: string; readonly expiresAt: string },
     ConnectionNotFound | AuthenticationUnavailable
   >;
-  /** The keys bound to one of the owner's standing connections, without their secrets. */
+
   readonly keys: (
     owner: ConnectionOwner,
     id: ConnectionId,
@@ -198,48 +176,34 @@ export interface McpConnectionStore {
     readonly ConnectionKeySummary[],
     ConnectionNotFound | AuthenticationUnavailable
   >;
-  /**
-   * Delete one key bound to one of the owner's standing connections. Bearer checks read the key
-   * row on every request, so it is refused at once; the connection and its other keys stay.
-   */
+
   readonly revokeKey: (
     owner: ConnectionOwner,
     input: { readonly id: ConnectionId; readonly key: string },
   ) => Effect.Effect<void, ConnectionNotFound | ConnectionKeyNotFound | AuthenticationUnavailable>;
-  /**
-   * Revoke one of the owner's grants and delete its access and refresh tokens. Succeeds with the
-   * stored grant's ID once every step is stored.
-   */
+
   readonly revokeAgent: (
     owner: ConnectionOwner,
     id: GrantId,
   ) => Effect.Effect<GrantId, ConnectedAgentNotFound | AuthenticationUnavailable>;
 }
 
-/** Better Auth owns grant validation; each host supplies its native request lifetime. */
 export class McpAuthentication extends Context.Service<
   McpAuthentication,
   {
-    /** The browser origin: dashboard, sign-in, cookies and Origin checks. */
     readonly origin: string;
-    /** The origins of MCP and API OAuth resources; the first is canonical. They may differ from the browser origin. */
     readonly resourceOrigins: ResourceOrigins;
-    /** The authorization server's exact issuer identifier, which discovery names. */
     readonly issuer: string;
-    /**
-     * `mode` is the approval mode the MCP URL spells out (`namedApprovalMode`), undefined for a URL
-     * without one. Only a credential without a grant record reads it.
-     */
     readonly authenticate: (
       headers: Headers,
       mode?: ApprovalMode,
       organization?: OrganizationReference,
-      /** The scoped connection the MCP URL names. A PAT there runs with its narrower policy. */
+
       connection?: ConnectionId,
     ) => Effect.Effect<McpAccess, McpUnauthorized | McpForbidden | AuthenticationUnavailable>;
-    /** An opaque reference to a grant for approval links; it reveals nothing without the instance secret. */
+
     readonly sealGrant: (id: GrantId) => Effect.Effect<string, AuthenticationUnavailable>;
-    /** The grant an approval link's reference names. */
+
     readonly openGrant: (
       ref: string,
     ) => Effect.Effect<GrantId, McpUnauthorized | AuthenticationUnavailable>;
@@ -250,10 +214,6 @@ export class McpAuthentication extends Context.Service<
       McpAccess,
       McpUnauthorized | McpApprovalForbidden | AuthenticationUnavailable
     >;
-    /**
-     * What authenticated access reaches, for `/mcp/whoami`: its organization, apps and approval
-     * mode. A connection that is gone since authentication is unauthorized.
-     */
     readonly describe: (
       access: McpAccess,
     ) => Effect.Effect<McpWhoami, McpUnauthorized | AuthenticationUnavailable>;
@@ -261,3 +221,41 @@ export class McpAuthentication extends Context.Service<
     readonly connections: McpConnectionStore;
   }
 >()("hosted/McpAuthentication") {}
+
+export interface HostedMcpCaller {
+  readonly user: { readonly id: string };
+  readonly organization: { readonly id: string };
+  readonly role: typeof OrganizationAccess.Type.role;
+}
+
+export interface McpBackendExtender {
+  <B extends McpBackend<Error>>(
+    backend: B,
+    request: {
+      readonly executor: Effect.Effect<Executor, Error>;
+      readonly caller: Effect.Effect<HostedMcpCaller, Error>;
+      readonly pins: (
+        app: AppId,
+      ) => Effect.Effect<
+        { readonly by: string; readonly accounts: ReadonlyArray<string> } | undefined,
+        Error
+      >;
+      readonly admit: (app: AppId) => Effect.Effect<void, Error>;
+      readonly unversioned: (app: AppId) => Effect.Effect<boolean | undefined>;
+      readonly authorizeCall: (app: AppId, tool: ToolIdentity) => Effect.Effect<void, Error>;
+      readonly recordCall: (
+        input: Parameters<McpBackend<Error>["callTool"]>[0],
+        work: Effect.Effect<ToolCallResult, Error>,
+      ) => Effect.Effect<ToolCallResult, Error>;
+      readonly recordResume: (
+        requestId: ApprovalRequestId,
+        work: Effect.Effect<ToolResumeResult, Error>,
+      ) => Effect.Effect<ToolResumeResult, Error>;
+    },
+  ): B;
+}
+
+export const McpBackendExtension = Context.Reference<McpBackendExtender | undefined>(
+  "hosted/McpBackendExtension",
+  { defaultValue: () => undefined },
+);

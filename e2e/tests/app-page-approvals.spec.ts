@@ -1,9 +1,3 @@
-/**
- * An app's own page asks for an approval-gated mutation. The host saves it as the signed-in
- * person's own dashboard run and tells the page only its ID, its review page on the dashboard and
- * whether it still waits. The person approves it on the dashboard; the page, and anyone else,
- * cannot.
- */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -127,7 +121,7 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         yield* Effect.addFinalizer(() =>
           api.request(actors.owner, "DELETE", `${prefix}/${app.id}`).pipe(Effect.orDie),
         );
-        // Everyone in the organization may use the app, so another person can open its page.
+
         const access = yield* body(
           Schema.Struct({ revision: Schema.String }),
           yield* api.request(actors.owner, "GET", `${prefix}/${app.id}/access`),
@@ -167,7 +161,6 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
             );
           });
 
-        // The page asks for the gated write; the host saves it for the person and does not run it.
         yield* browser.login(actors.owner);
         yield* openPrivateApp(url);
         yield* browser.use("The page asks to resolve a decision", (page) =>
@@ -188,7 +181,7 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         expect(requestId).toMatch(/^apr_/);
         expect(review).not.toBeNull();
         const reviewUrl = new URL(review ?? "");
-        // The review lives on the dashboard's origin, never on the app's.
+
         expect(reviewUrl.origin).toBe(new URL(dashboard).origin);
         expect(reviewUrl.origin).not.toBe(appOrigin);
         expect(reviewUrl.pathname).toBe(
@@ -198,8 +191,6 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         expect(yield* checkStatus("The owner's request waits", requestId)).toBe("pending");
         yield* browser.checkpoint("The page shows the saved request and its review link");
 
-        // Nothing on the app's origin answers the request: the page's API has no answer route, and
-        // the dashboard's answer route refuses the app's origin.
         const approval = `${prefix}/${app.id}/tools/approvals/${requestId}`;
         const probes = yield* browser.use("The page tries to approve its own request", (page) =>
           page.evaluate(
@@ -220,8 +211,7 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
                   }).then((response) => response.status),
                 ),
               );
-              // A simple cross-origin request reaches the dashboard with its cookies if any are
-              // sent; the page cannot read its answer.
+
               const crossOrigin = fetch(new URL(approval, dashboard).href, {
                 method: "POST",
                 mode: "no-cors",
@@ -242,7 +232,7 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         );
         for (const status of probes.local) expect([404, 405]).toContain(status);
         expect(["opaque", "refused"]).toContain(probes.crossOrigin);
-        // The dashboard's own answer route refuses a request from the app's origin.
+
         expect(
           (yield* api.request(actors.owner, "POST", approval, accept, { origin: appOrigin }))
             .status,
@@ -252,7 +242,6 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         );
         expect(yield* decisions(actors.owner)).toEqual([]);
 
-        // Another person can neither read nor answer it, and their page learns nothing about it.
         const read = yield* api.request(actors.member, "GET", approval);
         expect(read.status).toBe(403);
         expect(read.body).toMatchObject(anotherPerson);
@@ -280,7 +269,6 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         expect(yield* checkStatus("An unknown request", "apr_unknown")).toBe("settled");
         expect(yield* decisions(actors.owner)).toEqual([]);
 
-        // The person approves it on the dashboard; it runs once, as them, from the app's page.
         yield* browser.login(actors.owner);
         yield* browser.use("The person opens the review link", (page) => page.goto(reviewUrl.href));
         yield* browser.use("The review shows the saved call", (page) =>
@@ -309,7 +297,7 @@ layer(HostedLive, { excludeTestServices: true })("App page approvals", (it) => {
         });
         yield* openPrivateApp(url);
         expect(yield* checkStatus("The answered request", requestId)).toBe("settled");
-        // An answered request cannot run again.
+
         expect((yield* api.request(actors.owner, "POST", approval, accept)).body).toEqual({
           status: "unavailable",
         });

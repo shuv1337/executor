@@ -11,13 +11,14 @@ import {
   type ConnectionId,
   GrantId,
   type GrantPolicy,
+  desktopResource,
   mcpOAuthResources,
 } from "@executor-js/mcp-auth";
 
-/** Hosted membership composes with the shared OAuth grant lifecycle. */
 import type { BetterAuthPlugin, GenericEndpointContext } from "@better-auth/core";
 import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
+import { desktopSessions } from "./desktop-sessions.ts";
 import { Effect, Option, Schema } from "effect";
 import {
   grantOAuthPlugins,
@@ -46,7 +47,7 @@ import { ConnectedAgent, ConnectedAgentNotFound } from "@executor-js/mcp-auth/ag
 import { ConnectionKeyNotFound, ConnectionKeySummary } from "../contracts/mcp-connections.ts";
 import { OrganizationId, OrganizationRole, organizationOwner } from "../contracts/organization.ts";
 const Member = Schema.Struct({ role: OrganizationRole });
-/** The user's email for `ctx.approvedBy` on the browser approval page; null when unreadable. */
+
 const userEmail = (context: GenericEndpointContext["context"], userId: string) =>
   authCall(() =>
     context.adapter.findOne({
@@ -89,24 +90,15 @@ const membership = (
     ),
   );
 
-/**
- * The browser origin serves sign-in and consent; the resource origins name MCP and API audiences;
- * the issuer identifies the authorization server, possibly on another host.
- */
 export type HostedOAuthOrigins = Pick<GrantOAuthOptions, "origin" | "resourceOrigins" | "issuer">;
 
 export type { RefreshRejection };
 
-/**
- * What a host observes about grants (why a refresh was refused and which grants were approved), and
- * how it binds grants for legacy MCP URLs it serves.
- */
 export type GrantObservers = Pick<
   GrantOAuthOptions,
-  "onRefreshRejected" | "onGrantCreated" | "resolveResource"
+  "onRefreshRejected" | "onGrantCreated" | "resolveResource" | "appResource"
 >;
 
-/** The hosted grant's origins plus the host's grant observers. */
 export type HostedOAuthOptions = HostedOAuthOrigins & GrantObservers;
 
 const hostedGrantOAuth = ({
@@ -116,6 +108,7 @@ const hostedGrantOAuth = ({
   onRefreshRejected,
   onGrantCreated,
   resolveResource,
+  appResource,
 }: HostedOAuthOptions) =>
   grantOAuthPlugins({
     origin,
@@ -124,21 +117,22 @@ const hostedGrantOAuth = ({
     onRefreshRejected,
     onGrantCreated,
     resolveResource,
-    scopes: ["mcp", "executor", "offline_access"],
-    // The CLI signs in on machines without a browser, approving on the dashboard's device page.
+    appResource,
+    scopes: ["mcp", "executor", "desktop", "offline_access"],
     deviceAuthorization: true,
     resources: [
       ...mcpOAuthResources(resourceOrigins.mcp),
-      ...resourceOrigins.api.map((resourceOrigin) => ({
-        identifier: `${resourceOrigin}/api`,
-        allowedScopes: ["executor", "offline_access"],
-      })),
+      ...resourceOrigins.api.flatMap((resourceOrigin) => [
+        { identifier: `${resourceOrigin}/api`, allowedScopes: ["executor", "offline_access"] },
+        {
+          identifier: desktopResource(resourceOrigin),
+          allowedScopes: ["desktop", "offline_access"],
+        },
+      ]),
     ],
     selectResource: (ctx, userId, required) =>
       Effect.gen(function* () {
         const header = ctx.headers?.get("x-executor-organization") ?? undefined;
-        // A connection belongs to one organization. The consent page may omit the choice,
-        // but it cannot name a different organization.
         const organization = yield* Schema.decodeUnknownEffect(OrganizationId)(
           required ?? header,
         ).pipe(Effect.mapError(() => new APIError("BAD_REQUEST")));
@@ -163,16 +157,12 @@ export const PatGrant = Schema.Struct({
   token: ApiKeyId,
   organization: OrganizationId,
   mode: ApprovalMode,
-  /** The scoped connection whose URL the PAT was used at; its policy narrows the PAT's. */
+
   connection: Schema.optionalKey(ConnectionIdSchema),
-  /**
-   * When that connection was made, in epoch milliseconds. A revoked connection's ID can name a
-   * new connection; a grant ID from the revoked one must not resolve to it.
-   */
+
   generation: Schema.optionalKey(Schema.Number),
 });
 const patGrantPrefix = "pat:";
-/** The PAT a synthetic grant ID names, or none for an OAuth grant ID. */
 export const patGrantOf = (id: string) =>
   id.startsWith(patGrantPrefix)
     ? Schema.decodeUnknownOption(Schema.fromJsonString(PatGrant))(
@@ -195,7 +185,7 @@ const parsePatGrant = (id: GrantId) =>
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(PatGrant))),
     Effect.mapError(() => new APIError("UNAUTHORIZED")),
   );
-/** A stored connection as the browser page reads it; its policy may arrive as JSON text or as JSON. */
+
 const StoredConnection = Schema.Struct({
   userId: Schema.String,
   resource: Schema.String,
@@ -207,12 +197,12 @@ const ConnectionPolicyJson = Schema.Union([
   ConnectionPolicy,
   Schema.fromJsonString(ConnectionPolicy),
 ]);
-/** A key's stored metadata, as JSON text or JSON, naming the connection it is bound to. */
+
 const BoundKeyMetadata = Schema.Union([
   Schema.Struct({ connection: Schema.String }),
   Schema.fromJsonString(Schema.Struct({ connection: Schema.String })),
 ]);
-/** The owner's standing connection, or NOT_FOUND for a revoked one or another user's. */
+
 const requireStandingConnection = async (
   context: GenericEndpointContext["context"],
   owner: { readonly userId: string; readonly resource: string; readonly id: string },
@@ -231,7 +221,7 @@ const requireStandingConnection = async (
   );
   if (Option.isNone(stored)) throw new APIError("NOT_FOUND");
 };
-/** A stored key row's non-secret fields. */
+
 interface StoredKey {
   readonly id: string;
   readonly name?: string | null;
@@ -241,7 +231,7 @@ interface StoredKey {
   readonly lastRequest?: unknown;
   readonly metadata: unknown;
 }
-/** The user's keys whose metadata binds them to this connection. */
+
 const boundKeys = async (
   context: GenericEndpointContext["context"],
   userId: string,
@@ -258,7 +248,7 @@ const boundKeys = async (
     }),
   );
 };
-/** A stored timestamp as ISO text; adapters return Dates or their text. */
+
 const isoTime = (value: unknown) => {
   const date =
     value instanceof Date
@@ -268,7 +258,7 @@ const isoTime = (value: unknown) => {
         : undefined;
   return date === undefined || Number.isNaN(date.getTime()) ? null : date.toISOString();
 };
-/** Stable metadata identifies the PAT/organization/mode partition; it is never a credential. */
+
 const projectPatAccess = (
   ctx: GenericEndpointContext,
   identity: Effect.Success<ReturnType<typeof apiKeyAccess>>,
@@ -280,7 +270,7 @@ const projectPatAccess = (
   Effect.gen(function* () {
     yield* requirePinnedOrganization(identity, organization);
     const member = yield* membership(ctx.context, identity.userId, organization);
-    // A PAT used at a connection's URL has that connection's policy, while the connection stands.
+
     const policy: GrantPolicy =
       connection === undefined
         ? { kind: "all" }
@@ -331,23 +321,17 @@ const projectPatAccess = (
     });
   });
 
-/** Provision the host's fixed resources before serving OAuth requests. */
 export const provisionHostedOAuthResources = (
   origins: HostedOAuthOrigins,
   context: OAuthResourceSeedContext,
 ) => hostedGrantOAuth(origins).provisionResources(context);
 
-/**
- * Insert one existing connection's missing resources at every resource origin, as a new
- * connection gets them. Existing resource rows are never changed.
- */
 export const provisionHostedConnectionResources = (
   origins: HostedOAuthOrigins,
   context: OAuthResourceSeedContext,
   connection: ConnectionId,
 ) => hostedGrantOAuth(origins).provisionConnectionResources(context, connection);
 
-/** A consent binds a new grant to the selected organization; refresh retains its identity. */
 export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
   const oauth = hostedGrantOAuth(options);
   const projectAccess = (ctx: GenericEndpointContext, grant: GrantAccess) =>
@@ -367,8 +351,6 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
   const hosted = {
     id: "executor-hosted-grants",
     endpoints: {
-      // Approval links name their grant by an opaque reference sealed with the instance secret, so
-      // a link, or a log or history that saw it, never shows the grant or its API key's ID.
       sealMcpGrantRef: createAuthEndpoint(
         "/mcp/grant-ref/seal",
         {
@@ -396,8 +378,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { id: decoded.value };
         },
       ),
-      // A key bound to one scoped connection, minted for its owner while it stands. Its metadata
-      // pins the organization and the connection; bearer checks refuse it anywhere else.
+
       mintMcpConnectionKey: createAuthEndpoint(
         "/mcp/connection-keys/mint",
         {
@@ -428,8 +409,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { id: created.id, key: created.key, expiresAt: created.expiresAt.toISOString() };
         },
       ),
-      // Revoking a connection deletes the keys bound to it; bearer checks already refuse them. A
-      // connection made again with a revoked one's ID keeps only keys minted for the new one.
+
       revokeMcpConnectionKeys: createAuthEndpoint(
         "/mcp/connection-keys/revoke",
         {
@@ -486,7 +466,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
           return { deleted: bound.length };
         },
       ),
-      // The keys bound to one of the owner's standing connections. Never their secrets or hashes.
+
       listMcpConnectionKeys: createAuthEndpoint(
         "/mcp/connection-keys/list",
         {
@@ -515,8 +495,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         },
       ),
-      // Delete one key bound to one of the owner's standing connections. The connection and its
-      // other keys stay; bearer checks read the key row, so the deleted key is refused at once.
+
       revokeMcpConnectionKey: createAuthEndpoint(
         "/mcp/connection-keys/revoke-one",
         {
@@ -572,10 +551,22 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
       ),
     },
   } satisfies BetterAuthPlugin;
-  return [...oauth.plugins, hosted] as const;
+  const desktop = desktopSessions({
+    origin: options.origin,
+    authenticate: (ctx) => oauth.authenticate(ctx, "desktop"),
+    bindSession: oauth.bindSession,
+  });
+
+  return [
+    ...oauth.plugins,
+    hosted,
+    {
+      ...desktop,
+      endpoints: { readDesktopAccount: desktop.endpoints.readDesktopAccount },
+    },
+  ] as const;
 };
 
-/** Browser approval pages state no cause, so every refusal there is one outcome. */
 export const mcpBrowserGrantError = (cause: unknown) =>
   isAPIError(cause) && cause.statusCode === 403
     ? new McpApprovalForbidden()
@@ -590,7 +581,6 @@ type ConnectionBody = {
   name: string;
   policy: typeof ConnectionPolicy.Encoded;
 };
-/** The server-only Better Auth endpoints that store connections. */
 export interface McpConnectionApi {
   readonly listMcpConnections: (input: {
     body: { userId: string; resource: string };
@@ -619,7 +609,7 @@ export interface McpConnectionApi {
     body: { userId: string; resource: string; id: string; key: string };
   }) => Promise<unknown>;
 }
-/** A minted connection key: the only response that contains its secret. */
+
 const MintedConnectionKey = Schema.Struct({
   id: Schema.String,
   key: Schema.String,
@@ -627,10 +617,6 @@ const MintedConnectionKey = Schema.Struct({
 });
 const storeFailure = (cause: unknown) =>
   isAPIError(cause) ? cause.statusCode : ("unavailable" as const);
-/**
- * Adapt a host's native auth instance to the connection store. Results cross the Better Auth
- * boundary and are parsed again; missing records and storage outages stay distinct.
- */
 export const mcpConnectionStore = (
   call: <A>(run: (api: McpConnectionApi) => Promise<A>) => Effect.Effect<A, unknown>,
 ): McpConnectionStore => {
@@ -654,8 +640,6 @@ export const mcpConnectionStore = (
       ),
     create: (owner, input) =>
       request((api) => api.createMcpConnection({ body: { ...owner, ...input } }), Connection).pipe(
-        // A revoked connection's ID may name the new one. Delete keys left from the revoked one,
-        // which bearer checks already refuse, as revoking it would have.
         Effect.tap(() =>
           request(
             (api) => api.revokeMcpConnectionKeys({ body: { ...owner, id: input.id } }),
@@ -676,14 +660,11 @@ export const mcpConnectionStore = (
             : new AuthenticationUnavailable(),
         ),
       ),
-    // A revocation's steps run in Better Auth, which a cancelled request does not stop, so the
-    // call is awaited for its stored outcome.
     revoke: (owner, id) =>
       request(
         (api) => api.revokeMcpConnection({ body: { ...owner, id } }),
         Schema.Struct({ revoked: Schema.Literal(true), id: ConnectionIdSchema }),
       ).pipe(
-        // Delete bound keys before acknowledging the completed revocation to the audit.
         Effect.tap(() =>
           request(
             (api) => api.revokeMcpConnectionKeys({ body: { ...owner, id } }),

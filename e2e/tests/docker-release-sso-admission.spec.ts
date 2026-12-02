@@ -42,7 +42,6 @@ const freePort = driver(
     }),
 );
 
-/** A cookie jar for one person's requests, following redirects by hand as a browser does. */
 const client = (origin: string) => {
   const cookies = new Map<string, string>();
   const send = (url: string, init: RequestInit = {}) =>
@@ -83,10 +82,6 @@ const client = (origin: string) => {
   return { send, json, read, cookies };
 };
 
-/**
- * Start the provider, the sidecar and the image under test with SSO configured, and set up the
- * owner. Everything is removed when the scope closes.
- */
 const ssoImage = Effect.gen(function* () {
   const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
   const image = yield* Config.String("EXECUTOR_E2E_DOCKER_IMAGE");
@@ -180,10 +175,7 @@ const ssoImage = Effect.gen(function* () {
       ),
     );
   if (organization === undefined) return yield* Effect.die("Setup created no organization");
-  /**
-   * Follow one OAuth start (`/sign-in/social` or `/link-social`, as the dashboard calls them) through the provider and back to
-   * the product's callback, and return where the callback sends the browser.
-   */
+
   const ssoFlow = (
     person: ReturnType<typeof client>,
     email: string,
@@ -217,8 +209,7 @@ const ssoImage = Effect.gen(function* () {
           () => new Error(`${start} answered ${started.status}: ${started.text.slice(0, 300)}`),
         ),
       );
-      // The browser cannot trust the synthetic certificate; it reaches the same sign-in page on
-      // the provider's loopback HTTP listener, as the browser scenarios route it.
+
       const authorize = new URL(url);
       const provider = yield* person.send(`${idp.origin}${authorize.pathname}${authorize.search}`);
       const callback = provider.headers.get("location");
@@ -259,7 +250,7 @@ it.live("the self-host image refuses SSO for anyone without a membership and say
           expect(landed.searchParams.get("error"), email).toBe(code);
           expect(yield* sso.session(person), email).toBeNull();
         });
-      // Verified, from the approved domain, never invited: SSO adds no one.
+
       yield* expectRefused("stranger@sso.example.test", "valid", "sso_not_member");
       yield* expectRefused("unverified@sso.example.test", "unverified", "sso_email_unverified");
       yield* expectRefused("member@outside.example.test", "valid", "sso_domain_not_allowed");
@@ -300,7 +291,7 @@ it.live(
         expect(yield* member.read("/api/auth/organization/list")).toMatchObject([
           { id: sso.organization.id },
         ]);
-        // The registered member connects SSO from Security; the link is not a sign-in.
+
         const linked = yield* sso.ssoFlow(
           member,
           "member@sso.example.test",

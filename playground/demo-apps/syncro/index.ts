@@ -20,7 +20,6 @@ import {
 type Account = Context["user"]["accounts"]["syncro"];
 type Fetch = (input: URL, init: RequestInit) => Promise<Response>;
 
-/** One authenticated GET; the response body is never surfaced because it may echo credentials. */
 async function request(
   fetch: Fetch,
   { id, fields }: Account,
@@ -61,7 +60,7 @@ async function request(
 
 const syncro = defineProvider({
   name: "Syncro REST",
-  // The API key is sealed and only substituted on requests to an account subdomain.
+
   hosts: ["*.syncromsp.com"],
   auth: {
     apiKey: secrets({
@@ -69,7 +68,7 @@ const syncro = defineProvider({
       fields: object({ apiKey: string(), subdomain: plain(string()) }),
     }),
   },
-  // Reports no account info, so the user record /me returns is never retained.
+
   async health({ account, fetch, signal }): Promise<void> {
     const response = await request(fetch, account, "/me", {}, signal);
     await decodeJson(response, record(json()));

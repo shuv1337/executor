@@ -1,4 +1,3 @@
-/** A self-host configured for flat app hosts publishes `<app>--<org>.<base>` and refuses the nested shape. */
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { request as httpRequest } from "node:http";
@@ -13,10 +12,7 @@ import { scenarios } from "../test-plan.ts";
 
 const Organizations = Schema.NonEmptyArray(Organization);
 const Location = Schema.Struct({ status: Schema.Literal("ready"), url: Schema.String });
-/**
- * The public origins a reverse proxy serves; requests reach the loopback listener carrying them.
- * A public app base must be HTTPS, so the derived address is HTTPS while the listener stays HTTP.
- */
+
 const publicOrigin = "http://executor.example.test";
 const appBase = "https://apps.example.test";
 
@@ -69,8 +65,7 @@ layer(TestLive, { excludeTestServices: true })("App UI with flat hosts", (it) =>
           status: "ready",
           url: `https://${flatHost}`,
         });
-        // The listener routes by the Host header alone, as it would behind the operator's proxy.
-        // Fetch drops a `host` header, so this probe speaks HTTP directly and follows no redirect.
+
         const page = (host: string) =>
           Effect.callback<{ status: number; body: string; location: string }>((resume) => {
             const sent = httpRequest(new URL("/", origin), { headers: { host } }, (response) => {
@@ -90,13 +85,13 @@ layer(TestLive, { excludeTestServices: true })("App UI with flat hosts", (it) =>
             sent.on("error", (error) => resume(Effect.die(error)));
             sent.end();
           });
-        // Anonymous visitors reach the app page handler, which withholds the app until sign-in.
+
         expect(yield* page(flatHost)).toEqual({
           status: 403,
           body: "App unavailable.",
           location: "",
         });
-        // The nested shape is under the base but names no app in this format.
+
         expect(yield* page(`${app.slug}.${organization.slug}.apps.example.test`)).toEqual({
           status: 404,
           body: "",

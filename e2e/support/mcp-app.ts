@@ -1,4 +1,3 @@
-/** Synthetic app fixture deployed and removed through the running product's public API. */
 import { expect } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { reveal } from "./failure-text.ts";
@@ -10,7 +9,6 @@ import { Evidence } from "./evidence.ts";
 import { Target } from "./platform.ts";
 import { appsManifest } from "./apps-release.ts";
 
-/** The receipt is absent from client prompts and tool schemas, so only a real invocation reveals it. */
 const mcpAppFiles = (name: string, receipt: string) => [
   {
     path: "skills/echo/SKILL.md",
@@ -34,7 +32,6 @@ export default defineApp({}, async () => ({  tools: router({
   appsManifest,
 ];
 
-/** Hosted apps belong to the synthetic organization. */
 export const deployMcpApp = Effect.gen(function* () {
   const api = yield* Api,
     actors = yield* Actors,
@@ -59,7 +56,6 @@ export const deployMcpApp = Effect.gen(function* () {
   return { app, name, receipt };
 });
 
-/** Local has one operator, so the same app is deployed with the target's API key. */
 export const deployLocalMcpApp = Effect.gen(function* () {
   const api = yield* Api,
     target = yield* Target,
@@ -76,6 +72,10 @@ export const deployLocalMcpApp = Effect.gen(function* () {
   );
   yield* evidence.json("deployment.json", response);
   expect(response.status).toBe(200);
+  expect(
+    response.body,
+    "a today's-format app's deploy answers no publicPaths; only a new-format app's does",
+  ).not.toHaveProperty("publicPaths");
   const { app } = yield* body(Schema.Struct({ app: App }), response);
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
