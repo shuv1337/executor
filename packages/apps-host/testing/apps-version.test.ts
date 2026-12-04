@@ -52,16 +52,19 @@ it.each([
   expect(result).toMatchObject({ ok: true, value: { vendor: key, vendorCached: true } });
 });
 
-it.each(["2.0.0-next.5", `${upstream}.evil.1`, "1.0.0"])(
-  "the apps host refuses unrelated version %s",
-  async (requested) => {
-    const result = await build(upstream, requested, upstream);
-    expect(result).toMatchObject({
-      ok: false,
-      error: {
-        reason: "BuildFailed",
-        message: expect.stringContaining(`The app asks for apps ${requested}`),
-      },
-    });
-  },
-);
+it.each([
+  [upstream, "2.0.0-next.5"],
+  [upstream, `${upstream}.evil.1`],
+  [upstream, "1.0.0"],
+  [fork, `${fork}.shuv.1`],
+  [`${fork}.shuv.1`, fork],
+])("host %s refuses unrelated version %s", async (host, requested) => {
+  const result = await build(host, requested, host);
+  expect(result).toMatchObject({
+    ok: false,
+    error: {
+      reason: "BuildFailed",
+      message: expect.stringContaining(`The app asks for apps ${requested}`),
+    },
+  });
+});

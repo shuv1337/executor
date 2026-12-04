@@ -113,24 +113,23 @@ layer(TestLive, { excludeTestServices: true })("App UI with a default organizati
         for (const team of [organization, second]) {
           const isDefault = team.id === organization.id;
           const apps = `/api/organizations/${team.id}/apps`;
-          const next = yield* body(
-            App,
-            yield* request("POST", `${apps}/deploy`, {
-              name: "Next notes",
-              files: builtInPageFiles({
-                path: "package.json",
-                content: JSON.stringify({
-                  name: "next-notes",
-                  private: true,
-                  type: "module",
-                  dependencies: {
-                    apps: isDefault ? "2.0.0-next.4" : "2.0.0-next.4.shuv.1",
-                    effect: "4.1.6",
-                  },
-                }),
+          const deployResponse = yield* request("POST", `${apps}/deploy`, {
+            name: "Next notes",
+            files: builtInPageFiles({
+              path: "package.json",
+              content: JSON.stringify({
+                name: "next-notes",
+                private: true,
+                type: "module",
+                dependencies: {
+                  apps: isDefault ? "2.0.0-next.4" : "2.0.0-next.4.shuv.1",
+                  effect: "4.1.6",
+                },
               }),
             }),
-          );
+          });
+          expect(deployResponse.status, JSON.stringify(deployResponse.body)).toBe(200);
+          const next = yield* body(App, deployResponse);
           const facts = yield* body(HostFacts, yield* request("GET", `${apps}/${next.id}/host`));
           const host = `${next.slug}${isDefault ? "" : `--${team.slug}`}.apps.example.test`;
           expect(facts.address).toEqual({

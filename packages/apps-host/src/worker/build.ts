@@ -31,7 +31,11 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
-const forkBase = (version: string) => /^(?<base>.+)\.shuv\.\d+$/u.exec(version)?.groups?.base;
+const forkSuffix = /\.shuv\.\d+$/u;
+const forkBase = (version: string) => {
+  const base = version.replace(forkSuffix, "");
+  return base === version || forkSuffix.test(base) ? undefined : base;
+};
 
 const sameAppsVersion = (left: string, right: string) =>
   left === right || forkBase(left) === right || forkBase(right) === left;
