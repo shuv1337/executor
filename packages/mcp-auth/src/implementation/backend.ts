@@ -364,11 +364,14 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
       ? {}
       : {
           resumeLostQuestion: (caller: string, id: Parameters<typeof resumeLostQuestion>[1]) =>
-            Effect.flatMap(authority, (policy) =>
-              policy.tools.kind === "all" && policy.actions.kind === "all"
-                ? resumeLostQuestion(caller, id)
-                : Effect.succeed(undefined),
-            ),
+            Effect.gen(function* () {
+              const policy = yield* authority;
+              const lost = yield* resumeLostQuestion(caller, id);
+              if (policy.tools.kind === "all" && policy.actions.kind === "all") return lost;
+              if (lost?.status !== "call" || lost.tool === undefined) return undefined;
+              yield* authorize(policy, lost.tool);
+              return lost;
+            }),
         }),
     ...(eventDefinitions === undefined
       ? {}

@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 29        | 17             | 7       | 5       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 69        | 59             | 10      | 0       |
-| `mcp`           | 26        | 23             | 3       | 0       |
+| `mcp`           | 25        | 23             | 2       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -795,7 +795,6 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
-- `tools.find-and-call/nested-connection` (works): blocked: The fork's appsHostNestedIdentity scenario in e2e/tests/mcp-tool-listing-connections.spec.ts verifies the full-access and connection-bound whoami responses, in both orders and concurrently. The journey harness does not provide an apps-platform-on self-host instance.
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/unavailable-app` (fails): journey `find-and-call.unavailable-mcp`

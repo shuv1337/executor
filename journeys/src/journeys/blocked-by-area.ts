@@ -31,11 +31,6 @@ const webhookStaysListed =
   "map and product disagree: after Remove webhook and Confirm removal (the page says Removal confirmed), the Webhooks tab still lists the subscription, as pushes stopped, instead of no longer listing it: the subscriptions list returns stopped rows (packages/sdk/src/implementation/webhooks.ts, list) and the tab draws every row with its status (packages/ui/src/implementation/dashboard/webhooks.tsx), seen on Local and Cloud";
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
-  ...at(
-    "mcp",
-    "The fork's appsHostNestedIdentity scenario in e2e/tests/mcp-tool-listing-connections.spec.ts verifies the full-access and connection-bound whoami responses, in both orders and concurrently. The journey harness does not provide an apps-platform-on self-host instance.",
-    ["tools.find-and-call/nested-connection"],
-  ),
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),
   ...at("local-web", webhookStaysListed, ["automation.webhook-setup/remove"]),
   ...at("local-web", lateLinkStatus, [

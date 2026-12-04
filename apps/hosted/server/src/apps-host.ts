@@ -31,7 +31,7 @@ import {
 } from "./contracts/auth.ts";
 import { OrganizationTombstones } from "./contracts/organization-removal.ts";
 import { McpAuthentication } from "./contracts/mcp.ts";
-import { withOrganizationRequest } from "./implementation/organization.ts";
+import { connectionAuthority, withOrganizationRequest } from "./implementation/organization.ts";
 import {
   requireCurrentAppAccess,
   resourceAuthorityForApps,
@@ -85,6 +85,41 @@ export const hostedAppsHostPolicy = <Caller extends { readonly user: { readonly 
         return yield* new OrganizationForbidden();
     }),
   pins: pinsFor,
+  withRequesterConnection: <A>(
+    connection: { readonly id: string; readonly revision: string | undefined },
+    work: Effect.Effect<A, Error>,
+  ) =>
+    Effect.gen(function* () {
+      const caller = yield* CurrentCaller;
+      const current = caller?.provenance?.connectionId;
+      const user = yield* CurrentUserId;
+      const auth = yield* Effect.serviceOption(McpAuthentication);
+      const organization = yield* Effect.serviceOption(CurrentOrganization);
+      if (
+        caller?.kind !== "human" ||
+        user === undefined ||
+        (current !== undefined && current !== connection.id) ||
+        Option.isNone(auth) ||
+        Option.isNone(organization)
+      )
+        return yield* new OrganizationForbidden();
+      const scoped = yield* connectionAuthority(
+        user,
+        organization.value.organization,
+        yield* CurrentPolicy,
+        connection.id,
+      ).pipe(Effect.provideService(McpAuthentication, auth.value));
+      if (scoped.connectionRevision !== connection.revision)
+        return yield* new OrganizationForbidden();
+      return yield* work.pipe(
+        Effect.provideService(CurrentPolicy, scoped.policy),
+        Effect.provideService(CurrentCallerConnectionRevision, scoped.connectionRevision),
+        Effect.provideService(CurrentCaller, {
+          ...caller,
+          provenance: { ...caller.provenance, trusted: false, connectionId: scoped.connectionId },
+        }),
+      );
+    }),
 });
 
 const denied = () =>

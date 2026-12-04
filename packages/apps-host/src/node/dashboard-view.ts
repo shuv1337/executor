@@ -2,6 +2,7 @@ import { Effect, Option } from "effect";
 import type { McpBackend } from "@executor-js/mcp";
 import {
   AppId,
+  ElicitationFailed,
   ToolNotFound,
   VersionId,
   VersionNotFound,
@@ -84,6 +85,11 @@ export const appsHostDashboard = (
     [K in "restrict" | "caller" | "admit" | "authorizeCall" | "pins"]: NonNullable<
       Parameters<typeof appsHostBackend>[2][K]
     >;
+  } & {
+    readonly withRequesterConnection?: <A>(
+      connection: { readonly id: string; readonly revision: string | undefined },
+      work: Effect.Effect<A, Error>,
+    ) => Effect.Effect<A, Error>;
   },
 ) => {
   const plane = appsHostPlane(host);
@@ -164,13 +170,29 @@ export const appsHostDashboard = (
   const view = (executor: Executor): AppView => {
     const shown = appsHostAppView({ ...executor, [AppsHostPlane]: plane } as WithAppsHost);
     const gateway = appsHostBackend(executor, executorBackend(executor), options);
+    const asRequester = <A>(
+      connection: { readonly id: string; readonly revision: string | undefined } | undefined,
+      work: Effect.Effect<A, Error>,
+    ) =>
+      connection === undefined
+        ? work
+        : (options.withRequesterConnection?.(connection, work) ??
+          Effect.fail(new ElicitationFailed({ reason: "forbidden" })));
     const approval = (id: Parameters<Executor["tools"]["approval"]>[0]["requestId"]) =>
       Effect.gen(function* () {
         const found = yield* newFormatApproval(host, id);
         if (found === undefined) return undefined;
         const { app, tool, kind } = found.invocation;
-        yield* options.admit(app);
-        yield* options.authorizeCall(app, { name: tool, readOnly: kind === "query" });
+        yield* asRequester(
+          found.requesterConnection,
+          options
+            .admit(app)
+            .pipe(
+              Effect.andThen(
+                options.authorizeCall(app, { name: tool, readOnly: kind === "query" }),
+              ),
+            ),
+        );
         return found;
       });
     return {
@@ -190,21 +212,24 @@ export const appsHostDashboard = (
           Effect.flatMap(approval(input.requestId), (found) =>
             found === undefined
               ? executor.tools.resume(input, resumeOptions)
-              : gateway.resumeInvocation(
-                  {
-                    status: "approval-required",
-                    requestId: input.requestId,
-                    ...(found.human === true ? { human: true as const } : {}),
-                    invocation: found.invocation,
-                    elicitation: {
-                      mode: "form",
-                      message: "",
-                      requestedSchema: { type: "object", properties: {} },
+              : asRequester(
+                  found.requesterConnection,
+                  gateway.resumeInvocation(
+                    {
+                      status: "approval-required",
+                      requestId: input.requestId,
+                      ...(found.human === true ? { human: true as const } : {}),
+                      invocation: found.invocation,
+                      elicitation: {
+                        mode: "form",
+                        message: "",
+                        requestedSchema: { type: "object", properties: {} },
+                      },
+                      expiresAt: found.expiresAt,
                     },
-                    expiresAt: found.expiresAt,
-                  },
-                  input.response,
-                  resumeOptions,
+                    input.response,
+                    resumeOptions,
+                  ),
                 ),
           )) as Executor["tools"]["resume"],
         index: ((input: Parameters<Executor["tools"]["index"]>[0]) =>

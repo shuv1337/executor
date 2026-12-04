@@ -5,7 +5,7 @@ export const feature: Feature = {
   id: "tools.find-and-call",
   title: "Find and call tools",
   summary:
-    "An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them.",
+    "An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them. When an app calls Executor on a member's behalf, the nested call uses the member's calling connection.",
   reaches: [
     reach("cli", ["Run executor apps call"], [cli("executor apps call")]),
     reach(
@@ -33,15 +33,6 @@ export const feature: Feature = {
     ),
   ],
   behaviors: [
-    {
-      id: "nested-connection",
-      outcome: "works",
-      observed:
-        "When an app calls Executor on a member's behalf, the nested request uses the member's calling connection.",
-      proof:
-        "For the same member, nested whoami reports the expected identity under full access and each of two connections, in either order and concurrently.",
-      surfaces: ["mcp"],
-    },
     {
       id: "search-by-words",
       outcome: "works",

@@ -417,7 +417,16 @@ export const newFormatApproval = (executor: Executor, requestId: string) =>
       name: stored.tool,
       readOnly: false,
     };
+    const connection = objectOf(objectOf(stored.caller)?.connection);
     return {
+      ...(typeof connection?.id === "string"
+        ? {
+            requesterConnection: {
+              id: connection.id,
+              revision: typeof connection.revision === "string" ? connection.revision : undefined,
+            },
+          }
+        : {}),
       invocation: approvalInvocation(deployment, tool, stored.input),
       ...(stored.human ? { human: true as const } : {}),
       expiresAt: new Date(String(stored.expires_at)).getTime(),
@@ -1641,6 +1650,14 @@ export const appsHostBackend = <E extends Error>(
           yield* plane.questions.claim(requestId);
           return { status: "program-lost", origin: stored.origin } satisfies LostQuestion;
         }
+        if (
+          resend.connection?.id !== identity.connection?.id ||
+          resend.connection?.revision !== identity.connection?.revision ||
+          pinsKey(resend.pins) !==
+            pinsKey(yield* options.pins?.(stored.app) ?? Effect.succeed(undefined))
+        )
+          return undefined;
+        if (options.admit !== undefined) yield* options.admit(stored.app);
         const call = {
           app: AppId.make(stored.app),
           tool: ToolName.make(resend.tool),
@@ -1648,6 +1665,7 @@ export const appsHostBackend = <E extends Error>(
         };
         return {
           status: "call",
+          tool: { app: call.app, tool: call.tool },
           path: resend.path,
           form: resend.form as unknown as Form,
           answer: (response, answerOptions) =>

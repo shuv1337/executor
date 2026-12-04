@@ -1,6 +1,7 @@
 import { expect, layer } from "@effect/vitest";
 import { Deferred, Effect, Fiber, FileSystem, Redacted, Schema } from "effect";
 import { randomBytes, randomUUID } from "node:crypto";
+import { eventRpc } from "../support/events.ts";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
 import { Api, body } from "../support/api.ts";
@@ -15,6 +16,8 @@ import { Target } from "../support/platform.ts";
 import { memberToolsApp, memberToolsManifest } from "../support/member-tools-app.ts";
 import { memberMcpUpstream } from "../support/member-mcp-upstream.ts";
 import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
+import { serverControl } from "../support/server-control.ts";
+import { requestGate } from "../support/request-gate.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
 const Pending = Schema.Struct({
@@ -84,7 +87,7 @@ const declarations = (value: unknown) =>
     evaluation,
   }));
 
-const whoamiFiles = (origin: string) => [
+const whoamiFiles = (origin: string, gates: ReadonlyArray<string> = []) => [
   memberToolsManifest,
   {
     path: "index.ts",
@@ -93,14 +96,16 @@ import { Cron, Effect, Layer, Redacted, Schema } from "effect";
 import { McpProtocol, Tool, Toolkit } from "effect/ai";
 import { ClusterCron } from "effect/cluster";
 import { HttpServerRequest } from "effect/http";
+import { waitUntil } from "cloudflare:workers";
 export const accounts = Accounts.declare({ user: {
   executor: Provider.apiKey({ name: "Executor", label: "Executor token", method: "token",
     hosts: [${JSON.stringify(new URL(origin).host)}], fields: { token: { label: "Token" } } }),
 } });
 const Identity = Tool.make("identity", { success: Schema.String }).annotate(Tool.Readonly, true);
 const Contextless = Tool.make("contextless", { success: Schema.String }).annotate(Tool.Readonly, true);
+const Refresh = Tool.make("refresh", { parameters: Schema.Struct({ index: Schema.Int }), success: Schema.String }).annotate(Tool.Readonly, true);
 const Write = Tool.make("write", { success: Schema.String });
-const tools = Toolkit.make(Identity, Contextless, Write);
+const tools = Toolkit.make(Identity, Contextless, Refresh, Write);
 const mcp = McpServer.toolkit(tools).pipe(
   Layer.provide(tools.toLayer({ identity: () => Effect.gen(function* () {
     const account = yield* accounts.user.executor.mine;
@@ -111,6 +116,26 @@ const mcp = McpServer.toolkit(tools).pipe(
     if (!response.ok) return "HTTP " + response.status;
     const { access } = yield* Effect.promise(() => response.json());
     return access.kind === "connection" ? access.id : access.kind;
+   }).pipe(Effect.orDie),
+   refresh: ({ index }) => Effect.gen(function* () {
+     const gate = ${JSON.stringify(gates)}[index];
+     if (!gate) return "no refresh scheduled";
+     const account = yield* accounts.user.executor.mine;
+     const credential = yield* account.credential;
+     const context = yield* Effect.context();
+     waitUntil((async () => {
+       await fetch(gate + "/wait");
+       const who = await fetch(${JSON.stringify(`${origin}/mcp/whoami`)}, {
+         headers: { authorization: "Bearer " + Redacted.value(credential.token) },
+       });
+       const { access } = await who.json();
+       const mint = await Effect.runPromiseWith(context)(account.credential.pipe(
+         Effect.match({ onSuccess: () => "issued", onFailure: error => error.message }),
+       ));
+       const result = JSON.stringify({ identity: access.id ?? access.kind, mint });
+       await fetch(gate + "/done?result=" + encodeURIComponent(result));
+     })());
+     return "scheduled";
    }).pipe(Effect.orDie),
    contextless: () => Effect.gen(function* () {
      const account = yield* accounts.user.executor.mine;
@@ -264,9 +289,9 @@ const setup = Effect.fn(function* (filesFor: typeof listerFiles) {
           expect(full).toEqual(found);
           return found[0]!;
         });
-      return { listed, run, resume, execute, tool };
+      return { listed, run, resume, execute, tool, use: client.use };
     });
-  return { api, org, actors, lister, plain, entries, connection, session, deploy };
+  return { api, org, actors, lister, plain, entries, connection, session, deploy, token };
 });
 const fixture = setup(listerFiles);
 const personalTools = [
@@ -277,8 +302,13 @@ const personalTools = [
 import { Effect, Layer, Schema } from "effect";
 import { McpProtocol, Tool, Toolkit } from "effect/ai";
 const identity = Session.current.pipe(Effect.map(({ connection }) => connection?.id ?? "all"), Effect.orDie);
-const form = Toolkit.make(Tool.make("form", { success: Schema.String }).annotate(Tool.Readonly, true));
+const uri = "ui://review/form";
+const form = Toolkit.make(Tool.make("form", { success: Schema.String }).annotate(Tool.Readonly, true)
+  .annotate(Tool.Meta, { ui: { resourceUri: uri } }));
 export const app = Layer.mergeAll(
+  McpServer.events(McpServer.event("reviewed", { description: "A review was completed", payload: Schema.Struct({}) })),
+  McpServer.resource({ uri, name: "Review", mimeType: "text/html;profile=mcp-app",
+    content: Effect.succeed({ contents: [{ uri, mimeType: "text/html;profile=mcp-app", text: "<p>Review form</p>" }] }) }),
   McpServer.toolCatalog({
     list: Effect.succeed([{ name: "personal", inputSchema: { type: "object" },
       annotations: { readOnlyHint: true }, _meta: { "io.executor/approval": "human" } }]),
@@ -299,6 +329,84 @@ export const app = Layer.mergeAll(
 ];
 
 layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connection", (it) => {
+  it.effect(scenarios.appsHostLiveMetadata.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, actors, org, entries, deploy, connection, session, token } =
+          yield* setup(whoamiFiles);
+        const app = yield* deploy("Live review", personalTools);
+        const bound = yield* connection([
+          { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
+        ]);
+        const scoped = yield* session("live review metadata", bound);
+        const full = yield* session("full review metadata");
+        const page = `ui://${app.slug}/${encodeURIComponent("ui://review/form")}`;
+        const read = (client: typeof scoped) =>
+          client.use("Read the review page", (mcp, signal) =>
+            mcp.readResource({ uri: page }, { signal }),
+          );
+        const rpc = yield* eventRpc(actors.organization.id);
+        const events = (client: typeof scoped) =>
+          rpc(
+            client === scoped ? `/mcp?connection=${bound.id}` : "/mcp",
+            client === scoped ? bound.key : token.key,
+            "events/list",
+          ).pipe(
+            Effect.flatMap(
+              Schema.decodeUnknownEffect(
+                Schema.Struct({
+                  result: Schema.Struct({
+                    events: Schema.Array(Schema.Struct({ name: Schema.String })),
+                  }),
+                }),
+              ),
+            ),
+            Effect.map(({ result }) => result),
+          );
+        const describe = (client: typeof scoped) =>
+          client.tool("Describe the review form", "describe", {
+            paths: [`tools[${JSON.stringify(app.slug)}].form`],
+          });
+        const event = { name: `${app.slug}.reviewed` };
+        const fullDescription = yield* describe(full);
+        const described = {
+          items: [
+            { path: `tools[${JSON.stringify(app.slug)}].form`, signature: "(): Promise<string>" },
+          ],
+          missing: [],
+        };
+        expect(fullDescription).toMatchObject(described);
+        expect((yield* read(full)).contents).toMatchObject([{ text: "<p>Review form</p>" }]);
+        expect((yield* events(full)).events).toContainEqual(event);
+        expect((yield* events(scoped)).events).toContainEqual(event);
+        expect(yield* describe(scoped)).toMatchObject(described);
+        const narrowed = yield* api.request(
+          actors.owner,
+          "PUT",
+          `${org}/mcp-connections/${bound.id}`,
+          {
+            name: bound.name,
+            apps: [entries.plain],
+          },
+        );
+        expect(narrowed.status).toBe(200);
+        expect((yield* events(scoped)).events).not.toContainEqual(event);
+        expect(yield* describe(scoped)).toMatchObject({ items: [] });
+        expect(yield* Effect.result(read(scoped))).toMatchObject({ _tag: "Failure" });
+        expect((yield* read(full)).contents).toMatchObject([{ text: "<p>Review form</p>" }]);
+        const revoked = yield* api.request(
+          actors.owner,
+          "POST",
+          `${org}/mcp-connections/${bound.id}/revoke`,
+          {},
+        );
+        expect(revoked.status).toBe(200);
+        expect(yield* Effect.result(events(scoped))).toMatchObject({ _tag: "Failure" });
+        expect((yield* events(full)).events).toContainEqual(event);
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
   it.effect(scenarios.appsHostRemoteListing.title, (context) =>
     withHostedCase(
       context,
@@ -369,11 +477,11 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const { api, actors, deploy, connection, session } = yield* setup(whoamiFiles);
+        const { api, org, actors, entries, deploy, connection, session } =
+          yield* setup(whoamiFiles);
         const app = yield* deploy("Person-only", personalTools);
-        const scoped = yield* connection([
-          { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
-        ]);
+        const personal = { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } };
+        const scoped = yield* connection([personal]);
         const personRequest = Schema.Struct({
           status: Schema.Literals(["approval-required", "input-required"]),
           requestId: Schema.String,
@@ -424,6 +532,84 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
             expect(again.body).toMatchObject({ status: "unavailable" });
           }
         }
+        const tools = `${org}/apps/${app.id}/tools`;
+        const requestReview = (id: string) =>
+          Effect.gen(function* () {
+            const ran = yield* api.request(
+              actors.owner,
+              "POST",
+              `${tools}/run`,
+              { tool: "personal", input: {} },
+              { "x-executor-caller-connection": id },
+            );
+            expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+            return `${tools}/approvals/${(yield* body(Run, ran)).requestId}`;
+          });
+        const saved = yield* requestReview(scoped.id);
+        const changed = yield* connection([personal, entries.plain]);
+        const changedReview = yield* requestReview(changed.id);
+        const beforeRestart = yield* session("saved person-only form", scoped, "model");
+        const form = yield* Schema.decodeUnknownEffect(personRequest)(
+          yield* beforeRestart.tool("Request a single form", "call", {
+            calls: { path: `tools[${JSON.stringify(app.slug)}].form`, input: {} },
+          }),
+        );
+        yield* serverControl("stop");
+        yield* serverControl("start");
+        const narrowed = yield* api.request(
+          actors.owner,
+          "PUT",
+          `${org}/mcp-connections/${changed.id}`,
+          { name: changed.name, apps: [personal] },
+        );
+        expect(narrowed.status).toBe(200);
+        const cannotReview = Effect.gen(function* () {
+          expect((yield* api.request(actors.owner, "GET", changedReview)).status).toBe(403);
+          expect(
+            (yield* api.request(actors.owner, "POST", changedReview, {
+              response: { action: "accept" },
+            })).status,
+          ).toBe(403);
+        });
+        yield* cannotReview;
+        const revoked = yield* api.request(
+          actors.owner,
+          "POST",
+          `${org}/mcp-connections/${changed.id}/revoke`,
+          {},
+        );
+        expect(revoked.status).toBe(200);
+        yield* cannotReview;
+        const review = yield* api.request(actors.owner, "GET", saved);
+        expect(review.body).toMatchObject({ status: "pending", request: { human: true } });
+        const answer = yield* api.request(actors.owner, "POST", saved, {
+          response: { action: "accept" },
+        });
+        expect(answer.body).toMatchObject({
+          status: "answered",
+          result: { status: "completed", value: scoped.id },
+        });
+        const afterRestart = yield* session("recover person-only form", scoped, "model");
+        const confirm = { action: "accept", content: { confirm: true } };
+        const restored = yield* afterRestart.resume("Recover the form", form.requestId, confirm);
+        expect(restored, JSON.stringify(restored)).toMatchObject({
+          status: "input-required",
+          requestId: form.requestId,
+          human: true,
+        });
+        const address = `/api/mcp/approvals/${encodeURIComponent(form.requestId)}${new URL(form.approvalUrl).search}`;
+        expect(
+          (yield* api.request(actors.owner, "POST", address, { response: confirm })).body,
+        ).toMatchObject({ status: "answered" });
+        const completed = yield* afterRestart.resume(
+          "Collect the saved form",
+          form.requestId,
+          confirm,
+        );
+        expect(completed, JSON.stringify(completed)).toMatchObject({
+          status: "completed",
+          execution: { ok: true, value: { value: scoped.id } },
+        });
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );
@@ -526,7 +712,13 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const { lister, entries, connection, session } = yield* setup(whoamiFiles);
+        const gates = yield* Effect.all([requestGate, requestGate, requestGate]);
+        const { lister, entries, connection, session } = yield* setup((origin) =>
+          whoamiFiles(
+            origin,
+            gates.map((gate) => gate.origin),
+          ),
+        );
         const first = yield* connection([entries.lister]);
         const second = yield* connection([entries.lister]);
         const full = yield* session("full");
@@ -558,6 +750,39 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
           );
           expect(result).toContain("requires an active verified invocation");
         }
+        const clients = [full, a, b];
+        expect(
+          yield* Effect.all(
+            clients.map((client, index) =>
+              client.execute(
+                "Schedule a refresh",
+                `return await tools[${JSON.stringify(lister.slug)}].refresh({ index: ${index} })`,
+              ),
+            ),
+            { concurrency: 3 },
+          ),
+        ).toEqual(["scheduled", "scheduled", "scheduled"]);
+        yield* Effect.all(gates.map((gate) => gate.arrived));
+        yield* Effect.all(gates.map((gate) => gate.release));
+        const reports = yield* Effect.all(
+          gates.map((gate) =>
+            gate.report.pipe(
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(
+                  Schema.fromJsonString(
+                    Schema.Struct({
+                      identity: Schema.String,
+                      mint: Schema.String,
+                    }),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        expect(reports.map((report) => report.identity)).toEqual(["all", first.id, second.id]);
+        for (const report of reports)
+          expect(report.mint).toContain("requires an active verified invocation");
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

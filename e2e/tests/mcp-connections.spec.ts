@@ -504,8 +504,6 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         const replacement = yield* connectAccount("replacement");
         const granted = yield* connectAccount("granted");
         expect(yield* linkedAccountIds(actors.owner, path)).toEqual([granted]);
-        // Park the program on another app: the member's connection has its own
-        // cache, and unlinking its account must not prevent releasing the hold.
         const gateResponse = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: `Swap gate ${randomUUID().slice(0, 8)}`,
           files: [

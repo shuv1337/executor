@@ -15829,7 +15829,6 @@ export const scenarios = plan({
   selfHostAppsPlatformOffAfterOn: {
     fixtures: "actors",
     file: "self-host-apps-platform-off.spec.ts",
-    newFormat: true,
     serverEnvironment: { EXECUTOR_APPS_PLATFORM: "false" },
     title:
       "on self-host, an app deployed in the new format while EXECUTOR_APPS_PLATFORM was on, with it then off, stays listed with no active version and answers its own read, lists and calls no tool, runs nothing, refuses a redeploy with the operator's sentence, and with it on again answers with the rows it had",
@@ -17049,6 +17048,17 @@ export const scenarios = plan({
       local: scheduled,
       "self-host": na("selfHostAppsSkillCatalog is the self-host twin."),
       cloud: na("cloudAppsSkillCatalog is the Cloud twin."),
+    },
+  },
+  localAppsUnrevisedListing: {
+    file: "local-apps-host-3.spec.ts",
+    newFormat: true,
+    title:
+      "A Local OAuth connection without a revision describes the current member tool live and cannot search a saved listing",
+    targets: {
+      local: scheduled,
+      "self-host": na("Hosted connections supply a revision."),
+      cloud: na("Hosted connections supply a revision."),
     },
   },
   localAppsHostMemberListOwn: {
@@ -21007,6 +21017,18 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: na("Uses a disposable self-host and its own Executor credential."),
       local: na("Local has no hosted REST organization."),
+    },
+  },
+  appsHostLiveMetadata: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
+    title:
+      "Open MCP clients recheck review tools, events and pages when a connection narrows or is revoked",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Uses the managed self-host's app host."),
+      local: na("Uses hosted organization connections."),
     },
   },
   appsHostPersonApproval: {

@@ -178,11 +178,13 @@ const narrowToConnection = (grant: ToolSelection, policy: ConnectionPolicy): Too
   };
 };
 
-const scopedAuthority = (userId: string, organization: string, policy: AuthorizationPolicy) =>
+export const connectionAuthority = (
+  userId: string,
+  organization: string,
+  policy: AuthorizationPolicy,
+  header: string,
+) =>
   Effect.gen(function* () {
-    const request = yield* HttpServerRequest.HttpServerRequest;
-    const header = new Headers(request.headers).get(callerConnectionHeader);
-    if (header === null) return { policy, connectionId: undefined, connectionRevision: undefined };
     const id = yield* Schema.decodeUnknownEffect(ConnectionId)(header).pipe(
       Effect.mapError(() => new OrganizationForbidden()),
     );
@@ -200,6 +202,15 @@ const scopedAuthority = (userId: string, organization: string, policy: Authoriza
         found.policy,
       ),
     };
+  });
+
+const scopedAuthority = (userId: string, organization: string, policy: AuthorizationPolicy) =>
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const header = new Headers(request.headers).get(callerConnectionHeader);
+    return header === null
+      ? { policy, connectionId: undefined, connectionRevision: undefined }
+      : yield* connectionAuthority(userId, organization, policy, header);
   });
 
 export const withOrganizationRequest = <E, R>(

@@ -240,6 +240,7 @@ export type LostQuestion =
   | { readonly status: "program-lost"; readonly origin: McpCallOrigin }
   | {
       readonly status: "call";
+      readonly tool?: Parameters<McpBackend<Error>["authorizeElicitation"]>[0];
       readonly path: string;
       readonly form: Parameters<ElicitationHandler>[0];
       readonly answer: (

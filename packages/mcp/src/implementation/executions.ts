@@ -180,6 +180,13 @@ export const makeExecutions = (
     const requests = new Map<InteractionId, Pending>();
 
     const browserApprovers = new Map<InteractionId, ApprovedBy>();
+    const personalAnswers = new WeakMap<
+      ElicitationResponse,
+      {
+        readonly method: ApprovalMethod;
+        readonly approver?: ApprovedBy;
+      }
+    >();
 
     const ended = new Map<
       InteractionId,
@@ -911,10 +918,34 @@ export const makeExecutions = (
               callTool: (call, options) => {
                 if (answered) return backend.callTool(call, options);
                 answered = true;
-                return lost.answer(response, {
-                  ...options,
-                  approvalMethod: answer.method,
-                  ...(answer.approver === undefined ? {} : { approver: answer.approver }),
+                return Effect.gen(function* () {
+                  let approved = answer;
+                  let result: ElicitationResponse = response;
+                  if (
+                    lost.form._meta?.["io.executor/human"] === true &&
+                    result.action === "accept" &&
+                    !personalApproval({ approvalMethod: answer.method, ...answer })
+                  ) {
+                    const active = yield* CurrentMcpCall;
+                    if (active === undefined)
+                      return yield* new ElicitationFailed({ reason: "unavailable" });
+                    result = yield* active.ask(
+                      ElicitationRequestId.make(input.requestId),
+                      lost.form,
+                      new AbortController().signal,
+                    );
+                    if (result.action === "accept") {
+                      const person = personalAnswers.get(result);
+                      if (person === undefined)
+                        return yield* new ElicitationFailed({ reason: "forbidden" });
+                      approved = person;
+                    }
+                  }
+                  return yield* lost.answer(result, {
+                    ...options,
+                    approvalMethod: approved.method,
+                    ...(approved.approver === undefined ? {} : { approver: approved.approver }),
+                  });
                 });
               },
             };
@@ -1063,7 +1094,11 @@ export const makeExecutions = (
             Match.when({ kind: "input" }, (pending) =>
               backend.authorizeElicitation(pending.request.tool).pipe(
                 Effect.matchEffect({
-                  onSuccess: () => Deferred.succeed(pending.response, response),
+                  onSuccess: () => {
+                    if (pending.request.human === true && response.action === "accept")
+                      personalAnswers.set(response, answer);
+                    return Deferred.succeed(pending.response, response);
+                  },
                   onFailure: (error) => Deferred.fail(pending.response, error),
                 }),
                 Effect.catchCause((cause) =>

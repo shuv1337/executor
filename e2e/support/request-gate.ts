@@ -1,11 +1,12 @@
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Deferred, Effect, Layer } from "effect";
-import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 export const requestGate = Effect.gen(function* () {
   const arrived = yield* Deferred.make<void>();
   const release = yield* Deferred.make<void>();
+  const report = yield* Deferred.make<string>();
   let completed = 0;
   yield* Effect.addFinalizer(() => Deferred.succeed(release, undefined));
   const services = yield* Layer.build(
@@ -23,8 +24,11 @@ export const requestGate = Effect.gen(function* () {
         HttpRouter.add(
           "GET",
           "/done",
-          Effect.sync(() => {
+          Effect.gen(function* () {
             completed += 1;
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const result = new URL(request.url, "http://gate.invalid").searchParams.get("result");
+            if (result !== null) yield* Deferred.succeed(report, result);
             return HttpServerResponse.jsonUnsafe({ done: true });
           }),
         ),
@@ -39,5 +43,6 @@ export const requestGate = Effect.gen(function* () {
     arrived: Deferred.await(arrived).pipe(Effect.timeout("20 seconds")),
     release: Deferred.succeed(release, undefined),
     completed: Effect.sync(() => completed),
+    report: Deferred.await(report).pipe(Effect.timeout("20 seconds")),
   };
 });

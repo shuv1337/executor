@@ -271,12 +271,12 @@
           "why": "filled only at packages/apps-host/src/node/accounts.ts:185 (checkOnce) by the check before saving for a new-format target; a today's connection never carries it"
         },
         {
-          "name": "human on an input-required approval view",
+          "name": "human and approvalUrl on an input-required approval view",
           "in": [
             "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}",
             "get /api/organizations/{organization}/scheduled-runs/{run}/approval"
           ],
-          "why": "The shared browser approval schema marks forms that require a person's answer with an optional literal true."
+          "why": "Person-only forms can include human: true and an approvalUrl so the requester can send the form to the signed-in person."
         },
         {
           "name": "check on a listed or linked app account (AppAccountLink)",
@@ -467,12 +467,12 @@
           "why": "filled only at packages/apps-host/src/node/accounts.ts:185 (checkOnce) by the check before saving for a new-format target; a today's connection never carries it"
         },
         {
-          "name": "human on an input-required approval view",
+          "name": "human and approvalUrl on an input-required approval view",
           "in": [
             "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}",
             "get /api/organizations/{organization}/scheduled-runs/{run}/approval"
           ],
-          "why": "The shared browser approval schema marks forms that require a person's answer with an optional literal true."
+          "why": "Person-only forms can include human: true and an approvalUrl so the requester can send the form to the signed-in person."
         },
         {
           "name": "check on a listed or linked app account (AppAccountLink)",
@@ -1408,7 +1408,7 @@
         "patch /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}": "d59359d582e6fecc2ea212fffc46b8438fe3e21b98aa2ddd81eb1c56162d8233",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}/run": "8c7e84682084f4cf889c0eb90469fe499525ad76aa49f1f023528ac41f34af2f",
         "get /api/organizations/{organization}/scheduled-runs": "45c3bfa9d52246e9c08d4081bc14cfd5492d7587345a67f701cb921d5f501c61",
-        "get /api/organizations/{organization}/scheduled-runs/{run}/approval": "29321611846a489d2005e718589c9c38b3837da29597228a428c5dedf4d8cd6b",
+        "get /api/organizations/{organization}/scheduled-runs/{run}/approval": "cb603515a4c64622076195b6625f233391ac46862f9eba81b0dfbc7db7fa3596",
         "post /api/organizations/{organization}/scheduled-runs/{run}/approval": "c0ea001356606fce1a7b405122d112a21f89d4da64d1abda3063a5e6a76160e9",
         "get /api/organizations/{organization}/accounts/{account}": "eae4cd5e11c84ba33b89697843b45296c9268a7714029861ec5695052596612d",
         "delete /api/organizations/{organization}/accounts/{account}": "bb1ae46c108c0245a1f44c3753f73651e154d213de5ea52695f9cebf8bda6251",
@@ -1426,7 +1426,7 @@
         "get /api/organizations/{organization}/apps/{app}/tools/{tool}": "5b5365948c90c1882cb735ee8eaead1b26f28a4528de0490c24c1ee76ed738e1",
         "post /api/organizations/{organization}/apps/{app}/tools/call": "bfb5b46be7a0d0eeaba7ebff6a4a8212d8035efff34524b26078174888a58da4",
         "post /api/organizations/{organization}/apps/{app}/tools/run": "657a6ae9ccf36d73fbf57410268fe1bc51333eb65216526ff6c80b7d8be71632",
-        "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "f4fc5ac1be9d5bc150d957bcfc5bbe83ecb80fd877c230cd2da8d503ead3ad11",
+        "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "b6bd618c4b734e9936fbec21563eee1cc53161113078a9164ba172ac1c406b28",
         "post /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "1cd215262eafe5f3fab27ed53bd4262ca098da9f39173926db8f946e7cebf2be",
         "post /api/organizations/{organization}/icon": "cb8bf62c9f10649c35c4e9b437d90cb62c0005ffae45004a2d120b5cd127d694",
         "get /api/organizations/{organization}/icons/{key}": "acd4c2ed58222852cf843634e9c1cbb1509aac4d39b649cc3c7b5adfdadca171",
@@ -1685,7 +1685,7 @@
         "patch /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}": "d59359d582e6fecc2ea212fffc46b8438fe3e21b98aa2ddd81eb1c56162d8233",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}/run": "8c7e84682084f4cf889c0eb90469fe499525ad76aa49f1f023528ac41f34af2f",
         "get /api/organizations/{organization}/scheduled-runs": "45c3bfa9d52246e9c08d4081bc14cfd5492d7587345a67f701cb921d5f501c61",
-        "get /api/organizations/{organization}/scheduled-runs/{run}/approval": "29321611846a489d2005e718589c9c38b3837da29597228a428c5dedf4d8cd6b",
+        "get /api/organizations/{organization}/scheduled-runs/{run}/approval": "cb603515a4c64622076195b6625f233391ac46862f9eba81b0dfbc7db7fa3596",
         "post /api/organizations/{organization}/scheduled-runs/{run}/approval": "c0ea001356606fce1a7b405122d112a21f89d4da64d1abda3063a5e6a76160e9",
         "get /api/organizations/{organization}/accounts/{account}": "eae4cd5e11c84ba33b89697843b45296c9268a7714029861ec5695052596612d",
         "delete /api/organizations/{organization}/accounts/{account}": "bb1ae46c108c0245a1f44c3753f73651e154d213de5ea52695f9cebf8bda6251",
@@ -1703,7 +1703,7 @@
         "get /api/organizations/{organization}/apps/{app}/tools/{tool}": "5b5365948c90c1882cb735ee8eaead1b26f28a4528de0490c24c1ee76ed738e1",
         "post /api/organizations/{organization}/apps/{app}/tools/call": "bfb5b46be7a0d0eeaba7ebff6a4a8212d8035efff34524b26078174888a58da4",
         "post /api/organizations/{organization}/apps/{app}/tools/run": "657a6ae9ccf36d73fbf57410268fe1bc51333eb65216526ff6c80b7d8be71632",
-        "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "f4fc5ac1be9d5bc150d957bcfc5bbe83ecb80fd877c230cd2da8d503ead3ad11",
+        "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "b6bd618c4b734e9936fbec21563eee1cc53161113078a9164ba172ac1c406b28",
         "post /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}": "1cd215262eafe5f3fab27ed53bd4262ca098da9f39173926db8f946e7cebf2be",
         "post /api/organizations/{organization}/icon": "cb8bf62c9f10649c35c4e9b437d90cb62c0005ffae45004a2d120b5cd127d694",
         "get /api/organizations/{organization}/icons/{key}": "acd4c2ed58222852cf843634e9c1cbb1509aac4d39b649cc3c7b5adfdadca171",
