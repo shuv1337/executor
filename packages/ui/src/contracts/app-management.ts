@@ -1,3 +1,4 @@
+import { settles } from "../implementation/hooks/settle.ts";
 import { revalidated } from "./refresh.ts";
 import { isTextFile, type App, type AppId } from "@executor-js/sdk";
 import { AppAccess, appManagementApi, type CopyApp } from "@executor-js/app-management/contracts";
@@ -38,21 +39,23 @@ export const makeAppManagementAtoms = <R, E>(
 ) => {
   const catalog = runtime
     .atom(Effect.flatMap(client, (api) => api.catalog({ params, query: {} })))
-    .pipe(revalidated, browserOnly, (source) => acknowledgedQuery(source, retainFailure));
+    .pipe(revalidated, settles, browserOnly, (source) => acknowledgedQuery(source, retainFailure));
   const published = runtime
     .atom(Effect.flatMap(client, (api) => api.published({ params })))
-    .pipe(hydrate("published", params), (source) => acknowledgedQuery(source, retainFailure));
+    .pipe(hydrate("published", params), settles, (source) =>
+      acknowledgedQuery(source, retainFailure),
+    );
   const authoring = Atom.family((app: AppId) =>
     runtime
       .atom(Effect.flatMap(client, (api) => api.authoring({ params: { ...params, app } })))
-      .pipe(hydrate("authoring", { ...params, app }), revalidated, (source) =>
+      .pipe(hydrate("authoring", { ...params, app }), revalidated, settles, (source) =>
         acknowledgedQuery(source, retainFailure),
       ),
   );
   const source = Atom.family((app: AppId) =>
     runtime
       .atom(Effect.flatMap(client, (api) => api.sourceDisplay({ params: { ...params, app } })))
-      .pipe(hydrate("sourceDisplay", { ...params, app }), revalidated, (source) =>
+      .pipe(hydrate("sourceDisplay", { ...params, app }), revalidated, settles, (source) =>
         acknowledgedQuery(source, retainFailure),
       ),
   );
@@ -74,17 +77,18 @@ export const makeAppManagementAtoms = <R, E>(
           path: key.path,
         }),
         Atom.setIdleTTL("5 minutes"),
+        settles,
       ),
   );
   const history = Atom.family((app: AppId) =>
     runtime
       .atom(Effect.flatMap(client, (api) => api.history({ params: { ...params, app } })))
-      .pipe(hydrate("history", { ...params, app }), revalidated),
+      .pipe(hydrate("history", { ...params, app }), revalidated, settles),
   );
   const workspace = Atom.family((app: AppId) =>
     runtime
       .atom(Effect.flatMap(client, (api) => api.source({ params: { ...params, app } })))
-      .pipe(hydrate("source", { ...params, app }), (source) =>
+      .pipe(hydrate("source", { ...params, app }), settles, (source) =>
         acknowledgedQuery(source, retainFailure),
       ),
   );

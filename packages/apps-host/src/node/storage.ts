@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import * as Migrator from "effect/sql/Migrator";
 import {
@@ -196,10 +196,11 @@ export type StoredApproval = typeof StoredApproval.Type;
 export const claimApproval = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql`update apps_host_approvals set consumed_at = now()
+    const at = new Date(yield* Clock.currentTimeMillis);
+    const rows = yield* sql`update apps_host_approvals set consumed_at = ${at}
       where id = ${id} and consumed_at is null
       returning id, app, deployment, tool, input, caller, issuer, origin, revision, expires_at,
-        expires_at <= now() as expired`;
+        expires_at <= ${at} as expired`;
     const [row] = yield* Schema.decodeUnknownEffect(Schema.Array(StoredApproval))(
       rows.map((row) => ({ ...row, input: parsed(row.input), caller: parsed(row.caller) })),
     );
@@ -209,10 +210,11 @@ export const claimApproval = (id: string) =>
 export const readApproval = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const at = new Date(yield* Clock.currentTimeMillis);
     const rows =
       yield* sql`select id, app, deployment, tool, input, caller, issuer, origin, revision, expires_at,
-        expires_at <= now() as expired
-      from apps_host_approvals where id = ${id} and consumed_at is null and expires_at > now()`;
+        expires_at <= ${at} as expired
+      from apps_host_approvals where id = ${id} and consumed_at is null and expires_at > ${at}`;
     const [row] = yield* Schema.decodeUnknownEffect(Schema.Array(StoredApproval))(
       rows.map((row) => ({ ...row, input: parsed(row.input), caller: parsed(row.caller) })),
     );
@@ -310,7 +312,7 @@ export const recordQuestion = (row: {
 }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    yield* sql`delete from apps_host_questions where expires_at <= now()`;
+    yield* sql`delete from apps_host_questions where expires_at <= ${new Date(yield* Clock.currentTimeMillis)}`;
     yield* sql`insert into apps_host_questions
       (id, app, origin, caller, caller_user, caller_organization, resend, expires_at)
       values (${row.id}, ${row.app}, ${row.origin}, ${row.caller}, ${row.callerUser},
@@ -326,19 +328,21 @@ const decodeQuestions = (rows: ReadonlyArray<Record<string, unknown>>) =>
 export const readQuestion = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const at = new Date(yield* Clock.currentTimeMillis);
     return yield* decodeQuestions(
       yield* sql`select id, app, origin, caller, caller_user, caller_organization, resend,
-        expires_at <= now() as expired from apps_host_questions where id = ${id}`,
+        expires_at <= ${at} as expired from apps_host_questions where id = ${id}`,
     );
   });
 
 export const claimQuestion = (id: string) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const at = new Date(yield* Clock.currentTimeMillis);
     return yield* decodeQuestions(
       yield* sql`delete from apps_host_questions where id = ${id}
         returning id, app, origin, caller, caller_user, caller_organization, resend,
-          expires_at <= now() as expired`,
+          expires_at <= ${at} as expired`,
     );
   });
 
@@ -532,7 +536,7 @@ const iconTheme = Effect.gen(function* () {
     add column app_theme text check (app_theme in ('light', 'dark'))`;
 });
 
-export const migrateAppsHost = Effect.gen(function* () {
+const migrateAppsHostTables = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`create table if not exists apps_host_migrations (
     migration_id integer primary key,
@@ -572,6 +576,27 @@ export const migrateAppsHost = Effect.gen(function* () {
   });
 });
 
+export const appsHostMigrationLockTimeout = "5s";
+
+export const migrateAppsHost = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* sql.onDialectOrElse({
+        pg: () => sql`select set_config('lock_timeout', ${appsHostMigrationLockTimeout}, true)`,
+        orElse: () => Effect.void,
+      });
+      yield* migrateAppsHostTables;
+    }),
+  );
+});
+
+export const McpToolUi = Schema.Struct({
+  resourceUri: Schema.String,
+  visibility: Schema.optionalKey(Schema.Array(Schema.Literals(["model", "app"]))),
+});
+export type McpToolUi = typeof McpToolUi.Type;
+
 export const McpTool = Schema.Struct({
   name: Schema.String,
   title: Schema.optionalKey(Schema.String),
@@ -582,6 +607,7 @@ export const McpTool = Schema.Struct({
   approval: Schema.optionalKey(Schema.Literal("per-call")),
   revision: Schema.optionalKey(Schema.String),
   perTool: Schema.optionalKey(Schema.Literal(true)),
+  ui: Schema.optionalKey(McpToolUi),
   icons: Schema.optionalKey(
     Schema.Array(
       Schema.Struct({
@@ -608,7 +634,6 @@ export const ActiveDeployment = Schema.Struct({
   owner: Schema.String,
   build: Schema.String,
   source_commit: Schema.NullOr(Schema.String),
-  tools: Schema.Array(McpTool),
   instructions: Schema.NullOr(Schema.String),
   unavailable: Schema.NullOr(Schema.Array(UnavailablePart)),
   skills: Schema.Array(StoredSkill),
@@ -652,7 +677,7 @@ export const readActiveIds = (apps: ReadonlyArray<string> | "all") =>
 export const readActive = (apps: ReadonlyArray<string> | "all") =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
-    const rows = yield* sql`select d.app, d.id, d.owner, d.build, d.source_commit, d.tools,
+    const rows = yield* sql`select d.app, d.id, d.owner, d.build, d.source_commit,
         d.instructions, d.unavailable, d.skills, d.mcp_path,
         coalesce(d.description -> 'publicPaths', '[]'::jsonb) as public_paths, d.created_at,
         d.tools_ttl_ms, d.listed_at, d.refreshed_at, d.needs_setup, d.description,
@@ -665,7 +690,6 @@ export const readActive = (apps: ReadonlyArray<string> | "all") =>
     return yield* decodeActive(
       rows.map((row) => ({
         ...row,
-        tools: parsed(row.tools),
         unavailable: row.unavailable === null ? null : parsed(row.unavailable),
         skills: parsed(row.skills),
         public_paths: parsed(row.public_paths),
@@ -690,6 +714,50 @@ export const readActive = (apps: ReadonlyArray<string> | "all") =>
         deploying: row.deploying === true || row.deploying === "t",
       })),
     );
+  });
+
+const decodeTools = Schema.decodeUnknownEffect(Schema.Array(McpTool));
+const decodeTool = Schema.decodeUnknownEffect(Schema.NullOr(McpTool));
+
+export const readListedTools = (deployment: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql`select d.tools from apps_host_deployments d
+      where d.id = ${deployment}`;
+    const row = rows[0];
+    return row === undefined ? [] : yield* decodeTools(parsed(row.tools));
+  });
+
+export const readListedTool = (deployment: string, name: string) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql`select jsonb_path_query_first(d.tools, '$[*] ? (@.name == $name)',
+        jsonb_build_object('name', ${name}::text)) as tool
+      from apps_host_deployments d where d.id = ${deployment}`;
+    const tool = rows[0]?.tool;
+    return tool === undefined || tool === null
+      ? undefined
+      : ((yield* decodeTool(parsed(tool))) ?? undefined);
+  });
+
+const PageTools = Schema.Struct({
+  app: Schema.String,
+  deployment: Schema.String,
+  tools: Schema.Array(McpTool),
+});
+export type PageTools = typeof PageTools.Type;
+const decodePageTools = Schema.decodeUnknownEffect(Schema.Array(PageTools));
+
+export const readPageTools = (apps: ReadonlyArray<string> | "all") =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const rows = yield* sql`select a.app, d.id as deployment,
+        jsonb_path_query_array(d.tools, '$[*] ? (exists(@.ui))') as tools
+      from apps_host_active a join apps_host_deployments d on d.id = a.deployment
+      join executor_apps e on e.id = a.app and e.active_deployment is null
+      where jsonb_path_exists(d.tools, '$[*] ? (exists(@.ui))')
+        and ${apps === "all" ? sql`true` : apps.length === 0 ? sql`false` : sql`a.app in ${sql.in(apps)}`}`;
+    return yield* decodePageTools(rows.map((row) => ({ ...row, tools: parsed(row.tools) })));
   });
 
 export const recordPending = (row: {

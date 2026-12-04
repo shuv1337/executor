@@ -1,11 +1,25 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Clock, Console, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { existsSync } from "node:fs";
+import { checkSteps, type CheckStep } from "../ci/src/contracts/checks.ts";
 
-const installedBeforeTheChecksReadThem: ReadonlyArray<readonly [name: string, command: string]> = [
-  ["apps 2 install", "bun install --cwd packages/apps-next --frozen-lockfile"],
+const forkChecks: ReadonlyArray<CheckStep> = [
+  {
+    id: "from-source",
+    name: "from-source scenarios",
+    command: "node scripts/check-from-source.ts",
+    needsAppsBuild: false,
+  },
+  {
+    id: "plan-claims",
+    name: "plan reasons name only scenarios that run",
+    command: "node scripts/check-plan-claims.ts",
+    needsAppsBuild: false,
+  },
 ];
 
 const concurrencyOverride = process.env.EXECUTOR_CHECK_CONCURRENCY;
@@ -15,50 +29,7 @@ if (concurrencyOverride !== undefined && !/^[1-9][0-9]*$/.test(concurrencyOverri
 }
 const concurrency = concurrencyOverride === undefined ? "unbounded" : Number(concurrencyOverride);
 
-const steps: ReadonlyArray<readonly [name: string, command: string]> = [
-  ["conflict markers", "node scripts/check-conflict-markers.ts"],
-  ["dependency patches", "bun run patches:check"],
-  ["engine refusals", "node scripts/check-engine-refusals.ts"],
-  ["exact versions", "bun run versions:check"],
-  ["format", "bun run format:check"],
-  ["lint", "bun run lint"],
-  ["lint rule fixtures", "node scripts/check-lint-rules.ts"],
-  ["typecheck", "bun run typecheck"],
-  ["host protocols", "bun run apps:protocols"],
-  ["app telemetry", "bun run apps:telemetry"],
-  ["API errors", "bun run api:errors"],
-  ["client families", "node scripts/check-client-families.ts"],
-  ["auth rate limit", "bun run auth:rate-limit"],
-  ["browser scripts", "node packages/apps/scripts/browser-scripts.mjs --check"],
-  ["Executor skill texts", "node packages/app-templates/scripts/executor-intro.ts --check"],
-  ["apps skill samples", "node packages/apps-next/testing/skill-samples.ts --check"],
-  ["apps 2 framework reference", "node packages/apps-next/scripts/reference.mjs --check"],
-  ["apps 2 pins", "node scripts/check-apps-pins.ts"],
-  ["no tests outside e2e", "node scripts/check-no-unit-tests.ts"],
-  ["storage versions", "node packages/sdk/scripts/check-storage-versions.ts"],
-  [
-    "a cut build read holds up no later load",
-    "node apps/hosted/cloud/scripts/check-build-read-holder.ts",
-  ],
-  ["local data steps", "node scripts/check-local-data-steps.ts"],
-  ["new-format platform copies", "node apps/hosted/cloud/scripts/check-apps-platform-copies.ts"],
-  ["new format off: whole API documents", "bun scripts/check-apps-off-document.ts"],
-  ["e2e boundary", "node e2e/check-boundary.ts"],
-  ["from-source scenarios", "node scripts/check-from-source.ts"],
-  ["plan reasons name only scenarios that run", "node scripts/check-plan-claims.ts"],
-  ["apps' subpath dependencies", "node scripts/check-apps-subpath-dependencies.ts"],
-  ["view crossings", "node scripts/check-view-crossings.ts"],
-  ...(existsSync(new URL("./export-public.exclude", import.meta.url))
-    ? ([["words kept out of the public export", "node scripts/check-exported-words.ts"]] as const)
-    : []),
-  ["app host approval lifetime", "node scripts/check-apps-host-approval-lifetime.ts"],
-  [
-    "search targets and unlinked accounts are the app host's",
-    "node scripts/check-search-targets.ts",
-  ],
-];
-
-const runStep = ([name, command]: readonly [string, string]) =>
+const runStep = ({ name, command }: { readonly name: string; readonly command: string }) =>
   Effect.gen(function* () {
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     const start = yield* Clock.currentTimeMillis;
@@ -67,7 +38,7 @@ const runStep = ([name, command]: readonly [string, string]) =>
     );
     const [output, exitCode] = yield* Effect.all(
       [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
-      { concurrency: "unbounded" },
+      { concurrency: 2 },
     );
     const seconds = ((yield* Clock.currentTimeMillis) - start) / 1000;
     const passed = Number(exitCode) === 0;
@@ -80,10 +51,41 @@ const runStep = ([name, command]: readonly [string, string]) =>
 NodeRuntime.runMain(
   Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis;
-    const prepared = yield* Effect.forEach(installedBeforeTheChecksReadThem, runStep);
-    const results = prepared.every((result) => result.passed)
-      ? yield* Effect.forEach(steps, runStep, { concurrency })
-      : prepared;
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    const hasExportPolicy = existsSync(join(root, "scripts/export-public.exclude"));
+    const applicable = checkSteps.filter(
+      (step) => hasExportPolicy || (step.id !== "exported-words" && step.id !== "public-export"),
+    );
+    for (const step of checkSteps) {
+      if (!applicable.includes(step))
+        yield* Console.log(
+          `skipping private-export check "${step.id}": scripts/export-public.exclude is absent in public/fork checkouts`,
+        );
+    }
+    const appsBuild = yield* Effect.cached(
+      runStep({ name: "apps build", command: "bun run apps:build" }),
+    );
+    const appsNextInstall = yield* Effect.cached(
+      runStep({
+        name: "apps 2 install",
+        command: "bun install --cwd packages/apps-next --frozen-lockfile",
+      }),
+    );
+    const results = yield* Effect.forEach(
+      [...applicable, ...forkChecks],
+      (step) =>
+        Effect.all([
+          step.needsAppsBuild ? appsBuild : Effect.succeed({ passed: true }),
+          step.needsAppsNextInstall === true ? appsNextInstall : Effect.succeed({ passed: true }),
+        ]).pipe(
+          Effect.flatMap((prepared) =>
+            prepared.every((before) => before.passed)
+              ? runStep(step)
+              : Effect.succeed({ name: step.name, passed: false, seconds: 0 }),
+          ),
+        ),
+      { concurrency },
+    );
     const seconds = ((yield* Clock.currentTimeMillis) - start) / 1000;
     const failed = results.filter((result) => !result.passed);
     yield* Console.log(

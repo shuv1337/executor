@@ -48,6 +48,10 @@ export interface McpSessionServices {
   readonly identity: Layer.Layer<McpAuthentication>;
   readonly keys: Effect.Effect<McpSessionKeys>;
   readonly idFromName: Effect.Effect<(name: string) => { equals(other: unknown): boolean }>;
+  readonly placement: {
+    readonly twin: boolean;
+    readonly serves: (organization: string) => boolean;
+  };
 }
 
 export const makeMcpSession = Effect.fn(function* ({
@@ -55,6 +59,7 @@ export const makeMcpSession = Effect.fn(function* ({
   identity,
   keys,
   idFromName,
+  placement,
 }: McpSessionServices) {
   const reportErrors = yield* cloudSentry;
   const analytics = yield* cloudAnalytics;
@@ -97,17 +102,22 @@ export const makeMcpSession = Effect.fn(function* ({
       work: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
     ) =>
       Effect.flatMap(idFromName, (named) =>
-        named(mcpSessionKey(access)).equals(state.id)
-          ? work.pipe(
-              Effect.map(
-                HttpServerResponse.setHeaders({
-                  [sessionOrganizationHeader]: access.access.organization,
-                }),
+        !placement.serves(access.access.organization)
+          ? Effect.annotateCurrentSpan(
+              "executor.mcp.session_binding",
+              placement.twin ? "not-named" : "named-elsewhere",
+            ).pipe(Effect.as(mcpSessionNotFound()))
+          : named(mcpSessionKey(access)).equals(state.id)
+            ? work.pipe(
+                Effect.map(
+                  HttpServerResponse.setHeaders({
+                    [sessionOrganizationHeader]: access.access.organization,
+                  }),
+                ),
+              )
+            : Effect.annotateCurrentSpan("executor.mcp.session_binding", "refused").pipe(
+                Effect.as(mcpSessionNotFound()),
               ),
-            )
-          : Effect.annotateCurrentSpan("executor.mcp.session_binding", "refused").pipe(
-              Effect.as(mcpSessionNotFound()),
-            ),
       );
     const browser = browserMcpRequest((access, address, issuer) =>
       bound(
@@ -166,7 +176,12 @@ export const makeMcpSession = Effect.fn(function* ({
           return sessionId === undefined
             ? Effect.succeed(sent)
             : keys.pipe(
-                Effect.flatMap((current) => signMcpSessionId(current, { objectId, sessionId })),
+                Effect.flatMap((current) =>
+                  signMcpSessionId(
+                    current,
+                    placement.twin ? { objectId, sessionId, twin: true } : { objectId, sessionId },
+                  ),
+                ),
                 Effect.map((id) => HttpServerResponse.setHeader(sent, "mcp-session-id", id)),
               );
         });

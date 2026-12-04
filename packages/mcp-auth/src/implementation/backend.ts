@@ -1,4 +1,4 @@
-import type { McpBackend } from "@executor-js/mcp";
+import type { McpBackend, NativeApp } from "@executor-js/mcp";
 import {
   ElicitationFailed,
   invocationAccounts,
@@ -243,8 +243,75 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
   const eventDefinitions = backend.eventDefinitions;
   const resumeLostQuestion = backend.resumeLostQuestion;
   const discoveryAuthority = backend.discoveryAuthority;
+  const native = backend.nativeApps;
+  const permittedNative = (policy: AuthorizationPolicy, apps: ReadonlyArray<NativeApp>) =>
+    apps.flatMap((app) => {
+      const id = app.app as AppId;
+      if (!permitsApp(policy, id)) return [];
+      const tools = app.tools.filter((tool) =>
+        discoversTool(policy, {
+          app: id,
+          tool: { name: tool.name as ToolName, readOnly: tool.readOnly },
+        }),
+      );
+      return tools.length === 0 ? [] : [{ ...app, tools }];
+    });
+  const permittedListing = <L extends { readonly app: string }, F>(
+    listing: Effect.Effect<ReadonlyArray<L>, F>,
+  ) =>
+    Effect.gen(function* () {
+      const policy = yield* authority;
+      return (yield* listing).filter((app) => permitsApp(policy, app.app as AppId));
+    });
+  const whenSlugPermitted = <A, F>(slug: string, work: Effect.Effect<A | undefined, F>) =>
+    Effect.gen(function* () {
+      if (native === undefined) return undefined;
+      const policy = yield* authority;
+      const app = (yield* native.served).find((served) => served.slug === slug);
+      return app !== undefined && permitsApp(policy, app.app as AppId) ? yield* work : undefined;
+    });
   return {
     ...(discoveryAuthority === undefined ? {} : { discoveryAuthority }),
+    ...(native === undefined
+      ? {}
+      : {
+          nativeApps: {
+            declared: native.declared,
+            visible: Effect.gen(function* () {
+              const policy = yield* authority;
+              const permitted = new Set(
+                permittedNative(policy, yield* native.declared).flatMap((app) =>
+                  app.tools.map((tool) => `${app.slug}.${tool.name}`),
+                ),
+              );
+              const visible = yield* native.visible;
+              return new Set([...visible].filter((name) => permitted.has(name)));
+            }),
+            readPage: (input: { readonly slug: string; readonly uri: string }) =>
+              Effect.gen(function* () {
+                const policy = yield* authority;
+                const permitted = permittedNative(policy, yield* native.declared).some(
+                  (app) =>
+                    app.slug === input.slug &&
+                    app.tools.some((tool) => tool.ui.resourceUri === input.uri),
+                );
+                return permitted ? yield* native.readPage(input) : undefined;
+              }),
+            served: Effect.gen(function* () {
+              const policy = yield* authority;
+              return (yield* native.served).filter((app) => permitsApp(policy, app.app as AppId));
+            }),
+            resources: permittedListing(native.resources),
+            resourceTemplates: permittedListing(native.resourceTemplates),
+            prompts: permittedListing(native.prompts),
+            readResource: (input: Parameters<typeof native.readResource>[0]) =>
+              whenSlugPermitted(input.slug, native.readResource(input)),
+            getPrompt: (input: Parameters<typeof native.getPrompt>[0]) =>
+              whenSlugPermitted(input.slug, native.getPrompt(input)),
+            complete: (input: Parameters<typeof native.complete>[0]) =>
+              whenSlugPermitted(input.slug, native.complete(input)),
+          },
+        }),
     ...(acceptsUnlistedTools === undefined
       ? {}
       : {

@@ -42,6 +42,8 @@ import {
   toEffectRuntime,
   executorHandlers,
   webhookCallback,
+  EVENT_RELAY_PATH,
+  eventRelayCallback,
   CurrentActor,
   CurrentCaller,
   hostedExecutorOrigin,
@@ -78,6 +80,7 @@ import type { LocalServerOptions } from "../contracts/server.ts";
 import type { ServerConfig } from "../contracts/config.ts";
 import { openStorage } from "./storage.ts";
 import { installExecutorApp } from "./executor-app.ts";
+import { shippedFramework } from "./shipped-framework.ts";
 import { localSkills } from "./app-browser.ts";
 import { localMcp } from "./mcp.ts";
 import { dashboard } from "./dashboard.ts";
@@ -96,7 +99,6 @@ import { DesktopReturnApi } from "../contracts/desktop-return.ts";
 import { makeDesktopReturns } from "./desktop-return.ts";
 import { accountConnectHandlers, connectForApp } from "./account-connections.ts";
 import { localOwner, localOwners } from "./owners.ts";
-import { appGrant, appServedForOAuth, bindAppGrant } from "@executor-js/apps-host/mcp-grants";
 import { appUi } from "./app-ui.ts";
 import { appAuthentication, appRequest } from "./app-auth.ts";
 import { appFromHost } from "../contracts/app-ui.ts";
@@ -210,6 +212,7 @@ export const localApi = (
       const egress: HostEgress = { policy: config.urlPolicy, client: httpClient };
       const blobs = filesystemBlobStore({ directory: path.join(directory, "builds") });
       const ready = yield* Deferred.make<Executor>();
+      const framework = yield* shippedFramework.pipe(startupPhase("runtime"));
       const { runtime, workflows, declarations } = yield* workerdApps({
         directory: path.join(directory, "workerd"),
         blobs,
@@ -220,6 +223,10 @@ export const localApi = (
         ],
         allowPrivateAppFetch: true,
         encryptionKey: config.encryptionKey,
+        ...Option.match(framework, {
+          onNone: () => ({}),
+          onSome: (shipped) => ({ framework: shipped }),
+        }),
         ...Option.match(yield* Config.String("EXECUTOR_NPM_REGISTRY").pipe(Config.option), {
           onNone: () => ({}),
           onSome: (registry) => ({ npmRegistry: registry }),
@@ -300,29 +307,11 @@ export const localApi = (
       });
       const observed = (source: "mcp" | "api" | "dashboard" | "app_ui") =>
         observeLocalExecutor(executor, analytics, source);
-      const run = <A>(effect: Effect.Effect<A, unknown, SqlClient.SqlClient>) =>
-        Effect.runPromise(effect.pipe(Effect.provideService(SqlClient.SqlClient, sql)));
       const oauth = yield* makeLocalMcpOAuth(
         config,
         auth,
         crypto,
         profileAccounts.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-        appsPlatform
-          ? (app) =>
-              run(
-                Effect.map(appServedForOAuth(app), (served) => ({
-                  anywhere: served,
-                  toCaller: served,
-                })),
-              )
-          : undefined,
-        appsPlatform
-          ? {
-              bindAppGrant: (input) =>
-                run(bindAppGrant({ grant: input.grant, slug: input.app, owner: localOwner })),
-              appGrant: (grant) => run(appGrant(grant)),
-            }
-          : undefined,
       );
       const ownerMigration = yield* Ref.make<LocalOwnerMigration | null>(null);
       yield* runStartupDataSteps(
@@ -605,6 +594,7 @@ export const localApi = (
         ),
         HttpApiBuilder.layer(DesktopReturnApi).pipe(Layer.provide(desktopReturns.handlers)),
         HttpRouter.add("*", "/api/webhooks/:appId/:subscriptionId", webhookCallback(executor)),
+        HttpRouter.add("POST", `${EVENT_RELAY_PATH}/:subscriptionId`, eventRelayCallback(executor)),
         authoring,
         options.devtools === undefined ? Layer.empty : options.devtools(auth, config),
         HttpRouter.add(
@@ -616,16 +606,6 @@ export const localApi = (
         programmatic,
         records,
         HttpRouter.add("*", "/mcp", mcp.http),
-        ...(mcp.appMcp === undefined || mcp.appMcpResource === undefined
-          ? []
-          : [
-              HttpRouter.add("*", "/mcp/apps/:slug", mcp.appMcp),
-              HttpRouter.add(
-                "GET",
-                "/.well-known/oauth-protected-resource/mcp/apps/:slug",
-                mcp.appMcpResource,
-              ),
-            ]),
         HttpRouter.add("GET", mcpWhoamiPath, mcp.whoami),
         HttpRouter.add("*", "/api/auth/*", oauth.handler),
         HttpRouter.add(

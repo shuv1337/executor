@@ -39,6 +39,8 @@ import {
   type McpBackend,
   type McpOptions,
 } from "@executor-js/mcp";
+
+type NativeAppsOf = NonNullable<McpBackend<Error>["nativeApps"]>;
 import { annotateSkillRead, executorIntro } from "@executor-js/app-templates/executor";
 import { Cause, Context, Effect, Exit, Option, Result, Schema } from "effect";
 import {
@@ -122,6 +124,14 @@ const RequestBackend = Context.Reference<McpBackend<RequestError>>("hosted/McpRe
 const RequestMode = Context.Reference<ApprovalMode | undefined>("hosted/McpRequestMode", {
   defaultValue: () => undefined,
 });
+const RequestPartition = Context.Reference<string | undefined>("hosted/McpRequestPartition", {
+  defaultValue: () => undefined,
+});
+const requestPartition = Effect.flatMap(RequestPartition, (organization) =>
+  organization === undefined
+    ? Effect.die("MCP request has no organization")
+    : Effect.succeed(organization),
+);
 const requestMode = Effect.flatMap(RequestMode, (mode) =>
   mode === undefined
     ? Effect.die("MCP request has no authenticated approval mode")
@@ -154,13 +164,10 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
   searchTools: (input) => Effect.flatMap(RequestBackend, (backend) => backend.searchTools(input)),
   callTool: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.callTool(input, options)),
+  eventDefinitions: () =>
+    Effect.flatMap(RequestBackend, (backend) => backend.eventDefinitions?.() ?? Effect.succeed([])),
   ...(appsHost
     ? {
-        eventDefinitions: () =>
-          Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.eventDefinitions?.() ?? Effect.succeed([]),
-          ),
         describeTool: (
           input: Parameters<NonNullable<McpBackend<RequestError>["describeTool"]>>[0],
         ) =>
@@ -175,6 +182,52 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
             RequestBackend,
             (backend) => backend.acceptsUnlistedTools?.(app) ?? Effect.succeed(false),
           ),
+        nativeApps: {
+          declared: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.declared ?? Effect.succeed([]),
+          ),
+          visible: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.visible ?? Effect.succeed(new Set<string>()),
+          ),
+          readPage: (input: { readonly slug: string; readonly uri: string }) =>
+            Effect.flatMap(
+              RequestBackend,
+              (backend) => backend.nativeApps?.readPage(input) ?? Effect.succeed(undefined),
+            ),
+          served: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.served ?? Effect.succeed([]),
+          ),
+          resources: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.resources ?? Effect.succeed([]),
+          ),
+          resourceTemplates: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.resourceTemplates ?? Effect.succeed([]),
+          ),
+          prompts: Effect.flatMap(
+            RequestBackend,
+            (backend) => backend.nativeApps?.prompts ?? Effect.succeed([]),
+          ),
+          readResource: (input: Parameters<NativeAppsOf["readResource"]>[0]) =>
+            Effect.flatMap(
+              RequestBackend,
+              (backend) => backend.nativeApps?.readResource(input) ?? Effect.succeed(undefined),
+            ),
+          getPrompt: (input: Parameters<NativeAppsOf["getPrompt"]>[0]) =>
+            Effect.flatMap(
+              RequestBackend,
+              (backend) => backend.nativeApps?.getPrompt(input) ?? Effect.succeed(undefined),
+            ),
+          complete: (input: Parameters<NativeAppsOf["complete"]>[0]) =>
+            Effect.flatMap(
+              RequestBackend,
+              (backend) => backend.nativeApps?.complete(input) ?? Effect.succeed(undefined),
+            ),
+        },
       }
     : {}),
   discoveryAuthority: () =>
@@ -215,6 +268,7 @@ export const makeHostedMcp = (
     ...(maxSessions === undefined ? {} : { maxSessions }),
     caller: requestCaller,
     mode: requestMode,
+    ...(appsHost ? { partition: requestPartition } : {}),
     instructions: executorIntro,
     limits,
     annotateSkillRead,
@@ -535,6 +589,7 @@ export const dispatchHostedMcp = <E, R>(
         ),
       ),
       Effect.provideService(RequestCaller, mcpSessionKey(access)),
+      Effect.provideService(RequestPartition, access.access.organization),
       Effect.provideService(
         RequestMode,
         access.grant.target.kind === "mcp" ? access.grant.target.mode : undefined,

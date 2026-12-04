@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/server/src/implementation/resource-policy.ts b/apps/hosted/server/src/implementation/resource-policy.ts
+--- a/apps/hosted/server/src/implementation/resource-policy.ts
++++ b/apps/hosted/server/src/implementation/resource-policy.ts
+@@ -73,8 +73,7 @@
+     canUse:
+       found.audience === "private"
+         ? found.creator === actor.user
+-        : found.audience === "everyone" ||
+-          found.granted ||
++        : found.granted ||
+           found.creator === actor.user ||
+           actor.role === "owner",
+   } satisfies typeof AppAccess.Type;
