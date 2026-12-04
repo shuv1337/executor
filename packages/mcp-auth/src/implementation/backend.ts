@@ -91,19 +91,8 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
     const ids = named(accounts);
     return refuse(ids.length === 0 ? appRefusal(policy, app) : accountsRefusal(policy, app, ids));
   };
-  const checkCatalog = (policy: AuthorizationPolicy, app: AppId, accounts?: AppAccounts) =>
-    Effect.gen(function* () {
-      yield* appCheck(policy, app, accounts);
-
-      if (
-        permittedTargets(policy.tools, app) !== undefined &&
-        hostPicksAccounts !== undefined &&
-        (yield* hostPicksAccounts(app))
-      )
-        return yield* refuse(targetRefusal(app, named(accounts)));
-    });
   const checkApp = (app: AppId, accounts: AppAccounts | undefined) =>
-    authority.pipe(Effect.flatMap((policy) => checkCatalog(policy, app, accounts)));
+    authority.pipe(Effect.flatMap((policy) => appCheck(policy, app, accounts)));
   const permittedPage = (policy: AuthorizationPolicy, app: AppId, page: ToolPage): ToolPage => ({
     ...page,
     items: page.items.filter((tool) => discoversTool(policy, { app, tool })),
@@ -263,16 +252,12 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
     apps.flatMap((app) => {
       const id = app.app as AppId;
       if (!permitsApp(policy, id)) return [];
-      const entries = appEntryPolicies(policy, id);
-      const tools = app.tools.filter((tool) => {
-        const request = { app: id, tool: { name: tool.name as ToolName, readOnly: tool.readOnly } };
-        return entries === undefined
-          ? discoversTool(policy, request)
-          : entries.some(
-              (entry) =>
-                permittedTargets(entry.tools, id) === undefined && discoversTool(entry, request),
-            );
-      });
+      const tools = app.tools.filter((tool) =>
+        discoversTool(policy, {
+          app: id,
+          tool: { name: tool.name as ToolName, readOnly: tool.readOnly },
+        }),
+      );
       return tools.length === 0 ? [] : [{ ...app, tools }];
     });
   const permitsNativeApp = (policy: AuthorizationPolicy, app: AppId) =>
@@ -351,7 +336,7 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
           describeTool: (input: Parameters<typeof describeTool>[0]) =>
             Effect.gen(function* () {
               const policy = yield* authority;
-              yield* checkCatalog(policy, input.app);
+              yield* appCheck(policy, input.app, undefined);
               const tool = yield* describeTool(input);
               return tool !== undefined &&
                 tool.name === input.tool &&
@@ -398,16 +383,7 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
           : checkEvent(input.target.app, input.target.event)
       ).pipe(Effect.andThen(() => backend.subscribeEvent(input))),
     unsubscribeEvent: (input) =>
-      authority.pipe(
-        Effect.flatMap((policy) =>
-          refuse(
-            input.app === null || permitsApp(policy, input.app)
-              ? undefined
-              : { reason: "app", app: input.app },
-          ),
-        ),
-        Effect.andThen(() => backend.unsubscribeEvent(input)),
-      ),
+      authority.pipe(Effect.andThen(() => backend.unsubscribeEvent(input))),
     listSkills: (input, options) =>
       checkApp(input.app, input.accounts).pipe(
         Effect.andThen(() => backend.listSkills(input, options)),

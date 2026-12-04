@@ -1839,13 +1839,23 @@ export const layerHttpRequestScoped = <
               ? (params.arguments as Readonly<Record<string, unknown>>)
               : {};
             let answer: ApprovalAnswer | DecidedApproval | null = null;
-            for (const entry of entries) {
-              const given = yield* entry.approval(name, args);
-              if (given !== undefined) {
-                answer = given;
-                break;
+            if (
+              recorded.some(
+                (entry) =>
+                  entry.kind === "tool" &&
+                  entry.options.tool.name === name &&
+                  entry.options.tool._meta?.[APPROVAL_META] === "human",
+              )
+            )
+              answer = "human";
+            else
+              for (const entry of entries) {
+                const given = yield* entry.approval(name, args);
+                if (given !== undefined) {
+                  answer = given;
+                  break;
+                }
               }
-            }
             const id = Option.isSome(message) ? message.value.id : null;
             return yield* HttpServerResponse.json({
               jsonrpc: "2.0",

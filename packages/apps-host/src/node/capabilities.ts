@@ -23,6 +23,7 @@ const Use = Schema.Struct({
   hostOrigins: Schema.Array(Schema.String),
   delivering: Schema.optionalKey(Schema.NullOr(Schema.String)),
   checking: Schema.optionalKey(Schema.Boolean),
+  externalOnly: Schema.optionalKey(Schema.Boolean),
   pins: Schema.optionalKey(
     Schema.NullOr(Schema.Struct({ by: Schema.String, accounts: Schema.Array(Schema.String) })),
   ),

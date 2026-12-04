@@ -17,7 +17,7 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { McpAuthentication, McpUnauthorized } from "../contracts/mcp.ts";
 import { restrictMcpBackend, permitsBrowserApproval } from "@executor-js/mcp-auth";
 import { CurrentOrganization } from "../contracts/organization.ts";
-import type { McpAccess } from "../contracts/mcp.ts";
+import { CurrentMcpGrant, type McpAccess } from "../contracts/mcp.ts";
 import { mcpSessionKey } from "./mcp-http.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import { hostedMcpBackend } from "./mcp.ts";
@@ -114,6 +114,7 @@ export const hostedMcpApproval = (
         Effect.provideService(CurrentUserId, access.userId),
         Effect.provideService(CurrentCaller, mcpCaller(access, issuer ?? "")),
         Effect.provideService(CurrentCallerConnectionRevision, access.connectionRevision),
+        Effect.provideService(CurrentMcpGrant, access.grant.id),
       );
       const restricted = restrictMcpBackend<Error, never>(backend, Effect.succeed(access.grant));
       yield* restricted.authorizeElicitation(

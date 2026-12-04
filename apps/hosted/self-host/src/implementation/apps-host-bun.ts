@@ -64,17 +64,22 @@ const bunPlatform = Effect.gen(function* () {
     (yield* Config.Boolean("EXECUTOR_TEST_APPS_HOST_SKIP_FORMAT_CLAIM").pipe(
       Config.withDefault(false),
     ));
+  const host = yield* Config.String("HOST").pipe(Config.withDefault("0.0.0.0"));
+  const listener = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+  const port = yield* Config.Number("PORT").pipe(Config.withDefault(4400));
+  const selfAddress = `${listener.includes(":") ? `[${listener}]` : listener}:${port}`;
   const platform: SelfHostAppsPlatform = {
     skipFormatClaimRefusalForTest,
     start: nodeAppsHost({
       encryptionKey: yield* Config.Redacted("EXECUTOR_ENCRYPTION_KEY"),
       selfOrigin: (yield* authSettings).url,
-      selfAddress: yield* Effect.gen(function* () {
-        const host = yield* Config.String("HOST").pipe(Config.withDefault("0.0.0.0"));
-        const listener = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
-        const port = yield* Config.Number("PORT").pipe(Config.withDefault(4400));
-        return `${listener.includes(":") ? `[${listener}]` : listener}:${port}`;
-      }),
+      selfAddress,
+      hostOrigins: [
+        `http://127.0.0.1:${port}`,
+        `http://localhost:${port}`,
+        `http://${selfAddress}`,
+        ...(host === "::" ? [`http://[::1]:${port}`] : []),
+      ],
       ...(shippedVendorForTest === undefined ? {} : { shippedVendor: shippedVendorForTest }),
       unreachableForTest,
       ...(deployPauseForTestMs === undefined ? {} : { deployPauseForTestMs }),

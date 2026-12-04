@@ -695,7 +695,20 @@ export const makeApp = (
     #wasBusy = false;
     #kick: ReturnType<typeof setTimeout> | undefined;
     readonly #telemetry = makeTelemetry();
-    readonly #recorder = makeRecorder();
+    readonly #backgroundCalls = new Set<string>();
+    readonly #recorder = makeRecorder({
+      backgroundInvocation: () => this.#backgroundCalls.values().next().value,
+    });
+
+    async #withBackground<A>(call: HostCall | undefined, work: () => Promise<A>): Promise<A> {
+      if (call === undefined) return work();
+      this.#backgroundCalls.add(call.invocation);
+      try {
+        return await work();
+      } finally {
+        this.#backgroundCalls.delete(call.invocation);
+      }
+    }
 
     constructor(ctx: DurableObjectState, env: AppEnv) {
       super(ctx, env);
@@ -1695,6 +1708,10 @@ export const makeApp = (
     }
 
     async wake(call?: HostCall): Promise<Settled> {
+      return this.#withBackground(call, () => this.#wake(call));
+    }
+
+    async #wake(call?: HostCall): Promise<Settled> {
       // external: restarting the runner under in-flight work interrupts it, and starts a second chain of a default-mode ClusterCron.
       if (this.#active === 0 && this.#running === 0 && this.#overdue() === 0) await this.#restart();
       try {
@@ -1770,12 +1787,16 @@ export const makeApp = (
       return this.#enter(() => this.#run(this.#recorder.cancel(run)));
     }
 
-    rerunRun(run: RunRef): Promise<Result<RunControlResult>> {
-      return this.#enter(() => this.#run(this.#recorder.rerun(run)));
+    rerunRun(run: RunRef, call?: HostCall): Promise<Result<RunControlResult>> {
+      return this.#withBackground(call, () =>
+        this.#enter(() => this.#run(hostCall(call?.invocation, this.#recorder.rerun(run)))),
+      );
     }
 
-    runJob(job: { readonly name: string }): Promise<Result<RunControlResult>> {
-      return this.#enter(() => this.#run(this.#recorder.runJob(job.name)));
+    runJob(job: { readonly name: string }, call?: HostCall): Promise<Result<RunControlResult>> {
+      return this.#withBackground(call, () =>
+        this.#enter(() => this.#run(hostCall(call?.invocation, this.#recorder.runJob(job.name)))),
+      );
     }
 
     query(request: QueryRequest): Promise<Result<QueryResult>> {

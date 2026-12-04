@@ -247,8 +247,8 @@ export const relayedEvents = (input: {
         const existing = yield* backend.findEventSubscription(request.key);
         yield* backend.unsubscribeEvent(request);
         if (existing === null || existing.app === null || existing.event === null) return;
-        if (!(yield* Effect.isSuccess(authorize(existing.app, existing.event)))) return;
-        if ((yield* declaredNames(existing.app)).has(existing.event)) return;
+        const declared = yield* declaredNames(existing.app).pipe(Effect.option);
+        if (Option.isSome(declared) && declared.value.has(existing.event)) return;
         const answer = yield* rpc(existing.app, "events/unsubscribe", {
           name: existing.event,
           arguments: existing.arguments,

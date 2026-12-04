@@ -343,8 +343,8 @@ layer(HostedLive, { excludeTestServices: true })("Cloud account re-check and use
         yield* evidence.json("account-uses.json", recorded);
         expect(calls(recorded)).toEqual([
           "- hook:linked:key",
-          "- outside any call",
           "- profile:key",
+          "- wake",
           "owner tool:use_key",
         ]);
         expect(

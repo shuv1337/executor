@@ -38,7 +38,11 @@ import type {
 } from "../../../apps-next/src/contract.ts";
 import { sha256Hex } from "./settings-cipher.ts";
 import { reportedBrokerValue } from "@executor-js/sdk/workerd/broker-credentials";
-import { appCredential, type BoundCredential } from "../contracts/broker-credential.ts";
+import {
+  appCredential,
+  executorCredential,
+  type BoundCredential,
+} from "../contracts/broker-credential.ts";
 
 const ok = <A>(value: A): Result<A> => ({ ok: true, value });
 const failure = (
@@ -569,6 +573,7 @@ export const makeBroker = (options: {
       readonly connectionId?: string | undefined;
       readonly delivering?: string | null | undefined;
       readonly checking?: boolean | undefined;
+      readonly externalOnly?: boolean | undefined;
       readonly pins?: { readonly by: string; readonly accounts: ReadonlyArray<string> } | null;
     },
   ) =>
@@ -638,7 +643,13 @@ export const makeBroker = (options: {
         },
         app,
         use.hostOrigins,
-        use.sharedListing ? "shared-listing" : use.checking ? "account-check" : "invocation",
+        use.sharedListing
+          ? "shared-listing"
+          : use.externalOnly
+            ? "external-only"
+            : use.checking
+              ? "account-check"
+              : "invocation",
         options.key,
       );
     }).pipe(
@@ -722,6 +733,11 @@ export const makeBroker = (options: {
         Effect.catch(resolveError(app, ref)),
       );
       if (!("value" in current)) return current;
+      if (
+        (use.sharedListing || use.externalOnly) &&
+        executorCredential(current.value.confinement, use.hostOrigins).managed
+      )
+        return failure("NotLinked", "This invocation cannot reject an Executor credential.");
       const held = credentialOf(
         prepared.declaration,
         current.value.method,

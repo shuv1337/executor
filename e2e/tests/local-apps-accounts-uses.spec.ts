@@ -101,12 +101,7 @@ layer(TestLive, { excludeTestServices: true })("Local app account uses", (it) =>
         expect(
           calls(recorded),
           "each use says what the call was: the link hook, the check Executor ran, the member's tool call, and the app's own background work",
-        ).toEqual([
-          "- hook:linked:key",
-          "- outside any call",
-          "- profile:key",
-          "local tool:use_key",
-        ]);
+        ).toEqual(["- hook:linked:key", "- profile:key", "- wake", "local tool:use_key"]);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

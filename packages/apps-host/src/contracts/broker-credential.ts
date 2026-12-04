@@ -15,40 +15,47 @@ export interface BoundCredential {
   readonly callerConnection: string | null;
 }
 
+export const executorCredential = (
+  confinement: BoundCredential["confinement"],
+  hostOrigins: readonly string[],
+) => {
+  const { provider } = confinement;
+  const origins = hostOrigins.map((origin) => new URL(origin));
+  const atHost =
+    provider.name === "Executor" ||
+    Object.values(provider.auth).some(
+      (method) =>
+        method.type === "oauth2" &&
+        [method.discover, method.tokenUrl, method.authorizationUrl].some(
+          (url) =>
+            typeof url === "string" &&
+            origins.some((origin) => URL.parse(url)?.origin === origin.origin),
+        ),
+    ) ||
+    provider.hosts?.some((pattern) =>
+      origins.some((origin) => credentialHostMatches(pattern, origin)),
+    );
+  return { atHost, managed: atHost || confinement.managed === true };
+};
+
 export const appCredential = (
   bound: BoundCredential,
   app: string,
   hostOrigins: readonly string[],
-  use: "account-check" | "invocation" | "shared-listing",
+  use: "account-check" | "invocation" | "shared-listing" | "external-only",
   key: Effect.Effect<CryptoKey>,
 ): Effect.Effect<Result<AccountCredential>> =>
   Effect.gen(function* () {
     const { credential, confinement } = bound;
     let provider = confinement.provider;
-    const origins = hostOrigins.map((origin) => new URL(origin));
-    const atHost =
-      provider.name === "Executor" ||
-      Object.values(provider.auth).some(
-        (method) =>
-          method.type === "oauth2" &&
-          [method.discover, method.tokenUrl, method.authorizationUrl].some(
-            (url) =>
-              typeof url === "string" &&
-              origins.some((origin) => URL.parse(url)?.origin === origin.origin),
-          ),
-      ) ||
-      provider.hosts?.some((pattern) =>
-        origins.some((origin) => credentialHostMatches(pattern, origin)),
-      );
-    const managed = atHost || confinement.managed === true;
-    if (!managed && (use === "account-check" || provider.hosts === undefined))
-      return { ok: true, value: credential };
-    if (use === "shared-listing" && atHost)
+    const { managed, atHost } = executorCredential(confinement, hostOrigins);
+    if (!managed && provider.hosts === undefined) return { ok: true, value: credential };
+    if ((use === "shared-listing" || use === "external-only") && managed)
       return {
         ok: false,
         error: {
           reason: "NotLinked",
-          message: "A shared listing cannot authenticate to Executor.",
+          message: "This invocation cannot authenticate to Executor with this account.",
         },
       };
     const method = provider.auth[credential.method];
@@ -61,7 +68,7 @@ export const appCredential = (
         error: { reason: "Unavailable", message: "No credential field for the linked method." },
       };
     if (atHost) {
-      const destinations = origins.map((origin) => origin.host);
+      const destinations = hostOrigins.map((origin) => new URL(origin).host);
       provider = {
         ...provider,
         hosts:

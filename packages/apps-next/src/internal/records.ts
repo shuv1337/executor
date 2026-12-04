@@ -27,6 +27,7 @@ import { SqlClient } from "effect/sql";
 import { Workflow, WorkflowEngine } from "effect/workflow";
 import { RunsFor } from "../Session.ts";
 import { RunMember } from "./member.ts";
+import { HostInvocation } from "./host.ts";
 import type {
   RecordedError,
   Result,
@@ -199,7 +200,11 @@ export interface Recorder {
 }
 
 export const makeRecorder = (
-  options: { readonly now?: () => number; readonly maxPending?: number } = {},
+  options: {
+    readonly now?: () => number;
+    readonly maxPending?: number;
+    readonly backgroundInvocation?: () => string | undefined;
+  } = {},
 ): Recorder => {
   const now = options.now ?? Date.now;
   const maxPending = options.maxPending ?? MAX_PENDING;
@@ -510,6 +515,7 @@ export const makeRecorder = (
             const instance = yield* WorkflowEngine.WorkflowInstance;
             sleeping.delete(key);
             return yield* execute(payload, executionId).pipe(
+              Effect.provideService(HostInvocation, options.backgroundInvocation?.() ?? null),
               Effect.provideService(RunMember, forUser),
               Effect.onExit((exit) =>
                 Effect.andThen(
@@ -690,6 +696,7 @@ export const makeRecorder = (
         runningSlots.add(key);
         run({ run: ref, status: "running", time: now(), traceId });
         return yield* handler(request).pipe(
+          Effect.provideService(HostInvocation, options.backgroundInvocation?.() ?? null),
           Effect.onExit((exit) =>
             Effect.sync(() => {
               runningSlots.delete(key);

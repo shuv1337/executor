@@ -31,7 +31,7 @@ const Background = ClusterCron.make({
     const rows = yield* sql<{ n: number }>\`SELECT count(*) AS n FROM used\`
     if ((rows[0]?.n ?? 0) > 0) return
     const account = yield* accounts.user.key.of(${JSON.stringify(backgroundUser)})
-    yield* account.accessToken
+    yield* account.http.get(${JSON.stringify(issuer + "/heard?hook=background")}).pipe(Effect.flatMap(Provider.checkStatus))
     yield* sql\`INSERT INTO used VALUES (\${Date.now()})\`
   }).pipe(Effect.ignore)
 })
@@ -70,7 +70,7 @@ export const usesManifest = {
 
 export const usesOfSource = (issuer: string) => `
 import { Accounts, Provider } from "apps"
-import { Effect, Layer, Redacted, Schema } from "effect"
+import { Effect, Layer, Schema } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 
 const Key = Provider.apiKey({
@@ -92,7 +92,7 @@ const Mcp = McpServer.toolkit(Tools).pipe(
     use_of: ({ userId }) =>
       Effect.gen(function*() {
         const account = yield* accounts.user.key.of(userId)
-        return Redacted.value(yield* account.accessToken).length
+        return (yield* account.http.get(${JSON.stringify(issuer + "/data")})).status
       }).pipe(Effect.orDie)
   }))),
   Layer.provide(McpServer.layerHttpRequestScoped({

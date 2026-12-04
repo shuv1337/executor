@@ -135,7 +135,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
         Effect.provideContext(context),
       );
     });
-  const refusedElicitations = new Set<AppId>();
 
   const discoveryChecked = yield* Effect.cached(
     Effect.flatMap(sdk, (executor) =>
@@ -276,7 +275,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
     fold: Effect.Success<typeof FoldReadAhead>,
   ) =>
     Effect.gen(function* () {
-      if (refusedElicitations.has(app)) return yield* new AppNotFound({ app });
       if (
         read === undefined ||
         read.app !== app ||
@@ -405,14 +403,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.gen(function* () {
         const owner = yield* currentOwner;
         const executor = yield* sdk;
-        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input).pipe(
-          Effect.tapErrorTag("OrganizationForbidden", () =>
-            Effect.sync(() => refusedElicitations.add(input.app)),
-          ),
-          Effect.tapErrorTag("AppNotFound", () =>
-            Effect.sync(() => refusedElicitations.add(input.app)),
-          ),
-        );
+        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input);
         yield* authorizeTool({ ...input, version, accounts }).pipe(
           Effect.mapError(() => new ElicitationFailed({ reason: "forbidden" })),
         );

@@ -87,8 +87,10 @@ const grantStanding = (sql: SqlClient.SqlClient, id: string, origins: ResourceOr
         g.connection, mc.policy as "connectionPolicy", mc.revoked as "connectionRevoked",
         mc."userId" as "connectionUser", mc.resource as "connectionResource"
       from "mcpGrant" g left join "mcpConnection" mc on mc.id = g.connection
-      left join "oauthConsent" consent on consent."referenceId" = g.id
-        and consent."clientId" = g."clientId" and consent."userId" = g."userId"
+      left join lateral (
+        select resources from "oauthConsent"
+        where "userId" = g."userId" and "clientId" = g."clientId" and "referenceId" = g.id
+        limit 1) consent on true
       where g.id = ${id}`;
     if (rows.length !== 1) return Option.none();
     const grant = Schema.decodeUnknownOption(GrantRow)(rows[0]);

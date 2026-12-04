@@ -14428,7 +14428,7 @@ export const scenarios = plan({
     file: "self-host-apps-accounts-uses.spec.ts",
     newFormat: true,
     title:
-      "on self-host, an account's uses say what each call was: the link hook, a check Executor ran, a member's tool call with that member, and work the app starts on its own as outside any call, never blank",
+      "on self-host, an account's uses say what each call was: the link hook, a check Executor ran, a member's tool call with that member, and a host-authorized background wake",
     targets: {
       "self-host": scheduled,
       local: na("Local has its own scenario: localAppsAccountsUses."),
@@ -14452,7 +14452,7 @@ export const scenarios = plan({
     file: "local-apps-accounts-uses.spec.ts",
     newFormat: true,
     title:
-      "an account's uses say what each call was: a link hook's use is recorded as the hook, a check Executor ran as the check, a member's tool call as that tool with the member, and work the app starts on its own as outside any call, never blank",
+      "an account's uses say what each call was: a link hook, a check Executor ran, a member's tool call with that member, and a host-authorized background wake",
     targets: {
       local: scheduled,
       "self-host": na("Self-host has its own scenario: selfHostAppsAccountsUses."),
@@ -17054,7 +17054,7 @@ export const scenarios = plan({
     file: "local-apps-host-3.spec.ts",
     newFormat: true,
     title:
-      "A Local OAuth connection without a revision describes the current member tool live and cannot search a saved listing",
+      "A Local OAuth connection without a revision requires a person for a cold static tool and searches the current member listing live",
     targets: {
       local: scheduled,
       "self-host": na("Hosted connections supply a revision."),

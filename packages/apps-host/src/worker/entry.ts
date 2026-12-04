@@ -830,6 +830,7 @@ interface AccountUse {
   readonly pins?: CallPins | null;
   readonly delivering?: string;
   readonly checking?: boolean;
+  readonly externalOnly?: boolean;
 }
 
 interface LifecycleCall {
@@ -3721,24 +3722,33 @@ export class AppHost extends DurableObject<Environment> {
         target.owner.kind === account.owner.kind &&
         (target.owner.kind === "app" ||
           (account.owner.kind === "user" && target.owner.userId === account.owner.userId));
-      if (!same && account.owner.kind !== "app") return null;
+      const background =
+        hosted.name === "wake" || hosted.name === "runJob" || hosted.name === "rerun";
+      if (!background && !same && account.owner.kind !== "app") return null;
+      const checking = same && hosted.name === `profile:${account.name}`;
       return {
         hostCall: hosted.name,
         hostCaller: null,
         sharedListing: false,
-        checking: same && hosted.unlinkEvent === undefined,
+        checking,
+        externalOnly: !checking,
         ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
       };
     }
     for (const { row, cutOff, connectionId, pins } of this.#calls) {
       if (row.id !== invocation || cutOff) continue;
-      if (account.owner.kind === "user" && account.owner.userId !== row.callerUser) return null;
+      const sharedListing =
+        row.callerUser === null && (row.kind === "internal" || row.kind === "mcp");
+      const otherMember = account.owner.kind === "user" && account.owner.userId !== row.callerUser;
+      if (otherMember && (row.callerUser === null || connectionId !== undefined || pins != null))
+        return null;
       return {
         hostCaller: row.callerUser,
         connectionId,
         pins,
         hostCall: `${row.kind}:${row.name ?? ""}`,
-        sharedListing: row.callerUser === null && (row.kind === "internal" || row.kind === "mcp"),
+        sharedListing,
+        externalOnly: otherMember || row.callerUser === null,
       };
     }
     return null;
@@ -4001,15 +4011,15 @@ export class AppHost extends DurableObject<Environment> {
           }),
         );
       case "runJob":
-        return this.#intoApp("run-control", request.op, (app) =>
-          app.runJob?.({ name: request.job }),
+        return this.#intoApp("run-control", request.op, (app, call) =>
+          app.runJob?.({ name: request.job }, call),
         );
       case "cancel":
       case "rerun": {
         const run = parseRunKey(request.run);
         if (run === undefined) return failure("RunNotFound", `${request.run} is not a run id.`);
-        return this.#intoApp("run-control", request.op, (app) =>
-          request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run),
+        return this.#intoApp("run-control", request.op, (app, call) =>
+          request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
         );
       }
     }
@@ -4018,7 +4028,7 @@ export class AppHost extends DurableObject<Environment> {
   async #intoApp(
     kind: InvocationKind,
     name: string,
-    act: (app: AppObject) => Promise<Result<unknown>> | undefined,
+    act: (app: AppObject, call: HostCall) => Promise<Result<unknown>> | undefined,
   ): Promise<Result<unknown>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");
     if (this.#suspended())
@@ -4069,8 +4079,9 @@ export class AppHost extends DurableObject<Environment> {
     let admitted: Admitted | undefined;
     try {
       admitted = await this.#admit(active.app, active.build);
+      if (name === "runJob" || name === "rerun") this.#hostCalls.set(row.id, { name });
       const result = await this.#held(admitted, active.build, () =>
-        Promise.resolve(act(this.#app(active.app, active.build))),
+        Promise.resolve(act(this.#app(active.app, active.build), { invocation: row.id })),
       );
       const answer =
         result ??
@@ -4093,6 +4104,7 @@ export class AppHost extends DurableObject<Environment> {
       });
       return failure("AppUnavailable", describeError(error));
     } finally {
+      this.#hostCalls.delete(row.id);
       await admitted?.release();
       this.#closed();
     }

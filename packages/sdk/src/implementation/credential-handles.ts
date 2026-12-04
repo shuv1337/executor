@@ -930,6 +930,7 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     const location = response.headers.get("location");
     if (
       outbound.broker === true &&
+      (atHost || [...opened.values()].some((sealed) => sealed.managed === true)) &&
       response.status >= 300 &&
       response.status < 400 &&
       location !== null &&

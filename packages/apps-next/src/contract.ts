@@ -169,9 +169,9 @@ export interface AppObject {
    * afresh with the payload it was first started with, so steps that had
    * succeeded run again. A scheduled job runs now (see {@link runJob}).
    */
-  rerunRun?(run: RunRef): Promise<Result<RunControlResult>>;
+  rerunRun?(run: RunRef, call?: HostCall): Promise<Result<RunControlResult>>;
   /** Run a scheduled job now, outside its schedule. Its schedule is unchanged. */
-  runJob?(job: { readonly name: string }): Promise<Result<RunControlResult>>;
+  runJob?(job: { readonly name: string }, call?: HostCall): Promise<Result<RunControlResult>>;
   /**
    * A read-only query over the app's own database, inside a transaction that is
    * always rolled back, bounded by the request's limits.

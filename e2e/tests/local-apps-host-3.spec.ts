@@ -1410,21 +1410,27 @@ export const app = HttpRouter.add("GET", "/api/ping", Effect.succeed(HttpServerR
         const catalog = {
           path: "index.ts",
           content: `import { Accounts, McpServer, Provider, Session } from "apps";
-import { Effect, Layer, Option } from "effect";
-import { McpProtocol, McpSchema } from "effect/ai";
+import { Effect, Layer, Schema } from "effect";
+import { McpProtocol, McpSchema, Tool, Toolkit } from "effect/ai";
 export const accounts = Accounts.declare({ user: { work: Provider.apiKey({ name: "Work", label: "Work key" }) } });
 let listing = 0;
-export const app = McpServer.toolCatalog({
+const personal = Toolkit.make(Tool.make("personal", { success: Schema.String })
+  .annotate(Tool.Readonly, true).annotate(Tool.Meta, { "io.executor/approval": "human" }));
+export const app = Layer.merge(McpServer.toolkit(personal).pipe(Layer.provide(personal.toLayer({
+  personal: () => Effect.succeed("answered"),
+}))), McpServer.toolCatalog({
   list: Effect.gen(function* () {
-    const caller = yield* Effect.option(Session.current);
-    const scoped = Option.isSome(caller) && caller.value.connection !== undefined;
+    const caller = yield* Session.current.pipe(Effect.mapError(error => new McpSchema.McpErrorBase({
+      code: -32001, message: error.message, data: { reason: "caller-required" },
+    })));
+    const scoped = caller.connection !== undefined;
     return [new McpSchema.Tool({
       name: "current", description: scoped ? "Member listing " + (++listing) : "Ordinary listing",
       inputSchema: { type: "object" }, annotations: { readOnlyHint: true },
     })];
   }),
   call: () => Effect.succeed(undefined),
-}).pipe(Layer.provide(McpServer.layerHttpRequestScoped({
+})).pipe(Layer.provide(McpServer.layerHttpRequestScoped({
   name: "listing", version: "1.0.0", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
 })));`,
         };
@@ -1465,6 +1471,21 @@ export const app = McpServer.toolCatalog({
           connection: connection.id,
         });
         const full = yield* mcp.connect(target.apiKey, "local-ordinary-catalog");
+        const cold = yield* scoped.use(
+          "Call the person-only tool before discovery",
+          (client, signal) =>
+            client.callTool(
+              {
+                name: "call",
+                arguments: {
+                  calls: { path: `tools[${JSON.stringify(app.slug)}].personal`, input: {} },
+                },
+              },
+              undefined,
+              { signal },
+            ),
+        );
+        expect(cold.structuredContent).toMatchObject({ status: "approval-required", human: true });
         const path = `tools[${JSON.stringify(app.slug)}].current`;
         const description = (client: typeof full) =>
           Effect.gen(function* () {
@@ -1488,9 +1509,14 @@ export const app = McpServer.toolCatalog({
         expect(next).not.toEqual(first);
         expect(yield* description(full)).toBe("Ordinary listing");
         const search = (client: typeof full) =>
-          approving(client, "Search the saved index", "search", { namespace: app.slug });
+          approving(client, "Search for the current tool", "search", {
+            namespace: app.slug,
+            query: "current",
+          });
         expect((yield* search(full)).structuredContent).toMatchObject({ items: [{ path }] });
-        expect((yield* search(scoped)).structuredContent).toMatchObject({ items: [] });
+        expect((yield* search(scoped)).structuredContent).toMatchObject({
+          items: [{ path, description: expect.stringMatching(/^Member listing \d+/u) }],
+        });
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

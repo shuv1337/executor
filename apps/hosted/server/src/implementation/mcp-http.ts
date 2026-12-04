@@ -536,6 +536,8 @@ export const dispatchHostedMcp = <E, R>(
             Deferred.doneUnsafe(waiters, exit);
           }),
         ),
+        Effect.forkDetach({ startImmediately: true }),
+        Effect.andThen(Deferred.await(waiters)),
       );
     });
     const authorized: McpBackend<RequestError> = {

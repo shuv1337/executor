@@ -2587,7 +2587,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## tools.find-and-call
 
 - title: Find and call tools
-- summary: An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them. When an app calls Executor on a member's behalf, the nested call uses the member's calling connection.
+- summary: An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them. A connection without a listing revision searches live. Cold calls use the member's current tool metadata, including person-only approval. When an app calls Executor on a member's behalf, the nested call uses the member's calling connection.
 - surfaces: `local-api`, `cloud-api`, `self-host-api`, `cli`, `mcp`
 - reach `local-api` 1: Call the local HTTP API with the server's API key
 - reach `local-api` 1 http: `GET /v1/tools/get`
