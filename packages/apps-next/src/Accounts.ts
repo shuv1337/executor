@@ -334,7 +334,9 @@ const makeAccount = (
       given !== undefined
         ? Effect.succeed(false)
         : Effect.flatMap(
-            call(ref.name, (host) => host.accounts.rejected(ref, Redacted.value(token))),
+            Effect.flatMap(invocation, (id) =>
+              call(ref.name, (host) => host.accounts.rejected(ref, Redacted.value(token), id)),
+            ),
             (result) =>
               result.ok
                 ? Effect.succeed(result.value.renewed)

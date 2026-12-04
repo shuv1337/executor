@@ -103,6 +103,11 @@ export const hostedMcpApproval = (
     const caller = mcpSessionKey(access);
     const view = yield* approvals.get(caller, address);
     if (view.status === "pending") {
+      if (
+        address.mode !== undefined &&
+        (view.request.human !== true || address.sessionId !== address.mode)
+      )
+        return HttpServerResponse.empty({ status: 403 });
       const backend = yield* hostedMcpBackend.pipe(
         Effect.provideService(CurrentOrganization, access.access),
         Effect.provideService(CurrentPolicy, grantAuthorization(access.grant.policy)),

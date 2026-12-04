@@ -1143,6 +1143,7 @@ export const layerHttpRequestScoped = <
           const method = Option.isSome(message) ? message.value.method : "";
           const params = Option.isSome(message) ? (message.value.params ?? {}) : {};
           const name = typeof params.name === "string" ? params.name : "";
+          const humanForms = new Set<string>();
           const recordedTools = new Set(
             recorded.flatMap((entry) => (entry.kind === "tool" ? [entry.options.tool.name] : [])),
           );
@@ -1294,6 +1295,27 @@ export const layerHttpRequestScoped = <
                     )
                   : replayed;
               yield* replay(server, shown);
+              if (method === "tools/call") {
+                // external: The July MCP encoder drops extensions on individual elicitation params.
+                yield* Layer.build(
+                  Base.middleware(
+                    (effect) =>
+                      Effect.tap(effect, (result) => {
+                        if (!(result instanceof McpSchema.InputRequired)) return Effect.void;
+                        for (const [key, request] of Object.entries(result.inputRequests ?? {})) {
+                          if (
+                            request.method === "elicitation/create" &&
+                            Predicate.isReadonlyObject(request.params._meta) &&
+                            request.params._meta["io.executor/human"] === true
+                          )
+                            humanForms.add(key);
+                        }
+                        return Effect.void;
+                      }),
+                    { global: true },
+                  ),
+                );
+              }
               let served = shown.some((entry) => entry.kind === "tool");
               const register = (options: Parameters<Service["addTool"]>[0]) =>
                 Effect.andThen(
@@ -1754,9 +1776,30 @@ export const layerHttpRequestScoped = <
                   ...(request.method === "POST" ? { body } : {}),
                 }),
               );
-              return yield* Context.get(built, HttpRouter.HttpRouter)
+              const response = yield* Context.get(built, HttpRouter.HttpRouter)
                 .asHttpEffect()
                 .pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, forwarded));
+              if (humanForms.size === 0 || response.status !== 200) return response;
+              if (response.body._tag !== "Uint8Array")
+                return HttpServerResponse.empty({ status: 500 });
+              const answer = JSON.parse(new TextDecoder().decode(response.body.body)) as {
+                readonly error?: unknown;
+                readonly result?: {
+                  readonly inputRequests?: Record<
+                    string,
+                    {
+                      readonly params?: { _meta?: Record<string, unknown> };
+                    }
+                  >;
+                };
+              };
+              if (answer.error !== undefined) return response;
+              for (const key of humanForms) {
+                const form = answer.result?.inputRequests?.[key]?.params;
+                if (form === undefined) return HttpServerResponse.empty({ status: 500 });
+                form._meta = { ...form._meta, "io.executor/human": true };
+              }
+              return yield* HttpServerResponse.json(answer, { headers: response.headers });
             });
           if (method === DESCRIBE_METHOD) {
             const plain = yield* answered(registrations(undefined, undefined, false));

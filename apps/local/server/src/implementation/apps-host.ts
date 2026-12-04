@@ -418,6 +418,10 @@ export const withLocalAppsHost =
       return yield* withAppsHost({
         markdown: markdownRefusals,
         start: nodeAppsHost({
+          encryptionKey: config.encryptionKey,
+          selfOrigin: dashboard,
+          selfAddress: `127.0.0.1:${config.port}`,
+          hostOrigins: [`http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`],
           directory: path.join(directory, "apps-host"),
           npmRegistry: Option.getOrUndefined(registry),
           fileLimits: {

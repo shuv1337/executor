@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Result, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
 import { Base64, Hex } from "effect/encoding";
 import { callerConnectionHeader } from "../contracts/caller-connection.ts";
 import {
@@ -52,7 +52,7 @@ const Sealed = Schema.Struct({
   exposed: Schema.optionalKey(Schema.Array(Schema.String)),
   managed: Schema.optionalKey(Schema.Literal(true)),
 
-  callerConnection: Schema.optionalKey(Schema.String),
+  callerConnection: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 type Sealed = typeof Sealed.Type;
 
@@ -77,7 +77,27 @@ const formats = {
 const formatOf = (sealed: Sealed) =>
   sealed.request === undefined ? formats.anywhere : formats.placed;
 
-export const credentialKey = (secret: string) =>
+export const credentialHandleSecret = (encryptionKey: Redacted.Redacted<string>) =>
+  Effect.promise(async () => {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(Redacted.value(encryptionKey)),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"],
+    );
+    const signature = await crypto.subtle.sign(
+      "HMAC",
+      key,
+      new TextEncoder().encode("executor credential handles"),
+    );
+    return Hex.encode(new Uint8Array(signature));
+  });
+
+export const brokerCredentialKey = (secret: string) =>
+  credentialKey(secret, "executor apps-host credential handles");
+
+export const credentialKey = (secret: string, domain = "executor credential handles") =>
   Effect.promise(async () => {
     const material = await crypto.subtle.importKey(
       "raw",
@@ -91,7 +111,7 @@ export const credentialKey = (secret: string) =>
         name: "HKDF",
         hash: "SHA-256",
         salt: new Uint8Array(),
-        info: new TextEncoder().encode("executor credential handles"),
+        info: new TextEncoder().encode(domain),
       },
       material,
       { name: "AES-GCM", length: 256 },
@@ -153,7 +173,8 @@ const sealAccount = (
     readonly app: string;
     readonly key: CryptoKey;
     readonly expires: number;
-    readonly callerConnection?: string;
+    readonly callerConnection?: string | null;
+    readonly brokerProvider?: string;
   },
 ): Effect.Effect<ResolvedAccount> =>
   Effect.gen(function* () {
@@ -170,10 +191,13 @@ const sealAccount = (
       seal(context.key, {
         app: context.app,
         account: account.id,
-        provider: account.provider.name,
+        provider: context.brokerProvider ?? account.provider.name,
         hosts: hosts ?? [],
         expires: context.expires,
         value,
+        ...(context.brokerProvider === undefined
+          ? {}
+          : { callerConnection: context.callerConnection ?? null }),
         ...(request === undefined
           ? {}
           : {
@@ -195,6 +219,45 @@ const sealAccount = (
       ).pipe(Effect.map((sealed) => [name, sealed] as const)),
     );
     return { ...account, fields: Object.fromEntries(fields) as ResolvedAccount["fields"] };
+  });
+
+export const sealBrokerAccount = (
+  account: HostAccount,
+  options: {
+    readonly app: string;
+    readonly provider: string;
+    readonly key: CryptoKey;
+    readonly callerConnection: string | null;
+    readonly expiresAt?: number | undefined;
+  },
+) =>
+  Effect.flatMap(Clock.currentTimeMillis, (now) =>
+    sealAccount(account, {
+      ...options,
+      brokerProvider: options.provider,
+      expires: Math.min(options.expiresAt ?? Infinity, now + handleLifetime),
+    }),
+  );
+
+export const reportedBrokerValue = (
+  key: CryptoKey,
+  handle: string,
+  app: string,
+  account: string,
+  provider: string,
+  callerConnection: string | null,
+) =>
+  Effect.gen(function* () {
+    const sealed = yield* open(key, handle);
+    if (Option.isNone(sealed)) return undefined;
+    const value = sealed.value;
+    return value.callerConnection === callerConnection &&
+      value.app === app &&
+      value.account === account &&
+      value.provider === provider &&
+      value.expires > (yield* Clock.currentTimeMillis)
+      ? value.value
+      : undefined;
   });
 
 type Selected = HostAccountSlots[string];
@@ -592,6 +655,7 @@ export interface CredentialOutbound {
   readonly hostOrigins?: readonly string[];
 
   readonly hostApi?: HostApiCheck;
+  readonly broker?: true;
 }
 
 export const credentialFetch = (request: Request, outbound: CredentialOutbound) =>
@@ -676,6 +740,20 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
   const blocked = egressRefusal(url, outbound.egress);
   if (blocked !== undefined) return networkRefusalResponse(blocked);
   const requestHeaders = new Headers(request.headers);
+  requestHeaders.delete(callerConnectionHeader);
+  const atHost =
+    outbound.broker === true &&
+    (url.origin === outbound.egress.selfOrigin ||
+      outbound.hostOrigins?.includes(url.origin) === true);
+  const refused = (location: string) =>
+    networkRefusalResponse(
+      new NetworkRefused({
+        host: url.host,
+        refusal: { reason: "credential_placement", provider: "Executor", location },
+      }),
+    );
+  if (atHost && (requestHeaders.has("cookie") || requestHeaders.has("proxy-authorization")))
+    return refused("cookie or proxy authorization");
   if (!requestHeaders.has("user-agent")) requestHeaders.set("user-agent", executorUserAgent);
   const kind = request.body === null ? undefined : rewritable(requestHeaders.get("content-type"));
   const body =
@@ -687,9 +765,11 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     ...(body?.complete === true ? handlesIn(body.text) : []),
   ]);
   if (found.size === 0) {
+    if (atHost && requestHeaders.has("authorization")) return refused("authorization header");
     stampCaller(requestHeaders, url, outbound);
 
-    const redirect = outbound.callerConnection === undefined ? request.redirect : "manual";
+    const redirect =
+      outbound.broker || outbound.callerConnection !== undefined ? "manual" : request.redirect;
     const sent =
       body === undefined
         ? new Request(request, { headers: requestHeaders, redirect })
@@ -745,6 +825,31 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     opened.set(handle, sealed.value);
   }
 
+  let brokerConnection: string | null | undefined;
+  if (outbound.broker === true) {
+    const callers = new Set([...opened.values()].map((item) => item.callerConnection));
+    if (callers.has(undefined) || callers.size !== 1) return refused(callerConnectionHeader);
+    brokerConnection = [...callers][0];
+    if (atHost) {
+      const auth = requestHeaders.get("authorization") ?? "";
+      const [handle] = found;
+      if (
+        found.size !== 1 ||
+        handle === undefined ||
+        auth !== `Bearer ${handle}` ||
+        handlesIn(url.href).length ||
+        [...url.searchParams.values()].some((v) => handlesWithin(v).length) ||
+        (body?.complete === true && handlesWithin(body.text).length) ||
+        [...requestHeaders].some(
+          ([name, value]) => name !== "authorization" && handlesWithin(value).length,
+        )
+      )
+        return refused("authorization header");
+      if (!secureTransport(url, outbound.egress) && url.origin !== outbound.egress.selfOrigin)
+        return refused("insecure host origin");
+    }
+  }
+
   try {
     const searched = body?.complete === true ? body.text : undefined;
     const placed = Result.flatMap(placeManaged(url, requestHeaders, searched, opened), (headers) =>
@@ -777,7 +882,7 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
     const callerConnections = [
       ...new Set(
         [...opened.values()].flatMap((sealed) =>
-          sealed.managed === true && sealed.callerConnection !== undefined
+          sealed.managed === true && typeof sealed.callerConnection === "string"
             ? [sealed.callerConnection]
             : [],
         ),
@@ -806,7 +911,12 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
       connection ??= sealedConnection;
     }
     const destination = replaceAll(placed.success.href, encoded(anywhere, encodings.url));
-    stampCaller(headers, new URL(destination), outbound, connection);
+    stampCaller(
+      headers,
+      new URL(destination),
+      outbound,
+      outbound.broker ? (brokerConnection ?? undefined) : connection,
+    );
     const response = await send(
       new Request(destination, {
         method: request.method,
@@ -817,6 +927,15 @@ const forward = async (request: Request, outbound: CredentialOutbound): Promise<
         ...(text === undefined && request.body !== null ? { duplex: "half" } : {}),
       }),
     );
+    const location = response.headers.get("location");
+    if (
+      outbound.broker === true &&
+      response.status >= 300 &&
+      response.status < 400 &&
+      location !== null &&
+      new URL(location, destination).origin !== url.origin
+    )
+      return refused("off-origin redirect");
     return redactResponse(response, values);
   } catch (error) {
     throw scrubbed(error, values);

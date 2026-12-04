@@ -1694,14 +1694,14 @@ export const makeApp = (
         console.warn("apps: the previous runner did not close in 2 s");
     }
 
-    async wake(): Promise<Settled> {
+    async wake(call?: HostCall): Promise<Settled> {
       // external: restarting the runner under in-flight work interrupts it, and starts a second chain of a default-mode ClusterCron.
       if (this.#active === 0 && this.#running === 0 && this.#overdue() === 0) await this.#restart();
       try {
         await this.#enter(async () => {
-          const poll = Effect.flatMap(
-            Effect.service(Sharding.Sharding),
-            (sharding) => sharding.pollStorage,
+          const poll = hostCall(
+            call?.invocation,
+            Effect.flatMap(Effect.service(Sharding.Sharding), (sharding) => sharding.pollStorage),
           );
           await this.#run(poll);
           // external: a storage read loads only messages already due when it runs, so read again until nothing due is left.

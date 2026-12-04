@@ -3,6 +3,10 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { SqlClient } from "effect/sql";
 import type { Executor, StorageError } from "@executor-js/sdk/core";
 import { makeBroker, type Membership } from "./accounts.ts";
+import {
+  brokerCredentialKey,
+  credentialHandleSecret,
+} from "@executor-js/sdk/workerd/broker-credentials";
 import { makeSettings } from "./settings.ts";
 import { makeAccountEvents } from "./account-events.ts";
 import { capabilityRoute } from "./capabilities.ts";
@@ -23,6 +27,7 @@ export interface AccountCapabilitiesOptions {
 
 export const accountCapabilityParts = (options: AccountCapabilitiesOptions) => {
   const broker = makeBroker({
+    key: credentialHandleSecret(options.encryptionKey).pipe(Effect.flatMap(brokerCredentialKey)),
     sql: options.sql,
     executor: options.executor,
     accountsUrl: options.accountsUrl,

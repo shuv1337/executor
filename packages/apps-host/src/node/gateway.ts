@@ -41,6 +41,7 @@ import {
   appFailureText,
   ApprovalRequestId,
   defaultToolApprovalLimits,
+  personalApproval,
   ElicitationFailed,
   type Json,
   type OwnerId,
@@ -408,7 +409,7 @@ export const newFormatApproval = (executor: Executor, requestId: string) =>
     const plane = appsHostPlane(executor);
     if (plane === undefined) return undefined;
     const stored = yield* plane.approvals.read(requestId);
-    if (stored === undefined) return undefined;
+    if (stored === undefined || stored.expired) return undefined;
     const deployment = yield* plane.active(stored.app);
     if (deployment === undefined || deployment.id !== stored.deployment) return undefined;
     const tool = (yield* plane.tool(deployment, stored.tool)) ?? {
@@ -417,6 +418,7 @@ export const newFormatApproval = (executor: Executor, requestId: string) =>
     };
     return {
       invocation: approvalInvocation(deployment, tool, stored.input),
+      ...(stored.human ? { human: true as const } : {}),
       expiresAt: new Date(String(stored.expires_at)).getTime(),
       ...(stored.issuer === null ? {} : { issuer: ToolApprovalIssuer.make(stored.issuer) }),
     };
@@ -714,7 +716,7 @@ export const appsHostBackend = <E extends Error>(
       }),
     );
   interface Decided {
-    readonly decision: "ask" | "allow" | null;
+    readonly decision: "ask" | "allow" | "human" | null;
     readonly revision: string | undefined;
   }
   const approvalOf = (
@@ -742,7 +744,8 @@ export const appsHostBackend = <E extends Error>(
       const approval = objectOf(result)?.approval;
       const revision = objectOf(result)?.revision;
       return {
-        decision: approval === "allow" ? "allow" : approval === null ? null : "ask",
+        decision:
+          approval === "human" || approval === "allow" || approval === null ? approval : "ask",
         revision:
           typeof revision === "string" && revision.length <= MAX_DECIDED_REVISION_LENGTH
             ? revision
@@ -947,6 +950,7 @@ export const appsHostBackend = <E extends Error>(
     issuer: string | undefined,
     pins: CallPins | undefined,
     revision: string | undefined,
+    human: boolean,
   ) =>
     Effect.gen(function* () {
       const requestId = ApprovalRequestId.make(`apr_${crypto.randomUUID()}`);
@@ -959,12 +963,14 @@ export const appsHostBackend = <E extends Error>(
         input,
         caller: pins === undefined ? identity : { ...identity, pins },
         issuer,
+        human,
         origin: (yield* CurrentMcpCall)?.origin,
         ...(revision === undefined ? {} : { revision }),
         expiresAt: new Date(expiresAt),
       });
       const pending: ToolCallResult = {
         status: "approval-required",
+        ...(human ? { human: true as const } : {}),
         requestId,
         invocation: approvalInvocation(deployment, tool, input),
         elicitation: {
@@ -1024,6 +1030,18 @@ export const appsHostBackend = <E extends Error>(
                 remaining: questions
                   .slice(index + 1)
                   .map((next) => ({ key: next.key, form: next.form as unknown as Json })),
+                ...(asking.identity.connection === undefined
+                  ? {}
+                  : {
+                      connection: {
+                        id: asking.identity.connection.id,
+                        ...(asking.identity.connection.revision === undefined
+                          ? {}
+                          : {
+                              revision: asking.identity.connection.revision,
+                            }),
+                      },
+                    }),
                 ...(asking.pins === undefined ? {} : { pins: asking.pins }),
               }
             : null;
@@ -1034,6 +1052,7 @@ export const appsHostBackend = <E extends Error>(
           caller: call.caller,
           callerUser: asking.identity.user.id,
           callerOrganization: asking.identity.organization.id,
+          human: form._meta?.["io.executor/human"] === true,
           resend,
           expiresAt: new Date((yield* Clock.currentTimeMillis) + QUESTION_TTL_MS),
         });
@@ -1069,16 +1088,17 @@ export const appsHostBackend = <E extends Error>(
             reason,
           }),
         );
-      const claimed = yield* plane.questions.claim(resuming.id);
-      const resend = claimed?.resend ?? null;
-      if (claimed === undefined || resend === null)
+      const pending = yield* plane.questions.read(resuming.id);
+      const resend = pending?.resend ?? null;
+      if (pending === undefined || resend === null)
         return yield* failed("This question was already answered.");
-      if (claimed.expired) return yield* failed("This question expired before it was answered.");
       if (
-        claimed.app !== input.app ||
+        pending.app !== input.app ||
         resend.tool !== input.tool ||
-        claimed.caller_user !== identity.user.id ||
-        claimed.caller_organization !== identity.organization.id
+        pending.caller_user !== identity.user.id ||
+        pending.caller_organization !== identity.organization.id ||
+        resend.connection?.id !== identity.connection?.id ||
+        resend.connection?.revision !== identity.connection?.revision
       )
         return yield* failed("This question belongs to another call.");
       if (resend.deployment !== deployment.id)
@@ -1089,6 +1109,15 @@ export const appsHostBackend = <E extends Error>(
         return yield* failed(
           "The connection's pinned accounts changed while the question waited, so the call was not sent again.",
         );
+      if (
+        pending.human &&
+        objectOf(resuming.response)?.action === "accept" &&
+        !personalApproval(callOptions)
+      )
+        return yield* failed("human-approval-required");
+      const claimed = yield* plane.questions.claim(resuming.id);
+      if (claimed === undefined) return yield* failed("This question was already answered.");
+      if (claimed.expired) return yield* failed("This question expired before it was answered.");
       const answers = yield* askAll(
         { deployment, tool, input: resend.input, identity, callOptions, failed, pins },
         resend.requestState,
@@ -1280,11 +1309,12 @@ export const appsHostBackend = <E extends Error>(
           ? yield* approvalOf(deployment, tool.name, input.input ?? {}, identity, via, pins)
           : undefined;
       const decided = asked?.decision ?? null;
+      const human = decided === "human" || tool.approval === "human";
       const revision = approved
         ? (approvedRevision ?? undefined)
         : (asked?.revision ?? tool.revision);
       const ask =
-        decided === "ask"
+        human || decided === "ask"
           ? true
           : decided === "allow" && mcpCall?.approval !== "executor"
             ? false
@@ -1298,12 +1328,13 @@ export const appsHostBackend = <E extends Error>(
           callOptions?.issuer,
           pins,
           revision,
+          human,
         );
-        if (pending.status === "approval-required" && decided === "ask")
+        if (pending.status === "approval-required" && (human || decided === "ask"))
           mcpCall?.insist(pending.requestId);
         if (
           pending.status === "approval-required" &&
-          (mcpCall?.approval !== "client" || decided === "ask")
+          (mcpCall?.approval !== "client" || human || decided === "ask")
         )
           yield* note(deployment, tool.name, identity, "awaiting_approval", pending.requestId, via);
         return pending;
@@ -1620,10 +1651,38 @@ export const appsHostBackend = <E extends Error>(
       }),
     resumeInvocation: (request, response, resumeOptions) =>
       Effect.gen(function* () {
-        const stored = yield* plane.approvals.claim(request.requestId);
+        const stored = yield* plane.approvals.read(request.requestId);
         if (stored === undefined)
           return { status: "already-consumed" as const, requestId: request.requestId };
-        if (stored.expired) {
+        const caller = yield* options.caller;
+        const requester = objectOf(stored.caller);
+        const connection = objectOf(requester?.connection);
+        if (
+          stored.app !== request.invocation.app ||
+          stored.tool !== request.invocation.tool ||
+          stored.issuer !== (resumeOptions?.issuer ?? null) ||
+          caller.user.id !== objectOf(requester?.user)?.id ||
+          caller.organization.id !== objectOf(requester?.organization)?.id ||
+          caller.connection?.id !== connection?.id ||
+          caller.connection?.revision !== connection?.revision ||
+          pinsKey(requester?.pins) !==
+            pinsKey(options.pins === undefined ? undefined : yield* options.pins(stored.app))
+        )
+          return {
+            status: "failed" as const,
+            requestId: request.requestId,
+            reason: "context-changed" as const,
+          };
+        if (stored.human && response.action === "accept" && !personalApproval(resumeOptions))
+          return {
+            status: "failed" as const,
+            requestId: request.requestId,
+            reason: "human-approval-required" as const,
+          };
+        const claimed = yield* plane.approvals.claim(request.requestId);
+        if (claimed === undefined)
+          return { status: "already-consumed" as const, requestId: request.requestId };
+        if (claimed.expired) {
           const deployment = yield* active(stored.app).pipe(Effect.orElseSucceed(() => undefined));
           if (deployment !== undefined)
             yield* note(
@@ -1645,18 +1704,6 @@ export const appsHostBackend = <E extends Error>(
             reason: "expired" as const,
           };
         }
-        const caller = yield* options.caller;
-        if (
-          JSON.stringify(caller.user.id) !==
-            JSON.stringify(objectOf(objectOf(stored.caller)?.user)?.id) ||
-          pinsKey(objectOf(stored.caller)?.["pins"]) !==
-            pinsKey(options.pins === undefined ? undefined : yield* options.pins(stored.app))
-        )
-          return {
-            status: "failed" as const,
-            requestId: request.requestId,
-            reason: "context-changed" as const,
-          };
         if (response.action === "decline") {
           const deployment = yield* active(stored.app);
           if (deployment !== undefined)

@@ -4,6 +4,7 @@ import { Effect, Redacted } from "effect";
 import { namedOrganizationsSetting, type NamedOrganizations } from "@executor-js/sdk/core";
 import { appsPlatformRoleSetting } from "./organization-route.ts";
 import { appsSettingsKey } from "./apps-settings-key.ts";
+import { credentialHandleSecret } from "@executor-js/sdk/workerd/broker-credentials";
 import { AppDomainController } from "./app-domain-controller-worker.ts";
 import { AppsControl } from "./apps-control-worker.ts";
 import {
@@ -37,6 +38,15 @@ export const bindAppsPlatform = (targets: {
     const bucket = yield* AppsPlatformBucket;
     const auth = (yield* Random("AppsHostAuth", { bytes: 32 })).text;
     const settingsKey = Redacted.value(yield* appsSettingsKey.pipe(Effect.orDie));
+    yield* bindable(host).bind`AppBrokerCredentials`({
+      bindings: [
+        {
+          type: "secret_text",
+          name: "CREDENTIAL_SECRET",
+          text: yield* credentialHandleSecret(Redacted.make(settingsKey)),
+        },
+      ],
+    });
     const recoveryHold = yield* Effect.orDie(recoveryHoldForTest);
     const recheckAfter = yield* Effect.orDie(recheckAfterForTestSetting);
     for (const target of targets.controlPlane) {

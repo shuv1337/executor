@@ -1428,6 +1428,7 @@ GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation.requestedSchema: closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation: closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.expiresAt: number | "Infinity" | "-Infinity" | "NaN"
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.human?: true
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.requestId: string (pattern "^elc_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.status: "input-required"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.tool.accounts?.app: Record<string (minLength 1), Array<string (pattern "^acc_", minLength 3)>>

@@ -5,6 +5,7 @@ import {
   toolCallSpan,
   ToolInputs,
   invocationAccounts,
+  personalApproval,
   type ToolCallResult,
   type ToolPending,
 } from "@executor-js/sdk/core";
@@ -366,6 +367,7 @@ export const makeExecutions = (
           const response = yield* Deferred.make<ElicitationResponse, ElicitationFailed>();
           const request: typeof ToolInputPending.Type = {
             status: "input-required",
+            ...(form.request._meta?.["io.executor/human"] === true ? { human: true as const } : {}),
             requestId: issued ?? ElicitationRequestId.make(`elc_${crypto.randomUUID()}`),
             tool,
             elicitation: form.request,
@@ -898,7 +900,7 @@ export const makeExecutions = (
                 reason: "lost" as const,
                 message: lostProgramMessage(lost.origin),
               };
-            const answer = yield* (yield* prepareElicitation(lost.form).pipe(
+            const response = yield* (yield* prepareElicitation(lost.form).pipe(
               Effect.mapError(() => new ElicitationResponseInvalid()),
             ))
               .respond(input.response)
@@ -909,7 +911,11 @@ export const makeExecutions = (
               callTool: (call, options) => {
                 if (answered) return backend.callTool(call, options);
                 answered = true;
-                return lost.answer(answer, options);
+                return lost.answer(response, {
+                  ...options,
+                  approvalMethod: answer.method,
+                  ...(answer.approver === undefined ? {} : { approver: answer.approver }),
+                });
               },
             };
             return yield* api
@@ -950,12 +956,12 @@ export const makeExecutions = (
           if (run.busy) return { status: "busy", requestId: input.requestId };
 
           if (
-            pending.kind === "approval" &&
             pending.request.human === true &&
             response.action === "accept" &&
-            answer.method !== "native" &&
-            answer.method !== "browser" &&
-            answer.method !== "dashboard"
+            !personalApproval({
+              approvalMethod: answer.method,
+              ...(answer.approver === undefined ? {} : { approver: answer.approver }),
+            })
           )
             return pending.request;
           run.busy = true;

@@ -152,6 +152,12 @@ const approvalRevision = Effect.flatMap(
   (sql) => sql`alter table apps_host_approvals add column revision text`,
 );
 
+const approvalHuman = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`alter table apps_host_approvals add column human boolean not null default false`;
+  yield* sql`alter table apps_host_questions add column human boolean not null default false`;
+});
+
 const approvalOrigin = Effect.flatMap(
   SqlClient.SqlClient,
   (sql) => sql`alter table apps_host_approvals add column origin text`,
@@ -167,15 +173,16 @@ export const recordApproval = (row: {
   readonly issuer?: string | undefined;
   readonly origin?: "call" | "calls" | "execute" | undefined;
   readonly revision?: string | undefined;
+  readonly human: boolean;
   readonly expiresAt: Date;
 }) =>
   Effect.flatMap(
     SqlClient.SqlClient,
     (sql) => sql`insert into apps_host_approvals
-      (id, app, deployment, tool, input, caller, issuer, origin, revision, expires_at)
+      (id, app, deployment, tool, input, caller, issuer, origin, revision, human, expires_at)
       values (${row.id}, ${row.app}, ${row.deployment}, ${row.tool}, ${JSON.stringify(row.input)}::jsonb,
         ${JSON.stringify(row.caller)}::jsonb, ${row.issuer ?? null}, ${row.origin ?? null},
-        ${row.revision ?? null}, ${row.expiresAt})`,
+        ${row.revision ?? null}, ${row.human}, ${row.expiresAt})`,
   ).pipe(Effect.asVoid);
 
 export const StoredApproval = Schema.Struct({
@@ -188,6 +195,7 @@ export const StoredApproval = Schema.Struct({
   issuer: Schema.NullOr(Schema.String),
   origin: Schema.NullOr(Schema.Literals(["call", "calls", "execute"])),
   revision: Schema.NullOr(Schema.String),
+  human: Schema.Boolean,
   expires_at: Schema.Unknown,
   expired: Schema.Boolean,
 });
@@ -199,7 +207,7 @@ export const claimApproval = (id: string) =>
     const at = new Date(yield* Clock.currentTimeMillis);
     const rows = yield* sql`update apps_host_approvals set consumed_at = ${at}
       where id = ${id} and consumed_at is null
-      returning id, app, deployment, tool, input, caller, issuer, origin, revision, expires_at,
+      returning id, app, deployment, tool, input, caller, issuer, origin, revision, human, expires_at,
         expires_at <= ${at} as expired`;
     const [row] = yield* Schema.decodeUnknownEffect(Schema.Array(StoredApproval))(
       rows.map((row) => ({ ...row, input: parsed(row.input), caller: parsed(row.caller) })),
@@ -212,9 +220,9 @@ export const readApproval = (id: string) =>
     const sql = yield* SqlClient.SqlClient;
     const at = new Date(yield* Clock.currentTimeMillis);
     const rows =
-      yield* sql`select id, app, deployment, tool, input, caller, issuer, origin, revision, expires_at,
+      yield* sql`select id, app, deployment, tool, input, caller, issuer, origin, revision, human, expires_at,
         expires_at <= ${at} as expired
-      from apps_host_approvals where id = ${id} and consumed_at is null and expires_at > ${at}`;
+      from apps_host_approvals where id = ${id} and consumed_at is null`;
     const [row] = yield* Schema.decodeUnknownEffect(Schema.Array(StoredApproval))(
       rows.map((row) => ({ ...row, input: parsed(row.input), caller: parsed(row.caller) })),
     );
@@ -273,6 +281,12 @@ const questions = Effect.gen(function* () {
 });
 
 export const QuestionResend = Schema.Struct({
+  connection: Schema.optionalKey(
+    Schema.Struct({
+      id: Schema.String,
+      revision: Schema.optionalKey(Schema.String),
+    }),
+  ),
   deployment: Schema.String,
   tool: Schema.String,
   path: Schema.String,
@@ -296,6 +310,7 @@ export const StoredQuestion = Schema.Struct({
   caller_user: Schema.String,
   caller_organization: Schema.String,
   resend: Schema.NullOr(QuestionResend),
+  human: Schema.Boolean,
   expired: Schema.Boolean,
 });
 export type StoredQuestion = typeof StoredQuestion.Type;
@@ -308,16 +323,17 @@ export const recordQuestion = (row: {
   readonly callerUser: string;
   readonly callerOrganization: string;
   readonly resend: QuestionResend | null;
+  readonly human: boolean;
   readonly expiresAt: Date;
 }) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`delete from apps_host_questions where expires_at <= ${new Date(yield* Clock.currentTimeMillis)}`;
     yield* sql`insert into apps_host_questions
-      (id, app, origin, caller, caller_user, caller_organization, resend, expires_at)
+      (id, app, origin, caller, caller_user, caller_organization, resend, human, expires_at)
       values (${row.id}, ${row.app}, ${row.origin}, ${row.caller}, ${row.callerUser},
         ${row.callerOrganization}, ${row.resend === null ? null : JSON.stringify(row.resend)}::jsonb,
-        ${row.expiresAt})`;
+        ${row.human}, ${row.expiresAt})`;
   });
 
 const decodeQuestions = (rows: ReadonlyArray<Record<string, unknown>>) =>
@@ -330,7 +346,7 @@ export const readQuestion = (id: string) =>
     const sql = yield* SqlClient.SqlClient;
     const at = new Date(yield* Clock.currentTimeMillis);
     return yield* decodeQuestions(
-      yield* sql`select id, app, origin, caller, caller_user, caller_organization, resend,
+      yield* sql`select id, app, origin, caller, caller_user, caller_organization, resend, human,
         expires_at <= ${at} as expired from apps_host_questions where id = ${id}`,
     );
   });
@@ -341,7 +357,7 @@ export const claimQuestion = (id: string) =>
     const at = new Date(yield* Clock.currentTimeMillis);
     return yield* decodeQuestions(
       yield* sql`delete from apps_host_questions where id = ${id}
-        returning id, app, origin, caller, caller_user, caller_organization, resend,
+        returning id, app, origin, caller, caller_user, caller_organization, resend, human,
           expires_at <= ${at} as expired`,
     );
   });
@@ -572,6 +588,7 @@ const migrateAppsHostTables = Effect.gen(function* () {
       "25_deploy_attempts": deployAttempts,
       "26_icon_theme": iconTheme,
       "27_approval_revision": approvalRevision,
+      "28_approval_human": approvalHuman,
     }),
   });
 });
@@ -604,7 +621,7 @@ export const McpTool = Schema.Struct({
   inputSchema: Schema.Record(Schema.String, Schema.Json),
   outputSchema: Schema.optionalKey(Schema.Record(Schema.String, Schema.Json)),
   readOnly: Schema.Boolean,
-  approval: Schema.optionalKey(Schema.Literal("per-call")),
+  approval: Schema.optionalKey(Schema.Literals(["per-call", "human"])),
   revision: Schema.optionalKey(Schema.String),
   perTool: Schema.optionalKey(Schema.Literal(true)),
   ui: Schema.optionalKey(McpToolUi),

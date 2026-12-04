@@ -3155,10 +3155,13 @@ export const makeOAuth = (
         account: input.account,
         owner: verified.owner,
       }).pipe(Effect.catchTag("AccountNotFound", () => Effect.fail(refused)));
-      if (forLink !== undefined) {
-        const required = yield* newFormat.requirement(verified, forLink.requirement);
+      let definition: ProviderDefinition | undefined;
+      const requirement = forLink?.requirement ?? input.requirement;
+      if (requirement !== undefined) {
+        const required = yield* newFormat.requirement(verified, requirement);
         if (required === undefined || required === null || required.provider !== account.provider)
           return yield* refused;
+        definition = required.definition;
       }
       const provider = yield* storedProvider(account.provider).pipe(
         Effect.catchTag("ProviderNotFound", () => Effect.fail(new StorageError())),
@@ -3172,7 +3175,17 @@ export const makeOAuth = (
         rejected === undefined ? undefined : { fields: Redacted.value(rejected), windowed: true },
       );
       if (resolution.contested) yield* linked;
+      const bound = invocationAccount(
+        account,
+        definition ?? provider.definition,
+        credential,
+        firstPartyClients,
+      );
       const held = {
+        confinement: {
+          provider: bound.provider,
+          ...(bound.managed ? { managed: true as const } : {}),
+        },
         account: account.id,
         provider: account.provider,
         method: account.method,

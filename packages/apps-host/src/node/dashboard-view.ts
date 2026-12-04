@@ -194,6 +194,7 @@ export const appsHostDashboard = (
                   {
                     status: "approval-required",
                     requestId: input.requestId,
+                    ...(found.human === true ? { human: true as const } : {}),
                     invocation: found.invocation,
                     elicitation: {
                       mode: "form",

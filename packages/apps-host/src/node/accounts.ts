@@ -36,6 +36,12 @@ import type {
   Result,
 } from "../../../apps-next/src/contract.ts";
 import { sha256Hex } from "./settings-cipher.ts";
+import {
+  credentialHostMatches,
+  intersectCredentialHosts,
+  reportedBrokerValue,
+  sealBrokerAccount,
+} from "@executor-js/sdk/workerd/broker-credentials";
 
 const ok = <A>(value: A): Result<A> => ({ ok: true, value });
 const failure = (
@@ -410,6 +416,7 @@ export const onePersonHost = "one person owns every account" as const;
 export type Membership = AccountMembers | typeof onePersonHost;
 
 export const makeBroker = (options: {
+  readonly key: Effect.Effect<CryptoKey>;
   readonly sql: SqlClient.SqlClient;
   readonly executor: Executor;
   readonly accountsUrl: (app: string) => Effect.Effect<string, StorageError>;
@@ -553,32 +560,47 @@ export const makeBroker = (options: {
           status = 'rejected', message = excluded.message, checked_at = now()`,
     );
 
-  const token = (
+  const prepareUse = (
     app: string,
     ref: AccountRef,
     use: {
       readonly caller: string | null;
       readonly hostCaller?: string | null | undefined;
       readonly hostCall?: string | undefined;
+      readonly sharedListing: boolean;
+      readonly hostOrigins: readonly string[];
+      readonly connectionId?: string | undefined;
       readonly delivering?: string | null | undefined;
       readonly checking?: boolean | undefined;
       readonly pins?: { readonly by: string; readonly accounts: ReadonlyArray<string> } | null;
     },
   ) =>
     Effect.gen(function* () {
+      if (ref.owner.kind === "user" && use.sharedListing)
+        return failure("NotLinked", "A shared tool listing cannot use a member account.");
       const pinned = ref.owner.kind === "user" && use.pins?.accounts.length ? use.pins : undefined;
       if (pinned !== undefined && ref.owner.kind === "user" && ref.owner.userId !== use.hostCaller)
         return failure("NotLinked", "This member account is not available to the caller.");
-      const prepared = yield* prepare(
+      return yield* prepare(
         app,
         ref,
         use.delivering ?? undefined,
         use.checking === true,
         pinned?.accounts,
       );
+    });
+
+  const token = (app: string, ref: AccountRef, use: Parameters<typeof prepareUse>[2]) =>
+    Effect.gen(function* () {
+      const prepared = yield* prepareUse(app, ref, use);
       if (!prepared.ok) return prepared;
+      const pinned = ref.owner.kind === "user" && use.pins?.accounts.length ? use.pins : undefined;
       const brokered = yield* executor.brokeredAccounts
-        .resolve({ app: { id: app as AppId, owner: prepared.owner }, account: prepared.account })
+        .resolve({
+          app: { id: app as AppId, owner: prepared.owner },
+          account: prepared.account,
+          requirement: ref.name,
+        })
         .pipe(
           Effect.map((value) => ({ value })),
           Effect.catch(resolveError(app, ref)),
@@ -609,7 +631,74 @@ export const makeBroker = (options: {
             where app = ${app} and account = ${prepared.account}
             order by last_at desc limit 50)`,
       );
-      return ok(credential);
+      let hostAccount: Parameters<typeof sealBrokerAccount>[0] = {
+        id: brokered.value.account,
+        method: brokered.value.method,
+        ...brokered.value.confinement,
+        fields: Redacted.value(brokered.value.fields),
+      };
+      const origins = use.hostOrigins.map((origin) => new URL(origin));
+      const hosts = hostAccount.provider.hosts;
+      const self =
+        hostAccount.provider.name === "Executor" ||
+        Object.values(hostAccount.provider.auth).some(
+          (method) =>
+            method.type === "oauth2" &&
+            [method.discover, method.tokenUrl, method.authorizationUrl].some(
+              (value) =>
+                typeof value === "string" &&
+                origins.some((origin) => URL.parse(value)?.origin === origin.origin),
+            ),
+        ) ||
+        hosts?.some((host) => origins.some((origin) => credentialHostMatches(host, origin)));
+      if (self) {
+        if (use.sharedListing)
+          return failure("NotLinked", "A shared listing cannot authenticate to Executor.");
+        const method = hostAccount.provider.auth[hostAccount.method];
+        if (method === undefined) return failure("Unavailable", "Unknown credential method.");
+        const tokenField = Object.keys(credential.fields).find(
+          (name) => credential.fields[name] === credential.token,
+        );
+        if (tokenField === undefined) return failure("Unavailable", "No credential field.");
+        const destinations = origins.map((origin) => origin.host);
+        hostAccount = {
+          ...hostAccount,
+          managed: true,
+          provider: {
+            ...hostAccount.provider,
+            hosts:
+              hosts === undefined ? destinations : intersectCredentialHosts(hosts, destinations),
+            auth: {
+              ...hostAccount.provider.auth,
+              [hostAccount.method]: {
+                ...method,
+                request: method.request ?? [
+                  {
+                    in: "header",
+                    name: "authorization",
+                    value: ["Bearer ", { field: tokenField }],
+                  },
+                ],
+              },
+            },
+          },
+        };
+      }
+      if (!hostAccount.managed && hostAccount.provider.hosts === undefined) return ok(credential);
+      const sealed = yield* sealBrokerAccount(hostAccount, {
+        app,
+        key: yield* options.key,
+        provider: brokered.value.provider,
+        callerConnection: use.connectionId ?? null,
+        expiresAt: brokered.value.expiresAt,
+      });
+      const handed = credentialOf(prepared.declaration, hostAccount.method, prepared.label, {
+        fields: Redacted.make(sealed.fields),
+        expiresAt: brokered.value.expiresAt,
+      });
+      return handed === undefined
+        ? failure("Unavailable", "No sealed credential.")
+        : ok({ ...handed, scopes: credential.scopes });
     }).pipe(
       Effect.withSpan("apps-host.accounts.token", { attributes: { app, account: ref.name } }),
     );
@@ -672,13 +761,19 @@ export const makeBroker = (options: {
       });
     });
 
-  const rejected = (app: string, ref: AccountRef, reported: string) =>
+  const rejected = (
+    app: string,
+    ref: AccountRef,
+    reported: string,
+    use: Parameters<typeof prepareUse>[2],
+  ) =>
     Effect.gen(function* () {
-      const prepared = yield* prepare(app, ref);
+      const prepared = yield* prepareUse(app, ref, use);
       if (!prepared.ok) return prepared;
       const target = {
         app: { id: app as AppId, owner: prepared.owner },
         account: prepared.account,
+        requirement: ref.name,
       };
       const current = yield* executor.brokeredAccounts.resolve(target).pipe(
         Effect.map((value) => ({ value })),
@@ -693,13 +788,24 @@ export const makeBroker = (options: {
       );
       if (held === undefined)
         return failure("Unavailable", `${ref.name}'s credential holds no token`);
-      if (held.token !== reported) return ok({ renewed: true });
+      const value = /^exsec2?_[0-9a-f]+_$/u.test(reported)
+        ? yield* reportedBrokerValue(
+            yield* options.key,
+            reported,
+            app,
+            prepared.account,
+            current.value.provider,
+            use.connectionId ?? null,
+          )
+        : reported;
+      if (value === undefined) return failure("Unavailable", "Invalid credential handle.");
+      if (held.token !== value) return ok({ renewed: true });
       const check = yield* storage(
         sql`select renewed_hash from apps_host_account_checks
           where app = ${app} and account = ${prepared.account}
           and checked_at > now() - ${JUST_RENEWED}::interval`,
       );
-      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(reported))) {
+      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(value))) {
         yield* markRejected(
           app,
           prepared.account,

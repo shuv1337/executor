@@ -102,7 +102,7 @@ export interface AppObject {
    * then returns its status and what it recorded. The host sets its next alarm
    * from `status.next`.
    */
-  wake(): Promise<Settled>;
+  wake(call?: HostCall): Promise<Settled>;
   /**
    * {@link status}, together with everything the app has recorded since it
    * was last asked: spans, logs, run updates and step attempts. The host calls
@@ -767,7 +767,11 @@ export interface HostAccounts {
    * a token again) or, when a renewed token is rejected too or the account
    * cannot be renewed, marks it as needing reconnection.
    */
-  rejected(account: AccountRef, token: string): Promise<Result<{ readonly renewed: boolean }>>;
+  rejected(
+    account: AccountRef,
+    token: string,
+    invocation?: string | null,
+  ): Promise<Result<{ readonly renewed: boolean }>>;
 }
 
 export interface HostSettings {

@@ -8,6 +8,7 @@ import {
 } from "@executor-js/authorization";
 import {
   approvalRequired,
+  CurrentCaller,
   RequestInvalid,
   ToolApprovalIssuer,
   ToolApprovalNotFound,
@@ -41,6 +42,7 @@ import { HostedExecutor } from "../contracts/executor.ts";
 import { CurrentUserId, Forbidden } from "../contracts/auth.ts";
 import { OrganizationForbidden } from "../contracts/organization.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
+import { personApprover } from "./caller.ts";
 
 import {
   browserOnly,
@@ -301,12 +303,13 @@ export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (hand
     )
     .handle("approval", ({ params }) =>
       reviewedTool(params.app, params.requestId).pipe(
-        Effect.map(({ invocation, expiresAt, appName }): BrowserApprovalView => ({
+        Effect.map(({ invocation, expiresAt, appName, human }): BrowserApprovalView => ({
           status: "pending",
           appName,
           request: {
             status: "approval-required",
             requestId: params.requestId,
+            ...(human === true ? { human } : {}),
             invocation,
             elicitation: approvalElicitation(invocation.tool, invocation.input),
             expiresAt,
@@ -320,6 +323,8 @@ export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (hand
     .handle("answer", ({ params, payload }) =>
       Effect.gen(function* () {
         const { issuer } = yield* reviewedTool(params.app, params.requestId);
+        const person = yield* CurrentCaller;
+        if (person?.kind !== "human") return yield* new Forbidden();
         const response = yield* Schema.decodeUnknownEffect(ApprovalResponse)(payload.response).pipe(
           Effect.mapError(() => new RequestInvalid()),
         );
@@ -328,7 +333,7 @@ export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (hand
           params.requestId,
           executor.tools.resume(
             { requestId: params.requestId, owner: yield* currentOwner, response },
-            { issuer, approvalMethod: "dashboard" },
+            { issuer, approver: personApprover(person, "dashboard"), approvalMethod: "dashboard" },
           ),
         );
         const result = yield* logged.exit;

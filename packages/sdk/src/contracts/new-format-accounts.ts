@@ -116,6 +116,8 @@ export class AccountNotLinkedToApp extends Schema.TaggedError<AccountNotLinkedTo
 
 /** What a new-format app is handed: the account's current credential fields and their expiry. */
 export interface BrokeredCredential {
+  /** Applies the stored account's host grants and operator-controlled first-party placement. */
+  readonly confinement: Pick<import("apps/contracts").HostAccount, "provider" | "managed">;
   readonly account: AccountId;
   readonly provider: ProviderId;
   readonly method: string;
@@ -140,6 +142,7 @@ export interface BrokeredAccounts {
   readonly resolve: (input: {
     readonly app: { readonly id: AppId; readonly owner: OwnerId };
     readonly account: AccountId;
+    readonly requirement?: string;
   }) => Effect.Effect<BrokeredCredential, BrokeredCredentialError>;
   /**
    * The credential of an account about to be linked, so the app's check can run on it before the

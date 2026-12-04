@@ -835,8 +835,10 @@ func serve(mode string) error {
 	}
 	var apps *supervisor
 	if separate {
-		// Only the app process seals handles, so only it gets the secret. It starts first; product
-		// calls to apps fail as disconnected until it listens.
+		// The optional apps-host Worker runs in the product process in split mode.
+		if appsPlatform {
+			command.Env = append(command.Env, handleSecret)
+		}
 		apps = startSupervisor("App process", func() *exec.Cmd {
 			// A process that exited leaves its socket file behind; the next one binds the same path.
 			os.Remove(appsSocket)

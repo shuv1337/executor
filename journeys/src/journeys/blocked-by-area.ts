@@ -33,7 +33,7 @@ const webhookStaysListed =
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   ...at(
     "mcp",
-    "The apps platform startup refusal is still in place. AppOutbound has no request-bound caller for a catalog refresh that continues after the member's response; sharing one active connection per app cannot prove nested whoami (#138).",
+    "The apps platform startup refusal is still in place. The broker binds a credential to the issuing caller, but the outbound Worker is shared by the app. It cannot verify that the work redeeming a credential belongs to that caller, including a catalog refresh after the response (#138).",
     ["tools.find-and-call/nested-connection"],
   ),
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),

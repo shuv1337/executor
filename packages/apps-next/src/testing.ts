@@ -159,7 +159,7 @@ export interface ToolCall {
   /** The first text block. */
   readonly text: string | undefined;
   /** For `input_required`: each question, by key. */
-  readonly questions: Readonly<Record<string, { readonly message: string }>>;
+  readonly questions: Readonly<Record<string, { readonly message: string; readonly human?: true }>>;
   /** For `input_required`: hand back with the answers. */
   readonly requestState: string | undefined;
   /**
@@ -255,7 +255,7 @@ export interface TestApp {
     name: string,
     args: unknown,
     options?: CallOptions,
-  ) => Effect.Effect<"ask" | "allow" | null>;
+  ) => Effect.Effect<"ask" | "allow" | "human" | null>;
   /** The skills the app's MCP server lists to `as`, every page of them, as an agent sees them. */
   readonly listSkills: (options?: CallOptions) => Effect.Effect<ReadonlyArray<ListedSkill>>;
   /** Read one file of a served skill by its URI, such as `skill://refunds/SKILL.md`, as `as`. */
@@ -586,7 +586,15 @@ interface McpToolResult {
   readonly structuredContent?: unknown;
   readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
   readonly inputRequests?: Readonly<
-    Record<string, { readonly params?: { readonly message?: string } }>
+    Record<
+      string,
+      {
+        readonly params?: {
+          readonly message?: string;
+          readonly _meta?: Readonly<Record<string, unknown>>;
+        };
+      }
+    >
   >;
   readonly requestState?: string;
 }
@@ -856,7 +864,7 @@ export const make = (
             ),
           );
         const reply = (yield* Effect.promise(() => response.json())) as {
-          readonly result?: { readonly approval?: "ask" | "allow" | null };
+          readonly result?: { readonly approval?: "ask" | "allow" | "human" | null };
           readonly error?: { readonly message: string };
         };
         if (reply.result === undefined)
@@ -999,9 +1007,14 @@ export const make = (
           if (reply.result === undefined)
             return yield* Effect.die(new Error(reply.error?.message ?? "no result"));
           const result = reply.result;
-          const questions: Record<string, { readonly message: string }> = {};
+          const questions: Record<string, ToolCall["questions"][string]> = {};
           for (const [key, request] of Object.entries(result.inputRequests ?? {})) {
-            questions[key] = { message: request.params?.message ?? "" };
+            questions[key] = {
+              message: request.params?.message ?? "",
+              ...(request.params?._meta?.["io.executor/human"] === true
+                ? { human: true as const }
+                : {}),
+            };
           }
           return {
             resultType: result.resultType ?? "complete",

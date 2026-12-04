@@ -234,7 +234,8 @@ const program = Effect.gen(function* () {
     (answer.body as { ok?: boolean; value?: { token?: string } } | null)?.value?.token;
   const holds = (answer: { readonly body: unknown }, secret: string) =>
     JSON.stringify(answer.body).includes(secret);
-  const use = { caller: "user_b", hostCaller: "user_b" };
+  const placement = { sharedListing: false, hostOrigins: ["https://executor.test"] };
+  const use = { ...placement, caller: "user_b", hostCaller: "user_b" };
 
   const forged = {
     tokenByMember: yield* call(a.app, "accounts/token", {
@@ -258,10 +259,12 @@ const program = Effect.gen(function* () {
       use,
     }),
     rejected: yield* call(a.app, "accounts/rejected", {
+      use,
       account: { name: "ledger", owner: { kind: "user", userId: b.member }, accountId: b.user },
       token: `${b.secret}-user`,
     }),
     rejectedAsOwnMember: yield* call(a.app, "accounts/rejected", {
+      use,
       account: { name: "ledger", owner: { kind: "user", userId: a.member }, accountId: b.user },
       token: `${b.secret}-user`,
     }),
@@ -285,17 +288,21 @@ const program = Effect.gen(function* () {
   });
 
   const own = {
+    sharedListing: yield* call(a.app, "accounts/token", {
+      account: { name: "ledger", owner: { kind: "user", userId: a.member } },
+      use: { ...placement, caller: a.member, hostCaller: null, sharedListing: true },
+    }),
     a: yield* call(a.app, "accounts/token", {
       account: { name: "ledger", owner: { kind: "user", userId: a.member } },
-      use: { caller: a.member, hostCaller: a.member },
+      use: { ...placement, caller: a.member, hostCaller: a.member },
     }),
     b: yield* call(b.app, "accounts/token", {
       account: { name: "ledger", owner: { kind: "user", userId: b.member } },
-      use: { caller: b.member, hostCaller: b.member },
+      use: { ...placement, caller: b.member, hostCaller: b.member },
     }),
     bShared: yield* call(b.app, "accounts/token", {
       account: { name: "shared", owner: { kind: "app" } },
-      use: { caller: null },
+      use: { ...placement, caller: null },
     }),
     bSettings: yield* call(b.app, "settings/read", {}),
     bDue: yield* call(b.app, "events/due", {}),
@@ -522,7 +529,7 @@ const program = Effect.gen(function* () {
   const departedToken = (app: string, account: unknown, delivering: string | undefined) =>
     call(app, "accounts/token", {
       account,
-      use: delivering === undefined ? { caller: null } : { caller: null, delivering },
+      use: { ...placement, caller: null, delivering },
     });
   const departure = {
     handedToItsHook: yield* departedToken(a.app, leftRef, leaving),
@@ -582,6 +589,7 @@ const program = Effect.gen(function* () {
       anyAnswerHoldsBSecret: anyHolds(b.secret),
     },
     own: {
+      sharedListing: reason(own.sharedListing),
       a: tokenOf(own.a) === `${a.secret}-user`,
       b: tokenOf(own.b) === `${b.secret}-user`,
       bShared: tokenOf(own.bShared) === `${b.secret}-app`,

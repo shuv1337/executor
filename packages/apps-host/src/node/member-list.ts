@@ -19,6 +19,7 @@ const recordOf = (value: unknown): Record<string, unknown> | undefined =>
 
 export const storedToolOf = (tool: ListedTool): McpTool => {
   const meta = recordOf(tool._meta);
+  const approval = meta?.["io.executor/approval"];
   return {
     name: tool.name,
     ...(tool.title === undefined ? {} : { title: tool.title }),
@@ -28,7 +29,7 @@ export const storedToolOf = (tool: ListedTool): McpTool => {
       ? {}
       : { outputSchema: tool.outputSchema as McpTool["inputSchema"] }),
     readOnly: tool.annotations?.readOnlyHint === true,
-    ...(meta?.["io.executor/approval"] === "per-call" ? { approval: "per-call" as const } : {}),
+    ...(approval === "per-call" || approval === "human" ? { approval } : {}),
     ...(typeof meta?.["io.executor/revision"] === "string" &&
     meta["io.executor/revision"].length <= MAX_REVISION_LENGTH
       ? { revision: meta["io.executor/revision"] }

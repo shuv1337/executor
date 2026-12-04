@@ -24,6 +24,7 @@ export const InteractionTool = Schema.Struct({
 export type InteractionTool = typeof InteractionTool.Type;
 export const ToolInputPending = Schema.Struct({
   status: Schema.Literal("input-required"),
+  human: Schema.optionalKey(Schema.Literal(true)),
   requestId: ElicitationRequestId,
   tool: InteractionTool,
   elicitation: FormElicitation,

@@ -4,6 +4,7 @@ import type { HostCrypto } from "./host-crypto.ts";
 
 import {
   defaultToolApprovalLimits,
+  personalApproval,
   ToolApprovalIssuer,
   ToolApprovalNotFound,
   ToolInvocation,
@@ -31,12 +32,6 @@ export const ApprovalPayload = Schema.Struct({
   human: Schema.optional(Schema.Literal(true)),
 });
 
-const personal = (approver: ApprovedBy | undefined) =>
-  approver !== undefined &&
-  approver.kind === "human" &&
-  (approver.method === "native" ||
-    approver.method === "browser" ||
-    approver.method === "dashboard");
 const Record = Schema.Struct({
   id: ApprovalRequestId,
   owner: OwnerId,
@@ -100,6 +95,7 @@ export function makeToolApprovals(
         const payload = yield* decrypt(row).pipe(Effect.mapError(() => new StorageError()));
         return {
           invocation: payload.invocation,
+          ...(payload.human === true ? { human: true as const } : {}),
           expiresAt: row.expiresAt.getTime(),
           ...(payload.issuer === undefined ? {} : { issuer: payload.issuer }),
         };
@@ -172,7 +168,11 @@ export function makeToolApprovals(
           if (pending.issuer !== issuer)
             return yield* new ToolApprovalNotFound({ requestId: input.requestId });
 
-          if (pending.human === true && input.response.action === "accept" && !personal(approver))
+          if (
+            pending.human === true &&
+            input.response.action === "accept" &&
+            !personalApproval(approver === undefined ? undefined : { approver })
+          )
             return {
               status: "failed" as const,
               requestId: input.requestId,

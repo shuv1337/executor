@@ -35,6 +35,7 @@ import * as McpServer from "./McpServer.ts";
 import { Base64Url } from "effect/encoding";
 import { KeyValueStore } from "effect/persistence";
 import * as Session from "./Session.ts";
+import { memberKey } from "./internal/member-scope.ts";
 
 type Answer = Record<string, unknown>;
 
@@ -95,6 +96,7 @@ const hmac = (key: string, text: string) =>
 export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: {
   readonly message: string;
   readonly schema: S;
+  readonly human?: boolean;
 }): Effect.Effect<S["Type"], McpSchema.ElicitationDeclined, S["DecodingServices"]> =>
   Effect.gen(function* () {
     const round = yield* CurrentRound;
@@ -102,7 +104,12 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
       return yield* Effect.die(new Error("Ask.ask: Ask.layer is not installed on this MCP server"));
     const key = `q${round.count++}`;
     const requestedSchema = Schema.toJsonSchemaDocument(options.schema).schema;
-    const request = { mode: "form", message: options.message, requestedSchema } as const;
+    const request = {
+      mode: "form",
+      message: options.message,
+      requestedSchema,
+      ...(options.human === true ? { _meta: { "io.executor/human": true } } : {}),
+    } as const;
     const question = JSON.stringify(request);
     const answered = round.answers[key];
     if (answered === undefined || answered.question !== question) {
@@ -121,6 +128,14 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
         return yield* new McpSchema.ElicitationDeclined({ request: request as never });
     }
   });
+
+/** Ask for an answer from a person, even when the agent can answer ordinary forms. */
+export const human = <
+  S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>,
+>(options: {
+  readonly message: string;
+  readonly schema: S;
+}) => ask({ ...options, human: true });
 
 /** The global MCP middleware that makes `ask` work. Needs `KeyValueStore` (the app's database). */
 export const layer = McpServer.middleware(
@@ -176,7 +191,7 @@ export const layer = McpServer.middleware(
         const caller = yield* Effect.option(Session.current);
         const who = Option.match(caller, {
           onNone: () => "",
-          onSome: (session) => session.user.id,
+          onSome: memberKey,
         });
         const scope = `${who}:${target}:${JSON.stringify((payload as { arguments?: unknown }).arguments ?? {})}`;
         const earlier = yield* unseal(scope, requestContext.requestState);

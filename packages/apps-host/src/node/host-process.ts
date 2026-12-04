@@ -8,7 +8,9 @@ import {
 import * as AlchemyPlugin from "@alchemy.run/cloudflare-runtime/core/Plugin";
 import { Internet, InternetLive } from "@alchemy.run/cloudflare-runtime/core/globals/Internet";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Schema } from "effect";
+import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Schema } from "effect";
+import { credentialHandleSecret } from "@executor-js/sdk/workerd/broker-credentials";
+import { selfOriginBinding, selfOriginService } from "@executor-js/sdk/node/self-origin";
 import { FetchHttpClient } from "effect/http";
 import type { BuildFailure } from "../contracts/host-api.ts";
 import {
@@ -85,6 +87,10 @@ export const startAppsHost = (options: {
   readonly hostLimits?: HostLimits | undefined;
   readonly capabilities?: CapabilitiesHandler | undefined;
   readonly egress?: AppEgress | undefined;
+  readonly encryptionKey?: Redacted.Redacted<string> | undefined;
+  readonly selfOrigin?: string | undefined;
+  readonly selfAddress?: string | undefined;
+  readonly hostOrigins?: readonly string[] | undefined;
   readonly unreachableForTest?: boolean | undefined;
   readonly failedTouchesForTest?: number | undefined;
   readonly answersLostForTest?: number | undefined;
@@ -174,6 +180,9 @@ export const startAppsHost = (options: {
     const runtime = yield* Layer.build(
       layerLocalRuntime({ directory: options.directory }).pipe(
         Layer.provide(publicEgress),
+        Layer.provide(
+          options.selfAddress === undefined ? Layer.empty : selfOriginService(options.selfAddress),
+        ),
         Layer.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)),
         Layer.provide(
           ConfigProvider.layer(
@@ -206,6 +215,15 @@ export const startAppsHost = (options: {
           DurableObjectNamespace.local({ binding: "WAKES", className: "WakeBook" }),
           DurableObjectNamespace.local({ binding: "STARTS", className: "StartGate" }),
           JsonBinding.local("AUTH", secret),
+          JsonBinding.local(
+            "CREDENTIAL_SECRET",
+            options.encryptionKey === undefined
+              ? secret
+              : yield* credentialHandleSecret(options.encryptionKey),
+          ),
+          JsonBinding.local("SELF_ORIGIN", options.selfOrigin ?? ""),
+          JsonBinding.local("HOST_ORIGINS", options.hostOrigins ?? []),
+          ...(options.selfAddress === undefined ? [] : [selfOriginBinding]),
           JsonBinding.local("LOADER_NAMED", options.loader === "named"),
           JsonBinding.local("NPM_REGISTRY", options.npmRegistry ?? ""),
           JsonBinding.local("APPS_PACKAGE", yield* appsPackage),

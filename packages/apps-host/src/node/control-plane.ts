@@ -554,7 +554,6 @@ const stampOf = (links: ReadonlyArray<{ readonly stamp: string }>, pins?: CallPi
     links.map((link) => link.stamp),
   ]);
 
-// Legacy keys always contain a colon. An encoded tuple has none and is valid SQL text.
 const memberScopeOf = (caller: CallerIdentity, pins?: CallPins) => {
   const { organization, user, connection } = caller;
   if (connection === undefined && !pins?.accounts.length) return `${organization.id}:${user.id}`;

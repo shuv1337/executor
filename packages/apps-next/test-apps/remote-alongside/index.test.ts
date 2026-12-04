@@ -117,7 +117,7 @@ const AskOwn = Tool.make("ask_own", {
 const OwnTools = Toolkit.make(AskOwn);
 const OwnToolsLive = OwnTools.toLayer({
   ask_own: () =>
-    Ask.ask({
+    Ask.human({
       message: "Go ahead here?",
       schema: Schema.Struct({ confirm: Schema.Boolean }),
     }).pipe(
@@ -194,7 +194,7 @@ it.effect("the app's own question still finishes on its continuation beside the 
     const test = yield* Testing.make(app, { http: remote, print: "none" });
     const asked = yield* test.callTool("ask_own", {}, { as: "u1" });
     expect(asked.resultType).toBe("input_required");
-    expect(asked.questions).toEqual({ q0: { message: "Go ahead here?" } });
+    expect(asked.questions).toEqual({ q0: { message: "Go ahead here?", human: true } });
     const answered = yield* test.callTool(
       "ask_own",
       {},
@@ -222,7 +222,7 @@ it.effect("a remote's request state answers none of the app's own questions", ()
       },
     );
     expect(crossed.resultType).toBe("input_required");
-    expect(crossed.questions).toEqual({ q0: { message: "Go ahead here?" } });
+    expect(crossed.questions).toEqual({ q0: { message: "Go ahead here?", human: true } });
   }).pipe(Effect.scoped),
 );
 

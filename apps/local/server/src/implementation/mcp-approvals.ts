@@ -70,10 +70,7 @@ export const localMcpApproval = (
     if (!permitted) return HttpServerResponse.empty({ status: 403 });
     const view = yield* approvals.get(grant.id, address);
     if (view.status === "pending") {
-      if (
-        address.mode !== undefined &&
-        (view.request.status !== "approval-required" || view.request.human !== true)
-      )
+      if (address.mode !== undefined && view.request.human !== true)
         return HttpServerResponse.empty({ status: 403 });
       const tool =
         view.request.status === "approval-required"
