@@ -50,7 +50,7 @@ jobs:
       - run: bun install --cwd packages/apps-next --frozen-lockfile
       - run: sudo scripts/no-network/netns.sh up
       # format, lint (deny warnings), typecheck and the repo's structural checks
-      - run: sudo -E env "PATH=$PATH" scripts/no-network/netns.sh exec -- bun run check
+      - run: sudo -E env "PATH=$PATH" "HOME=$HOME" scripts/no-network/netns.sh exec -- bun run check
       # Self-contained e2e suites (no cloud, browser or Docker). ci-selection and
       # export-public are left out: they assume upstream's main-branch CI layout.
       - name: tests
