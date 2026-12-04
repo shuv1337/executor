@@ -1,7 +1,8 @@
 import { AsyncResult, AtomRegistry } from "effect/reactivity";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { useContext, useState, type ReactNode } from "react";
-import { Cause, Effect, Exit, Option, Predicate } from "effect";
+import { Cause, Exit, Option, Predicate } from "effect";
+import { runSettled } from "../hooks/settle.ts";
 import type { App, DeployedApp, Publication } from "@executor-js/sdk";
 import type { ComponentType } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -99,7 +100,7 @@ export function useCatalogInstall<IE>(
     const release = registry.mount(command);
     try {
       registry.set(command, input);
-      return await Effect.runPromiseExit(
+      return await runSettled(
         AtomRegistry.getResult(registry, command, { suspendOnWaiting: true }),
       );
     } finally {

@@ -1,3 +1,5 @@
+import { NamedOrganizationsList, namedOwners } from "@executor-js/sdk/core";
+import { namedOrganizationsLive } from "./infrastructure/named-organizations.ts";
 import {
   appsHostDashboard,
   appsHostForwarder,
@@ -45,6 +47,7 @@ import {
   cloudTelemetry,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
+import { appsPlatformEnabled } from "./infrastructure/apps-platform-setting.ts";
 import { workerBuild } from "./infrastructure/worker-build.ts";
 
 const Bindings = Schema.declare(
@@ -107,12 +110,14 @@ export default AppsControl.make(
     if (globalThis.__ALCHEMY_RUNTIME__) return { main: import.meta.url };
     return {
       main: import.meta.url,
-      build: workerBuild("apps-control"),
+      build: workerBuild("apps-control", {
+        appsPlatform: yield* appsPlatformEnabled.pipe(Effect.orDie),
+      }),
       ...(yield* cloudObservability),
       workersDev: false,
       env: {
         ...(yield* appsControlBindings),
-        ...(yield* telemetryBindings),
+        ...(yield* telemetryBindings("AppsControl")),
       },
       compatibility: {
         date: "2026-09-08",
@@ -130,6 +135,7 @@ export default AppsControl.make(
           dashboardOrigin: addresses.dashboardOrigin,
           settingsKey: yield* cloudSettingsKey(environment.APPS_SETTINGS_KEY),
           recheckAfterForTestMs: recheckAfterForTest(environment.RECHECK_AFTER_FOR_TEST_MS),
+          owners: namedOwners(yield* NamedOrganizationsList),
         })
       : undefined;
     const product = yield* cloudServingProduct(yield* appDataSupervisors).pipe(
@@ -246,5 +252,7 @@ export default AppsControl.make(
         servedRequest,
       ),
     };
-  }).pipe(Effect.provide(Layer.mergeAll(cloudAuthDatabase, cloudTelemetry))),
+  }).pipe(
+    Effect.provide(Layer.mergeAll(cloudAuthDatabase, cloudTelemetry, namedOrganizationsLive)),
+  ),
 );

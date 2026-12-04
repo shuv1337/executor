@@ -48,6 +48,7 @@ export const ownedRegistry = (
   const registry: Registry = {
     origin,
     list: (name) => storage.list(name, access),
+    icon: (name, commit) => readable(name).pipe(Effect.andThen(catalog.icon({ name, commit }))),
     snapshot,
     file,
     files: (name, commit) =>

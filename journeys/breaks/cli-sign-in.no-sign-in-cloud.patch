@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -496,7 +496,7 @@
+     yield* Console.log(JSON.stringify(result.value, null, 2));
+   });
+ 
+-const notSignedIn = `Not signed in to this host for app commands. Run executor login, which signs in to hosted Executor and makes later commands use it, or executor login --host <origin> for another host. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
++const notSignedIn = `Not signed in to this host for app commands. Sign in first, which signs in to hosted Executor and makes later commands use it, or executor login --host <origin> for another host. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
+ 
+ const toolsNotSignedIn = (host: string | undefined) =>
+   host === undefined

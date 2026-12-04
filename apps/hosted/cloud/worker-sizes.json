@@ -1,0 +1,57 @@
+{
+  "api": {
+    "bytes": 5460615,
+    "staticBytes": 3920221,
+    "why": "Keep the fork HTTP contracts for organization-owned publications, caller identity and scoped connection keys."
+  },
+  "app-cards": {
+    "bytes": 713080,
+    "staticBytes": 290403,
+    "why": "Draws the preview card image for a public app page"
+  },
+  "app-data": {
+    "bytes": 675393,
+    "staticBytes": 675393,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "app-pages": {
+    "bytes": 2579405,
+    "staticBytes": 2383763,
+    "why": "Keep app-page approval status and the fork account and caller authorization paths in the served page worker."
+  },
+  "authoring": {
+    "bytes": 688863,
+    "staticBytes": 688863,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "compiler": {
+    "bytes": 1578832,
+    "staticBytes": 1578832,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "dashboard": {
+    "bytes": 3861264,
+    "staticBytes": 395123,
+    "why": "Apps V2's dashboard pages (accounts, settings, runs and calls of a new-format app), shipped off by default behind EXECUTOR_APPS_PLATFORM"
+  },
+  "edge": {
+    "bytes": 257893,
+    "staticBytes": 257893,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "formatter": {
+    "bytes": 1960669,
+    "staticBytes": 441516,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "marketing": {
+    "bytes": 263255,
+    "staticBytes": 263255,
+    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+  },
+  "mcp-server": {
+    "bytes": 3554056,
+    "staticBytes": 3420980,
+    "why": "Preserve connection-scoped discovery, MCP skills, parked program state and person-only approval delivery."
+  }
+}

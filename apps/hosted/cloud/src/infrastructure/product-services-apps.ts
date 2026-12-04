@@ -1,4 +1,8 @@
-import { appsHostBackend, appsHostOverdue } from "@executor-js/apps-host/portable";
+import {
+  appsHostBackend,
+  appsHostNativeApps,
+  appsHostOverdue,
+} from "@executor-js/apps-host/portable";
 import {
   HostedBackground,
   HostedExecutor,
@@ -8,7 +12,14 @@ import {
   type McpBackendExtender,
 } from "@executor-js/hosted-server";
 import { appAddresses } from "@executor-js/hosted-server/app-ui";
-import { AppId, StorageError, type MarkdownReader, type VersionId } from "@executor-js/sdk/core";
+import {
+  AppId,
+  NamedOrganizationsList,
+  StorageError,
+  namedOwners,
+  type MarkdownReader,
+  type VersionId,
+} from "@executor-js/sdk/core";
 import { Digest, SecureRandom } from "effect/crypto";
 import { RuntimeContext } from "alchemy";
 import * as Cloudflare from "alchemy/Cloudflare";
@@ -17,7 +28,7 @@ import { Effect, Layer, Schema, Scope } from "effect";
 import type { SqlClient } from "effect/sql";
 import { cloudAppUiBase } from "../contracts/app-ui.ts";
 import { cloudAddressStatus } from "./app-domain-status-apps.ts";
-import { accountCapabilitiesFetch } from "@executor-js/apps-host/account-capabilities";
+import { accountCapabilitiesAnswer } from "@executor-js/apps-host/account-capabilities";
 import {
   cloudAccountsPerExecution,
   cloudSettingsKey,
@@ -112,6 +123,7 @@ export const cloudProductServices = Effect.fn(function* (
     dashboardOrigin: addresses.dashboardOrigin,
     settingsKey,
     recheckAfterForTestMs: recheckAfterForTest(environment.RECHECK_AFTER_FOR_TEST_MS),
+    owners: namedOwners(yield* NamedOrganizationsList),
   });
   const today = yield* todaysProductServices(databases, sources, markdown).pipe(
     Effect.provideService(CloudExecutorAccounts, accountsFor),
@@ -154,7 +166,7 @@ export const cloudProductServices = Effect.fn(function* (
       const sql = yield* today.sql;
       const made = yield* accountsIn(sql);
       const options = made.options(executor);
-      return accountCapabilitiesFetch({
+      return accountCapabilitiesAnswer({
         sql,
         executor,
         encryptionKey: settingsKey,
@@ -219,6 +231,7 @@ export const cloudProductServices = Effect.fn(function* (
           Effect.map((picks) => picks === true),
           Effect.orElseSucceed(() => false),
         ),
+      nativeApps: appsHostNativeApps(gateway),
     } as unknown as typeof backend;
   };
   const services = Layer.mergeAll(

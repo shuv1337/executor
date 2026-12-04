@@ -53,6 +53,7 @@ export interface AppsHost {
   readonly deploy: (
     app: string,
     build: string,
+    owner: string,
   ) => Effect.Effect<Result<PreparedBuild>, AppsHostUnavailable>;
   readonly remove: (app: string) => Effect.Effect<void, AppsHostUnavailable>;
   readonly touch: (app: string) => Effect.Effect<void, AppsHostUnavailable>;
@@ -116,7 +117,7 @@ export interface AppsHost {
 export interface CallSource {
   readonly via: string;
   readonly reference?: string | null | undefined;
-  readonly from?: "gateway" | "address" | "pass-through" | undefined;
+  readonly from?: "gateway" | "address" | undefined;
   readonly approval?: string | null | undefined;
   readonly invocation?: string | undefined;
   readonly build?: string | undefined;
@@ -129,8 +130,6 @@ const describeCall = (request: Request, source: CallSource): Pick<CallContext, "
     kind: "request" as const,
     name: `${request.method} ${new URL(request.url).pathname}`,
   };
-  if (source.from === "pass-through")
-    return { kind: "mcp", name: request.headers.get("mcp-method") ?? address.name };
   if (source.from !== "gateway") return address;
   if (source.via === "internal")
     return { kind: "internal", name: request.headers.get("mcp-method") ?? address.name };
@@ -397,9 +396,7 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
       ...(described.kind === "tool" && source.revision !== undefined
         ? { revision: source.revision }
         : {}),
-      ...(described.name === "tools/list" && source.from !== "pass-through"
-        ? { readsUnavailableParts: true }
-        : {}),
+      ...(described.name === "tools/list" ? { readsUnavailableParts: true } : {}),
     };
     forwarded.set(CALL_HEADER, JSON.stringify(call));
     forwarded.set(BODY_FRAMES_HEADER, "1");
@@ -475,7 +472,8 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
         Effect.mapError(unavailable),
       ),
     describe: (app, build) => post<Result<AppDescription>>(HostPaths.describe(app), { build }),
-    deploy: (app, build) => post<Result<PreparedBuild>>(HostPaths.deploy(app), { build }),
+    deploy: (app, build, owner) =>
+      post<Result<PreparedBuild>>(HostPaths.deploy(app), { build, owner }),
     remove: (app) =>
       post<Result<null>>(HostPaths.remove(app), {}).pipe(
         Effect.flatMap((removed) =>

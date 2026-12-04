@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -230,7 +230,7 @@
+           (lostProgram
+             ? " No pending requests remain for this caller: Executor no longer holds this program here, not just its approval. Earlier calls may have run. Check current state before repeating any call."
+             : ""),
+-        pending,
++        pending: [],
+       };
+     };
+     const stopChanged = (run: Run, caller: string, requestId: InteractionId) =>

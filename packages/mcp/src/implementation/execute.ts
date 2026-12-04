@@ -42,7 +42,12 @@ import {
 import { nearest } from "./suggestions.ts";
 import { withOperationSpan } from "./telemetry.ts";
 import type { McpAppAccounts } from "../contracts/targets.ts";
-import { ToolCallRecorded, type McpBackend, type PerTool } from "../contracts/backend.ts";
+import {
+  ToolCallRecorded,
+  type AppOnly,
+  type McpBackend,
+  type PerTool,
+} from "../contracts/backend.ts";
 import { accountSummary, accountsKey, discoveryAccounts } from "./accounts.ts";
 import {
   AppAccountRequired,
@@ -208,12 +213,14 @@ function listTools<E extends Error>(
           { refreshStale: false, unboundedPages: true },
         )
         .pipe(Effect.tap(() => paged));
+    const forModel = (items: ReadonlyArray<AppTool>) =>
+      items.filter((tool) => (tool as AppTool & AppOnly).appOnly !== true);
     let page = yield* list();
     const version = page.version;
-    const tools: AppTool[] = [...page.items];
+    const tools: AppTool[] = forModel(page.items);
     while (page.next !== undefined) {
       page = yield* list(version, page.next);
-      tools.push(...page.items);
+      tools.push(...forModel(page.items));
     }
     return { tools, routers: page.routers, version };
   });
@@ -368,7 +375,7 @@ const encoder = new TextEncoder();
 const jsonBytes = (value: unknown) => encoder.encode(JSON.stringify(value)).byteLength;
 
 const expressionMember =
-  /^(?:\.([A-Za-z_$][\w$]*)|\[("(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\])/;
+  /^(?:\.([A-Za-z0-9_$][\w$-]*)|\[("(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\])/;
 const canonical = (name: string) => {
   const trimmed = name.trim();
   if (trimmed !== "tools" && !trimmed.startsWith("tools.") && !trimmed.startsWith("tools["))
@@ -1508,7 +1515,9 @@ function catalog(
         tool: entry.tool.name,
       }).pipe(
         Effect.map((tool) =>
-          tool === undefined ? entry : { ...entry, tool: { ...tool, app: entry.tool.app } },
+          tool === undefined || (tool as AppTool & AppOnly).appOnly === true
+            ? entry
+            : { ...entry, tool: { ...tool, app: entry.tool.app } },
         ),
         Effect.orElseSucceed(() => entry),
       );

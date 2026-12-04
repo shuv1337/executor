@@ -80,6 +80,7 @@ import {
   type AppChoices,
 } from "./connection-app-picker.tsx";
 import { useIncrementalList } from "./incremental-list.tsx";
+import { useSettled } from "../hooks/settle.ts";
 
 export interface ConnectionToolPickerProps {
   readonly app: App;
@@ -463,7 +464,7 @@ function ConnectionForm<E, EL extends E, ES extends E, ER extends E>({
     readonly stored: ConnectionView | undefined;
     readonly initial: ConnectionDraft;
   }) {
-  const submit = useAtomSet(save, { mode: "promiseExit" });
+  const submit = useSettled(useAtomSet(save, { mode: "promiseExit" }));
   const saving = useAtomValue(save);
   const [draft, setDraft] = useState(initial);
   const [expanded, setExpanded] = useState<AppId>();
@@ -854,7 +855,7 @@ function ConnectionKeyDialog<E, EK extends E>({
 }) {
   const [seconds, setSeconds] = useState<number>(keyLifetimes[1].seconds);
   const [minted, setMinted] = useState<MintedConnectionKey>();
-  const submit = useAtomSet(mintKey, { mode: "promiseExit" });
+  const submit = useSettled(useAtomSet(mintKey, { mode: "promiseExit" }));
   const state = useAtomValue(mintKey);
   const lifetime = useId();
   const config =
@@ -965,7 +966,7 @@ function ConnectionKeys<E, EK extends E>({
   readonly Failure: ComponentType<FailureProps<E>>;
 }) {
   const [revoking, setRevoking] = useState<ConnectionKeyView>();
-  const submit = useAtomSet(keys.revoke, { mode: "promiseExit" });
+  const submit = useSettled(useAtomSet(keys.revoke, { mode: "promiseExit" }));
   const state = useAtomValue(keys.revoke);
   return (
     <section aria-label="Connection keys" className="mt-8 max-w-190">
@@ -1107,7 +1108,7 @@ function RevokeDialog<E, ER extends E>({
   readonly onClose: () => void;
   readonly onRevoked: () => void;
 }) {
-  const submit = useAtomSet(revoke, { mode: "promiseExit" });
+  const submit = useSettled(useAtomSet(revoke, { mode: "promiseExit" }));
   const state = useAtomValue(revoke);
   return (
     <Dialog

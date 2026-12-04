@@ -37,6 +37,7 @@ import {
   StorageError,
   RegistryError,
   Publication,
+  PublicationIcon,
   PublicationSnapshot,
   PackageName,
   packageNameFromRevision,
@@ -136,10 +137,11 @@ const projectApp = <A extends App>(
 ) => capabilities(host, app, identity).pipe(Effect.as(app));
 
 const revisionRegistry = (
-  registry: Pick<Registry, "list" | "snapshot" | "file">,
+  registry: Pick<Registry, "list" | "snapshot" | "icon" | "file">,
 ): Executor["registry"] => ({
   list: (input = {}) => registry.list(input.name),
   snapshot: (input) => registry.snapshot(input.name, input.commit),
+  icon: (input) => registry.icon(input.name, input.commit),
   file: (input) => registry.file(input.name, input.commit, input.path),
 });
 
@@ -485,6 +487,11 @@ export const registryRoutes = (() => {
         success: Schema.Uint8Array.pipe(HttpApiSchema.asUint8Array()),
         error: RegistryError,
       }),
+      HttpApiEndpoint.get("icon", "/api/registry/icon", {
+        query: { name: PackageName, commit: SourceCommit },
+        success: PublicationIcon,
+        error: RegistryError,
+      }),
     ),
   );
   const publicRegistry = Effect.flatten(AppManagementHost).pipe(
@@ -514,6 +521,9 @@ export const registryRoutes = (() => {
             )
             .handle("file", ({ query }) =>
               Effect.flatMap(publicRegistry, (registry) => registry.file(query)),
+            )
+            .handle("icon", ({ query }) =>
+              Effect.flatMap(publicRegistry, (registry) => registry.icon(query)),
             ),
         ),
       ),

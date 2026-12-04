@@ -7,13 +7,12 @@ import {
 } from "@executor-js/authorization";
 import {
   ApprovalMode,
-  appMcpPath,
   ConnectionId,
   GrantId,
   GrantPolicy,
   grantAuthorization,
   grantScope,
-  grantTarget,
+  consentedTarget,
   recordedTarget,
   McpWhoami,
   type GrantTarget,
@@ -318,7 +317,7 @@ const oauthAccess = (
     )
       return yield* unauthorized("wrong_resource");
     const consented = row.consentResources === null ? [] : (strings(row.consentResources) ?? []);
-    const audience: GrantTarget | undefined = grantTarget(resourceOrigins, consented);
+    const audience: GrantTarget | undefined = consentedTarget(resourceOrigins, consented);
     if (audience === undefined) return yield* unauthorized("wrong_resource");
     if (
       audiences.length !== 1 ||
@@ -617,15 +616,6 @@ export const mcpBearerAccess = (
     const calling = request.headers.get(callerConnectionHeader);
     if (calling !== null && calling !== request.connection)
       return yield* forbidden("connection_key", "wrong_resource");
-    const http = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
-    if (Option.isSome(http)) {
-      const url = new URL(http.value.url, origins.origin);
-      if (
-        appMcpPath(url.pathname) !== undefined &&
-        (url.searchParams.has("connection") || url.searchParams.has("elicitation_mode"))
-      )
-        return yield* unauthorized("wrong_resource");
-    }
     const token = bearer(request.headers);
     if (token === undefined) return yield* noBearer(request.headers);
     if (!isApiKey(token)) {

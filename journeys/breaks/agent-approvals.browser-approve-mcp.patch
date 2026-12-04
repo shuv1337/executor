@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -179,7 +179,7 @@
+   result.status === "approval-required" || result.status === "input-required"
+     ? delivery
+         .url({ sessionId, requestId: result.requestId })
+-        .pipe(Effect.map((approvalUrl) => ({ ...result, approvalUrl })))
++        .pipe(Effect.as(result))
+     : Effect.succeed(result);
+ 
+ const interactionId = (requestId: string) =>

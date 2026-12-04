@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -1834,7 +1834,7 @@
+ 
+         limits: {
+           timeoutMs: limits.timeoutMs,
+-          maxToolCalls: limits.maxToolCalls,
++          maxToolCalls: limits.maxToolCalls + 1,
+           maxSteps: limits.maxSteps,
+         },
+ 

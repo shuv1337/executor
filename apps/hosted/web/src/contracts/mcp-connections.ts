@@ -1,4 +1,5 @@
 import { browserOnly, hydrated, hydratedResult } from "@executor-js/ui/contracts/http";
+import { settles } from "@executor-js/ui/hooks/settle";
 import { revalidated } from "@executor-js/ui/contracts/refresh";
 import { pollingQuery, steadyPolling } from "@executor-js/ui/contracts/polling";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -23,6 +24,7 @@ import { resourceInventoryAtom } from "./resource-access.ts";
 export const mcpConnectionsAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.query("mcpConnections", "list", hydrated({ params: { organization } })).pipe(
     revalidated,
+    settles,
     acknowledgedQuery,
   ),
 );
@@ -50,6 +52,7 @@ class ConnectionKeysKey extends Data.Class<{
 const connectionKeysQuery = Atom.family((key: ConnectionKeysKey) =>
   HostedClient.query("mcpConnections", "listKeys", hydrated({ params: key })).pipe(
     revalidated,
+    settles,
     acknowledgedQuery,
   ),
 );
@@ -109,6 +112,7 @@ export const revokeMcpConnectionAtom = Atom.family((organization: OrganizationRe
 export const mcpAgentsAtom = Atom.family((organization: OrganizationReference) =>
   HostedClient.query("mcpConnections", "agents", hydrated({ params: { organization } })).pipe(
     revalidated,
+    settles,
     acknowledgedQuery,
   ),
 );
@@ -123,8 +127,8 @@ export class AgentBaselineRequest extends Data.Class<{
 }> {}
 export class AgentConnectionAttempt extends Data.Class<AgentBaseline> {}
 export const agentBaselineAtom = Atom.family((request: AgentBaselineRequest) =>
-  HostedClient.runtime
-    .atom(
+  settles(
+    HostedClient.runtime.atom(
       Effect.flatMap(HostedClient, (client) =>
         Effect.forEach(
           request.organizations,
@@ -137,13 +141,13 @@ export const agentBaselineAtom = Atom.family((request: AgentBaselineRequest) =>
           existing: lists.flat().map((agent) => agent.id),
         })),
       ),
-    )
-    .pipe(
-      hydratedResult({
-        key: `hosted:agent-baseline:${request.capture}:${request.organizations.join(",")}`,
-        success: AgentBaseline,
-      }),
     ),
+  ).pipe(
+    hydratedResult({
+      key: `hosted:agent-baseline:${request.capture}:${request.organizations.join(",")}`,
+      success: AgentBaseline,
+    }),
+  ),
 );
 export const newMcpAgentAtom = Atom.family((attempt: AgentConnectionAttempt) =>
   agentIn(

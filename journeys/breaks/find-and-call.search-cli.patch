@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -552,7 +552,7 @@
+       items: page.map(({ item }) => item),
+       namespaces: page.flatMap(({ added }) => added),
+       remaining,
+-      next: remaining > 0 ? { ...input, offset: offset + page.length } : null,
++      next: remaining > 0 ? { ...input, offset: offset + page.length - 1 } : null,
+       ...(notice === undefined ? {} : { notice }),
+     };
+   });

@@ -60,6 +60,7 @@ import {
   type ResumeUnavailableReason,
 } from "../contracts/execute.ts";
 import type { BrowserApprovalView, BrowserApprovalAcknowledgement } from "../contracts/browser.ts";
+import type { McpCallAudience } from "../contracts/mcp-apps.ts";
 import { programScheduler } from "./program-scheduler.ts";
 import { failureReference, reportFailure } from "./diagnostics.ts";
 import {
@@ -132,6 +133,7 @@ type Run = {
   readonly transport: PendingTransport;
   readonly approval: ApprovalMode;
   readonly origin: McpCallOrigin;
+  readonly audience: McpCallAudience;
   readonly scheduling: ReturnType<typeof programScheduler>;
   readonly caller: string;
   readonly authority: Authority;
@@ -556,6 +558,7 @@ export const makeExecutions = (
                       caller: run.caller,
                       approval: run.approval,
                       origin: run.origin,
+                      audience: run.audience,
                       stopping: () => stopping,
                       insist: (requestId) => {
                         run.insisted.add(requestId);
@@ -776,6 +779,7 @@ export const makeExecutions = (
         transport: PendingTransport,
         approval: ApprovalMode = "ask",
         origin: McpCallOrigin = "execute",
+        audience: McpCallAudience = "model",
       ): Effect.Effect<McpExecutionResult, ExecutionRejected> =>
         Effect.gen(function* () {
           const admitted = () => runs.size + closing.size < defaultMcpRuntimeLimits.maxExecutions;
@@ -790,6 +794,7 @@ export const makeExecutions = (
             transport,
             approval,
             origin,
+            audience,
             caller,
             scheduling: programScheduler(scheduler),
             scope: yield* Scope.make(),
@@ -978,6 +983,7 @@ export const makeExecutions = (
                       caller: run.caller,
                       approval: run.approval,
                       origin: run.origin,
+                      audience: run.audience,
                       stopping: () => stopping,
                       insist: (requestId) => {
                         run.insisted.add(requestId);

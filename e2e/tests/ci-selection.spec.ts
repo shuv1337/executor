@@ -531,7 +531,6 @@ const runnerLabel = (
   });
   if (/[^"'\w\s.()=!&|/-]/u.test(code.replaceAll(/"[^"]*"|'[^']*'/gu, "")))
     throw new Error(`runs-on is not a plain expression: ${expression}`);
-  // oxlint-disable-next-line no-new-func -- a GitHub expression of literals and comparisons only
   return String(new Function(`return (${code.replaceAll("'", '"')});`)());
 };
 
