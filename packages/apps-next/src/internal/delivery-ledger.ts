@@ -23,9 +23,11 @@ export const claim = (path: string, id: string) =>
     const sql = yield* SqlClient.SqlClient;
     const now = yield* Clock.currentTimeMillis;
     const mine = Hex.encode(crypto.getRandomValues(new Uint8Array(16)));
-    yield* sql.unsafe(
-      "CREATE TABLE IF NOT EXISTS apps_webhook_claims (path TEXT NOT NULL, id TEXT NOT NULL, claim TEXT NOT NULL, claimed_at INTEGER NOT NULL, handled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (path, id))",
-    ).raw;
+    yield* sql
+      .unsafe(
+        "CREATE TABLE IF NOT EXISTS apps_webhook_claims (path TEXT NOT NULL, id TEXT NOT NULL, claim TEXT NOT NULL, claimed_at INTEGER NOT NULL, handled INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (path, id))",
+      )
+      .raw.pipe(Effect.provideService(SqlClient.SafeIntegers, true));
     yield* sql`DELETE FROM apps_webhook_claims WHERE claimed_at < ${now - keptFor}`;
     const taken = yield* sql`INSERT INTO apps_webhook_claims (path, id, claim, claimed_at)
       VALUES (${path}, ${id}, ${mine}, ${now}) ON CONFLICT DO NOTHING RETURNING id`;

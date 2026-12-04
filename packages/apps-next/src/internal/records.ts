@@ -266,7 +266,7 @@ export const makeRecorder = (
         `CREATE INDEX IF NOT EXISTS ${RUNS_TABLE}_cancels ON ${RUNS_TABLE} (cancel_requested_at) WHERE cancel_requested_at IS NOT NULL`,
       ).raw;
       tableReady = true;
-    });
+    }).pipe(Effect.provideService(SqlClient.SafeIntegers, true));
   });
 
   const storePayload = (
@@ -283,7 +283,7 @@ export const makeRecorder = (
           client.unsafe(
             `INSERT OR IGNORE INTO ${RUNS_TABLE} (workflow, execution_id, payload, created_at, for_user) VALUES (?, ?, ?, ?, ?)`,
             [workflow._tag, executionId, JSON.stringify(encoded), now(), forUser],
-          ).raw,
+          ),
         ),
       );
     }).pipe(
@@ -335,7 +335,7 @@ export const makeRecorder = (
             `INSERT INTO ${RUNS_TABLE} (workflow, execution_id, payload, created_at, ended_at) VALUES (?, ?, ?, ?, ?)
              ON CONFLICT (workflow, execution_id) DO UPDATE SET ended_at = excluded.ended_at`,
             [workflow, executionId, UNKNOWN_PAYLOAD, now(), at],
-          ).raw,
+          ),
         ),
       );
     }).pipe(
@@ -352,7 +352,7 @@ export const makeRecorder = (
           client.unsafe(
             `UPDATE ${RUNS_TABLE} SET cancel_requested_at = ? WHERE workflow = ? AND execution_id = ?`,
             [at, workflow, executionId],
-          ).raw,
+          ),
         ),
       );
     }).pipe(

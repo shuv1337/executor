@@ -31,6 +31,11 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
     ? (value as Record<string, unknown>)
     : undefined;
 
+const forkBase = (version: string) => /^(?<base>.+)\.shuv\.\d+$/u.exec(version)?.groups?.base;
+
+const sameAppsVersion = (left: string, right: string) =>
+  left === right || forkBase(left) === right || forkBase(right) === left;
+
 const nodeBuiltins = new Set([
   "assert",
   "async_hooks",
@@ -446,13 +451,14 @@ const coveredConflicts = (
 
 const shippedFor = (
   shipped: ReadonlyArray<ShippedVendorSet>,
-  apps: unknown,
+  apps: string | undefined,
   wanted: Readonly<Record<string, unknown>>,
   locked: Locked,
 ) =>
   shipped.find(
     (set) =>
-      set.apps === apps &&
+      apps !== undefined &&
+      sameAppsVersion(set.apps, apps) &&
       set.entries !== undefined &&
       VENDORED.every((name) => {
         const version = set.versions?.[name];
@@ -578,7 +584,8 @@ export const buildApp = async (
   if (
     typeof askedApps === "string" &&
     typeof hostApps === "string" &&
-    !satisfies(hostApps, askedApps)
+    !satisfies(hostApps, askedApps) &&
+    !sameAppsVersion(hostApps, askedApps)
   )
     return failed(
       `The app asks for apps ${askedApps}, and this host runs apps ${hostApps}. Set "apps": "${hostApps}" in package.json dependencies.`,
@@ -646,7 +653,7 @@ export const buildApp = async (
           }),
       )
       .toSorted((a, b) => (a.subpaths ?? []).length - (b.subpaths ?? []).length),
-    appsManifest?.version,
+    typeof hostApps === "string" ? hostApps : undefined,
     wanted,
     locked,
   );

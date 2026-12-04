@@ -740,7 +740,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/mutate`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/query`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/subscribe`
-- behavior `open-page` works: Open app opens the app's page in a new tab, signed in as you.
+- behavior `open-page` works: Open app opens the app's page in a new tab, signed in as you. On self-host, a new-format app's published address follows the configured host format and default organization.
 - behavior `open-page` proof: The app's page loads and shows data from your linked accounts.
 - behavior `open-page` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `page-follows-deploys` works: An open app page reloads when the app's active version changes.
@@ -978,7 +978,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `not-deployed-marker` works: When the working source has commits newer than the active version, Source says Not deployed.
 - behavior `not-deployed-marker` proof: After Deploy latest the marker is gone.
 - behavior `not-deployed-marker` only on: `local-web`, `cloud-web`, `self-host-web`
-- behavior `api-deploy` works: Deploying through the API builds the source into a new version and makes it active.
+- behavior `api-deploy` works: Deploying through the API builds the source into a new version and makes it active. Registry-built self-host images include the vendor files needed to build a new-format app's ui/ page. A new-format app can pin the host's apps version or the matching upstream or .shuv revision.
 - behavior `api-deploy` proof: The app's active version is the new one.
 - behavior `api-deploy` only on: `local-api`, `cloud-api`, `self-host-api`
 
@@ -1353,7 +1353,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `no-workflows` works: An app whose version has no workflows says This version has no workflows.
 - behavior `no-workflows` proof: Nothing can be started.
 - behavior `no-workflows` only on: `local-web`, `cloud-web`, `self-host-web`
-- behavior `api-start` works: POST to an app's workflow runs starts a workflow with the given input.
+- behavior `api-start` works: POST to an app's workflow runs starts a workflow with the given input. Events emitted in a workflow activity's database transaction are recorded when the transaction commits.
 - behavior `api-start` proof: The run is listed with its status and can be terminated through the API.
 - behavior `api-start` only on: `local-api`, `cloud-api`, `self-host-api`
 
