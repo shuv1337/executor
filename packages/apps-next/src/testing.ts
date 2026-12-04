@@ -231,6 +231,7 @@ export interface CallOptions {
    * paths the app declares public (`Access.declare`), as on Executor; anything else answers 401.
    */
   readonly as?: string | undefined;
+  readonly connection?: string | undefined;
 }
 
 export interface TestApp {
@@ -668,11 +669,15 @@ export const make = (
     const sql = Context.get(context, SqlClient.SqlClient);
     const sharding = Context.get(context, Sharding.Sharding);
 
-    const withCaller = (request: Request, as: string | undefined) => {
+    const withCaller = (request: Request, call?: CallOptions) => {
       const headers = new Headers(request.headers);
       headers.delete(IDENTITY_HEADER);
-      if (as !== undefined) {
-        const identity: CallerIdentity = { user: { id: as }, organization: { id: "local" } };
+      if (call?.as !== undefined) {
+        const identity: CallerIdentity = {
+          user: { id: call.as },
+          organization: { id: "local" },
+          ...(call.connection === undefined ? {} : { connection: { id: call.connection } }),
+        };
         headers.set(IDENTITY_HEADER, JSON.stringify(identity));
       }
       return new Request(request, { headers });
@@ -689,7 +694,7 @@ export const make = (
         return Effect.succeed(new Response("Sign in to reach this app", { status: 401 }));
       return Effect.promise((signal) =>
         handler(
-          new Request(withCaller(request, callOptions?.as), {
+          new Request(withCaller(request, callOptions), {
             signal: AbortSignal.any([request.signal, signal]),
           }),
         ),
@@ -791,7 +796,7 @@ export const make = (
               },
               body: mcpBody("tools/list", cursor === undefined ? {} : { cursor }),
             }),
-            { as: callOptions?.as },
+            callOptions,
           );
           if (response.status === 401)
             return yield* Effect.die(
@@ -842,7 +847,7 @@ export const make = (
             },
             body: mcpBody("executor/approval", { name, arguments: args }),
           }),
-          { as: callOptions?.as },
+          callOptions,
         );
         if (response.status === 401)
           return yield* Effect.die(
@@ -877,7 +882,7 @@ export const make = (
             },
             body: mcpBody(method, params),
           }),
-          { as: callOptions?.as },
+          callOptions,
         );
         if (response.status === 401)
           return yield* Effect.die(
@@ -979,7 +984,7 @@ export const make = (
               },
               body: mcpBody("tools/call", params),
             }),
-            { as: callOptions?.as },
+            callOptions,
           );
           if (response.status === 401)
             return yield* Effect.die(

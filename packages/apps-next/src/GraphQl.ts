@@ -46,7 +46,8 @@ import {
 import * as McpServer from "./McpServer.ts";
 import * as Parts from "./Parts.ts";
 import * as Provider from "./Provider.ts";
-import * as Session from "./Session.ts";
+import { catalogScope } from "./internal/member-scope.ts";
+import type * as Session from "./Session.ts";
 
 export interface Options<R = never> extends Parts.PartOptions<R> {
   /** The first segment of every tool's name: `linear` lists `linear.query_issues`. */
@@ -307,13 +308,7 @@ export const tools = <R = never>(
   const origin = parsedUrl.origin;
   const label = `"${prefix}"`;
   const part = "GraphQl.tools";
-  const scope =
-    options.http === undefined
-      ? Effect.succeed("app")
-      : Session.current.pipe(
-          Effect.map((session) => `user:${session.user.id}`),
-          Effect.catchTag("NoSession", () => Effect.succeed("app")),
-        );
+  const scope = catalogScope(options.http !== undefined);
   const authorClient = Effect.gen(function* () {
     const author: PartHttp =
       options.http === undefined ? yield* HttpClient.HttpClient : yield* options.http;

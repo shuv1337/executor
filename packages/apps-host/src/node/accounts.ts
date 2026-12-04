@@ -566,15 +566,9 @@ export const makeBroker = (options: {
     },
   ) =>
     Effect.gen(function* () {
-      const pinned =
-        use.pins !== undefined &&
-        use.pins !== null &&
-        use.pins.accounts.length > 0 &&
-        ref.owner.kind === "user" &&
-        typeof use.hostCaller === "string" &&
-        ref.owner.userId === use.hostCaller
-          ? use.pins
-          : undefined;
+      const pinned = ref.owner.kind === "user" && use.pins?.accounts.length ? use.pins : undefined;
+      if (pinned !== undefined && ref.owner.kind === "user" && ref.owner.userId !== use.hostCaller)
+        return failure("NotLinked", "This member account is not available to the caller.");
       const prepared = yield* prepare(
         app,
         ref,

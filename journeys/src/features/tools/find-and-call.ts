@@ -34,6 +34,15 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "nested-connection",
+      outcome: "works",
+      observed:
+        "When an app calls Executor on a member's behalf, the nested request uses the member's calling connection.",
+      proof:
+        "For the same member, nested whoami reports the expected identity under full access and each of two connections, in either order and concurrently.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "search-by-words",
       outcome: "works",
       observed:

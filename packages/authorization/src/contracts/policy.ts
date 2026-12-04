@@ -89,6 +89,12 @@ const scopeSelects = (tools: ToolScope, tool: ToolIdentity) =>
   );
 export const permitsApp = (policy: AuthorizationPolicy, app: AppId) =>
   permitsAction(policy, "discover") && selectsApp(policy.tools, app);
+/** App-wide metadata has no individual tool or account against which to check a narrower grant. */
+export const allowsAllToolsForApp = (policy: AuthorizationPolicy, app: AppId) =>
+  policy.tools.kind === "all" ||
+  policy.tools.apps.some(
+    (entry) => entry.app === app && entry.tools.kind === "all" && entry.targets === undefined,
+  );
 const sameTarget = (a: RunTarget, b: RunTarget) =>
   a.kind === "app" ? b.kind === "app" : b.kind === "account" && a.id === b.id;
 export const permittedTargets = (

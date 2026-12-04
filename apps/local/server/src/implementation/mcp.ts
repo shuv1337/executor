@@ -3,6 +3,7 @@ import {
   GrantForbidden,
   McpWhoami,
   grantAuthorization,
+  grantEventAccess,
   grantRefusal,
   restrictMcpBackend,
   requestedMcpAddress,
@@ -14,7 +15,7 @@ import {
   type McpAddress,
 } from "@executor-js/mcp-auth";
 import { Connection } from "@executor-js/mcp-auth/connections";
-import { localBearer, localRequest } from "./auth.ts";
+import { localBearer, localMcpRequest } from "./auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
 import { LocalMcpAuthUnavailable, LocalMcpUnauthorized, type LocalMcpOAuth } from "./mcp-oauth.ts";
 import { makeMcp, refusedMcpRequest, type McpBackend, type McpLimits } from "@executor-js/mcp";
@@ -151,19 +152,33 @@ export const localMcpBackend = <G extends Error>(
     initial.target.connection !== undefined
   )
     return local;
+  const admit = () =>
+    Effect.flatMap(current, (grant) =>
+      grantRefusal(grant) === undefined &&
+      grant.policy.kind === "all" &&
+      grant.target.kind === "mcp" &&
+      grant.target.connection === undefined
+        ? Effect.void
+        : Effect.fail(new GrantForbidden({ refusal: { reason: "calling_connection" } })),
+    );
   const extended = appsHostBackend(executor, local, {
     ...localAppsHostCalls(current),
     ...(origin === undefined
       ? {}
-      : { eventRelayUrl: (subscription: string) => eventRelayUrl(origin, subscription) }),
-    admit: () =>
-      Effect.flatMap(current, (grant) =>
-        grant.policy.kind === "all" &&
-        grant.target.kind === "mcp" &&
-        grant.target.connection === undefined
-          ? Effect.void
-          : Effect.fail(new GrantForbidden({ refusal: { reason: "calling_connection" } })),
-      ),
+      : {
+          eventRelay: {
+            url: (subscription: string) => eventRelayUrl(origin, subscription),
+            admit,
+            permitsEvent: (app, event) =>
+              Effect.map(
+                current,
+                (grant) =>
+                  grantRefusal(grant) === undefined &&
+                  grantEventAccess(grant.policy, app, event) !== undefined,
+              ),
+          },
+        }),
+    admit,
   });
   const guarded = restrictMcpBackend(extended, current);
   return {
@@ -370,7 +385,7 @@ export const localMcp = (
       LocalMcpAuthUnavailable: refusedMcpRequest,
     } as const;
     const http = Effect.gen(function* () {
-      const request = yield* localRequest(config.port, config.browserOrigin);
+      const request = yield* localMcpRequest(config.port, config.browserOrigin);
       const address = requestedMcpAddress(new URL(request.url, oauth.origin));
       if (address === undefined) return oauth.invalidAddress;
       const current = authorized(
@@ -387,7 +402,7 @@ export const localMcp = (
       );
     }).pipe(Effect.catchTags(refusals));
     const whoami = Effect.gen(function* () {
-      const request = yield* localRequest(config.port, config.browserOrigin);
+      const request = yield* localMcpRequest(config.port, config.browserOrigin);
       const address = requestedMcpAddress(new URL(request.url, oauth.origin));
       if (address === undefined) return oauth.invalidAddress;
       const grant = yield* authorized(

@@ -2974,7 +2974,7 @@ export class AppHost extends DurableObject<Environment> {
       row,
       cutOff: false,
       pins:
-        row.kind === "tool" && pinned !== null && Array.isArray(pinned.accounts)
+        pinned !== null && Array.isArray(pinned.accounts)
           ? { by: String(pinned.by), accounts: pinned.accounts.map(String) }
           : null,
     };

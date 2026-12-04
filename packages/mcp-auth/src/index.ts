@@ -49,4 +49,4 @@ export {
   unrecordedRefusal,
   permitsBrowserApproval,
 } from "./contracts/grant-enforcement.ts";
-export { restrictMcpBackend } from "./implementation/backend.ts";
+export { restrictBackendByPolicy, restrictMcpBackend } from "./implementation/backend.ts";

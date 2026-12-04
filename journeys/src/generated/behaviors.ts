@@ -348,6 +348,7 @@ export const behaviorIds = [
   "tools.find-and-call/call-needs-approval",
   "tools.find-and-call/describe",
   "tools.find-and-call/describe-unknown-path",
+  "tools.find-and-call/nested-connection",
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
   "tools.find-and-call/unavailable-app",

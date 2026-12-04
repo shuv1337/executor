@@ -158,7 +158,11 @@ export const localPagesAccess =
 
 export const localAppsHostCalls = <G extends Error>(current: Effect.Effect<Grant, G>) => ({
   restrict: (backend: McpBackend<Error>) => restrictMcpBackend(backend, current),
-  caller: Effect.succeed(localOperator),
+  caller: Effect.map(current, ({ target }) =>
+    target.kind === "mcp" && target.connection !== undefined
+      ? { ...localOperator, connection: { id: target.connection } }
+      : localOperator,
+  ),
   pins: (app: string) => Effect.map(current, (grant) => grantPins(grant, AppId.make(app))),
 });
 

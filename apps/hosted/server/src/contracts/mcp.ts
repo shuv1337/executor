@@ -223,6 +223,7 @@ export class McpAuthentication extends Context.Service<
 >()("hosted/McpAuthentication") {}
 
 export interface HostedMcpCaller {
+  readonly connection?: { readonly id: string; readonly revision?: string | undefined } | undefined;
   readonly user: { readonly id: string };
   readonly organization: { readonly id: string };
   readonly role: typeof OrganizationAccess.Type.role;

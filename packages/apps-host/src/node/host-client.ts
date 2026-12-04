@@ -377,7 +377,18 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
     const url = new URL(request.url);
     const forwarded = new Headers(request.headers);
     forwarded.delete(IDENTITY_HEADER);
-    if (caller !== undefined) forwarded.set(IDENTITY_HEADER, JSON.stringify(caller));
+    if (caller !== undefined) {
+      const { user, organization, role, connection } = caller;
+      forwarded.set(
+        IDENTITY_HEADER,
+        JSON.stringify({
+          user,
+          organization,
+          role,
+          ...(connection === undefined ? {} : { connection: { id: connection.id } }),
+        }),
+      );
+    }
     forwarded.delete(CALL_HEADER);
     forwarded.delete(PINS_HEADER);
     if (source.from === "gateway" && source.pins !== undefined && source.pins.accounts.length > 0)

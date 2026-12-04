@@ -621,6 +621,7 @@ export interface CheckResult {
 
 /** The JSON value of {@link IDENTITY_HEADER}. */
 export interface CallerIdentity {
+  readonly connection?: { readonly id: string; readonly revision?: string | undefined } | undefined;
   readonly user: {
     readonly id: string;
     readonly name?: string | undefined;

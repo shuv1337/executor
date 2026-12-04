@@ -10,7 +10,6 @@ import {
   type AppAddress,
 } from "@executor-js/sdk/core";
 import type { KeptVersion } from "./version-store.ts";
-import type { CallerIdentity } from "../../../apps-next/src/contract.ts";
 import {
   AppsHostPlane,
   appsHostAddress,
@@ -81,7 +80,11 @@ const summaryOf = ({ inputSchema: _input, outputSchema: _output, ...summary }: T
 
 export const appsHostDashboard = (
   host: Executor,
-  options: { readonly caller: Effect.Effect<CallerIdentity> },
+  options: {
+    [K in "restrict" | "caller" | "admit" | "authorizeCall" | "pins"]: NonNullable<
+      Parameters<typeof appsHostBackend>[2][K]
+    >;
+  },
 ) => {
   const plane = appsHostPlane(host);
   if (plane === undefined)
@@ -160,10 +163,16 @@ export const appsHostDashboard = (
 
   const view = (executor: Executor): AppView => {
     const shown = appsHostAppView({ ...executor, [AppsHostPlane]: plane } as WithAppsHost);
-    const gateway = appsHostBackend(executor, executorBackend(executor), {
-      restrict: (backend) => backend,
-      caller: options.caller,
-    });
+    const gateway = appsHostBackend(executor, executorBackend(executor), options);
+    const approval = (id: Parameters<Executor["tools"]["approval"]>[0]["requestId"]) =>
+      Effect.gen(function* () {
+        const found = yield* newFormatApproval(host, id);
+        if (found === undefined) return undefined;
+        const { app, tool, kind } = found.invocation;
+        yield* options.admit(app);
+        yield* options.authorizeCall(app, { name: tool, readOnly: kind === "query" });
+        return found;
+      });
     return {
       ...executor,
       tools: {
@@ -171,14 +180,14 @@ export const appsHostDashboard = (
         list: gateway.listTools as Executor["tools"]["list"],
         call: gateway.callTool as Executor["tools"]["call"],
         approval: ((input: Parameters<Executor["tools"]["approval"]>[0]) =>
-          Effect.flatMap(newFormatApproval(host, input.requestId), (found) =>
+          Effect.flatMap(approval(input.requestId), (found) =>
             found === undefined ? executor.tools.approval(input) : Effect.succeed(found),
           )) as Executor["tools"]["approval"],
         resume: ((
           input: Parameters<Executor["tools"]["resume"]>[0],
           resumeOptions?: Parameters<Executor["tools"]["resume"]>[1],
         ) =>
-          Effect.flatMap(newFormatApproval(host, input.requestId), (found) =>
+          Effect.flatMap(approval(input.requestId), (found) =>
             found === undefined
               ? executor.tools.resume(input, resumeOptions)
               : gateway.resumeInvocation(
@@ -208,17 +217,26 @@ export const appsHostDashboard = (
           )) as Executor["tools"]["index"],
         get: ((input: Parameters<Executor["tools"]["get"]>[0]) =>
           todayFirst(input.app, executor.tools.get(input), () =>
-            Effect.flatMap(gateway.listTools({ app: input.app }), (page) => {
-              const found = page.items.find((tool) => tool.name === input.tool);
+            Effect.gen(function* () {
+              const page = yield* gateway.listTools(input);
+              const summary = page.items.find((tool) => tool.name === input.tool);
+              const found =
+                summary !== undefined && "perTool" in summary && summary.perTool === true
+                  ? yield* (
+                      gateway.describeTool?.({
+                        app: input.app,
+                        version: page.version,
+                        tool: input.tool,
+                      }) ?? Effect.succeed(undefined)
+                    )
+                  : summary;
               return found === undefined
-                ? Effect.fail(
-                    new ToolNotFound({
-                      app: input.app,
-                      version: page.version,
-                      tool: input.tool,
-                    }),
-                  )
-                : Effect.succeed(found);
+                ? yield* new ToolNotFound({
+                    app: input.app,
+                    version: page.version,
+                    tool: input.tool,
+                  })
+                : found;
             }),
           )) as Executor["tools"]["get"],
       },

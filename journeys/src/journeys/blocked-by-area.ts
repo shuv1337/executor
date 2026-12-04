@@ -31,6 +31,11 @@ const webhookStaysListed =
   "map and product disagree: after Remove webhook and Confirm removal (the page says Removal confirmed), the Webhooks tab still lists the subscription, as pushes stopped, instead of no longer listing it: the subscriptions list returns stopped rows (packages/sdk/src/implementation/webhooks.ts, list) and the tab draws every row with its status (packages/ui/src/implementation/dashboard/webhooks.tsx), seen on Local and Cloud";
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
+  ...at(
+    "mcp",
+    "The apps platform startup refusal is still in place. AppOutbound has no request-bound caller for a catalog refresh that continues after the member's response; sharing one active connection per app cannot prove nested whoami (#138).",
+    ["tools.find-and-call/nested-connection"],
+  ),
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),
   ...at("local-web", webhookStaysListed, ["automation.webhook-setup/remove"]),
   ...at("local-web", lateLinkStatus, [

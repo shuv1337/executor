@@ -530,6 +530,14 @@ export const hostedMcpBackend = Effect.gen(function* () {
         user: { id: user },
         organization: { id: organization.organization },
         role: organization.role,
+        ...(verifiedCaller?.provenance?.connectionId === undefined
+          ? {}
+          : {
+              connection: {
+                id: verifiedCaller.provenance.connectionId,
+                revision: connectionRevision,
+              },
+            }),
       };
     }),
     admit: (app) =>

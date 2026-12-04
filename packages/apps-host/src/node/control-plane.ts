@@ -4,6 +4,7 @@ import {
   AppHostFailed,
   AppHostUnanswered,
   PlatformStopped,
+  type CallPins,
 } from "../contracts/host-api.ts";
 import { McpClient, McpClientError, McpProtocol } from "effect/ai";
 import { FetchHttpClient } from "effect/http";
@@ -475,10 +476,12 @@ export interface ControlPlane {
   readonly memberList: (
     deployment: ActiveDeployment,
     caller: CallerIdentity,
+    pins?: CallPins,
   ) => Effect.Effect<MemberList, ListingFailed | MemberListTooLarge | StorageError>;
   readonly memberTools: (
     deployment: ActiveDeployment,
     caller: CallerIdentity,
+    pins?: CallPins,
   ) => Effect.Effect<ReadonlyArray<McpTool> | undefined, StorageError>;
   readonly approvals: {
     readonly record: (
@@ -521,6 +524,7 @@ export interface AppsHostPages {
 }
 
 export interface MemberList {
+  readonly searchable?: false;
   readonly digest: string;
   readonly listing: ToolSearchListing;
   readonly tools: ReadonlyArray<McpTool>;
@@ -543,10 +547,28 @@ const callerRequired = (error: unknown) => {
   );
 };
 
-const stampOf = (links: ReadonlyArray<{ readonly stamp: string }>) =>
-  links.map((link) => link.stamp).join(",");
+const stampOf = (links: ReadonlyArray<{ readonly stamp: string }>, pins?: CallPins) =>
+  JSON.stringify([
+    "member-v1",
+    pins === undefined ? null : [pins.by, [...pins.accounts].sort()],
+    links.map((link) => link.stamp),
+  ]);
 
-const memberOf = (caller: CallerIdentity) => `${caller.organization.id}:${caller.user.id}`;
+// Legacy keys always contain a colon. An encoded tuple has none and is valid SQL text.
+const memberScopeOf = (caller: CallerIdentity, pins?: CallPins) => {
+  const { organization, user, connection } = caller;
+  if (connection === undefined && !pins?.accounts.length) return `${organization.id}:${user.id}`;
+  if (connection?.revision === undefined) return undefined;
+  return `scope-v1/${encodeURIComponent(
+    JSON.stringify([
+      organization.id,
+      user.id,
+      connection.id,
+      connection.revision,
+      pins === undefined ? null : [pins.by, [...pins.accounts].sort()],
+    ]),
+  )}`;
+};
 
 const sha256Hex = (text: string) =>
   Effect.promise(() => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))).pipe(
@@ -840,6 +862,7 @@ export const makeControlPlane = (options: {
       mcpPath: string,
       declared: string | null,
       caller: CallerIdentity | undefined,
+      pins?: CallPins,
     ) => {
       let ttlMs: number | null = null;
       const listing = (via: string) =>
@@ -882,7 +905,7 @@ export const makeControlPlane = (options: {
               ttlMs = result.ttlMs;
           },
           undefined,
-          { via },
+          { via, from: "gateway", pins },
         );
       const afterListing = <A extends { readonly instructions: string | null }>(listed: A) =>
         Effect.map(
@@ -893,7 +916,7 @@ export const makeControlPlane = (options: {
             (client) => Effect.succeed(client.instructions ?? declared),
             undefined,
             undefined,
-            { via: "internal" },
+            { via: "internal", from: "gateway", pins },
           ),
           (instructions) => ({ ...listed, instructions }),
         );
@@ -1723,19 +1746,21 @@ export const makeControlPlane = (options: {
     const listMember = (
       deployment: ActiveDeployment,
       caller: CallerIdentity,
-      member: string,
+      member: string | undefined,
+      pins: CallPins | undefined,
       refresh = false,
     ) =>
       Effect.gen(function* () {
         if (deployment.mcp_path === null)
           return yield* new ListingFailed({ message: "The app has no MCP server to list." });
-        const links = stampOf(yield* storage(memberLinks(deployment.app, caller.user.id)));
+        const links = stampOf(yield* storage(memberLinks(deployment.app, caller.user.id)), pins);
         const listStarted = yield* Clock.currentTimeMillis;
         const listed = yield* listFrom(
           deployment.app,
           deployment.mcp_path,
           deployment.instructions,
           caller,
+          pins,
         );
         const listMs = (yield* Clock.currentTimeMillis) - listStarted;
         const tools = listed.tools.slice(0, memberLimits.toolsPerList);
@@ -1755,9 +1780,18 @@ export const makeControlPlane = (options: {
             toolsPerList: memberLimits.toolsPerList,
             bytesPerList: memberLimits.bytesPerList,
           });
-        const digest = yield* sha256Hex(content);
+        const digest = yield* sha256Hex(JSON.stringify(["member-v1", member ?? null, content]));
         const listedAt = new Date(listStarted);
         const listing = yield* memberListing(deployment.id, digest);
+        const result = {
+          digest,
+          listing,
+          tools,
+          instructions: listed.instructions,
+          listedTotal,
+          unavailable: listed.unavailable,
+        };
+        if (member === undefined) return { ...result, searchable: false as const };
         const indexStarted = listedAt.getTime();
         const known = yield* storage(listContentsExist(deployment.id, digest));
         const indexList = indexAt(
@@ -1852,14 +1886,7 @@ export const makeControlPlane = (options: {
             lists: evicted.digests.length,
           });
         }
-        return {
-          digest,
-          listing,
-          tools,
-          instructions: listed.instructions,
-          listedTotal,
-          unavailable: listed.unavailable,
-        };
+        return result;
       });
     const memberListings = new Map<
       string,
@@ -1869,6 +1896,7 @@ export const makeControlPlane = (options: {
       deployment: ActiveDeployment,
       caller: CallerIdentity,
       member: string,
+      pins: CallPins | undefined,
     ) =>
       Effect.gen(function* () {
         const key = `${deployment.id}\u0000${member}`;
@@ -1883,7 +1911,7 @@ export const makeControlPlane = (options: {
           Effect.asVoid(
             Deferred.complete(
               done,
-              listMember(deployment, caller, member).pipe(
+              listMember(deployment, caller, member, pins).pipe(
                 Effect.ensuring(Effect.sync(() => memberListings.delete(key))),
               ),
             ),
@@ -1898,15 +1926,16 @@ export const makeControlPlane = (options: {
         );
         return yield* Deferred.await(done);
       });
-    const memberList: ControlPlane["memberList"] = (deployment, caller) =>
+    const memberList: ControlPlane["memberList"] = (deployment, caller, pins) =>
       Effect.gen(function* () {
-        const member = memberOf(caller);
+        const member = memberScopeOf(caller, pins);
+        if (member === undefined) return yield* listMember(deployment, caller, undefined, pins);
         const stored = yield* storage(readMemberList(deployment.id, member));
         const links = yield* storage(memberLinks(deployment.app, caller.user.id));
         const now = yield* Clock.currentTimeMillis;
         if (
           stored !== undefined &&
-          stored.links === stampOf(links) &&
+          stored.links === stampOf(links, pins) &&
           stored.unavailable === null
         ) {
           yield* storage(touchMemberList(deployment.id, member, stored.digest));
@@ -1918,7 +1947,7 @@ export const makeControlPlane = (options: {
                 Effect.gen(function* () {
                   if (!(yield* storage(claimMemberRefresh(deployment.id, member, memberRefreshMs))))
                     return;
-                  yield* listMember(deployment, caller, member, true);
+                  yield* listMember(deployment, caller, member, pins, true);
                 }).pipe(
                   Effect.catch((error) =>
                     Effect.logWarning("A member's tool list could not be refreshed", {
@@ -1938,19 +1967,20 @@ export const makeControlPlane = (options: {
             };
           }
         }
-        return yield* listMemberShared(deployment, caller, member);
+        return yield* listMemberShared(deployment, caller, member, pins);
       }).pipe(
         Effect.withSpan("apps-host.member_list", {
           attributes: { "executor.app.id": deployment.app },
         }),
       );
-    const memberTools: ControlPlane["memberTools"] = (deployment, caller) =>
+    const memberTools: ControlPlane["memberTools"] = (deployment, caller, pins) =>
       Effect.gen(function* () {
-        const member = memberOf(caller);
+        const member = memberScopeOf(caller, pins);
+        if (member === undefined) return undefined;
         const row = yield* storage(readMemberList(deployment.id, member));
         if (row === undefined) return undefined;
         const links = yield* storage(memberLinks(deployment.app, caller.user.id));
-        if (row.links !== stampOf(links)) return undefined;
+        if (row.links !== stampOf(links, pins)) return undefined;
         if (
           row.unavailable === null &&
           (yield* Clock.currentTimeMillis) <=
@@ -1961,7 +1991,7 @@ export const makeControlPlane = (options: {
           Effect.gen(function* () {
             if (!(yield* storage(claimMemberRefresh(deployment.id, member, memberRefreshMs))))
               return;
-            yield* listMember(deployment, caller, member, true);
+            yield* listMember(deployment, caller, member, pins, true);
           }).pipe(Effect.ignore),
         );
         return row.tools.map((tool) => ({ ...tool, readOnly: false }));
