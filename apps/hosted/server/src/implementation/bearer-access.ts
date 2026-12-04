@@ -111,7 +111,7 @@ const jsonText = (text: string | null): unknown => {
   }
 };
 const Strings = Schema.Array(Schema.String);
-const strings = (text: string | null) =>
+export const storedStrings = (text: string | null) =>
   Option.getOrUndefined(Schema.decodeUnknownOption(Strings)(jsonText(text)));
 
 const requestedOrganization = (
@@ -279,8 +279,8 @@ const oauthAccess = (
       return yield* unauthorized("expired");
     if (row.subject === null || row.tokenClient === null) return yield* unauthorized("revoked");
     yield* recordCredential({ kind: "oauth_access_token", id: row.tokenClient, user: row.subject });
-    const scopes = strings(row.scopes) ?? [];
-    const resources = strings(row.resources) ?? [];
+    const scopes = storedStrings(row.scopes) ?? [];
+    const resources = storedStrings(row.resources) ?? [];
     const userInfo = `${origin}/api/auth/oauth2/userinfo`;
     const stored = new Map(
       (yield* Schema.decodeUnknownEffect(ResourceRows)(row.resourceRows).pipe(
@@ -316,7 +316,7 @@ const oauthAccess = (
       row.grantResource.length === 0
     )
       return yield* unauthorized("wrong_resource");
-    const consented = row.consentResources === null ? [] : (strings(row.consentResources) ?? []);
+    const consented = storedStrings(row.consentResources) ?? [];
     const audience: GrantTarget | undefined = consentedTarget(resourceOrigins, consented);
     if (audience === undefined) return yield* unauthorized("wrong_resource");
     if (

@@ -1,4 +1,14 @@
-import { GrantPolicy, grantEventAccess } from "@executor-js/mcp-auth";
+import {
+  ApprovalMode,
+  ConnectionId,
+  GrantId,
+  GrantPolicy,
+  consentedTarget,
+  grantEventAccess,
+  grantRefusal,
+  recordedTarget,
+  type ResourceOrigins,
+} from "@executor-js/mcp-auth";
 import { ConnectionPolicy, connectionGrantPolicy } from "@executor-js/mcp-auth/connections";
 import {
   EventAccessRevoked,
@@ -11,7 +21,7 @@ import type { SqlClient } from "effect/sql";
 import { GroupDatabase } from "../contracts/groups.ts";
 import { OrganizationId, organizationOwner } from "../contracts/organization.ts";
 import { patGrantOf } from "./mcp-oauth.ts";
-import { patConnectionPolicy } from "./bearer-access.ts";
+import { patConnectionPolicy, storedStrings } from "./bearer-access.ts";
 import { ownedAccountIds, resourceAuthorityForApp } from "./resource-policy.ts";
 
 const GrantRow = Schema.Struct({
@@ -19,7 +29,9 @@ const GrantRow = Schema.Struct({
   resource: Schema.String,
   policy: Schema.String,
   revoked: Schema.Boolean,
-  connection: Schema.NullOr(Schema.String),
+  connection: Schema.NullOr(ConnectionId),
+  mode: Schema.NullOr(ApprovalMode),
+  consentResources: Schema.NullOr(Schema.String),
   connectionPolicy: Schema.NullOr(Schema.String),
   connectionRevoked: Schema.NullOr(Schema.Boolean),
   connectionUser: Schema.NullOr(Schema.String),
@@ -31,7 +43,7 @@ const KeyRow = Schema.Struct({
   expiresAt: Schema.NullOr(Schema.Number),
 });
 
-const grantStanding = (sql: SqlClient.SqlClient, id: string) =>
+const grantStanding = (sql: SqlClient.SqlClient, id: string, origins: ResourceOrigins) =>
   Effect.gen(function* () {
     const pat = patGrantOf(id);
     if (Option.isSome(pat)) {
@@ -71,10 +83,14 @@ const grantStanding = (sql: SqlClient.SqlClient, id: string) =>
       }));
     }
     const rows = yield* sql`select g."userId" as "userId", g.resource, g.policy, g.revoked,
+        g.mode, consent.resources::text as "consentResources",
         g.connection, mc.policy as "connectionPolicy", mc.revoked as "connectionRevoked",
         mc."userId" as "connectionUser", mc.resource as "connectionResource"
       from "mcpGrant" g left join "mcpConnection" mc on mc.id = g.connection
+      left join "oauthConsent" consent on consent."referenceId" = g.id
+        and consent."clientId" = g."clientId" and consent."userId" = g."userId"
       where g.id = ${id}`;
+    if (rows.length !== 1) return Option.none();
     const grant = Schema.decodeUnknownOption(GrantRow)(rows[0]);
     if (Option.isNone(grant) || grant.value.revoked) return Option.none();
     const row = grant.value;
@@ -90,19 +106,27 @@ const grantStanding = (sql: SqlClient.SqlClient, id: string) =>
           : Schema.decodeUnknownOption(Schema.fromJsonString(ConnectionPolicy))(
               row.connectionPolicy,
             ).pipe(Option.map(connectionGrantPolicy));
-    return Option.map(policy, (policy) => ({
+    const consented = consentedTarget(origins, storedStrings(row.consentResources) ?? []);
+    const target = consented === undefined ? undefined : recordedTarget(row, consented);
+    if (
+      Option.isNone(policy) ||
+      target === undefined ||
+      grantRefusal({ id: GrantId.make(id), policy: policy.value, target }) !== undefined
+    )
+      return Option.none();
+    return Option.some({
       userId: row.userId,
       organization: organization.value,
-      policy,
-    }));
+      policy: policy.value,
+    });
   }).pipe(Effect.catchTag("SqlError", () => Effect.fail(new StorageError())));
 
 export const hostedEventAuthority =
-  (database: Effect.Effect<SqlClient.SqlClient, StorageError>) =>
+  (database: Effect.Effect<SqlClient.SqlClient, StorageError>, origins: ResourceOrigins) =>
   ({ subscription, app: source, event, accounts }: EventDeliveryAuthority) =>
     Effect.gen(function* () {
       const sql = yield* database;
-      const standing = yield* grantStanding(sql, subscription.principal);
+      const standing = yield* grantStanding(sql, subscription.principal, origins);
       if (
         Option.isNone(standing) ||
         standing.value.userId !== subscription.subject ||

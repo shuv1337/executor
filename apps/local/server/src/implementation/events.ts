@@ -1,4 +1,4 @@
-import { GrantId, grantEventAccess } from "@executor-js/mcp-auth";
+import { GrantId, grantEventAccess, grantRefusal } from "@executor-js/mcp-auth";
 import {
   EventAccessRevoked,
   EventNotVisible,
@@ -16,7 +16,8 @@ export const localEventAuthority =
       ? Effect.void
       : Effect.gen(function* () {
           const current = yield* (yield* oauth).grant(GrantId.make(subscription.principal));
-          if (Option.isNone(current)) return yield* new EventAccessRevoked();
+          if (Option.isNone(current) || grantRefusal(current.value.grant) !== undefined)
+            return yield* new EventAccessRevoked();
           const access = grantEventAccess(current.value.grant.policy, app, event);
           if (access === undefined)
             return yield* subscription.app === null || subscription.event === null
