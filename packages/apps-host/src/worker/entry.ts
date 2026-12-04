@@ -94,6 +94,7 @@ import {
   type CallPins,
 } from "../contracts/host-api.ts";
 import { isPrivateHostname } from "@executor-js/utils/url-policy";
+import { callerConnectionHeader } from "@executor-js/sdk/core";
 import {
   isNamedOwner,
   parseNamedOrganizations,
@@ -545,6 +546,11 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
     const open = this.env.APPS_PRIVATE_FETCH === true;
     const allowed = new Set(this.env.APPS_ALLOWED_ORIGINS ?? []);
     let current = request;
+    if (request.headers.has(callerConnectionHeader)) {
+      const headers = new Headers(request.headers);
+      headers.delete(callerConnectionHeader);
+      current = new Request(request, { headers });
+    }
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const url = new URL(current.url);
       if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol))
