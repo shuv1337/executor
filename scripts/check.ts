@@ -5,7 +5,22 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Clock, Console, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { checkSteps } from "../ci/src/contracts/checks.ts";
+import { checkSteps, type CheckStep } from "../ci/src/contracts/checks.ts";
+
+const forkChecks: ReadonlyArray<CheckStep> = [
+  {
+    id: "from-source",
+    name: "from-source scenarios",
+    command: "node scripts/check-from-source.ts",
+    needsAppsBuild: false,
+  },
+  {
+    id: "plan-claims",
+    name: "plan reasons name only scenarios that run",
+    command: "node scripts/check-plan-claims.ts",
+    needsAppsBuild: false,
+  },
+];
 
 const concurrencyOverride = process.env.EXECUTOR_CHECK_CONCURRENCY;
 if (concurrencyOverride !== undefined && !/^[1-9][0-9]*$/.test(concurrencyOverride)) {
@@ -57,7 +72,7 @@ NodeRuntime.runMain(
       }),
     );
     const results = yield* Effect.forEach(
-      applicable,
+      [...applicable, ...forkChecks],
       (step) =>
         Effect.all([
           step.needsAppsBuild ? appsBuild : Effect.succeed({ passed: true }),

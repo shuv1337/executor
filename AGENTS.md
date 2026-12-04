@@ -25,6 +25,8 @@ Follow the architecture and testing rules below. Read [fork sync guidance](notes
 - **Admission before gating.** A new or changed test file or journey gates only after it passes every run of admission across the conditions in `ci/src/contracts/admission.ts` (`bun run test:admission <files>` for tests; the gate admits journeys). To run one of the gate's journey units yourself before pushing: `bun run remote --size xlarge -- bun run ci gate admission --kind journeys --file <journey file> --members <journey,…> --cell <0-5> --runs <n> --sized-to-this-machine --out /tmp/admission`. It sizes the unit to the machine it is on and says so in its first line, records nothing, and is refused inside the gate's own jobs; it shows whether the unit passes in that condition, not how long the gate takes. `--out` has to be outside any checkout, because a journey run refuses to write evidence inside one. On a smaller machine fewer runs fit at once (a Cloud journey runs one at a time in 31 GB) and the unit stops at its deadline, so pass `--deadline-seconds <n>` when you need every one of `--runs`.
 - **Never bend a test or journey to pass.** A product defect, or a disagreement between the map and the product, is blocked with its seam in the files `journeys/src/journeys/blocked.ts` lists and reported, never waited out or recorded as right.
 
+- **Test failures:** never re-run a failed test or job to get a pass. Replay its printed seed and matrix cell locally; a failure that does not reproduce is still a defect in the test or the product. A gate run with no verdict because machines could not be prepared (a step before their own command failed, and nothing that ran failed) has no failed test: running those machines again, with a new push or "re-run failed jobs", is not a re-run of a failed test.
+
 ## Fork security scenarios
 
 The fork also keeps its E2E harness in `e2e/` and native Go regression tests. Run only named E2E scenarios locally; fork CI runs the security lanes.
@@ -52,22 +54,21 @@ The fork also keeps its E2E harness in `e2e/` and native Go regression tests. Ru
 - **Generated / patched files:** never edit `node_modules` directly (use `bun patch <pkg>`). Never read/edit `packages/apps/protocols/*.json` directly (run `bun run apps:protocols` / `--write`).
 - **Cloud Worker size:** `bun run check` builds the Cloud Workers as a deploy does and fails when one is over its budget in `apps/hosted/cloud/src/infrastructure/worker-build.ts`, or grew past the size recorded for it in `apps/hosted/cloud/worker-sizes.json` by more than `growthLimit` (`apps/hosted/cloud/scripts/worker-sizes.ts`). To allow growth, record it with its reason in the same change: `bun run hosted:cloud:worker-sizes --record <worker> "<why it is worth the cold-start time>"`. Never raise budgets to fit a change.
 - **Documentation:** every `bun run` script, `bun run ci` tool, repository path and link that `AGENTS.md`, the top-level documents, `notes/`, `.agents/` and the READMEs of `journeys/`, `lab/`, `policy/`, `ci/`, `surface/` and `scripts/` name must exist (`scripts/check-docs.ts`). Write numbers that change (counts of journeys, behaviors) only as a pointer to the generated file that holds them.
-- **Test failures:** never re-run a failed test or job to get a pass. Replay its printed seed and matrix cell locally; a failure that does not reproduce is still a defect in the test or the product. A gate run with no verdict because machines could not be prepared (a step before their own command failed, and nothing that ran failed) has no failed test: running those machines again, with a new push or "re-run failed jobs", is not a re-run of a failed test.
 
 ## Enforcement map
 
-| Rule                                                                     | Enforcer                                                        |
-| ------------------------------------------------------------------------ | --------------------------------------------------------------- |
-| Format, lint, `executor/*` Oxlint rules                                  | `bun run check` (`.oxlintrc.jsonc`, `scripts/oxlint-plugin.ts`) |
-| Types & Effect diagnostics                                               | `bun run typecheck` (`tsc-rs`)                                  |
-| E2E import boundary                                                      | `e2e/check-boundary.ts`                                         |
-| Dependency patches & exact versions                                      | `bun run patches:check`, `bun run versions:check`               |
-| `bun.lock` & `packages/apps` version bump                                | `bun run pr:check`, `bun run lockfile:check`                    |
-| Host protocols, telemetry, API errors, auth rate limit, storage versions | `bun run check` (`scripts/check.ts`)                            |
-| PR `e2e` block, stack `skip`, `Release-note:` lines                      | `bun run pr:check` (`e2e/ci-selection.ts`)                      |
-| Cloud Worker upload size budgets                                         | `bun run hosted:cloud:worker-sizes`                             |
-| Docs/marketing broken links                                              | `bun run site:links`                                            |
-| GitHub Actions workflow syntax                                           | `actionlint`                                                    |
+| Rule                                                | Enforcer                                                        |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| Format, lint, `executor/*` Oxlint rules             | `bun run check` (`.oxlintrc.jsonc`, `scripts/oxlint-plugin.ts`) |
+| Types & Effect diagnostics                          | `bun run typecheck` (`tsc-rs`)                                  |
+| E2E import boundary                                 | `e2e/check-boundary.ts`                                         |
+| Dependency patches & exact versions                 | `bun run patches:check`, `bun run versions:check`               |
+| `bun.lock` & `packages/apps` version bump           | `bun run pr:check`, `bun run lockfile:check`                    |
+| Host protocols, telemetry, API errors               | `bun run check` (`scripts/check.ts`)                            |
+| PR `e2e` block, stack `skip`, `Release-note:` lines | `bun run pr:check` (`e2e/ci-selection.ts`)                      |
+| Cloud Worker upload size budgets                    | `bun run hosted:cloud:worker-sizes`                             |
+| Docs/marketing broken links                         | `bun run site:links`                                            |
+| GitHub Actions workflow syntax                      | `actionlint`                                                    |
 
 ## Workspace lifecycle
 
