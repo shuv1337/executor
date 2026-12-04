@@ -1,5 +1,8 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Clock, Console, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { checkSteps } from "../ci/src/contracts/checks.ts";
@@ -33,6 +36,17 @@ const runStep = ({ name, command }: { readonly name: string; readonly command: s
 NodeRuntime.runMain(
   Effect.gen(function* () {
     const start = yield* Clock.currentTimeMillis;
+    const root = fileURLToPath(new URL("../", import.meta.url));
+    const hasExportPolicy = existsSync(join(root, "scripts/export-public.exclude"));
+    const applicable = checkSteps.filter(
+      (step) => hasExportPolicy || (step.id !== "exported-words" && step.id !== "public-export"),
+    );
+    for (const step of checkSteps) {
+      if (!applicable.includes(step))
+        yield* Console.log(
+          `skipping private-export check "${step.id}": scripts/export-public.exclude is absent in public/fork checkouts`,
+        );
+    }
     const appsBuild = yield* Effect.cached(
       runStep({ name: "apps build", command: "bun run apps:build" }),
     );
@@ -43,7 +57,7 @@ NodeRuntime.runMain(
       }),
     );
     const results = yield* Effect.forEach(
-      checkSteps,
+      applicable,
       (step) =>
         Effect.all([
           step.needsAppsBuild ? appsBuild : Effect.succeed({ passed: true }),
