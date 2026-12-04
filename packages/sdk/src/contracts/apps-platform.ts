@@ -17,21 +17,11 @@ import { VersionBuildFailed } from "./version.ts";
 /** The setting that switches new-format apps on for a local or self-host Executor. */
 export const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM";
 
-export const appsPlatformUnavailable = `${appsPlatformSetting} is unavailable in this fork until issue #138 is fixed.`;
-
-export const appsPlatformRequested: Effect.Effect<boolean> = Config.String(
-  appsPlatformSetting,
-).pipe(
+/** Enable new-format apps only when the operator sets the value to exactly `true`. */
+export const appsPlatformOn: Effect.Effect<boolean> = Config.String(appsPlatformSetting).pipe(
   Config.withDefault(""),
   Effect.map((value) => value === "true"),
   Effect.orElseSucceed(() => false),
-);
-
-/** New-format apps stay off in this fork. Refuse an explicit opt-in at startup. */
-export const appsPlatformOn: Effect.Effect<boolean> = appsPlatformRequested.pipe(
-  Effect.flatMap((requested) =>
-    requested ? Effect.die(new Error(appsPlatformUnavailable)) : Effect.succeed(false),
-  ),
 );
 
 /** What an Executor with new-format apps off answers a new-format app's deploy. */

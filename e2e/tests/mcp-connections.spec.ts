@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Exit, Fiber, Layer, Redacted, Schema } from "effect";
+import { Effect, Exit, Layer, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Api, body, type Session } from "../support/api.ts";
@@ -25,7 +25,6 @@ import {
   revokeClientGrants,
   TargetRefusal,
 } from "../support/mcp-connections.ts";
-import { holdTools, untilHeld } from "../support/held-call.ts";
 import { Target } from "../support/platform.ts";
 import { appsManifest } from "../support/apps-release.ts";
 import { managementApp } from "../support/management-app.ts";
@@ -459,11 +458,10 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           files: [
             {
               path: "index.ts",
-              content: `import { defineApp, defineProvider, secrets, query, mutation, object, string, boolean, router } from "apps";
+              content: `import { defineApp, defineProvider, secrets, query, object, string, router } from "apps";
 const service = defineProvider({ name: "Swap account fixture", auth: { key: secrets({ label: "Key", fields: object({ token: string() }) }) } });
 export default defineApp({ user: { accounts: { service } } }, async () => ({ tools: router({
   who: query({ input: object({}) }, async ctx => ctx.user.accounts.service.fields.token),
-  ${holdTools}
 }) }));`,
             },
             appsManifest,
@@ -506,23 +504,51 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         const replacement = yield* connectAccount("replacement");
         const granted = yield* connectAccount("granted");
         expect(yield* linkedAccountIds(actors.owner, path)).toEqual([granted]);
+        const gateResponse = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
+          name: `Swap gate ${randomUUID().slice(0, 8)}`,
+          files: [
+            appsManifest,
+            {
+              path: "index.ts",
+              content: `import { defineApp, mutation, object, router } from "apps";
+import { always } from "apps/operations/approval";
+export default defineApp({}, { tools: router({
+  hold: mutation({ input: object({}), approval: always() }, async () => "released"),
+}) });`,
+            },
+          ],
+        });
+        expect(gateResponse.status, JSON.stringify(gateResponse.body)).toBe(200);
+        const gate = yield* body(App, gateResponse);
+        yield* Effect.addFinalizer(() =>
+          api.request(actors.owner, "DELETE", `${prefix}/apps/${gate.id}`).pipe(Effect.orDie),
+        );
         const connection = yield* createConnection(actors.owner, [
           { app: app.id, runsAs: [{ kind: "account", id: granted }], tools: { kind: "all" } },
+          { app: gate.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
         ]);
-        const consent = yield* consentTo(actors.owner, connection.url);
+        const resource = new URL(connection.url);
+        resource.searchParams.set("elicitation_mode", "native");
+        const consent = yield* consentTo(actors.owner, resource.href);
         clients.push(consent.clientId);
         const client = yield* mcp.connect(yield* consent.tokens, "link-swap", {
           connection: connection.id,
+          mode: "native",
+          whileApproving: Effect.gen(function* () {
+            yield* linkAccount(actors.owner, path, "service", replacement);
+            expect(yield* linkedAccountIds(actors.owner, path)).toEqual([replacement]);
+          }).pipe(Effect.provideService(Api, api)),
         });
         const tools = `tools[${JSON.stringify(app.slug)}]`;
-        const run = yield* client
-          .use("Call with the granted account, wait, and call again", (client, signal) =>
+        const result = yield* client.use(
+          "Call with the granted account, wait, and call again",
+          (client, signal) =>
             client.callTool(
               {
                 name: "execute",
                 arguments: {
                   code: `const first = await ${tools}.who({});
-await ${tools}.hold({});
+await tools[${JSON.stringify(gate.slug)}].hold({});
 let second;
 try { second = await ${tools}.who({}); } catch (error) { second = { refused: String(error.message) }; }
 return { first, second };`,
@@ -531,25 +557,7 @@ return { first, second };`,
               undefined,
               { signal },
             ),
-          )
-          .pipe(Effect.forkChild);
-        const call = (tool: string, kind: "query" | "mutation") =>
-          api
-            .request(actors.owner, "POST", `${path}/tools/call`, { tool, kind, input: {} })
-            .pipe(
-              Effect.tap((response) =>
-                Effect.sync(() => expect(response.status, JSON.stringify(response.body)).toBe(200)),
-              ),
-            );
-        yield* untilHeld(
-          call("holding", "query").pipe(
-            Effect.flatMap((response) => body(Schema.Boolean, response)),
-          ),
         );
-        yield* linkAccount(actors.owner, path, "service", replacement);
-        expect(yield* linkedAccountIds(actors.owner, path)).toEqual([replacement]);
-        yield* call("release", "mutation");
-        const result = yield* Fiber.join(run);
         yield* evidence.json("link-swap-execution.json", result.structuredContent);
         const { execution } = yield* Schema.decodeUnknownEffect(
           Schema.Struct({

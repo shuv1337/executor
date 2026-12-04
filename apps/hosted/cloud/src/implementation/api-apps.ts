@@ -7,6 +7,7 @@ import { AppHostApi } from "@executor-js/apps-host/contracts/app-host-api";
 import {
   HostedAppsHostApi,
   hostedAppHostAccess,
+  hostedAppsHostPolicy,
   hostedOrganizationRequests,
 } from "@executor-js/hosted-server/apps-host";
 import { HostedExecutor, type LazyHostedApiDocument } from "@executor-js/hosted-server";
@@ -45,7 +46,9 @@ export const appsHostDashboardView = Layer.effect(
   Effect.map(HostedExecutor, (sdk) =>
     sdk.pipe(
       Effect.map((executor) =>
-        viewAsExecutor(appsHostDashboard(executor, { caller: dashboardCaller }).view(executor)),
+        viewAsExecutor(
+          appsHostDashboard(executor, hostedAppsHostPolicy(dashboardCaller)).view(executor),
+        ),
       ),
     ),
   ),
@@ -59,7 +62,9 @@ export const withAppsHostDashboardView = <A, E, R>(handler: Effect.Effect<A, E, 
         HostedExecutor,
         sdk.pipe(
           Effect.map((executor) =>
-            viewAsExecutor(appsHostDashboard(executor, { caller: dashboardCaller }).view(executor)),
+            viewAsExecutor(
+              appsHostDashboard(executor, hostedAppsHostPolicy(dashboardCaller)).view(executor),
+            ),
           ),
         ),
       ),
@@ -76,7 +81,9 @@ const cloudAppsHostApi = HttpApiBuilder.layer(HostedAppsHostApi).pipe(
     appHostHandlers<HostedExecutor | CurrentOrganization | GroupDatabase>(
       Effect.flatten(HostedExecutor).pipe(
         Effect.orDie,
-        Effect.map((executor) => appsHostDashboard(executor, { caller: dashboardCaller })),
+        Effect.map((executor) =>
+          appsHostDashboard(executor, hostedAppsHostPolicy(dashboardCaller)),
+        ),
       ),
       hostedAppHostAccess,
       HostedAppsHostApi as unknown as typeof AppHostApi,

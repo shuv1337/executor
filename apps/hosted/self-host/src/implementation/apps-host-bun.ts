@@ -15,6 +15,7 @@ import { Config, Context, Effect, Layer, Option, Path } from "effect";
 import { urlPolicyConfig } from "@executor-js/utils/url-policy";
 import { allowPrivateAppFetch, dataDirectory } from "../contracts/config.ts";
 import { selfHostAppsHost, type SelfHostAppsPlatform } from "./apps-host.ts";
+import { authSettings } from "@executor-js/hosted-server";
 
 export class SelfHostPageBuilds extends Context.Reference<"confined" | "unconfined">(
   "self-host/PageBuilds",
@@ -63,9 +64,22 @@ const bunPlatform = Effect.gen(function* () {
     (yield* Config.Boolean("EXECUTOR_TEST_APPS_HOST_SKIP_FORMAT_CLAIM").pipe(
       Config.withDefault(false),
     ));
+  const host = yield* Config.String("HOST").pipe(Config.withDefault("0.0.0.0"));
+  const listener = host === "0.0.0.0" || host === "::" ? "127.0.0.1" : host;
+  const port = yield* Config.Number("PORT").pipe(Config.withDefault(4400));
+  const selfAddress = `${listener.includes(":") ? `[${listener}]` : listener}:${port}`;
   const platform: SelfHostAppsPlatform = {
     skipFormatClaimRefusalForTest,
     start: nodeAppsHost({
+      encryptionKey: yield* Config.Redacted("EXECUTOR_ENCRYPTION_KEY"),
+      selfOrigin: (yield* authSettings).url,
+      selfAddress,
+      hostOrigins: [
+        `http://127.0.0.1:${port}`,
+        `http://localhost:${port}`,
+        `http://${selfAddress}`,
+        ...(host === "::" ? [`http://[::1]:${port}`] : []),
+      ],
       ...(shippedVendorForTest === undefined ? {} : { shippedVendor: shippedVendorForTest }),
       unreachableForTest,
       ...(deployPauseForTestMs === undefined ? {} : { deployPauseForTestMs }),

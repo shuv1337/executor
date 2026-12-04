@@ -13,6 +13,7 @@ export {
   selectedAuthority,
   permitsAction,
   permitsApp,
+  allowsAllToolsForApp,
   eventAccess,
   permitsEvent,
   permitsTool,

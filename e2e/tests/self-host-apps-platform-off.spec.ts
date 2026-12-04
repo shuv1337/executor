@@ -19,6 +19,7 @@ import {
 import { serverProcessFile } from "../support/managed-server.ts";
 import { Target } from "../support/platform.ts";
 import { scenarios } from "../test-plan.ts";
+import { memberToolsManifest } from "../support/member-tools-app.ts";
 
 const switchedOff =
   "New-format apps are switched off on this Executor. An administrator turns them on with EXECUTOR_APPS_PLATFORM=true.";
@@ -123,7 +124,44 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with new-format apps
         const target = yield* Target,
           evidence = yield* Evidence,
           fs = yield* FileSystem.FileSystem;
-        const files = yield* readAppDirectory("packages/apps-next/example");
+        const switchTo = (value: "true" | "false") =>
+          Effect.gen(function* () {
+            yield* serverControl("stop");
+            yield* serverControl("environment", 200, { EXECUTOR_APPS_PLATFORM: value });
+            yield* serverControl("start");
+          });
+        expect(yield* fs.exists(`${target.directory}/data/apps-host`)).toBe(false);
+        yield* switchTo("true");
+        const files = [
+          memberToolsManifest,
+          {
+            path: "index.ts",
+            content: `import { Effect, Layer, Schema } from "effect";
+import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
+import { SqlClient } from "effect/sql";
+const Note = Schema.Struct({ text: Schema.String });
+const tools = Toolkit.make(
+  Tool.make("add_note", { parameters: Note, success: Note }),
+  Tool.make("list_notes", { success: Schema.Array(Note) }).annotate(Tool.Readonly, true),
+);
+export const app = McpServer.toolkit(tools).pipe(
+  Layer.provide(tools.toLayer(Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return {
+      add_note: ({ text }) => sql\`INSERT INTO notes VALUES (\${text})\`.pipe(Effect.as({ text }), Effect.orDie),
+      list_notes: () => sql\`SELECT text FROM notes ORDER BY rowid\`.pipe(Effect.orDie),
+    };
+  }))),
+  Layer.provide(McpServer.layerHttpRequestScoped({
+    name: "notes", version: "1", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
+  })),
+);`,
+          },
+          {
+            path: "migrations/0001_notes.sql",
+            content: "CREATE TABLE notes (text TEXT NOT NULL);",
+          },
+        ];
         const app = yield* deploy(actors.owner, `Off after on ${randomUUID().slice(0, 8)}`, files);
         const path = (name: string) => `tools[${JSON.stringify(app.slug)}].${name}`;
         const Called = Schema.Struct({
@@ -139,13 +177,6 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with new-format apps
           { calls: { path: path("add_note"), input: { text: "kept across off" } } },
           Called,
         );
-        const switchTo = (value: "true" | "false") =>
-          Effect.gen(function* () {
-            yield* serverControl("stop");
-            yield* serverControl("environment", 200, { EXECUTOR_APPS_PLATFORM: value });
-            yield* serverControl("start");
-          });
-
         yield* switchTo("false");
         const Listed = Schema.Array(
           Schema.Struct({ id: Schema.String, activeVersion: Schema.NullOr(Schema.String) }),

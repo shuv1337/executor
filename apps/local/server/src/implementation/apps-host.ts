@@ -158,7 +158,11 @@ export const localPagesAccess =
 
 export const localAppsHostCalls = <G extends Error>(current: Effect.Effect<Grant, G>) => ({
   restrict: (backend: McpBackend<Error>) => restrictMcpBackend(backend, current),
-  caller: Effect.succeed(localOperator),
+  caller: Effect.map(current, ({ target }) =>
+    target.kind === "mcp" && target.connection !== undefined
+      ? { ...localOperator, connection: { id: target.connection } }
+      : localOperator,
+  ),
   pins: (app: string) => Effect.map(current, (grant) => grantPins(grant, AppId.make(app))),
 });
 
@@ -414,6 +418,10 @@ export const withLocalAppsHost =
       return yield* withAppsHost({
         markdown: markdownRefusals,
         start: nodeAppsHost({
+          encryptionKey: config.encryptionKey,
+          selfOrigin: dashboard,
+          selfAddress: `127.0.0.1:${config.port}`,
+          hostOrigins: [`http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`],
           directory: path.join(directory, "apps-host"),
           npmRegistry: Option.getOrUndefined(registry),
           fileLimits: {

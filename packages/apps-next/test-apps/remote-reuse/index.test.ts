@@ -278,6 +278,32 @@ it.effect("members never share a listing", () =>
   }).pipe(Effect.scoped),
 );
 
+it.effect(
+  "one member's full access and two connections keep separate remote sessions and listings",
+  () =>
+    Effect.gen(function* () {
+      const log = asked();
+      const test = yield* Testing.make(proxied({ http: HttpClient.HttpClient }), {
+        http: older(log),
+        print: "none",
+      });
+      const scopes = [{ as: "u1" }, { as: "u1", connection: "A" }, { as: "u1", connection: "B" }];
+      const call = (scope: (typeof scopes)[number]) =>
+        Effect.map(test.callTool("remote.echo", { text: "hello" }, scope), (answer) => {
+          expect(answer.isError).toBe(false);
+          expect(answer.text).toMatch(/^s\d+:hello$/);
+          return answer.text;
+        });
+      yield* Effect.forEach(scopes, (scope) => test.listTools(scope), { concurrency: 3 });
+      expect(log.count("tools/list")).toBe(3);
+      const first = yield* Effect.forEach(scopes, call, { concurrency: 3 });
+      expect(new Set(first).size).toBe(3);
+      for (const scope of scopes.toReversed()) yield* test.listTools(scope);
+      expect(log.count("tools/list")).toBe(3);
+      expect(yield* Effect.forEach(scopes.toReversed(), call)).toEqual(first.toReversed());
+    }).pipe(Effect.scoped),
+);
+
 it.effect("a caller who stops waiting does not fail the listing others wait for", () =>
   Effect.gen(function* () {
     const log = asked();

@@ -29,13 +29,14 @@ export type Operations =
   | { readonly allow: ReadonlyArray<string>; readonly block?: never }
   | { readonly block: ReadonlyArray<string>; readonly allow?: never };
 
-/** What an approval function answers: ask the person, or do not ask. */
-export type ApprovalAnswer = "ask" | "allow";
+/** Ask for approval, require a person to approve, or run without approval. */
+export type ApprovalAnswer = "ask" | "allow" | "human";
 
 /**
  * Whether a person is asked before a tool runs, decided only on its name (as in
  * {@link Operations}) and the input it is given: `"ask"`, `"allow"` (skip the ask a write
- * would get; the tool stays a write), or `undefined` for the host's default. It runs before the
+ * would get; the tool stays a write), `"human"` (only a person can accept), or `undefined`
+ * for the host's default. It runs before the
  * call, in its own request from Executor, and must not read state that can change before the
  * call. `input` never holds a {@link Provided} argument: the caller's value is dropped, since
  * the call sends the app's own in its place.

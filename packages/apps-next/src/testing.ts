@@ -159,7 +159,7 @@ export interface ToolCall {
   /** The first text block. */
   readonly text: string | undefined;
   /** For `input_required`: each question, by key. */
-  readonly questions: Readonly<Record<string, { readonly message: string }>>;
+  readonly questions: Readonly<Record<string, { readonly message: string; readonly human?: true }>>;
   /** For `input_required`: hand back with the answers. */
   readonly requestState: string | undefined;
   /**
@@ -231,6 +231,7 @@ export interface CallOptions {
    * paths the app declares public (`Access.declare`), as on Executor; anything else answers 401.
    */
   readonly as?: string | undefined;
+  readonly connection?: string | undefined;
 }
 
 export interface TestApp {
@@ -254,7 +255,7 @@ export interface TestApp {
     name: string,
     args: unknown,
     options?: CallOptions,
-  ) => Effect.Effect<"ask" | "allow" | null>;
+  ) => Effect.Effect<"ask" | "allow" | "human" | null>;
   /** The skills the app's MCP server lists to `as`, every page of them, as an agent sees them. */
   readonly listSkills: (options?: CallOptions) => Effect.Effect<ReadonlyArray<ListedSkill>>;
   /** Read one file of a served skill by its URI, such as `skill://refunds/SKILL.md`, as `as`. */
@@ -585,7 +586,15 @@ interface McpToolResult {
   readonly structuredContent?: unknown;
   readonly content?: ReadonlyArray<{ readonly type: string; readonly text?: string }>;
   readonly inputRequests?: Readonly<
-    Record<string, { readonly params?: { readonly message?: string } }>
+    Record<
+      string,
+      {
+        readonly params?: {
+          readonly message?: string;
+          readonly _meta?: Readonly<Record<string, unknown>>;
+        };
+      }
+    >
   >;
   readonly requestState?: string;
 }
@@ -668,11 +677,15 @@ export const make = (
     const sql = Context.get(context, SqlClient.SqlClient);
     const sharding = Context.get(context, Sharding.Sharding);
 
-    const withCaller = (request: Request, as: string | undefined) => {
+    const withCaller = (request: Request, call?: CallOptions) => {
       const headers = new Headers(request.headers);
       headers.delete(IDENTITY_HEADER);
-      if (as !== undefined) {
-        const identity: CallerIdentity = { user: { id: as }, organization: { id: "local" } };
+      if (call?.as !== undefined) {
+        const identity: CallerIdentity = {
+          user: { id: call.as },
+          organization: { id: "local" },
+          ...(call.connection === undefined ? {} : { connection: { id: call.connection } }),
+        };
         headers.set(IDENTITY_HEADER, JSON.stringify(identity));
       }
       return new Request(request, { headers });
@@ -689,7 +702,7 @@ export const make = (
         return Effect.succeed(new Response("Sign in to reach this app", { status: 401 }));
       return Effect.promise((signal) =>
         handler(
-          new Request(withCaller(request, callOptions?.as), {
+          new Request(withCaller(request, callOptions), {
             signal: AbortSignal.any([request.signal, signal]),
           }),
         ),
@@ -791,7 +804,7 @@ export const make = (
               },
               body: mcpBody("tools/list", cursor === undefined ? {} : { cursor }),
             }),
-            { as: callOptions?.as },
+            callOptions,
           );
           if (response.status === 401)
             return yield* Effect.die(
@@ -842,7 +855,7 @@ export const make = (
             },
             body: mcpBody("executor/approval", { name, arguments: args }),
           }),
-          { as: callOptions?.as },
+          callOptions,
         );
         if (response.status === 401)
           return yield* Effect.die(
@@ -851,7 +864,7 @@ export const make = (
             ),
           );
         const reply = (yield* Effect.promise(() => response.json())) as {
-          readonly result?: { readonly approval?: "ask" | "allow" | null };
+          readonly result?: { readonly approval?: "ask" | "allow" | "human" | null };
           readonly error?: { readonly message: string };
         };
         if (reply.result === undefined)
@@ -877,7 +890,7 @@ export const make = (
             },
             body: mcpBody(method, params),
           }),
-          { as: callOptions?.as },
+          callOptions,
         );
         if (response.status === 401)
           return yield* Effect.die(
@@ -979,7 +992,7 @@ export const make = (
               },
               body: mcpBody("tools/call", params),
             }),
-            { as: callOptions?.as },
+            callOptions,
           );
           if (response.status === 401)
             return yield* Effect.die(
@@ -994,9 +1007,14 @@ export const make = (
           if (reply.result === undefined)
             return yield* Effect.die(new Error(reply.error?.message ?? "no result"));
           const result = reply.result;
-          const questions: Record<string, { readonly message: string }> = {};
+          const questions: Record<string, ToolCall["questions"][string]> = {};
           for (const [key, request] of Object.entries(result.inputRequests ?? {})) {
-            questions[key] = { message: request.params?.message ?? "" };
+            questions[key] = {
+              message: request.params?.message ?? "",
+              ...(request.params?._meta?.["io.executor/human"] === true
+                ? { human: true as const }
+                : {}),
+            };
           }
           return {
             resultType: result.resultType ?? "complete",

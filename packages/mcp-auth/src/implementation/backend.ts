@@ -15,6 +15,7 @@ import {
 import { Effect, Result } from "effect";
 import {
   appEntryPolicies,
+  allowsAllToolsForApp,
   permitsApp,
   permitsEvent,
   permitsAccounts,
@@ -33,6 +34,7 @@ import type { Grant } from "../contracts/grant.ts";
 import {
   GrantForbidden,
   grantAuthorization,
+  grantRefusal,
   targetedLinks,
   type GrantRefusal,
 } from "../contracts/grant-enforcement.ts";
@@ -51,10 +53,25 @@ const named = (accounts: AppAccounts | undefined) =>
 export const restrictMcpBackend = <E extends Error, G extends Error>(
   backend: McpBackend<E>,
   current: Effect.Effect<Grant, G>,
-): McpBackend<E | G | GrantForbidden> => {
-  const authority = current.pipe(Effect.map((grant) => grantAuthorization(grant.policy)));
+): McpBackend<E | G | GrantForbidden> =>
+  restrictBackendByPolicy(
+    backend,
+    Effect.flatMap(current, (grant) => {
+      const refusal = grantRefusal(grant);
+      return refusal === undefined
+        ? Effect.succeed(grantAuthorization(grant.policy))
+        : Effect.fail(new GrantForbidden({ refusal }));
+    }),
+    (refusal) => new GrantForbidden({ refusal }),
+  );
+
+export const restrictBackendByPolicy = <E extends Error, G extends Error, F extends Error>(
+  backend: McpBackend<E>,
+  authority: Effect.Effect<AuthorizationPolicy, G>,
+  onRefusal: (refusal: GrantRefusal) => F,
+): McpBackend<E | G | F> => {
   const refuse = (refusal: GrantRefusal | undefined) =>
-    refusal === undefined ? Effect.void : Effect.fail(new GrantForbidden({ refusal }));
+    refusal === undefined ? Effect.void : Effect.fail(onRefusal(refusal));
   const appRefusal = (policy: AuthorizationPolicy, app: AppId): GrantRefusal | undefined =>
     permitsApp(policy, app) ? undefined : { reason: "app", app };
   const targetRefusal = (app: AppId, ids: readonly AccountId[]): GrantRefusal => {
@@ -74,19 +91,8 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
     const ids = named(accounts);
     return refuse(ids.length === 0 ? appRefusal(policy, app) : accountsRefusal(policy, app, ids));
   };
-  const checkCatalog = (policy: AuthorizationPolicy, app: AppId, accounts?: AppAccounts) =>
-    Effect.gen(function* () {
-      yield* appCheck(policy, app, accounts);
-
-      if (
-        permittedTargets(policy.tools, app) !== undefined &&
-        hostPicksAccounts !== undefined &&
-        (yield* hostPicksAccounts(app))
-      )
-        return yield* refuse(targetRefusal(app, named(accounts)));
-    });
   const checkApp = (app: AppId, accounts: AppAccounts | undefined) =>
-    authority.pipe(Effect.flatMap((policy) => checkCatalog(policy, app, accounts)));
+    authority.pipe(Effect.flatMap((policy) => appCheck(policy, app, accounts)));
   const permittedPage = (policy: AuthorizationPolicy, app: AppId, page: ToolPage): ToolPage => ({
     ...page,
     items: page.items.filter((tool) => discoversTool(policy, { app, tool })),
@@ -133,9 +139,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
       }
       const [first, ...rest] = parts;
       if (first === undefined)
-        return yield* new GrantForbidden({
-          refusal: targetRefusal(input.app, named(input.accounts)),
-        });
+        return yield* Effect.fail(onRefusal(targetRefusal(input.app, named(input.accounts))));
       const listed = yield* fullListing({ ...input, accounts: first.accounts }, options);
       const items = new Map<string, ToolPage["items"][number]>();
       const routers = new Map<string, ToolPage["routers"][number]>();
@@ -256,19 +260,23 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
       );
       return tools.length === 0 ? [] : [{ ...app, tools }];
     });
-  const permittedListing = <L extends { readonly app: string }, F>(
-    listing: Effect.Effect<ReadonlyArray<L>, F>,
+  const permitsNativeApp = (policy: AuthorizationPolicy, app: AppId) =>
+    permitsApp(policy, app) && allowsAllToolsForApp(policy, app);
+  const permittedListing = <L extends { readonly app: string }, Err>(
+    listing: Effect.Effect<ReadonlyArray<L>, Err>,
   ) =>
     Effect.gen(function* () {
       const policy = yield* authority;
-      return (yield* listing).filter((app) => permitsApp(policy, app.app as AppId));
+      return (yield* listing).filter((app) => permitsNativeApp(policy, app.app as AppId));
     });
   const whenSlugPermitted = <A, F>(slug: string, work: Effect.Effect<A | undefined, F>) =>
     Effect.gen(function* () {
       if (native === undefined) return undefined;
       const policy = yield* authority;
       const app = (yield* native.served).find((served) => served.slug === slug);
-      return app !== undefined && permitsApp(policy, app.app as AppId) ? yield* work : undefined;
+      return app !== undefined && permitsNativeApp(policy, app.app as AppId)
+        ? yield* work
+        : undefined;
     });
   return {
     ...(discoveryAuthority === undefined ? {} : { discoveryAuthority }),
@@ -276,7 +284,9 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
       ? {}
       : {
           nativeApps: {
-            declared: native.declared,
+            declared: Effect.flatMap(authority, (policy) =>
+              Effect.map(native.declared, (apps) => permittedNative(policy, apps)),
+            ),
             visible: Effect.gen(function* () {
               const policy = yield* authority;
               const permitted = new Set(
@@ -297,10 +307,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
                 );
                 return permitted ? yield* native.readPage(input) : undefined;
               }),
-            served: Effect.gen(function* () {
-              const policy = yield* authority;
-              return (yield* native.served).filter((app) => permitsApp(policy, app.app as AppId));
-            }),
+            served: permittedListing(native.served),
             resources: permittedListing(native.resources),
             resourceTemplates: permittedListing(native.resourceTemplates),
             prompts: permittedListing(native.prompts),
@@ -329,7 +336,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           describeTool: (input: Parameters<typeof describeTool>[0]) =>
             Effect.gen(function* () {
               const policy = yield* authority;
-              yield* checkCatalog(policy, input.app);
+              yield* appCheck(policy, input.app, undefined);
               const tool = yield* describeTool(input);
               return tool !== undefined &&
                 tool.name === input.tool &&
@@ -342,11 +349,14 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
       ? {}
       : {
           resumeLostQuestion: (caller: string, id: Parameters<typeof resumeLostQuestion>[1]) =>
-            Effect.flatMap(current, (grant) =>
-              grant.policy.kind === "all"
-                ? resumeLostQuestion(caller, id)
-                : Effect.succeed(undefined),
-            ),
+            Effect.gen(function* () {
+              const policy = yield* authority;
+              const lost = yield* resumeLostQuestion(caller, id);
+              if (policy.tools.kind === "all" && policy.actions.kind === "all") return lost;
+              if (lost?.status !== "call" || lost.tool === undefined) return undefined;
+              yield* authorize(policy, lost.tool);
+              return lost;
+            }),
         }),
     ...(eventDefinitions === undefined
       ? {}
@@ -373,16 +383,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           : checkEvent(input.target.app, input.target.event)
       ).pipe(Effect.andThen(() => backend.subscribeEvent(input))),
     unsubscribeEvent: (input) =>
-      authority.pipe(
-        Effect.flatMap((policy) =>
-          refuse(
-            input.app === null || permitsApp(policy, input.app)
-              ? undefined
-              : { reason: "app", app: input.app },
-          ),
-        ),
-        Effect.andThen(() => backend.unsubscribeEvent(input)),
-      ),
+      authority.pipe(Effect.andThen(() => backend.unsubscribeEvent(input))),
     listSkills: (input, options) =>
       checkApp(input.app, input.accounts).pipe(
         Effect.andThen(() => backend.listSkills(input, options)),
@@ -419,10 +420,10 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
         const outcomes = new Map(permitted.map((app, index) => [app, listed[index]]));
         return input.apps.map((app) => {
           const refusal = appRefusal(policy, app);
-          if (refusal !== undefined) return Result.fail(new GrantForbidden({ refusal }));
+          if (refusal !== undefined) return Result.fail(onRefusal(refusal));
           const outcome = outcomes.get(app);
           return outcome === undefined
-            ? Result.fail(new GrantForbidden({ refusal: { reason: "app", app } }))
+            ? Result.fail(onRefusal({ reason: "app", app }))
             : Result.map(outcome, (linked) => targetedLinks(policy, app, linked));
         });
       }),
@@ -441,7 +442,7 @@ export const restrictMcpBackend = <E extends Error, G extends Error>(
           return permittedPage(policy, input.app, page);
         }
         if (input.cursor !== undefined)
-          return yield* new GrantForbidden({ refusal: targetRefusal(input.app, ids) });
+          return yield* Effect.fail(onRefusal(targetRefusal(input.app, ids)));
         return yield* entryCatalogs(policy, { ...input, accounts: input.accounts }, options);
       }),
     searchableTools: (input, options) =>

@@ -167,7 +167,15 @@ export default AppsControl.make(
         undefined,
         cloudPublicRateLimit(yield* rateLimits, admitPublicWrite(yield* bindings)),
       )(executor).pipe(Effect.provide([SecureRandom.layerWebCrypto, Digest.layerWebCrypto]));
-      const viewed = viewAsExecutor(appsHostDashboard(wrapped, { caller: noCaller }).view(wrapped));
+      const viewed = viewAsExecutor(
+        appsHostDashboard(wrapped, {
+          caller: noCaller,
+          restrict: (backend) => backend,
+          admit: () => noCaller,
+          authorizeCall: () => noCaller,
+          pins: () => noCaller,
+        }).view(wrapped),
+      );
       const provided = <A, E>(effect: Effect.Effect<A, E, unknown>) =>
         effect.pipe(
           Effect.provideService(HostedExecutor, Effect.succeed(viewed)),

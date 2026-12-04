@@ -30,7 +30,8 @@ import {
   Stream,
   type Scope,
 } from "effect";
-import { Hex } from "effect/encoding";
+import { credentialHandleSecret } from "./credential-handles.ts";
+import { selfOriginBinding, selfOriginService } from "./self-origin-service.ts";
 import type { PlatformError } from "effect/PlatformError";
 import {
   FetchHttpClient,
@@ -124,38 +125,9 @@ const publicEgressBinding: BindingHook = Effect.succeed({
   name: PUBLIC_EGRESS_BINDING,
   service: { name: PUBLIC_EGRESS_SERVICE },
 });
-const SELF_ORIGIN_SERVICE = "executor:self-origin";
-class SelfOriginService extends AlchemyPlugin.Service<SelfOriginService>()(
-  "cloudflare-runtime/plugin/executor-self-origin",
-) {}
-const selfOriginService = (address: string) =>
-  Layer.succeed(SelfOriginService, {
-    services: [{ name: SELF_ORIGIN_SERVICE, external: { address, http: {} } }],
-  });
-const selfOriginBinding: BindingHook = Effect.succeed({
-  name: "SELF",
-  service: { name: SELF_ORIGIN_SERVICE },
-});
 
 const engineFailure = () => new WorkflowFailure({ reason: "engine", retryable: true });
 const protocolFailure = () => new RuntimeProtocolFailed();
-
-const credentialHandleSecret = (encryptionKey: Redacted.Redacted<string>) =>
-  Effect.promise(async () => {
-    const key = await crypto.subtle.importKey(
-      "raw",
-      new TextEncoder().encode(Redacted.value(encryptionKey)),
-      { name: "HMAC", hash: "SHA-256" },
-      false,
-      ["sign"],
-    );
-    const signature = await crypto.subtle.sign(
-      "HMAC",
-      key,
-      new TextEncoder().encode("executor credential handles"),
-    );
-    return Hex.encode(new Uint8Array(signature));
-  });
 
 export const workerdApps = (options: {
   readonly directory: string;

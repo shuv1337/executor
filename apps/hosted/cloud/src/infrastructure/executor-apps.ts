@@ -235,6 +235,7 @@ export const cloudExecutor = Effect.fn(function* (
           sender: httpEventSender(egress),
           authorize: hostedEventAuthority(
             Effect.succeed(Context.get(services, SqlClient.SqlClient)),
+            resourceOrigins,
           ),
           allowInsecureCallbacks: egress.policy.allowLoopbackHttp,
           ...(eventOwners === undefined ? {} : { owners: eventOwners }),

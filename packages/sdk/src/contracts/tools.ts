@@ -106,6 +106,16 @@ export interface ToolInvocationOptions {
    */
   readonly approvalMethod?: ApprovalMethod;
 }
+/** Delivery method is supplied by the host, never by the resume payload. */
+export const personalApproval = (
+  options?: Pick<ToolInvocationOptions, "approver" | "approvalMethod">,
+) => {
+  const method = options?.approver?.method ?? options?.approvalMethod;
+  return (
+    (options?.approver === undefined || options.approver.kind === "human") &&
+    (method === "native" || method === "browser" || method === "dashboard")
+  );
+};
 /** How an in-process caller with its own wait bound reads a tool listing. Not an HTTP input. */
 export interface ToolListOptions extends CatalogReadOptions {
   /**
@@ -2333,6 +2343,7 @@ export type ToolResumeResultReceived = typeof ToolResumeResultReceived.Type;
  */
 export const ToolApproval = Schema.Struct({
   invocation: ToolInvocation,
+  human: Schema.optionalKey(Schema.Literal(true)),
   expiresAt: Schema.Number,
   issuer: Schema.optional(ToolApprovalIssuer),
 });

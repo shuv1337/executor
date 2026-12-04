@@ -408,7 +408,7 @@ export const appRecordsHandlers = <R = never, RE = never>(
         ...runView(result.value.run, own),
         steps: result.value.steps.map((step) => stepView(step, own)),
         usage: runUsageView(result.value.usage),
-        actions: own ? runActions(result.value.run) : [],
+        actions: who.manage ? runActions(result.value.run) : [],
       };
     });
   const missingRun = (
@@ -544,7 +544,10 @@ export const appRecordsHandlers = <R = never, RE = never>(
       });
       if (!result.ok && who.manage && result.error.reason === "TraceCleanedUp")
         return yield* new TraceCleanedUp({ trace: params.trace, message: result.error.message });
-      if (!result.ok || (!who.manage && result.value.invocation?.callerUser !== who.user))
+      if (
+        !result.ok ||
+        (!who.manage && (who.user === null || result.value.invocation?.callerUser !== who.user))
+      )
         return yield* new TraceNotFound({
           trace: params.trace,
           message: `No trace ${params.trace} is recorded.`,

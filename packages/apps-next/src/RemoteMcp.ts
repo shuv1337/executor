@@ -59,6 +59,7 @@ import * as SharedWork from "./internal/shared-work.ts";
 import { sealedStates } from "./internal/sealed-state.ts";
 import { CALL_HEADER } from "./contract.ts";
 import * as Session from "./Session.ts";
+import { catalogScope, memberKey } from "./internal/member-scope.ts";
 
 /** The HTTP client a part sends its requests with: the caller's account's, or one the author composes. */
 export type RemoteHttp =
@@ -1714,12 +1715,7 @@ export const proxy = <R = never>(
    * Whose view of the remote server a request gets: the signed-in member's when `http` gives
    * the caller's client, and the app's own (`app`) for an open server or with nobody signed in.
    */
-  const callerScope: Effect.Effect<string> =
-    options.http === undefined
-      ? Effect.succeed("app")
-      : Effect.map(Effect.option(Session.current), (session) =>
-          Option.isSome(session) ? `user:${session.value.user.id}` : "app",
-        );
+  const callerScope = catalogScope(options.http !== undefined);
   const callerKey = (capabilities: CallerCapabilities) =>
     Effect.map(callerScope, (scope) => JSON.stringify([url, prefix ?? null, scope, capabilities]));
   const { connected, exchanged, spoken } = remoteClient<
@@ -2010,7 +2006,7 @@ export const proxy = <R = never>(
             onSome: (call) => call.build ?? "",
           }),
       });
-      const user = Option.isSome(session) ? session.value.user.id : "";
+      const user = Option.isSome(session) ? memberKey(session.value) : "";
       return JSON.stringify([user, build, prefix ?? null, name, args]);
     });
   const exchangedCall = (
@@ -2333,7 +2329,7 @@ export const proxy = <R = never>(
   const servesAsSkill = (uri: string) => uri.startsWith("skill://");
   const resourcesOf = (resourceParts: () => number) => {
     const ownedStore = Effect.flatMap(Session.current, (session) =>
-      CatalogStore.make(`apps/remote-mcp/resources/${url}/${prefix ?? ""}/${session.user.id}`),
+      CatalogStore.make(`apps/remote-mcp/resources/${url}/${prefix ?? ""}/${memberKey(session)}`),
     );
     const listedOwned = Effect.gen(function* () {
       const uris = (yield* remoteResources).map((resource) => resource.uri);

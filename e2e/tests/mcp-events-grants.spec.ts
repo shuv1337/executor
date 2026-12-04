@@ -6,9 +6,15 @@ import { Actors } from "../support/actors.ts";
 import { Browser } from "../support/browser.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
 import { McpOAuth } from "../support/mcp-oauth.ts";
+import { legacyStorage } from "../support/legacy-storage.ts";
+import { clientGrantId, consentTo, revokeClientGrants } from "../support/mcp-connections.ts";
+import { Target } from "../support/platform.ts";
+import { targetHosts } from "../support/role-hosts.ts";
+import { serverControl } from "../support/server-control.ts";
 import {
   EventList,
   Granted,
+  Occurrence,
   appEvent,
   emitterFiles,
   eventFixtures,
@@ -21,6 +27,75 @@ const Execute = Schema.Struct({
 });
 
 layer(HostedLive, { excludeTestServices: true })("MCP event grants", (it) => {
+  it.effect(scenarios.retiredEventConsent.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const actors = yield* Actors;
+        const origin = targetHosts(yield* Target).mcp;
+        const { callbackUrl, name, ok, rpcAs, createKey, emitter, emit, events, awaitDeliveries } =
+          yield* eventFixtures;
+        const clients: string[] = [];
+        yield* revokeClientGrants(actors.owner, () => clients);
+        yield* Effect.addFinalizer(() => serverControl("start").pipe(Effect.orDie));
+        const grant = Effect.gen(function* () {
+          const issued = yield* consentTo(actors.owner, `${origin}/mcp`, {
+            "x-executor-organization": actors.organization.id,
+          });
+          clients.push(issued.clientId);
+          expect(issued.status).toBe(200);
+          return {
+            id: yield* clientGrantId(actors.owner, issued.clientId),
+            token: yield* issued.tokens,
+          };
+        });
+        const subscribe = (credential: Redacted.Redacted<string>, label: string) =>
+          rpcAs(credential, "events/subscribe", {
+            name,
+            arguments: {},
+            delivery: {
+              mode: "webhook",
+              url: `${callbackUrl}?variant=${label}`,
+              secret: secrets[0],
+            },
+          }).pipe(Effect.flatMap((answer) => ok(Granted, answer)));
+        const ordinary = yield* subscribe((yield* grant).token, "ordinary");
+        const key = yield* subscribe((yield* createKey("Ordinary event marker")).key, "pat");
+        for (const setting of ["false", "true"] as const) {
+          const historic = yield* grant;
+          const retired = yield* subscribe(historic.token, `retired-${setting}`);
+          const updated = yield* legacyStorage([
+            {
+              sql: `update "oauthConsent" set resources = $1 where "referenceId" = $2 returning "referenceId"`,
+              params: [JSON.stringify([`${origin}/mcp/apps/${emitter.slug}`]), historic.id],
+            },
+          ]);
+          expect(updated).toEqual([[{ referenceId: historic.id }]]);
+          yield* serverControl("environment", 200, { EXECUTOR_APPS_PLATFORM: setting });
+          yield* serverControl("start");
+          const occurrence = yield* emit("consent/restart", setting === "true" ? 2 : 1);
+          const recipients = (all: Parameters<typeof events>[0]) =>
+            events(all)
+              .filter(
+                (event) => Schema.decodeUnknownSync(Occurrence)(event.body).eventId === occurrence,
+              )
+              .map((event) => event.subscription);
+          const delivered = yield* awaitDeliveries((all) =>
+            [key, ordinary].every(({ id }) => recipients(all).includes(id)),
+          );
+          expect(recipients(delivered).sort()).toEqual([ordinary.id, key.id].sort());
+          const stopped = yield* legacyStorage([
+            {
+              sql: "select status, stopped from executor_event_subscriptions where id = $1",
+              params: [retired.id],
+            },
+          ]);
+          expect(stopped).toEqual([[{ status: "stopped", stopped: "revoked" }]]);
+          yield* serverControl("start");
+        }
+      }),
+    ),
+  );
   it.effect(
     scenarios.mcpEventGrants.title,
     (context) =>

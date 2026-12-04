@@ -267,14 +267,26 @@ it.effect(
         { transport: "2026-07-28", tools: [echo, archive, failing] },
         {
           operations: { block: ["failing"] },
-          approval: ({ tool }) =>
-            tool === "archive" ? "ask" : tool === "echo" ? "allow" : undefined,
+          approval: ({ tool, input }) =>
+            tool === "archive"
+              ? typeof input === "object" &&
+                input !== null &&
+                "id" in input &&
+                input.id === "protected"
+                ? "human"
+                : "ask"
+              : tool === "echo"
+                ? "allow"
+                : undefined,
         },
       );
       const names = (yield* test.listTools({ as: "u1" })).map((tool) => tool.name);
       expect(names).toEqual(["notes.echo", "notes.archive"]);
       remote.received.length = 0;
       expect(yield* test.approval("notes.archive", { id: "1" }, { as: "u1" })).toBe("ask");
+      expect(yield* test.approval("notes.archive", { id: "protected" }, { as: "u1" })).toBe(
+        "human",
+      );
       expect(yield* test.approval("notes.echo", { text: "x" }, { as: "u1" })).toBe("allow");
       expect(remote.received).toEqual([]);
       const blocked = yield* rpc(

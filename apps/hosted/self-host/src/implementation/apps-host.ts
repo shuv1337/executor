@@ -46,6 +46,7 @@ import {
 import {
   HostedAppsHostApi,
   hostedAppHostAccess,
+  hostedAppsHostPolicy,
   hostedOrganizationRequests,
   hostedRecordsReaders,
 } from "@executor-js/hosted-server/apps-host";
@@ -290,13 +291,12 @@ const withAccount = (sql: SqlClient.SqlClient, caller: HostedCaller) =>
     );
     const account = rows[0];
     return {
+      ...caller,
       user: {
         id: caller.user.id,
         ...(account?.name == null ? {} : { name: account.name }),
         ...(account?.email == null ? {} : { email: account.email }),
       },
-      organization: caller.organization,
-      role: caller.role,
     };
   });
 
@@ -394,7 +394,7 @@ const dashboardCaller = Effect.gen(function* () {
 });
 
 const dashboardOf = (executor: Executor) =>
-  appsHostDashboard(executor, { caller: dashboardCaller });
+  appsHostDashboard(executor, hostedAppsHostPolicy(dashboardCaller));
 
 type HostedAppsHostGroups =
   typeof HostedAppsHostApi extends HttpApi.HttpApi<infer Id, infer Groups>

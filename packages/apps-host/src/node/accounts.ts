@@ -16,6 +16,7 @@ import {
   AccountCheckRefused,
   type AccountCheckWarning,
   AccountConnectionRefused,
+  CurrentCaller,
   StorageError,
   identifyProvider,
   type AccountId,
@@ -36,6 +37,12 @@ import type {
   Result,
 } from "../../../apps-next/src/contract.ts";
 import { sha256Hex } from "./settings-cipher.ts";
+import { reportedBrokerValue } from "@executor-js/sdk/workerd/broker-credentials";
+import {
+  appCredential,
+  executorCredential,
+  type BoundCredential,
+} from "../contracts/broker-credential.ts";
 
 const ok = <A>(value: A): Result<A> => ({ ok: true, value });
 const failure = (
@@ -164,7 +171,7 @@ export const checkOnce = (
     readonly requirement: string;
     readonly owner: AccountRef["owner"];
   },
-  credential: AccountCredential,
+  bound: Omit<BoundCredential, "callerConnection">,
   values: ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
@@ -173,7 +180,7 @@ export const checkOnce = (
     const answered = yield* check(
       input.app,
       { name: input.requirement, owner: input.owner },
-      credential,
+      { ...bound, callerConnection: (yield* CurrentCaller)?.provenance?.connectionId ?? null },
     ).pipe(Effect.option);
     if (answered._tag === "None" || !answered.value.ok)
       return {
@@ -213,12 +220,7 @@ export const makeNewFormatAccounts = (options: {
         );
         return identified;
       });
-    const checkCredential = (input: {
-      readonly app: { readonly id: AppId; readonly owner: OwnerId };
-      readonly requirement: string;
-      readonly method: string;
-      readonly fields: Readonly<Record<string, string>>;
-    }) =>
+    const checkCredential: NonNullable<NewFormatAccounts["checkCredential"]> = (input) =>
       Effect.gen(function* () {
         const description = yield* storage(activeDescription(sql, input.app.id));
         const declaration =
@@ -226,7 +228,7 @@ export const makeNewFormatAccounts = (options: {
         if (declaration === undefined || declaration.provider.checked !== true) return undefined;
         const credential = credentialOf(declaration, input.method, "", {
           fields: Redacted.make(input.fields),
-          expiresAt: undefined,
+          expiresAt: input.expiresAt,
         });
         if (credential === undefined) return undefined;
         const owner: AccountRef["owner"] =
@@ -236,7 +238,12 @@ export const makeNewFormatAccounts = (options: {
         return yield* checkOnce(
           options.doorbell,
           { app: input.app.id, requirement: input.requirement, owner },
-          credential,
+          {
+            account: input.account,
+            provider: input.provider,
+            confinement: input.confinement,
+            credential,
+          },
           Object.values(input.fields),
         );
       });
@@ -410,6 +417,7 @@ export const onePersonHost = "one person owns every account" as const;
 export type Membership = AccountMembers | typeof onePersonHost;
 
 export const makeBroker = (options: {
+  readonly key: Effect.Effect<CryptoKey>;
   readonly sql: SqlClient.SqlClient;
   readonly executor: Executor;
   readonly accountsUrl: (app: string) => Effect.Effect<string, StorageError>;
@@ -553,38 +561,48 @@ export const makeBroker = (options: {
           status = 'rejected', message = excluded.message, checked_at = now()`,
     );
 
-  const token = (
+  const prepareUse = (
     app: string,
     ref: AccountRef,
     use: {
       readonly caller: string | null;
       readonly hostCaller?: string | null | undefined;
       readonly hostCall?: string | undefined;
+      readonly sharedListing: boolean;
+      readonly hostOrigins: readonly string[];
+      readonly connectionId?: string | undefined;
       readonly delivering?: string | null | undefined;
       readonly checking?: boolean | undefined;
+      readonly externalOnly?: boolean | undefined;
       readonly pins?: { readonly by: string; readonly accounts: ReadonlyArray<string> } | null;
     },
   ) =>
     Effect.gen(function* () {
-      const pinned =
-        use.pins !== undefined &&
-        use.pins !== null &&
-        use.pins.accounts.length > 0 &&
-        ref.owner.kind === "user" &&
-        typeof use.hostCaller === "string" &&
-        ref.owner.userId === use.hostCaller
-          ? use.pins
-          : undefined;
-      const prepared = yield* prepare(
+      if (ref.owner.kind === "user" && use.sharedListing)
+        return failure("NotLinked", "A shared tool listing cannot use a member account.");
+      const pinned = ref.owner.kind === "user" ? (use.pins ?? undefined) : undefined;
+      if (pinned !== undefined && ref.owner.kind === "user" && ref.owner.userId !== use.hostCaller)
+        return failure("NotLinked", "This member account is not available to the caller.");
+      return yield* prepare(
         app,
         ref,
         use.delivering ?? undefined,
         use.checking === true,
         pinned?.accounts,
       );
+    });
+
+  const token = (app: string, ref: AccountRef, use: Parameters<typeof prepareUse>[2]) =>
+    Effect.gen(function* () {
+      const prepared = yield* prepareUse(app, ref, use);
       if (!prepared.ok) return prepared;
+      const pinned = ref.owner.kind === "user" ? (use.pins ?? undefined) : undefined;
       const brokered = yield* executor.brokeredAccounts
-        .resolve({ app: { id: app as AppId, owner: prepared.owner }, account: prepared.account })
+        .resolve({
+          app: { id: app as AppId, owner: prepared.owner },
+          account: prepared.account,
+          requirement: ref.name,
+        })
         .pipe(
           Effect.map((value) => ({ value })),
           Effect.catch(resolveError(app, ref)),
@@ -615,7 +633,25 @@ export const makeBroker = (options: {
             where app = ${app} and account = ${prepared.account}
             order by last_at desc limit 50)`,
       );
-      return ok(credential);
+      return yield* appCredential(
+        {
+          account: prepared.account,
+          provider: brokered.value.provider,
+          confinement: brokered.value.confinement,
+          credential,
+          callerConnection: use.connectionId ?? null,
+        },
+        app,
+        use.hostOrigins,
+        use.sharedListing
+          ? "shared-listing"
+          : use.externalOnly
+            ? "external-only"
+            : use.checking
+              ? "account-check"
+              : "invocation",
+        options.key,
+      );
     }).pipe(
       Effect.withSpan("apps-host.accounts.token", { attributes: { app, account: ref.name } }),
     );
@@ -678,19 +714,30 @@ export const makeBroker = (options: {
       });
     });
 
-  const rejected = (app: string, ref: AccountRef, reported: string) =>
+  const rejected = (
+    app: string,
+    ref: AccountRef,
+    reported: string,
+    use: Parameters<typeof prepareUse>[2],
+  ) =>
     Effect.gen(function* () {
-      const prepared = yield* prepare(app, ref);
+      const prepared = yield* prepareUse(app, ref, use);
       if (!prepared.ok) return prepared;
       const target = {
         app: { id: app as AppId, owner: prepared.owner },
         account: prepared.account,
+        requirement: ref.name,
       };
       const current = yield* executor.brokeredAccounts.resolve(target).pipe(
         Effect.map((value) => ({ value })),
         Effect.catch(resolveError(app, ref)),
       );
       if (!("value" in current)) return current;
+      if (
+        (use.sharedListing || use.externalOnly) &&
+        executorCredential(current.value.confinement, use.hostOrigins).managed
+      )
+        return failure("NotLinked", "This invocation cannot reject an Executor credential.");
       const held = credentialOf(
         prepared.declaration,
         current.value.method,
@@ -699,13 +746,24 @@ export const makeBroker = (options: {
       );
       if (held === undefined)
         return failure("Unavailable", `${ref.name}'s credential holds no token`);
-      if (held.token !== reported) return ok({ renewed: true });
+      const value = /^exsec2?_[0-9a-f]+_$/u.test(reported)
+        ? yield* reportedBrokerValue(
+            yield* options.key,
+            reported,
+            app,
+            prepared.account,
+            current.value.provider,
+            use.connectionId ?? null,
+          )
+        : reported;
+      if (value === undefined) return failure("Unavailable", "Invalid credential handle.");
+      if (held.token !== value) return ok({ renewed: true });
       const check = yield* storage(
         sql`select renewed_hash from apps_host_account_checks
           where app = ${app} and account = ${prepared.account}
           and checked_at > now() - ${JUST_RENEWED}::interval`,
       );
-      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(reported))) {
+      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(value))) {
         yield* markRejected(
           app,
           prepared.account,

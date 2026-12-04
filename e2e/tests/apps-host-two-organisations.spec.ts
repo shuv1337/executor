@@ -44,6 +44,7 @@ layer(NodeServices.layer)("App capabilities across two organisations", (it) => {
             anyAnswerHoldsBSecret: false,
           },
           own: {
+            sharedListing: "NotLinked",
             a: true,
             b: true,
             bShared: true,

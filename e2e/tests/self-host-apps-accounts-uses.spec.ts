@@ -73,12 +73,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host app account uses", (
         expect(
           calls(recorded),
           "each use says what the call was: the link hook, the check Executor ran, the member's tool call with the member, and the app's own background work",
-        ).toEqual([
-          "- hook:linked:key",
-          "- outside any call",
-          "- profile:key",
-          "owner tool:use_key",
-        ]);
+        ).toEqual(["- hook:linked:key", "- profile:key", "- wake", "owner tool:use_key"]);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );
@@ -101,7 +96,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host app account uses", (
         ]);
         yield* setAudience(app.id, { kind: "everyone" });
         yield* linkKey(alice, app.id, "key", "alice-key-value");
-        const bobAccount = yield* linkKey(bob, app.id, "key", "bob-key-value");
+        const bobAccount = yield* linkKey(bob, app.id, "key", "fake-access-bob");
         const { tool } = yield* agent(alice, "alice");
         const used = yield* tool(
           "Alice's call uses Bob's link",
@@ -117,7 +112,8 @@ layer(HostedLive, { excludeTestServices: true })("Self-host app account uses", (
         expect(
           JSON.stringify(used),
           "the app may use another member's link in a member's call",
-        ).toContain(String("bob-key-value".length));
+        ).toContain("200");
+        expect(yield* service.dataCalls).toContainEqual({ token: "fake-access-bob", status: 200 });
         const read = (actor: typeof bob) =>
           api.request(actor, "GET", `/dashboard/api/apps-host/accounts/${bobAccount}/uses`);
         const recorded = yield* Effect.flatMap(read(bob), (reply) => body(Uses, reply)).pipe(

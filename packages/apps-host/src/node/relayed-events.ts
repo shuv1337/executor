@@ -9,6 +9,7 @@ import {
   type Executor,
 } from "@executor-js/sdk/core";
 import type { CallerIdentity } from "../../../apps-next/src/contract.ts";
+import type { CallPins } from "../contracts/host-api.ts";
 import type { ControlPlane } from "./control-plane.ts";
 import { declaredEventTypes } from "./events-sink.ts";
 
@@ -65,11 +66,19 @@ export const relayedEvents = (input: {
   readonly plane: ControlPlane;
   readonly backend: Backend;
   readonly caller: Effect.Effect<CallerIdentity, Error>;
-  readonly relayUrl: (subscription: string) => string;
+  readonly pins?: ((app: string) => Effect.Effect<CallPins | undefined, Error>) | undefined;
+  readonly url: (subscription: string) => string;
+  readonly admit: (app: AppId) => Effect.Effect<void, Error>;
+  readonly permitsEvent: (app: AppId, event: string) => Effect.Effect<boolean, Error>;
 }): Pick<Backend, "subscribeEvent" | "unsubscribeEvent"> & {
   readonly eventDefinitions: () => Effect.Effect<ReadonlyArray<AppEventType>, Error>;
 } => {
-  const { executor, plane, backend, caller, relayUrl } = input;
+  const { executor, plane, backend, caller, url: relayUrl, admit, permitsEvent } = input;
+  const authorize = (app: AppId, event: string) =>
+    Effect.gen(function* () {
+      yield* admit(app);
+      if (!(yield* permitsEvent(app, event))) return yield* new EventNotFound({ kind: "event" });
+    });
   const rpc = (app: string, method: string, params: Readonly<Record<string, unknown>>) =>
     Effect.gen(function* () {
       const deployment = yield* plane.active(app);
@@ -100,7 +109,12 @@ export const relayedEvents = (input: {
           }),
         }),
         yield* caller,
-        { via: "internal", from: "gateway", build: deployment.build },
+        {
+          via: "internal",
+          from: "gateway",
+          build: deployment.build,
+          pins: yield* input.pins?.(app) ?? Effect.succeed(undefined),
+        },
       );
       const text = yield* Effect.promise(() => response.text());
       const answer = Schema.decodeUnknownOption(Answer)(text);
@@ -171,19 +185,27 @@ export const relayedEvents = (input: {
     eventDefinitions: () =>
       Effect.gen(function* () {
         const apps = yield* backend.listApps();
-        const declared = yield* declaredEventTypes(executor, apps);
-        const relayed = yield* Effect.forEach(
-          apps.filter((app) => app.activeVersion === null),
-          relayedOf,
+        const definitions = yield* Effect.forEach(
+          apps,
+          (app) =>
+            Effect.gen(function* () {
+              if (!(yield* Effect.isSuccess(admit(app.id)))) return [];
+              const declared = yield* declaredEventTypes(executor, [app]);
+              const relayed = app.activeVersion === null ? yield* relayedOf(app) : [];
+              return yield* Effect.filter([...declared, ...relayed], (event) =>
+                permitsEvent(app.id, event.name),
+              );
+            }),
           { concurrency: 4 },
         );
-        return [...declared, ...relayed.flat()];
+        return definitions.flat();
       }),
     subscribeEvent: (request) =>
       Effect.gen(function* () {
         const { target } = request;
         if (target.app === null || target.event === null)
           return yield* backend.subscribeEvent(request);
+        yield* authorize(target.app, target.event);
         const relayed = yield* relayedEvent(target.app, target.event);
         if (relayed === undefined) return yield* backend.subscribeEvent(request);
         const grant = yield* backend.subscribeEvent({
@@ -192,12 +214,21 @@ export const relayedEvents = (input: {
         });
         const secret = yield* executor.events.relaySecret({ id: grant.id });
         const now = yield* Clock.currentTimeMillis;
-        const answer = yield* rpc(target.app, "events/subscribe", {
-          name: target.event,
-          arguments: request.key.arguments,
-          delivery: { mode: "webhook", url: relayUrl(grant.id), secret: Redacted.value(secret) },
-          ttlMs: Math.max(1, grant.refreshBefore.getTime() - now),
-        }).pipe(Effect.tapError(() => stop(grant.id)));
+        const answer = yield* authorize(target.app, target.event).pipe(
+          Effect.andThen(
+            rpc(target.app, "events/subscribe", {
+              name: target.event,
+              arguments: request.key.arguments,
+              delivery: {
+                mode: "webhook",
+                url: relayUrl(grant.id),
+                secret: Redacted.value(secret),
+              },
+              ttlMs: Math.max(1, grant.refreshBefore.getTime() - now),
+            }),
+          ),
+          Effect.tapError(() => stop(grant.id)),
+        );
         if (answer === undefined || answer.error !== undefined) {
           yield* stop(grant.id);
           return yield* Effect.fail(refusalOf(answer?.error));
@@ -216,7 +247,8 @@ export const relayedEvents = (input: {
         const existing = yield* backend.findEventSubscription(request.key);
         yield* backend.unsubscribeEvent(request);
         if (existing === null || existing.app === null || existing.event === null) return;
-        if ((yield* declaredNames(existing.app)).has(existing.event)) return;
+        const declared = yield* declaredNames(existing.app).pipe(Effect.option);
+        if (Option.isSome(declared) && declared.value.has(existing.event)) return;
         const answer = yield* rpc(existing.app, "events/unsubscribe", {
           name: existing.event,
           arguments: existing.arguments,

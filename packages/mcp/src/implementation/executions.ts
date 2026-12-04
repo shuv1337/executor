@@ -5,6 +5,7 @@ import {
   toolCallSpan,
   ToolInputs,
   invocationAccounts,
+  personalApproval,
   type ToolCallResult,
   type ToolPending,
 } from "@executor-js/sdk/core";
@@ -179,6 +180,13 @@ export const makeExecutions = (
     const requests = new Map<InteractionId, Pending>();
 
     const browserApprovers = new Map<InteractionId, ApprovedBy>();
+    const personalAnswers = new WeakMap<
+      ElicitationResponse,
+      {
+        readonly method: ApprovalMethod;
+        readonly approver?: ApprovedBy;
+      }
+    >();
 
     const ended = new Map<
       InteractionId,
@@ -366,6 +374,7 @@ export const makeExecutions = (
           const response = yield* Deferred.make<ElicitationResponse, ElicitationFailed>();
           const request: typeof ToolInputPending.Type = {
             status: "input-required",
+            ...(form.request._meta?.["io.executor/human"] === true ? { human: true as const } : {}),
             requestId: issued ?? ElicitationRequestId.make(`elc_${crypto.randomUUID()}`),
             tool,
             elicitation: form.request,
@@ -898,7 +907,7 @@ export const makeExecutions = (
                 reason: "lost" as const,
                 message: lostProgramMessage(lost.origin),
               };
-            const answer = yield* (yield* prepareElicitation(lost.form).pipe(
+            const response = yield* (yield* prepareElicitation(lost.form).pipe(
               Effect.mapError(() => new ElicitationResponseInvalid()),
             ))
               .respond(input.response)
@@ -909,7 +918,35 @@ export const makeExecutions = (
               callTool: (call, options) => {
                 if (answered) return backend.callTool(call, options);
                 answered = true;
-                return lost.answer(answer, options);
+                return Effect.gen(function* () {
+                  let approved = answer;
+                  let result: ElicitationResponse = response;
+                  if (
+                    lost.form._meta?.["io.executor/human"] === true &&
+                    result.action === "accept" &&
+                    !personalApproval({ approvalMethod: answer.method, ...answer })
+                  ) {
+                    const active = yield* CurrentMcpCall;
+                    if (active === undefined)
+                      return yield* new ElicitationFailed({ reason: "unavailable" });
+                    result = yield* active.ask(
+                      ElicitationRequestId.make(input.requestId),
+                      lost.form,
+                      new AbortController().signal,
+                    );
+                    if (result.action === "accept") {
+                      const person = personalAnswers.get(result);
+                      if (person === undefined)
+                        return yield* new ElicitationFailed({ reason: "forbidden" });
+                      approved = person;
+                    }
+                  }
+                  return yield* lost.answer(result, {
+                    ...options,
+                    approvalMethod: approved.method,
+                    ...(approved.approver === undefined ? {} : { approver: approved.approver }),
+                  });
+                });
               },
             };
             return yield* api
@@ -950,12 +987,12 @@ export const makeExecutions = (
           if (run.busy) return { status: "busy", requestId: input.requestId };
 
           if (
-            pending.kind === "approval" &&
             pending.request.human === true &&
             response.action === "accept" &&
-            answer.method !== "native" &&
-            answer.method !== "browser" &&
-            answer.method !== "dashboard"
+            !personalApproval({
+              approvalMethod: answer.method,
+              ...(answer.approver === undefined ? {} : { approver: answer.approver }),
+            })
           )
             return pending.request;
           run.busy = true;
@@ -1057,7 +1094,11 @@ export const makeExecutions = (
             Match.when({ kind: "input" }, (pending) =>
               backend.authorizeElicitation(pending.request.tool).pipe(
                 Effect.matchEffect({
-                  onSuccess: () => Deferred.succeed(pending.response, response),
+                  onSuccess: () => {
+                    if (pending.request.human === true && response.action === "accept")
+                      personalAnswers.set(response, answer);
+                    return Deferred.succeed(pending.response, response);
+                  },
                   onFailure: (error) => Deferred.fail(pending.response, error),
                 }),
                 Effect.catchCause((cause) =>

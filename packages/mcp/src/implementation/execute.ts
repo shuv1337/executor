@@ -266,6 +266,8 @@ type SearchTarget = Place & {
   readonly listed: AppAccounts;
   readonly indexedAt?: string | undefined;
 };
+type LiveSearchTarget = Place & { readonly live: AwaitedCatalog };
+type AwaitedCatalog = Effect.Success<ReturnType<typeof listTools>>;
 
 const signatureOf = (
   input: Tool.JsonSchema,
@@ -398,10 +400,10 @@ type Described<E> = (
 ) => Effect.Effect<ReadonlyArray<Entry>, E>;
 type Searchable<E> = (
   names: ReadonlyArray<string> | "all",
-) => Effect.Effect<ReadonlyArray<SearchTarget>, E>;
+) => Effect.Effect<ReadonlyArray<SearchTarget | LiveSearchTarget>, E>;
 type Lost = (targets: ReadonlyArray<SearchTarget>) => Effect.Effect<void>;
 
-type Found = { readonly target: SearchTarget; readonly path: string };
+type Found = { readonly target: Place; readonly path: string };
 
 const rank = <E extends Error>(
   searchable: Searchable<E>,
@@ -417,14 +419,16 @@ const rank = <E extends Error>(
   Effect.gen(function* () {
     const namespace = input.namespace === undefined ? "" : canonical(input.namespace);
     const { offset, limit } = input;
-    const targets = (yield* searchable(namespace === "" ? "all" : [namespace])).flatMap(
-      (target): ReadonlyArray<{ target: SearchTarget; below: string | undefined }> =>
+    const available = yield* searchable(namespace === "" ? "all" : [namespace]);
+    const targets = available
+      .filter((target): target is SearchTarget => !("live" in target))
+      .flatMap((target): ReadonlyArray<{ target: SearchTarget; below: string | undefined }> =>
         namespace === "" || within(target.path, namespace)
           ? [{ target, below: undefined }]
           : within(namespace, target.path)
             ? [{ target, below: toolName(namespace.slice(target.path.length + 1)) }]
             : [],
-    );
+      );
     const searched = (
       scope: (target: SearchTarget) => ReadonlyArray<ToolSearchScope>,
     ): ReadonlyArray<ToolSearchTarget> =>
@@ -442,6 +446,40 @@ const rank = <E extends Error>(
     const paths = [canonical(query)];
     if (namespace !== "" && /^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)+$/.test(query))
       paths.push(`${namespace}.${query}`);
+    const terms = query
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
+    const live = available
+      .flatMap((target) => {
+        if (!("live" in target)) return [];
+        return target.live.tools.flatMap((tool) => {
+          const path = `${target.path}.${toolPath(tool.name)}`;
+          if (namespace !== "" && !within(path, namespace)) return [];
+          const exact = paths.includes(path);
+          const router = target.live.routers.find((entry) => entry.path === tool.router);
+          const text = [
+            path,
+            target.app,
+            target.accounts,
+            tool.title,
+            tool.description,
+            JSON.stringify(tool.inputSchema),
+            router?.title,
+            router?.description,
+          ]
+            .join(" ")
+            .toLowerCase();
+          const score = terms.filter((term) => text.includes(term)).length;
+          if (!exact && terms.length > 0 && score === 0) return [];
+          return [
+            { exact, score, first: { target, path }, found: { target: 0, also: [], tool, router } },
+          ];
+        });
+      })
+      .sort((a, b) => b.score - a.score || a.first.path.localeCompare(b.first.path));
+    const liveExact = live.find((item) => item.exact);
+    if (liveExact !== undefined) return { items: offset === 0 ? [liveExact] : [], remaining: 0 };
     let exact: ToolSearchPage | undefined;
     for (const path of paths) {
       const named = targets
@@ -464,7 +502,9 @@ const rank = <E extends Error>(
     const ranked =
       exact !== undefined && exact.items.length > 0
         ? { items: offset === 0 ? exact.items : [], remaining: 0, missing: exact.missing }
-        : yield* search({ targets: searched(() => []), query, offset, limit });
+        : targets.length === 0
+          ? { items: [], remaining: 0, missing: [] }
+          : yield* search({ targets: searched(() => []), query, offset, limit });
     yield* lost(
       ranked.missing.flatMap((index) => {
         const target = targets[index]?.target;
@@ -479,7 +519,22 @@ const rank = <E extends Error>(
           : [{ found, first: { target, path: `${target.path}.${toolPath(found.tool.name)}` } }];
       },
     );
-    return { items, remaining: ranked.remaining + ranked.items.length - items.length };
+    if (live.length === 0 || (exact !== undefined && exact.items.length > 0))
+      return { items, remaining: ranked.remaining + ranked.items.length - items.length };
+    const indexedCount =
+      targets.length === 0
+        ? 0
+        : ranked.items.length > 0 || offset === 0
+          ? offset + ranked.items.length + ranked.remaining
+          : yield* search({ targets: searched(() => []), query, offset: 0, limit: 1 }).pipe(
+              Effect.map((page) => page.items.length + page.remaining),
+            );
+    const start = Math.max(0, offset - indexedCount);
+    const page = [...items, ...live.slice(start, start + Math.max(0, limit - items.length))];
+    return {
+      items: page,
+      remaining: Math.max(0, indexedCount + live.length - offset - page.length),
+    };
   });
 
 const fill = <A, B, E>(
@@ -904,7 +959,7 @@ function catalog(
       });
     const listed = new Map<string, ReadonlyArray<Entry>>();
     const loadedTargets = new Map<string, Target>();
-    const indexed = new Map<string, ReadonlyArray<SearchTarget>>();
+    const indexed = new Map<string, ReadonlyArray<SearchTarget | LiveSearchTarget>>();
     const call =
       (entry: Entry) =>
       (input: unknown): Effect.Effect<Json, ToolError> =>
@@ -1114,17 +1169,30 @@ function catalog(
         );
       });
 
-    const projectSearch = (app: ListedApp, discovered: Discovered<SearchableTools>) =>
+    const projectSearch = (
+      app: ListedApp,
+      discovered: Discovered<SearchableTools | { live: AwaitedCatalog }>,
+    ) =>
       Effect.sync(() => {
         const failed: Array<typeof UnavailableApp.Type> = [];
         searchFailures.set(app.id, failed);
-        const found: Array<SearchTarget> = [];
+        const found: Array<SearchTarget | LiveSearchTarget> = [];
         if (discovered.kind === "failed")
           failed.push({ app: app.id, name: app.name, reason: discovered.error });
         else if (discovered.kind === "unlinked") {
           if (!namespaces.has(app.slug)) namespaces.set(app.slug, accountRequired(app));
         } else {
           const { linked, value: searchable } = discovered;
+          if ("live" in searchable) {
+            indexed.set(app.slug, [{ ...placeOf(app, linked), live: searchable.live }]);
+            for (const { entry } of routerFailures(
+              app,
+              searchable.live.version,
+              searchable.live.routers,
+            ))
+              failed.push(entry);
+            return;
+          }
           for (const { entry } of routerFailures(app, searchable.version, searchable.routers))
             failed.push(entry);
           if (searchable.stale !== undefined)
@@ -1254,15 +1322,26 @@ function catalog(
           return kept !== undefined
             ? Effect.succeed(kept)
             : discoverApp(app, "mcp.discovery.search", (accounts) =>
-                backend.searchableTools(
-                  { app: app.id, accounts },
+                backend
+                  .searchableTools(
+                    { app: app.id, accounts },
 
-                  {
-                    reportRunningAfterMillis: discoveryWaitMs,
-                    refreshStale: false,
-                    searchBatch: searchBatches.get(app.id) ?? [app.id],
-                  },
-                ),
+                    {
+                      reportRunningAfterMillis: discoveryWaitMs,
+                      refreshStale: false,
+                      searchBatch: searchBatches.get(app.id) ?? [app.id],
+                    },
+                  )
+                  .pipe(
+                    Effect.catchIf(
+                      (error) =>
+                        Schema.is(ToolSearchUnavailable)(error) && error.reason === "unsaved",
+                      () =>
+                        listTools(backend, app.id, accounts, settled).pipe(
+                          Effect.map((live) => ({ live })),
+                        ),
+                    ),
+                  ),
               );
         }).pipe(
           Effect.flatMap((result) => projectSearch(app, result)),
@@ -1348,7 +1427,9 @@ function catalog(
           if (kept !== undefined)
             indexed.set(
               app.slug,
-              kept.filter((candidate) => candidate.listing !== target.listing),
+              kept.filter(
+                (candidate) => "live" in candidate || candidate.listing !== target.listing,
+              ),
             );
           const failed = searchFailures.get(app.id) ?? [];
           searchFailures.set(app.id, failed);

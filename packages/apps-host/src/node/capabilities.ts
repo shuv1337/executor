@@ -14,22 +14,24 @@ const Ref = Schema.Struct({
   owner: Owner,
   accountId: Schema.optionalKey(Schema.String),
 });
-const TokenCall = Schema.Struct({
-  account: Ref,
-  use: Schema.Struct({
-    caller: Schema.NullOr(Schema.String),
-    hostCaller: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    hostCall: Schema.optionalKey(Schema.String),
-    delivering: Schema.optionalKey(Schema.NullOr(Schema.String)),
-    checking: Schema.optionalKey(Schema.Boolean),
-    pins: Schema.optionalKey(
-      Schema.NullOr(Schema.Struct({ by: Schema.String, accounts: Schema.Array(Schema.String) })),
-    ),
-  }),
+const Use = Schema.Struct({
+  caller: Schema.NullOr(Schema.String),
+  hostCaller: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  hostCall: Schema.optionalKey(Schema.String),
+  connectionId: Schema.optionalKey(Schema.String),
+  sharedListing: Schema.Boolean,
+  hostOrigins: Schema.Array(Schema.String),
+  delivering: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  checking: Schema.optionalKey(Schema.Boolean),
+  externalOnly: Schema.optionalKey(Schema.Boolean),
+  pins: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ by: Schema.String, accounts: Schema.Array(Schema.String) })),
+  ),
 });
+const TokenCall = Schema.Struct({ account: Ref, use: Use });
 const OwnersCall = Schema.Struct({ name: Schema.String });
 const ListCall = Schema.Struct({ name: Schema.String, owner: Owner });
-const RejectedCall = Schema.Struct({ account: Ref, token: Schema.String });
+const RejectedCall = Schema.Struct({ account: Ref, token: Schema.String, use: Use });
 const EventStart = Schema.Struct({ id: Schema.String });
 const Profile = Schema.Union([
   Schema.Struct({
@@ -115,7 +117,7 @@ export const capabilityRoute = (options: {
         }
         case "rejected": {
           const call = yield* Schema.decodeUnknownEffect(RejectedCall)(body);
-          return yield* options.broker.rejected(app, call.account, call.token);
+          return yield* options.broker.rejected(app, call.account, call.token, call.use);
         }
         default:
           if (match[4] === "due") return yield* options.events.due(app);

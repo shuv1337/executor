@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { appsPlatformSetting, appsPlatformUnavailable } from "@executor-js/sdk/core";
+import { appsPlatformSetting } from "@executor-js/sdk/core";
 import type { WorkerProps } from "alchemy/Cloudflare";
 import { Effect, FileSystem, Path } from "effect";
 import { createHash } from "node:crypto";
@@ -250,13 +250,9 @@ export const workerBuild = (
   worker: WorkerName,
   options: { readonly localTestHooks?: boolean; readonly appsPlatform?: boolean } = {},
 ): NonNullable<WorkerProps["build"]> => {
-  if (
-    process.env[appsPlatformSetting] === "true" ||
-    options.appsPlatform === true ||
-    twinWorkers.has(worker)
-  )
-    throw new Error(appsPlatformUnavailable);
-  const appsPlatform = false;
+  const appsPlatform =
+    twinWorkers.has(worker) ||
+    (options.appsPlatform ?? process.env[appsPlatformSetting] === "true");
   return worker === "compiler"
     ? { output: { plugins: [uploadedModules(worker, appsPlatform)] } }
     : {

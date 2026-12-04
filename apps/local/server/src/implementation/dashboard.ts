@@ -30,6 +30,7 @@ import {
   type OAuthClientSelection,
   RequestInvalid,
   ToolApprovalIssuer,
+  CurrentCaller,
   ToolApprovalNotFound,
   invocationEntries,
   type App,
@@ -723,12 +724,13 @@ export const dashboard = (
       )
       .handle("toolApproval", ({ params }) =>
         reviewedTool(params.app, params.requestId).pipe(
-          Effect.map(({ invocation, expiresAt, appName }): BrowserApprovalView => ({
+          Effect.map(({ invocation, expiresAt, appName, human }): BrowserApprovalView => ({
             status: "pending",
             appName,
             request: {
               status: "approval-required",
               requestId: params.requestId,
+              ...(human === true ? { human } : {}),
               invocation,
               elicitation: approvalElicitation(invocation.tool, invocation.input),
               expiresAt,
@@ -742,12 +744,18 @@ export const dashboard = (
       .handle("answerToolApproval", ({ params, payload }) =>
         Effect.gen(function* () {
           yield* reviewedTool(params.app, params.requestId);
+          const caller = yield* CurrentCaller;
+          if (caller?.kind !== "human") return yield* new DashboardForbidden();
           const response = yield* Schema.decodeUnknownEffect(ApprovalResponse)(
             payload.response,
           ).pipe(Effect.mapError(() => new RequestInvalid()));
           const result = yield* executor.tools.resume(
             { requestId: params.requestId, owner, response },
-            { issuer: dashboardRun, approvalMethod: "dashboard" },
+            {
+              issuer: dashboardRun,
+              approvalMethod: "dashboard",
+              approver: { ...caller, method: "dashboard" },
+            },
           );
           return result.status === "already-consumed" ||
             (result.status === "failed" && result.reason === "expired")

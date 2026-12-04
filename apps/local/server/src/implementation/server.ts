@@ -46,6 +46,7 @@ import {
   eventRelayCallback,
   CurrentActor,
   CurrentCaller,
+  callerConnectionHeader,
   hostedExecutorOrigin,
   remoteRegistry,
   requestRejections,
@@ -363,7 +364,10 @@ export const localApi = (
       const access = HttpRouter.middleware((httpEffect) =>
         Effect.gen(function* () {
           const request = yield* HttpServerRequest.HttpServerRequest;
-          if (request.headers.origin !== undefined)
+          if (
+            request.headers.origin !== undefined ||
+            request.headers[callerConnectionHeader] !== undefined
+          )
             return HttpServerResponse.empty({ status: 403 });
           if (!localBearer(config, request.headers.authorization)) {
             return HttpServerResponse.empty({ status: 401 });
@@ -551,7 +555,13 @@ export const localApi = (
         HttpRouter.add("GET", "*", ui.page),
       ).pipe(Layer.provide(appOriginAccess.layer), Layer.provide(privateResponses.layer));
       const newFormat = appsPlatform
-        ? appsHostDashboard(executor, { caller: Effect.succeed(localOperator) })
+        ? appsHostDashboard(executor, {
+            caller: Effect.succeed(localOperator),
+            restrict: (backend) => backend,
+            admit: () => Effect.void,
+            authorizeCall: () => Effect.void,
+            pins: () => Effect.succeed(undefined),
+          })
         : undefined;
       const shown = (seen: Executor) =>
         newFormat === undefined ? seen : viewAsExecutor(newFormat.view(seen));

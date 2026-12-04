@@ -42,7 +42,7 @@ import {
 
 type NativeAppsOf = NonNullable<McpBackend<Error>["nativeApps"]>;
 import { annotateSkillRead, executorIntro } from "@executor-js/app-templates/executor";
-import { Cause, Context, Effect, Exit, Option, Result, Schema } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   ElicitationFailed,
   InvocationPrefetch,
@@ -143,7 +143,98 @@ const RequestApprovalUrl = Context.Reference<
     ) => Effect.Effect<string, AuthenticationUnavailable>)
   | undefined
 >("hosted/McpApprovalUrl", { defaultValue: () => undefined });
+const metadataBackend = (
+  source: Effect.Effect<McpBackend<RequestError>, RequestError>,
+  appsHost: boolean,
+) =>
+  ({
+    listApps: (input) => Effect.flatMap(source, (backend) => backend.listApps(input)),
+    listAccounts: (input) => Effect.flatMap(source, (backend) => backend.listAccounts(input)),
+    listAccountsEach: (input) =>
+      Effect.flatMap(source, (backend) => backend.listAccountsEach(input)),
+    listTools: (input, options) =>
+      Effect.flatMap(source, (backend) => backend.listTools(input, options)),
+    searchableTools: (input, options) =>
+      Effect.flatMap(source, (backend) => backend.searchableTools(input, options)),
+    searchableKept: (inputs) => Effect.flatMap(source, (backend) => backend.searchableKept(inputs)),
+    searchTools: (input) => Effect.flatMap(source, (backend) => backend.searchTools(input)),
+    findEventSubscription: (key) =>
+      Effect.flatMap(source, (backend) => backend.findEventSubscription(key)),
+    eventDefinitions: () =>
+      Effect.flatMap(source, (backend) => backend.eventDefinitions?.() ?? Effect.succeed([])),
+    ...(appsHost
+      ? {
+          describeTool: (
+            input: Parameters<NonNullable<McpBackend<RequestError>["describeTool"]>>[0],
+          ) =>
+            Effect.flatMap(
+              source,
+              (backend) => backend.describeTool?.(input) ?? Effect.succeed(undefined),
+            ),
+          acceptsUnlistedTools: (
+            app: Parameters<NonNullable<McpBackend<RequestError>["acceptsUnlistedTools"]>>[0],
+          ) =>
+            Effect.flatMap(
+              source,
+              (backend) => backend.acceptsUnlistedTools?.(app) ?? Effect.succeed(false),
+            ).pipe(Effect.orElseSucceed(() => false)),
+          hostPicksAccounts: (app: AppId) =>
+            Effect.flatMap(
+              source,
+              (backend) => backend.hostPicksAccounts?.(app) ?? Effect.succeed(false),
+            ).pipe(Effect.orElseSucceed(() => false)),
+          nativeApps: {
+            declared: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.declared ?? Effect.succeed([]),
+            ),
+            visible: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.visible ?? Effect.succeed(new Set<string>()),
+            ),
+            readPage: (input: { readonly slug: string; readonly uri: string }) =>
+              Effect.flatMap(
+                source,
+                (backend) => backend.nativeApps?.readPage(input) ?? Effect.succeed(undefined),
+              ),
+            served: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.served ?? Effect.succeed([]),
+            ),
+            resources: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.resources ?? Effect.succeed([]),
+            ),
+            resourceTemplates: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.resourceTemplates ?? Effect.succeed([]),
+            ),
+            prompts: Effect.flatMap(
+              source,
+              (backend) => backend.nativeApps?.prompts ?? Effect.succeed([]),
+            ),
+            readResource: (input: Parameters<NativeAppsOf["readResource"]>[0]) =>
+              Effect.flatMap(
+                source,
+                (backend) => backend.nativeApps?.readResource(input) ?? Effect.succeed(undefined),
+              ),
+            getPrompt: (input: Parameters<NativeAppsOf["getPrompt"]>[0]) =>
+              Effect.flatMap(
+                source,
+                (backend) => backend.nativeApps?.getPrompt(input) ?? Effect.succeed(undefined),
+              ),
+            complete: (input: Parameters<NativeAppsOf["complete"]>[0]) =>
+              Effect.flatMap(
+                source,
+                (backend) => backend.nativeApps?.complete(input) ?? Effect.succeed(undefined),
+              ),
+          },
+        }
+      : {}),
+  }) satisfies Partial<McpBackend<RequestError>>;
+
 const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
+  ...metadataBackend(RequestBackend, appsHost),
   listSkills: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.listSkills(input, options)),
   bundleSkills: (input, options) =>
@@ -151,85 +242,8 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
   readSkill: (input) => Effect.flatMap(RequestBackend, (backend) => backend.readSkill(input)),
   authorizeElicitation: (input) =>
     Effect.flatMap(RequestBackend, (backend) => backend.authorizeElicitation(input)),
-  listApps: (input) => Effect.flatMap(RequestBackend, (backend) => backend.listApps(input)),
-  listAccounts: (input) => Effect.flatMap(RequestBackend, (backend) => backend.listAccounts(input)),
-  listAccountsEach: (input) =>
-    Effect.flatMap(RequestBackend, (backend) => backend.listAccountsEach(input)),
-  listTools: (input, options) =>
-    Effect.flatMap(RequestBackend, (backend) => backend.listTools(input, options)),
-  searchableTools: (input, options) =>
-    Effect.flatMap(RequestBackend, (backend) => backend.searchableTools(input, options)),
-  searchableKept: (inputs) =>
-    Effect.flatMap(RequestBackend, (backend) => backend.searchableKept(inputs)),
-  searchTools: (input) => Effect.flatMap(RequestBackend, (backend) => backend.searchTools(input)),
   callTool: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.callTool(input, options)),
-  eventDefinitions: () =>
-    Effect.flatMap(RequestBackend, (backend) => backend.eventDefinitions?.() ?? Effect.succeed([])),
-  ...(appsHost
-    ? {
-        describeTool: (
-          input: Parameters<NonNullable<McpBackend<RequestError>["describeTool"]>>[0],
-        ) =>
-          Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.describeTool?.(input) ?? Effect.succeed(undefined),
-          ),
-        acceptsUnlistedTools: (
-          app: Parameters<NonNullable<McpBackend<RequestError>["acceptsUnlistedTools"]>>[0],
-        ) =>
-          Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.acceptsUnlistedTools?.(app) ?? Effect.succeed(false),
-          ),
-        nativeApps: {
-          declared: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.declared ?? Effect.succeed([]),
-          ),
-          visible: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.visible ?? Effect.succeed(new Set<string>()),
-          ),
-          readPage: (input: { readonly slug: string; readonly uri: string }) =>
-            Effect.flatMap(
-              RequestBackend,
-              (backend) => backend.nativeApps?.readPage(input) ?? Effect.succeed(undefined),
-            ),
-          served: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.served ?? Effect.succeed([]),
-          ),
-          resources: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.resources ?? Effect.succeed([]),
-          ),
-          resourceTemplates: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.resourceTemplates ?? Effect.succeed([]),
-          ),
-          prompts: Effect.flatMap(
-            RequestBackend,
-            (backend) => backend.nativeApps?.prompts ?? Effect.succeed([]),
-          ),
-          readResource: (input: Parameters<NativeAppsOf["readResource"]>[0]) =>
-            Effect.flatMap(
-              RequestBackend,
-              (backend) => backend.nativeApps?.readResource(input) ?? Effect.succeed(undefined),
-            ),
-          getPrompt: (input: Parameters<NativeAppsOf["getPrompt"]>[0]) =>
-            Effect.flatMap(
-              RequestBackend,
-              (backend) => backend.nativeApps?.getPrompt(input) ?? Effect.succeed(undefined),
-            ),
-          complete: (input: Parameters<NativeAppsOf["complete"]>[0]) =>
-            Effect.flatMap(
-              RequestBackend,
-              (backend) => backend.nativeApps?.complete(input) ?? Effect.succeed(undefined),
-            ),
-        },
-      }
-    : {}),
   discoveryAuthority: () =>
     Effect.flatMap(
       RequestBackend,
@@ -244,8 +258,6 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
     Effect.flatMap(RequestBackend, (backend) =>
       backend.resumeInvocation(request, response, options),
     ),
-  findEventSubscription: (key) =>
-    Effect.flatMap(RequestBackend, (backend) => backend.findEventSubscription(key)),
   subscribeEvent: (input) =>
     Effect.flatMap(RequestBackend, (backend) => backend.subscribeEvent(input)),
   unsubscribeEvent: (input) =>
@@ -507,8 +519,30 @@ export const dispatchHostedMcp = <E, R>(
           Effect.provideService(InvocationPrefetch, read.invocation),
         );
       });
+    let checking:
+      | Deferred.Deferred<Effect.Success<typeof current>, Effect.Error<typeof current>>
+      | undefined;
+    const live = Effect.suspend(() => {
+      if (checking !== undefined) return Deferred.await(checking);
+      const waiters = Deferred.makeUnsafe<
+        Effect.Success<typeof current>,
+        Effect.Error<typeof current>
+      >();
+      checking = waiters;
+      return current.pipe(
+        Effect.onExit((exit) =>
+          Effect.sync(() => {
+            checking = undefined;
+            Deferred.doneUnsafe(waiters, exit);
+          }),
+        ),
+        Effect.forkDetach({ startImmediately: true }),
+        Effect.andThen(Deferred.await(waiters)),
+      );
+    });
     const authorized: McpBackend<RequestError> = {
       ...backend,
+      ...metadataBackend(live, appsHost),
       listSkills: (input, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.listSkills(input, options))),
       bundleSkills: (input, options) =>
@@ -572,6 +606,8 @@ export const dispatchHostedMcp = <E, R>(
         ),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
+      unsubscribeEvent: (input) =>
+        current.pipe(Effect.flatMap((fresh) => fresh.unsubscribeEvent(input))),
     };
     return yield* handler.pipe(
       appsHost ? withRequestLookups : (effect) => effect,

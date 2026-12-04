@@ -14,7 +14,7 @@ import {
   defaultHostLimits,
 } from "@executor-js/apps-host/contracts/limits";
 import { DeploySettingRejected } from "./deploy-settings.ts";
-import { productionStage, stageName, testStage } from "./stage.ts";
+import { cloudHosts, productionStage, stageName, testStage } from "./stage.ts";
 import { cloudObservability } from "./telemetry.ts";
 import { workerBuild } from "./worker-build.ts";
 
@@ -263,6 +263,18 @@ export const AppsHost = atRuntime(
         compatibility: platformCompatibility,
         env: {
           AUTH: yield* hostAuth,
+          SELF_ORIGIN: (yield* cloudHosts.pipe(Effect.orDie)).deployment,
+          HOST_ORIGINS: yield* cloudHosts.pipe(
+            Effect.orDie,
+            Effect.map(({ resourceOrigins, browser }) => [
+              ...new Set([
+                browser,
+                ...resourceOrigins.api,
+                ...resourceOrigins.mcp,
+                ...(resourceOrigins.legacyMcp === undefined ? [] : [resourceOrigins.legacyMcp]),
+              ]),
+            ]),
+          ),
           APPS: Cloudflare.DurableObject("AppHost"),
           LOADER: Cloudflare.WorkerLoader("LOADER"),
           LOADER_NAMED: true,

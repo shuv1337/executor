@@ -5,7 +5,7 @@ export const feature: Feature = {
   id: "tools.find-and-call",
   title: "Find and call tools",
   summary:
-    "An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them.",
+    "An agent, or a person in a terminal, finds app tools by words, reads their exact signatures, and calls them. A connection without a listing revision searches live. Cold calls use the member's current tool metadata, including person-only approval. When an app calls Executor on a member's behalf, the nested call uses the member's calling connection.",
   reaches: [
     reach("cli", ["Run executor apps call"], [cli("executor apps call")]),
     reach(

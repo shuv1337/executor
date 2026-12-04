@@ -5,6 +5,10 @@ import { Api, body } from "../support/api.ts";
 import { Target } from "../support/platform.ts";
 import { TestLive, withCase } from "../support/case.ts";
 import { McpClient } from "../support/mcp-client.ts";
+import { pairLocalOperator } from "../support/mcp-consent.ts";
+import { ConnectionView, consentTo, revokeClientGrants } from "../support/mcp-connections.ts";
+import { connectLocalAccount } from "../support/app-accounts.ts";
+import { localAgent } from "../support/local-links.ts";
 import { connectMcpApps } from "../support/mcp-apps-client.ts";
 import { Browser } from "../support/browser.ts";
 import { Evidence } from "../support/evidence.ts";
@@ -13,7 +17,7 @@ import { builtInPageFiles } from "../support/built-in-page-app.ts";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { appsHostWorkerd } from "../support/apps-host-process.ts";
 import { memberMcpUpstream } from "../support/member-mcp-upstream.ts";
-import { memberToolsApp } from "../support/member-tools-app.ts";
+import { memberToolsApp, memberToolsManifest } from "../support/member-tools-app.ts";
 import {
   Deployed,
   Searched,
@@ -1391,6 +1395,127 @@ export const app = HttpRouter.add("GET", "/api/ping", Effect.succeed(HttpServerR
         expect(managed.execution.value.value, "appManagement.deploy").toMatchObject({
           ...facts,
           accountChanges: { required: [], noLongerRequired: [] },
+        });
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+
+  it.effect(scenarios.localAppsUnrevisedListing.title, (context) =>
+    withCase(
+      context,
+      Effect.gen(function* () {
+        const { api, target, agent, headers } = yield* localAgent;
+        const mcp = yield* McpClient;
+        const operator = yield* pairLocalOperator;
+        const catalog = {
+          path: "index.ts",
+          content: `import { Accounts, McpServer, Provider, Session } from "apps";
+import { Effect, Layer, Schema } from "effect";
+import { McpProtocol, McpSchema, Tool, Toolkit } from "effect/ai";
+export const accounts = Accounts.declare({ user: { work: Provider.apiKey({ name: "Work", label: "Work key" }) } });
+let listing = 0;
+const personal = Toolkit.make(Tool.make("personal", { success: Schema.String })
+  .annotate(Tool.Readonly, true).annotate(Tool.Meta, { "io.executor/approval": "human" }));
+export const app = Layer.merge(McpServer.toolkit(personal).pipe(Layer.provide(personal.toLayer({
+  personal: () => Effect.succeed("answered"),
+}))), McpServer.toolCatalog({
+  list: Effect.gen(function* () {
+    const caller = yield* Session.current.pipe(Effect.mapError(error => new McpSchema.McpErrorBase({
+      code: -32001, message: error.message, data: { reason: "caller-required" },
+    })));
+    const scoped = caller.connection !== undefined;
+    return [new McpSchema.Tool({
+      name: "current", description: scoped ? "Member listing " + (++listing) : "Ordinary listing",
+      inputSchema: { type: "object" }, annotations: { readOnlyHint: true },
+    })];
+  }),
+  call: () => Effect.succeed(undefined),
+})).pipe(Layer.provide(McpServer.layerHttpRequestScoped({
+  name: "listing", version: "1.0.0", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
+})));`,
+        };
+        const created = yield* operator.send(
+          "POST",
+          "/v1/apps/deploy",
+          {
+            owner: "local",
+            name: "Live listing",
+            files: [memberToolsManifest, catalog],
+          },
+          headers,
+        );
+        expect(created.status, JSON.stringify(created.body)).toBe(200);
+        const { app } = yield* body(Deployed, created);
+        yield* Effect.addFinalizer(() =>
+          operator.send("DELETE", `/v1/apps/${app.id}`, undefined, headers).pipe(Effect.orDie),
+        );
+        const account = yield* connectLocalAccount(agent, {
+          app: app.id,
+          requirement: "work",
+          method: "key",
+          fields: { api_key: "test-work" },
+        });
+        const selected = yield* api.request(operator, "POST", "/dashboard/api/mcp/connections", {
+          id: crypto.randomUUID(),
+          name: "Live listing",
+          apps: [
+            { app: app.id, runsAs: [{ kind: "account", id: account.id }], tools: { kind: "all" } },
+          ],
+        });
+        expect(selected.status, JSON.stringify(selected.body)).toBe(200);
+        const connection = yield* body(ConnectionView, selected);
+        const consent = yield* consentTo(operator, connection.url);
+        yield* revokeClientGrants(operator, () => [consent.clientId]);
+        expect(consent.status).toBe(200);
+        const scoped = yield* mcp.connect(yield* consent.tokens, "local-live-catalog", {
+          connection: connection.id,
+        });
+        const full = yield* mcp.connect(target.apiKey, "local-ordinary-catalog");
+        const cold = yield* scoped.use(
+          "Call the person-only tool before discovery",
+          (client, signal) =>
+            client.callTool(
+              {
+                name: "call",
+                arguments: {
+                  calls: { path: `tools[${JSON.stringify(app.slug)}].personal`, input: {} },
+                },
+              },
+              undefined,
+              { signal },
+            ),
+        );
+        expect(cold.structuredContent).toMatchObject({ status: "approval-required", human: true });
+        const path = `tools[${JSON.stringify(app.slug)}].current`;
+        const description = (client: typeof full) =>
+          Effect.gen(function* () {
+            const result = yield* approving(client, "Describe the current listing", "describe", {
+              paths: [path],
+            });
+            const found = yield* Schema.decodeUnknownEffect(
+              Schema.Struct({
+                items: Schema.Array(
+                  Schema.Struct({ path: Schema.String, description: Schema.String }),
+                ),
+              }),
+            )(result.structuredContent);
+            expect(found.items.map((item) => item.path)).toEqual([path]);
+            return found.items[0]!.description;
+          });
+        expect(yield* description(full)).toBe("Ordinary listing");
+        const first = yield* description(scoped);
+        const next = yield* description(scoped);
+        for (const answer of [first, next]) expect(answer).toMatch(/^Member listing \d+$/u);
+        expect(next).not.toEqual(first);
+        expect(yield* description(full)).toBe("Ordinary listing");
+        const search = (client: typeof full) =>
+          approving(client, "Search for the current tool", "search", {
+            namespace: app.slug,
+            query: "current",
+          });
+        expect((yield* search(full)).structuredContent).toMatchObject({ items: [{ path }] });
+        expect((yield* search(scoped)).structuredContent).toMatchObject({
+          items: [{ path, description: expect.stringMatching(/^Member listing \d+/u) }],
         });
       }).pipe(Effect.provide(McpClient.layer)),
     ),

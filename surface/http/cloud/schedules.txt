@@ -224,6 +224,7 @@ GET /api/organizations/:organization/scheduled-runs/:run/approval  200 applicati
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|1.requestId: string (pattern "^apr_[\\s\\S]+$")
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|1.status: "approval-required"
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|1: closed object
+GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.approvalUrl?: string
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.elicitation._meta?: object | null
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.elicitation.message: string
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.elicitation.mode: "form"
@@ -299,6 +300,7 @@ GET /api/organizations/:organization/scheduled-runs/:run/approval  200 applicati
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.elicitation.requestedSchema: closed object
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.elicitation: closed object
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.expiresAt: number | "Infinity" | "-Infinity" | "NaN"
+GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.human?: true
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.requestId: string (pattern "^elc_[\\s\\S]+$")
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.status: "input-required"
 GET /api/organizations/:organization/scheduled-runs/:run/approval  200 application/json|1.request|2.tool.accounts?.app: Record<string (minLength 1), Array<string (pattern "^acc_", minLength 3)>>

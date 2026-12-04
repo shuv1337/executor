@@ -94,6 +94,9 @@ import {
   type CallPins,
 } from "../contracts/host-api.ts";
 import { isPrivateHostname } from "@executor-js/utils/url-policy";
+import { callerConnectionHeader } from "@executor-js/sdk/core";
+import { brokerCredentialKey, credentialFetch } from "@executor-js/sdk/workerd/broker-credentials";
+import { appCredential, type BoundCredential } from "../contracts/broker-credential.ts";
 import {
   isNamedOwner,
   parseNamedOrganizations,
@@ -117,6 +120,10 @@ import {
 } from "./records.ts";
 
 export interface Environment {
+  readonly SELF?: Fetcher;
+  readonly SELF_ORIGIN?: string;
+  readonly HOST_ORIGINS?: readonly string[];
+  readonly CREDENTIAL_SECRET: string;
   readonly AUTH: string;
   readonly APPS: { getByName(name: string): AppHostStub };
   readonly WAKES?: { getByName(name: string): WakeBookStub };
@@ -241,12 +248,7 @@ interface AppHostStub {
     account: AccountRef,
     credential: AccountCredential,
   ): Promise<Result<AccountProfile>>;
-  callerOf(
-    invocation: string,
-  ): Promise<{ readonly user: string | null; readonly pins: CallPins | null } | null>;
-  callOf(invocation: string): Promise<string | null>;
-  deliveringFor(account: AccountRef): Promise<string | null>;
-  checkingFor(account: AccountRef): Promise<boolean>;
+  accountUse(invocation: string, account: AccountRef): Promise<AccountUse | null>;
   ingest(batch: TelemetryBatch): Promise<void>;
   facetUsage(usage: ReadonlyArray<FacetUsage>): Promise<void>;
   records(request: RecordsRequest): Promise<Result<unknown>>;
@@ -388,25 +390,34 @@ export class Capabilities extends WorkerEntrypoint<Environment> {
       token: async (account, use) => {
         const host = this.env.APPS.getByName(app);
         const called =
-          typeof use.invocation === "string" ? await host.callerOf(use.invocation) : null;
-        const hostCaller = called?.user ?? null;
-        const pins = called?.pins ?? null;
-        const hostCall =
           typeof use.invocation === "string"
-            ? ((await host.callOf(use.invocation)) ?? "unrecorded call")
-            : "outside any call";
-        const delivering =
-          account.accountId === undefined ? null : await host.deliveringFor(account);
-        const checking = await host.checkingFor(account);
+            ? await host.accountUse(use.invocation, account)
+            : null;
+        if (called === null)
+          return failure("Unavailable", "Account token requires an active verified invocation");
         return this.#control(CapabilityPaths.accounts(app, "token"), {
           account,
-          use: { caller: use.caller, hostCaller, hostCall, delivering, checking, pins },
+          use: { ...called, caller: use.caller, hostOrigins: hostOrigins(this.env) },
         });
       },
       owners: (name) => this.#control(CapabilityPaths.accounts(app, "owners"), { name }),
       list: (name, owner) => this.#control(CapabilityPaths.accounts(app, "list"), { name, owner }),
-      rejected: (account, token) =>
-        this.#control(CapabilityPaths.accounts(app, "rejected"), { account, token }),
+      rejected: async (account, token, invocation) => {
+        const called =
+          typeof invocation === "string"
+            ? await this.env.APPS.getByName(app).accountUse(invocation, account)
+            : null;
+        if (called === null)
+          return failure(
+            "Unavailable",
+            "Credential rejection requires an active verified invocation",
+          );
+        return this.#control(CapabilityPaths.accounts(app, "rejected"), {
+          account,
+          token,
+          use: { ...called, caller: called.hostCaller, hostOrigins: hostOrigins(this.env) },
+        });
+      },
     };
   }
   get settings(): HostSettings {
@@ -544,22 +555,41 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
   async fetch(request: Request): Promise<Response> {
     const open = this.env.APPS_PRIVATE_FETCH === true;
     const allowed = new Set(this.env.APPS_ALLOWED_ORIGINS ?? []);
+    const selfOrigin = URL.parse(this.env.SELF_ORIGIN ?? "")?.origin;
+    const origins = hostOrigins(this.env);
+    const { app } = this.ctx.props as { readonly app: string };
+    if (!this.env.CREDENTIAL_SECRET) throw new Error("App host credential binding is unavailable");
+    const key = await Effect.runPromise(brokerCredentialKey(this.env.CREDENTIAL_SECRET));
     let current = request;
+    if (request.headers.has(callerConnectionHeader)) {
+      const headers = new Headers(request.headers);
+      headers.delete(callerConnectionHeader);
+      current = new Request(request, { headers });
+    }
     for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
       const url = new URL(current.url);
       if (!["http:", "https:", "ws:", "wss:"].includes(url.protocol))
         throw refusal(url, "apps may only reach http, https, ws and wss addresses.");
       const exact = allowed.has(url.origin);
-      if (!open && !exact && isPrivateHostname(url.hostname))
+      const self = selfOrigin === url.origin;
+      if (!open && !exact && !self && isPrivateHostname(url.hostname))
         throw refusal(
           url,
           "it is a loopback, link-local or private address, which apps on this Executor may not reach.",
         );
-      if (open) return fetch(current);
-      const sending = new Request(current, { redirect: "manual" });
-      const response: Response = exact
-        ? await fetch(sending)
-        : ((await this.env.PUBLIC_FETCH.fetch(sending as never)) as unknown as Response);
+      const response = await credentialFetch(current, {
+        app,
+        key,
+        broker: true,
+        hostOrigins: origins,
+        egress: { refusePrivateAddresses: !open && !exact, selfOrigin },
+        send: (sending) =>
+          self && this.env.SELF !== undefined
+            ? (this.env.SELF.fetch(sending as never) as unknown as Promise<Response>)
+            : open || exact || self
+              ? fetch(sending)
+              : (this.env.PUBLIC_FETCH.fetch(sending as never) as unknown as Promise<Response>),
+      });
       const location = response.headers.get("location");
       if (
         current.redirect === "manual" ||
@@ -589,6 +619,14 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
     throw new TypeError(`${request.url} redirected more than ${MAX_REDIRECTS} times.`);
   }
 }
+
+const hostOrigins = (env: Environment) => [
+  ...new Set(
+    [env.SELF_ORIGIN, ...(env.HOST_ORIGINS ?? [])].flatMap((origin) =>
+      origin ? [new URL(origin).origin] : [],
+    ),
+  ),
+];
 
 const ICON_FETCH_MS = 5_000;
 const ICON_REDIRECTS = 3;
@@ -689,7 +727,7 @@ type Exports = {
   readonly Capabilities: (options: {
     readonly props: { readonly app: string; readonly build: string };
   }) => Fetcher;
-  readonly AppOutbound: (options: { readonly props: Record<string, never> }) => Fetcher;
+  readonly AppOutbound: (options: { readonly props: { readonly app: string } }) => Fetcher;
   readonly FacetTail: (options: { readonly props: { readonly app: string } }) => Fetcher;
 };
 
@@ -784,6 +822,23 @@ interface RecordWriteFailures {
 }
 const TOOL_RESULT_PEEK_BYTES = 64 * 1024;
 
+interface AccountUse {
+  readonly hostCall: string;
+  readonly hostCaller: string | null;
+  readonly connectionId?: string | undefined;
+  readonly sharedListing: boolean;
+  readonly pins?: CallPins | null;
+  readonly delivering?: string;
+  readonly checking?: boolean;
+  readonly externalOnly?: boolean;
+}
+
+interface LifecycleCall {
+  readonly name: string;
+  readonly account?: AccountRef;
+  readonly unlinkEvent?: string;
+}
+
 interface OpenCall {
   readonly row: Omit<
     Invocation,
@@ -791,6 +846,7 @@ interface OpenCall {
   >;
   cutOff: boolean;
   readonly pins: CallPins | null;
+  readonly connectionId?: string | undefined;
 }
 
 const parseJson = <A>(text: string | null): A | null => {
@@ -955,8 +1011,6 @@ export class AppHost extends DurableObject<Environment> {
   #removed = false;
   #deliveryDeadline: number | undefined;
   #hookCall: Promise<unknown> | undefined;
-  #deliveringEvent: AccountEvent | undefined;
-  readonly #checking = new Set<AccountRef>();
   #drained: (() => void) | undefined;
   #hold: Promise<void> | undefined;
   #deployQueue: Promise<void> = Promise.resolve();
@@ -964,7 +1018,7 @@ export class AppHost extends DurableObject<Environment> {
   #store: Records | undefined;
   #unsavedFailures: RecordWriteFailures | undefined;
   #calls = new Set<OpenCall>();
-  #hostCalls = new Map<string, string>();
+  #hostCalls = new Map<string, LifecycleCall>();
   readonly #stopping = new Map<string, AbortController>();
 
   #records(): Records {
@@ -1681,7 +1735,7 @@ export class AppHost extends DurableObject<Environment> {
         ...stored.modules,
       } as Record<string, WorkerLoaderModule | string>,
       env,
-      globalOutbound: this.#exports().AppOutbound({ props: {} }),
+      globalOutbound: this.#exports().AppOutbound({ props: { app } }),
       ...(this.env.MEASURES_USAGE === true
         ? { tails: [this.#exports().FacetTail({ props: { app } })] }
         : {}),
@@ -2424,8 +2478,11 @@ export class AppHost extends DurableObject<Environment> {
     const trace = { traceId: hex(16), spanId: hex(8) };
     let crashed: unknown;
     const id = crypto.randomUUID();
-    this.#deliveringEvent = event;
-    this.#hostCalls.set(id, `hook:${event.kind}:${event.account.name}`);
+    this.#hostCalls.set(id, {
+      name: `hook:${event.kind}:${event.account.name}`,
+      account: event.account,
+      ...(event.kind === "unlinking" ? { unlinkEvent: event.id } : {}),
+    });
     const answered = await within(
       HOOK_MS,
       "accountEvent()",
@@ -2439,7 +2496,6 @@ export class AppHost extends DurableObject<Environment> {
       })
       .finally(() => {
         this.#hostCalls.delete(id);
-        if (this.#deliveringEvent === event) this.#deliveringEvent = undefined;
       });
     const result: AccountEventResult =
       answered.ok || hostWritten(answered.error.message)
@@ -2972,9 +3028,10 @@ export class AppHost extends DurableObject<Environment> {
     const pinned = parseJson<CallPins>(request.headers.get(PINS_HEADER));
     const call: OpenCall = {
       row,
+      connectionId: parseJson<CallerIdentity>(request.headers.get(IDENTITY_HEADER))?.connection?.id,
       cutOff: false,
       pins:
-        row.kind === "tool" && pinned !== null && Array.isArray(pinned.accounts)
+        pinned !== null && Array.isArray(pinned.accounts)
           ? { by: String(pinned.by), accounts: pinned.accounts.map(String) }
           : null,
     };
@@ -3654,44 +3711,46 @@ export class AppHost extends DurableObject<Environment> {
     }
   }
 
-  async deliveringFor(account: AccountRef): Promise<string | null> {
-    const event = this.#deliveringEvent;
-    if (event === undefined || event.kind !== "unlinking") return null;
-    const same =
-      account.accountId !== undefined &&
-      account.accountId === event.account.accountId &&
-      account.name === event.account.name &&
-      account.owner.kind === event.account.owner.kind &&
-      (account.owner.kind === "app" ||
-        (event.account.owner.kind === "user" &&
-          account.owner.userId === event.account.owner.userId));
-    return same ? event.id : null;
-  }
-
-  async checkingFor(account: AccountRef): Promise<boolean> {
-    const event = this.#deliveringEvent;
-    return [...this.#checking, ...(event?.kind === "linked" ? [event.account] : [])].some(
-      (checked) =>
-        checked.name === account.name &&
-        checked.owner.kind === account.owner.kind &&
-        (account.owner.kind === "app" ||
-          (checked.owner.kind === "user" && checked.owner.userId === account.owner.userId)),
-    );
-  }
-
-  async callerOf(
-    invocation: string,
-  ): Promise<{ readonly user: string | null; readonly pins: CallPins | null } | null> {
-    for (const call of this.#calls)
-      if (call.row.id === invocation) return { user: call.row.callerUser, pins: call.pins };
-    return null;
-  }
-
-  async callOf(invocation: string): Promise<string | null> {
+  async accountUse(invocation: string, account: AccountRef): Promise<AccountUse | null> {
     const hosted = this.#hostCalls.get(invocation);
-    if (hosted !== undefined) return hosted;
-    for (const call of this.#calls)
-      if (call.row.id === invocation) return `${call.row.kind}:${call.row.name ?? ""}`;
+    if (hosted !== undefined) {
+      const target = hosted.account;
+      const same =
+        target?.accountId !== undefined &&
+        target.accountId === account.accountId &&
+        target.name === account.name &&
+        target.owner.kind === account.owner.kind &&
+        (target.owner.kind === "app" ||
+          (account.owner.kind === "user" && target.owner.userId === account.owner.userId));
+      const background =
+        hosted.name === "wake" || hosted.name === "runJob" || hosted.name === "rerun";
+      if (!background && !same && account.owner.kind !== "app") return null;
+      const checking = same && hosted.name === `profile:${account.name}`;
+      return {
+        hostCall: hosted.name,
+        hostCaller: null,
+        sharedListing: false,
+        checking,
+        externalOnly: !checking,
+        ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
+      };
+    }
+    for (const { row, cutOff, connectionId, pins } of this.#calls) {
+      if (row.id !== invocation || cutOff) continue;
+      const sharedListing =
+        row.callerUser === null && (row.kind === "internal" || row.kind === "mcp");
+      const otherMember = account.owner.kind === "user" && account.owner.userId !== row.callerUser;
+      if (otherMember && (row.callerUser === null || connectionId !== undefined || pins != null))
+        return null;
+      return {
+        hostCaller: row.callerUser,
+        connectionId,
+        pins,
+        hostCall: `${row.kind}:${row.name ?? ""}`,
+        sharedListing,
+        externalOnly: otherMember || row.callerUser === null,
+      };
+    }
     return null;
   }
 
@@ -3705,20 +3764,19 @@ export class AppHost extends DurableObject<Environment> {
   }
 
   async readProfile(account: AccountRef): Promise<Result<AccountProfile>> {
-    this.#checking.add(account);
-    try {
-      return await this.#internalCall(`profile:${account.name}`, "ProfileFailed", (app, call) =>
-        app.checkAccount(account, call),
-      );
-    } finally {
-      this.#checking.delete(account);
-    }
+    return this.#internalCall(
+      `profile:${account.name}`,
+      "ProfileFailed",
+      (app, call) => app.checkAccount(account, call),
+      account,
+    );
   }
 
   async #internalCall<A>(
     name: string,
     failed: string,
     call: (app: AppObject, hostCall: HostCall) => Promise<Result<A>>,
+    account?: AccountRef,
   ): Promise<Result<A>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");
     if (this.#suspended())
@@ -3743,7 +3801,7 @@ export class AppHost extends DurableObject<Environment> {
       bytesOut: null,
     };
     this.#opened();
-    this.#hostCalls.set(row.id, name);
+    this.#hostCalls.set(row.id, account === undefined ? { name } : { name, account });
     let admitted: Admitted | undefined;
     try {
       admitted = await this.#admit(active.app, active.build);
@@ -3804,9 +3862,10 @@ export class AppHost extends DurableObject<Environment> {
       statusCode: null,
       bytesOut: null,
     };
+    this.#hostCalls.set(row.id, { name: "wake" });
     try {
       const settled = await this.#keepLate(
-        app.wake(),
+        app.wake({ invocation: row.id }),
         WAKE_MS,
         "wake()",
         build,
@@ -3836,6 +3895,8 @@ export class AppHost extends DurableObject<Environment> {
       });
       this.#awaitTail(row.id, startedAt);
       throw error;
+    } finally {
+      this.#hostCalls.delete(row.id);
     }
   }
 
@@ -3950,15 +4011,15 @@ export class AppHost extends DurableObject<Environment> {
           }),
         );
       case "runJob":
-        return this.#intoApp("run-control", request.op, (app) =>
-          app.runJob?.({ name: request.job }),
+        return this.#intoApp("run-control", request.op, (app, call) =>
+          app.runJob?.({ name: request.job }, call),
         );
       case "cancel":
       case "rerun": {
         const run = parseRunKey(request.run);
         if (run === undefined) return failure("RunNotFound", `${request.run} is not a run id.`);
-        return this.#intoApp("run-control", request.op, (app) =>
-          request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run),
+        return this.#intoApp("run-control", request.op, (app, call) =>
+          request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
         );
       }
     }
@@ -3967,7 +4028,7 @@ export class AppHost extends DurableObject<Environment> {
   async #intoApp(
     kind: InvocationKind,
     name: string,
-    act: (app: AppObject) => Promise<Result<unknown>> | undefined,
+    act: (app: AppObject, call: HostCall) => Promise<Result<unknown>> | undefined,
   ): Promise<Result<unknown>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");
     if (this.#suspended())
@@ -4018,8 +4079,9 @@ export class AppHost extends DurableObject<Environment> {
     let admitted: Admitted | undefined;
     try {
       admitted = await this.#admit(active.app, active.build);
+      if (name === "runJob" || name === "rerun") this.#hostCalls.set(row.id, { name });
       const result = await this.#held(admitted, active.build, () =>
-        Promise.resolve(act(this.#app(active.app, active.build))),
+        Promise.resolve(act(this.#app(active.app, active.build), { invocation: row.id })),
       );
       const answer =
         result ??
@@ -4042,6 +4104,7 @@ export class AppHost extends DurableObject<Environment> {
       });
       return failure("AppUnavailable", describeError(error));
     } finally {
+      this.#hostCalls.delete(row.id);
       await admitted?.release();
       this.#closed();
     }
@@ -4809,9 +4872,23 @@ const routeRequest = async (
       case "check-credential": {
         const { account, credential } = (await request.json()) as {
           readonly account: AccountRef;
-          readonly credential: AccountCredential;
+          readonly credential: BoundCredential;
         };
-        return json(await env.APPS.getByName(route.app).checkCredential(account, credential));
+        if (!env.CREDENTIAL_SECRET) throw new Error("App host credential binding is unavailable");
+        const issued = await Effect.runPromise(
+          appCredential(
+            credential,
+            route.app,
+            hostOrigins(env),
+            "account-check",
+            brokerCredentialKey(env.CREDENTIAL_SECRET),
+          ),
+        );
+        return json(
+          issued.ok
+            ? await env.APPS.getByName(route.app).checkCredential(account, issued.value)
+            : issued,
+        );
       }
       case "remove":
         return json(await env.APPS.getByName(route.app).remove());

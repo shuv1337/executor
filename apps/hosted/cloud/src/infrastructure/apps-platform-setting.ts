@@ -3,7 +3,6 @@ import { Config, Effect, Option, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import {
   appsPlatformSetting,
-  appsPlatformUnavailable,
   namedOrganizationsSetting,
   parseNamedOrganizations,
   type NamedOrganizations,
@@ -103,10 +102,8 @@ const appsPlatformDecision = <R>(development: Effect.Effect<boolean, never, R>) 
       yield* development,
       named,
     );
-    return yield* new DeploySettingRejected({
-      message:
-        refusal === undefined ? appsPlatformUnavailable : `${appsPlatformUnavailable} ${refusal}`,
-    });
+    if (refusal !== undefined) return yield* new DeploySettingRejected({ message: refusal });
+    return true;
   });
 
 export const appsPlatformEnabled = appsPlatformDecision(

@@ -241,7 +241,9 @@ export const makeMcp = (options: McpOptions) =>
 
         const approvalMode = mode === "automatic" ? "automatic" : "model";
         const personLink = (result: McpExecutionResult): Effect.Effect<McpExecutionResult> =>
-          result.status === "approval-required" && result.human === true && delivery !== undefined
+          (result.status === "approval-required" || result.status === "input-required") &&
+          result.human === true &&
+          delivery !== undefined
             ? delivery
                 .url({ sessionId: approvalMode, requestId: result.requestId, mode: approvalMode })
                 .pipe(Effect.map((approvalUrl) => ({ ...result, approvalUrl })))

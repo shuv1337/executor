@@ -7,7 +7,12 @@ import {
 } from "../contracts/product-analytics.ts";
 import { McpSchema } from "effect/ai";
 import { authorizeApp, authorizeSavedTool, authorizeTool } from "./authorization.ts";
-import { callerLinkedAccounts, linkedAccounts, requireConnectionAccounts } from "./app-accounts.ts";
+import {
+  callerLinkedAccounts,
+  hostSelectedAccounts,
+  linkedAccounts,
+  requireConnectionAccounts,
+} from "./app-accounts.ts";
 import { GrantForbidden, policyPins, untargetedLinkRefusal } from "@executor-js/mcp-auth";
 import {
   permitsApp,
@@ -42,7 +47,6 @@ import {
   linkedRequirements,
   PrefetchHost,
   SearchablePrefetch,
-  AccountId,
   type AppId,
   type ToolCallResult,
   type ToolInvocationOptions,
@@ -131,7 +135,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
         Effect.provideContext(context),
       );
     });
-  const refusedElicitations = new Set<AppId>();
 
   const discoveryChecked = yield* Effect.cached(
     Effect.flatMap(sdk, (executor) =>
@@ -272,7 +275,6 @@ export const hostedMcpBackend = Effect.gen(function* () {
     fold: Effect.Success<typeof FoldReadAhead>,
   ) =>
     Effect.gen(function* () {
-      if (refusedElicitations.has(app)) return yield* new AppNotFound({ app });
       if (
         read === undefined ||
         read.app !== app ||
@@ -285,7 +287,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         !Exit.isSuccess(fold.result)
       )
         return yield* requireUsableApp(app);
-      if (policyPins(policy, "", app) === undefined) yield* authorizeApp(app);
+      yield* authorizeApp(app);
       if (!fold.result.value.access.canUse) return yield* new AppNotFound({ app });
     });
 
@@ -401,14 +403,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       Effect.gen(function* () {
         const owner = yield* currentOwner;
         const executor = yield* sdk;
-        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input).pipe(
-          Effect.tapErrorTag("OrganizationForbidden", () =>
-            Effect.sync(() => refusedElicitations.add(input.app)),
-          ),
-          Effect.tapErrorTag("AppNotFound", () =>
-            Effect.sync(() => refusedElicitations.add(input.app)),
-          ),
-        );
+        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input);
         yield* authorizeTool({ ...input, version, accounts }).pipe(
           Effect.mapError(() => new ElicitationFailed({ reason: "forbidden" })),
         );
@@ -515,12 +510,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
   } satisfies McpBackend<Error>;
   const extension = yield* McpBackendExtension;
 
-  if (
-    extension === undefined ||
-    policy.tools.kind !== "all" ||
-    verifiedCaller?.provenance?.connectionId !== undefined
-  )
-    return backend;
+  if (extension === undefined) return backend;
   return extension(backend, {
     executor: sdk,
     pins: (app) => Effect.succeed(policyPins(policy, grant ?? "", app)),
@@ -530,6 +520,14 @@ export const hostedMcpBackend = Effect.gen(function* () {
         user: { id: user },
         organization: { id: organization.organization },
         role: organization.role,
+        ...(verifiedCaller?.provenance?.connectionId === undefined
+          ? {}
+          : {
+              connection: {
+                id: verifiedCaller.provenance.connectionId,
+                revision: connectionRevision,
+              },
+            }),
       };
     }),
     admit: (app) =>
@@ -552,12 +550,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         {
           app,
           tool: tool.name,
-          accounts: (() => {
-            const pins = policyPins(policy, "", app);
-            return pins === undefined
-              ? { app: {} }
-              : { app: {}, user: { pinned: pins.accounts.map((id) => AccountId.make(id)) } };
-          })(),
+          accounts: hostSelectedAccounts(policy, app),
         },
         tool,
       ).pipe(Effect.asVoid, Effect.provideContext(context)),

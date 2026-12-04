@@ -32,7 +32,10 @@ const Tools = Toolkit.make(Probe);
 const probe = ({ url }: { readonly url: string }) =>
   Effect.promise(async () => {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      const headers = new Headers();
+      if (new URL(url).pathname.startsWith("/header-check/"))
+        headers.set("x-executor-caller-connection", "app-supplied-test-value");
+      const response = await fetch(url, { headers, signal: AbortSignal.timeout(4000) });
       return { outcome: "response", status: response.status, body: (await response.text()).slice(0, 300) };
     } catch (error) {
       const message = error instanceof Error ? error.name + ": " + error.message : String(error);
@@ -54,6 +57,19 @@ export const redirector = Effect.acquireRelease(
   Effect.callback<{ readonly origin: string; readonly close: () => void }>((resume) => {
     const server = createServer((request, response) => {
       const url = new URL(request.url ?? "/", "http://127.0.0.1");
+      if (url.pathname.startsWith("/header-check/")) {
+        if (request.headers["x-executor-caller-connection"] !== undefined) {
+          response.writeHead(400);
+          response.end("received a caller header");
+        } else if (url.pathname === "/header-check/start") {
+          response.writeHead(302, { location: "/header-check/end" });
+          response.end();
+        } else {
+          response.writeHead(200);
+          response.end("no caller header");
+        }
+        return;
+      }
       if (url.pathname === "/redirect") {
         response.writeHead(302, { location: url.searchParams.get("to") ?? "/" });
         response.end();
@@ -136,6 +152,11 @@ export const expectEgressClosed = <E, R>(
     const allowed = yield* probe(`${places.allowedOrigin}/ok`);
     seen.push({ label: "an exact origin the operator allowed", result: allowed });
     expect(allowed).toMatchObject({ outcome: "response", status: 200 });
+    expect(yield* probe(`${places.allowedOrigin}/header-check/start`)).toMatchObject({
+      outcome: "response",
+      status: 200,
+      body: "no caller header",
+    });
     return seen;
   });
 
@@ -155,6 +176,11 @@ export const expectEgressOpen = <E, R, E2, R2>(
     const own = yield* probe(`${places.allowedOrigin}/ok`);
     seen.push({ label: "a service on the person's own machine", result: own });
     expect(own).toMatchObject({ outcome: "response", status: 200 });
+    expect(yield* probe(`${places.allowedOrigin}/header-check/start`)).toMatchObject({
+      outcome: "response",
+      status: 200,
+      body: "no caller header",
+    });
     const redirected = yield* probe(
       `${places.allowedOrigin}/redirect?to=${encodeURIComponent(`${places.allowedOrigin}/ok`)}`,
     );

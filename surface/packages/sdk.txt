@@ -1108,8 +1108,20 @@
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app.id: string & Brand<"app">
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app.owner: string & Brand<"OwnerId">
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app: object
+@executor-js/sdk  BrokeredAccounts.resolve{1}.requirement?: string | undefined
 @executor-js/sdk  BrokeredCredential  interface
 @executor-js/sdk  BrokeredCredential.account: string & Brand<"acc">
+@executor-js/sdk  BrokeredCredential.confinement: Pick<{1}, "managed" | "provider">
+@executor-js/sdk  BrokeredCredential.confinement{1}.fields: JsonObject
+@executor-js/sdk  BrokeredCredential.confinement{1}.generation?: number | undefined
+@executor-js/sdk  BrokeredCredential.confinement{1}.id: string & Brand<"acc">
+@executor-js/sdk  BrokeredCredential.confinement{1}.managed?: true | undefined
+@executor-js/sdk  BrokeredCredential.confinement{1}.method: string
+@executor-js/sdk  BrokeredCredential.confinement{1}.provider.auth: object
+@executor-js/sdk  BrokeredCredential.confinement{1}.provider.auth[string]: ProviderAuthMethod
+@executor-js/sdk  BrokeredCredential.confinement{1}.provider.hosts?: ReadonlyArray<string> | undefined
+@executor-js/sdk  BrokeredCredential.confinement{1}.provider.name: string
+@executor-js/sdk  BrokeredCredential.confinement{1}.provider: object
 @executor-js/sdk  BrokeredCredential.expiresAt: number | undefined
 @executor-js/sdk  BrokeredCredential.fields: Redacted<JsonObject>
 @executor-js/sdk  BrokeredCredential.generation: number
@@ -4401,18 +4413,9 @@
 @executor-js/sdk  HostContext.accounts{1}.app: object
 @executor-js/sdk  HostContext.accounts{1}.app[string]: {1}
 @executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1: ReadonlyArray<{1}>
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.fields: JsonObject
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.generation?: number | undefined
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.id: string & Brand<"acc">
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.managed?: true | undefined
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.method: string
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.provider.auth: object
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.provider.auth[string]: ProviderAuthMethod
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.provider.hosts?: ReadonlyArray<string> | undefined
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.provider.name: string
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}.provider: object
+@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|1{1}: same shape as BrokeredCredential.confinement{1}
 @executor-js/sdk  HostContext.accounts{1}.app[string]{1}|2: {1}
-@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|2{1}: same shape as HostContext.accounts{1}.app[string]{1}|1{1}
+@executor-js/sdk  HostContext.accounts{1}.app[string]{1}|2{1}: same shape as BrokeredCredential.confinement{1}
 @executor-js/sdk  HostContext.accounts{1}.user?: undefined | {1}
 @executor-js/sdk  HostContext.accounts{1}.user?{1}: same shape as HostContext.accounts{1}.app
 @executor-js/sdk  HostContext.approval?: undefined | {1}
@@ -4901,11 +4904,16 @@
 @executor-js/sdk  NewFormatAccounts.accountLinked?: (account: string & Brand<"acc">) => Effect<boolean, StorageError, never> | undefined
 @executor-js/sdk  NewFormatAccounts.accountRemoving?: (account: string & Brand<"acc">) => Effect<void, StorageError, never> | undefined
 @executor-js/sdk  NewFormatAccounts.checkCredential?: (input: {1}) => Effect<AccountCheckWarning | undefined, AccountCheckRefused | StorageError, never> | undefined
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.account: string & Brand<"acc">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app.id: string & Brand<"app">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app.owner: string & Brand<"OwnerId">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app: object
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.confinement: Pick<{1}, "managed" | "provider">
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.confinement{1}: same shape as BrokeredCredential.confinement{1}
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.expiresAt?: number | undefined
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.fields: typeof contentTypes
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.method: string
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.provider: string & Brand<"prv">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.requirement: string
 @executor-js/sdk  NewFormatAccounts.connected: (input: {1}) => Effect<void, AccountConnectionRefused | AccountConnectionTargetChanged | StorageError, never>
 @executor-js/sdk  NewFormatAccounts.connected{1}.account.id: string & Brand<"acc">
@@ -7576,6 +7584,7 @@
 @executor-js/sdk  ToolApproval  type: (typeof ToolApproval)["Type"]
 @executor-js/sdk  ToolApproval  value: Struct<{1}>
 @executor-js/sdk  ToolApproval  value{1}.expiresAt: Number
+@executor-js/sdk  ToolApproval  value{1}.human: optionalKey<Literal<true>>
 @executor-js/sdk  ToolApproval  value{1}.invocation: typeof ToolInvocation
 @executor-js/sdk  ToolApproval  value{1}.issuer: optional<brand<NonEmptyString, "ToolApprovalIssuer">>
 @executor-js/sdk  ToolApprovalIssuer  const, type
@@ -8626,12 +8635,8 @@
 @executor-js/sdk  appsPlatformOff  value: "New-format apps are switched off on this Executor. An administrator turns them on with EXECUTOR_APPS_PLATFORM=true."
 @executor-js/sdk  appsPlatformOn  const
 @executor-js/sdk  appsPlatformOn  value: Effect<boolean, never, never>
-@executor-js/sdk  appsPlatformRequested  const
-@executor-js/sdk  appsPlatformRequested  value: Effect<boolean, never, never>
 @executor-js/sdk  appsPlatformSetting  const
 @executor-js/sdk  appsPlatformSetting  value: "EXECUTOR_APPS_PLATFORM"
-@executor-js/sdk  appsPlatformUnavailable  const
-@executor-js/sdk  appsPlatformUnavailable  value: "EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138 is fixed."
 @executor-js/sdk  boundBuildMessage  const
 @executor-js/sdk  boundBuildMessage  signature: (message: string) => string
 @executor-js/sdk  builtPageSourcePrefix  const
@@ -9048,6 +9053,8 @@
 @executor-js/sdk  packageScope  signature: (name: string) => string
 @executor-js/sdk  parseNamedOrganizations  const
 @executor-js/sdk  parseNamedOrganizations  signature: (raw: string) => Effect<NamedOrganizations, NamedOrganizationsRejected, never>
+@executor-js/sdk  personalApproval  const
+@executor-js/sdk  personalApproval  signature: (options?: Pick<ToolInvocationOptions, "approvalMethod" | "approver"> | undefined) => boolean
 @executor-js/sdk  processDeclarationLimits  const
 @executor-js/sdk  processDeclarationLimits  value: DeclarationLimits
 @executor-js/sdk  profileAppCopies  declared in packages/sdk/src/implementation/storage-schema.ts, not exported

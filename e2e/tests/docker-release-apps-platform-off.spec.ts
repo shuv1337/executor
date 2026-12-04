@@ -5,7 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { randomBytes } from "node:crypto";
 import { createServer } from "node:net";
 import { todaysFormatPing } from "../support/call-time-apps.ts";
-import { containerNpmRegistry } from "../support/npm-registry.ts";
+import { lockedNpmRegistry } from "../support/npm-registry.ts";
 import { driver } from "../support/platform.ts";
 
 const switchedOff =
@@ -65,7 +65,7 @@ const imageRun = (setting: ReadonlyArray<string>, evidence: string) =>
         processes.string(ChildProcess.make("docker", args, { extendEnv: true, stderr: "pipe" }), {
           includeStderr: true,
         });
-      const registry = yield* containerNpmRegistry;
+      const registry = yield* lockedNpmRegistry;
       const id = `executor-apps-platform-${randomBytes(4).toString("hex")}`;
       const port = yield* freePort;
       const address = `http://127.0.0.1:${port}`;
@@ -96,7 +96,8 @@ const imageRun = (setting: ReadonlyArray<string>, evidence: string) =>
           `EXECUTOR_ENCRYPTION_KEY=${randomBytes(32).toString("hex")}`,
           "--env",
           "DO_NOT_TRACK=1",
-          ...registry.docker,
+          "--env",
+          `EXECUTOR_NPM_REGISTRY=${registry.url}`,
           ...setting,
           image,
         ]),
@@ -203,7 +204,15 @@ it.live(
         off.processes.filter((line) => line.includes("workerd")).join("\n"),
         "workerd is given no app-host directory",
       ).not.toContain("apps-host");
-      const on = yield* imageRun(["--env", "EXECUTOR_APPS_PLATFORM=true"], `${root}/on`);
+      const on = yield* imageRun(
+        [
+          "--env",
+          "EXECUTOR_APPS_PLATFORM=true",
+          "--env",
+          "EXECUTOR_APPS_ALLOW_PRIVATE_FETCH=false",
+        ],
+        `${root}/on`,
+      );
       expect(on.today.status, "a today's app deploys with it on").toBe(200);
       expect(on.newFormat.status, JSON.stringify(on.newFormat.body)).toBe(200);
       expect(on.data, "the app host's directory is made when it is on").toContain("apps-host");

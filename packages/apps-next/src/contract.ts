@@ -102,7 +102,7 @@ export interface AppObject {
    * then returns its status and what it recorded. The host sets its next alarm
    * from `status.next`.
    */
-  wake(): Promise<Settled>;
+  wake(call?: HostCall): Promise<Settled>;
   /**
    * {@link status}, together with everything the app has recorded since it
    * was last asked: spans, logs, run updates and step attempts. The host calls
@@ -169,9 +169,9 @@ export interface AppObject {
    * afresh with the payload it was first started with, so steps that had
    * succeeded run again. A scheduled job runs now (see {@link runJob}).
    */
-  rerunRun?(run: RunRef): Promise<Result<RunControlResult>>;
+  rerunRun?(run: RunRef, call?: HostCall): Promise<Result<RunControlResult>>;
   /** Run a scheduled job now, outside its schedule. Its schedule is unchanged. */
-  runJob?(job: { readonly name: string }): Promise<Result<RunControlResult>>;
+  runJob?(job: { readonly name: string }, call?: HostCall): Promise<Result<RunControlResult>>;
   /**
    * A read-only query over the app's own database, inside a transaction that is
    * always rolled back, bounded by the request's limits.
@@ -621,6 +621,7 @@ export interface CheckResult {
 
 /** The JSON value of {@link IDENTITY_HEADER}. */
 export interface CallerIdentity {
+  readonly connection?: { readonly id: string; readonly revision?: string | undefined } | undefined;
   readonly user: {
     readonly id: string;
     readonly name?: string | undefined;
@@ -766,7 +767,11 @@ export interface HostAccounts {
    * a token again) or, when a renewed token is rejected too or the account
    * cannot be renewed, marks it as needing reconnection.
    */
-  rejected(account: AccountRef, token: string): Promise<Result<{ readonly renewed: boolean }>>;
+  rejected(
+    account: AccountRef,
+    token: string,
+    invocation?: string | null,
+  ): Promise<Result<{ readonly renewed: boolean }>>;
 }
 
 export interface HostSettings {

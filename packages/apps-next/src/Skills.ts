@@ -35,7 +35,8 @@ import {
 import { KeyValueStore } from "effect/persistence";
 import type * as Accounts from "./Accounts.ts";
 import * as McpServer from "./McpServer.ts";
-import * as Session from "./Session.ts";
+import type * as Session from "./Session.ts";
+import { catalogScope } from "./internal/member-scope.ts";
 
 /** The HTTP client a source reads with: an account's, or one the author composes. */
 export type SourceHttp =
@@ -255,13 +256,7 @@ const sourceCatalog = <R>(options: {
   ) => Effect.Effect<ReadonlyArray<ReadSkill>, unknown, R>;
 }) => {
   const { label } = options;
-  const scope =
-    options.http === undefined
-      ? Effect.succeed("app")
-      : Session.current.pipe(
-          Effect.map((session) => `user:${encodeURIComponent(session.user.id)}`),
-          Effect.catchTag("NoSession", () => Effect.succeed("app")),
-        );
+  const scope = catalogScope(options.http !== undefined, true);
   const client = Effect.gen(function* () {
     const author: SourceHttp =
       options.http === undefined ? yield* HttpClient.HttpClient : yield* options.http;

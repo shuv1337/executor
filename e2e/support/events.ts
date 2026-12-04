@@ -203,15 +203,66 @@ export const meta = {
   "io.modelcontextprotocol/clientCapabilities": {},
 };
 
+export const eventRpc = (organizationId: string) =>
+  Effect.gen(function* () {
+    const target = yield* Target;
+    const http = yield* HttpClient.HttpClient;
+    return (
+      path: string,
+      credential: Redacted.Redacted<string>,
+      method: string,
+      params: Readonly<Record<string, unknown>> = {},
+    ) =>
+      Effect.gen(function* () {
+        const request = HttpClientRequest.post(`${target.metadata.origin}${path}`).pipe(
+          HttpClientRequest.bearerToken(reveal(credential)),
+          HttpClientRequest.setHeaders({
+            accept: "application/json, text/event-stream",
+            "content-type": "application/json",
+            "mcp-protocol-version": revision,
+            "mcp-method": method,
+            ...(method === "tools/call" && typeof params.name === "string"
+              ? { "mcp-name": params.name }
+              : {}),
+            "x-executor-organization": organizationId,
+          }),
+        );
+        const { response, text, started } = yield* readResponse(
+          http.execute(
+            yield* HttpClientRequest.bodyJson(request, {
+              jsonrpc: "2.0",
+              id: 1,
+              method,
+              params: { ...params, _meta: meta },
+            }),
+          ),
+        );
+        return yield* parseJson(text, response.status, started, response.headers);
+      }).pipe(
+        Effect.scoped,
+        Effect.mapError((error) =>
+          error instanceof CallFailed
+            ? withCause(
+                new RequestFailed({
+                  method: "POST",
+                  path,
+                  reason: "request",
+                  failure: error.failure,
+                  cause: error.cause,
+                }),
+              )
+            : error,
+        ),
+      );
+  });
+
 export const eventFixturesFor = (options?: {
   readonly organizationId?: string;
   readonly actor?: (actors: Effect.Success<typeof Actors>) => Session;
 }) =>
   Effect.gen(function* () {
     const api = yield* Api,
-      actors = yield* Actors,
-      target = yield* Target,
-      http = yield* HttpClient.HttpClient;
+      actors = yield* Actors;
     const organizationId = options?.organizationId ?? actors.organization.id;
     const actor: Session = options?.actor?.(actors) ?? actors.owner;
     const prefix = `/api/organizations/${organizationId}`;
@@ -330,53 +381,7 @@ export const eventFixturesFor = (options?: {
     const emit = (repo: string, number: number, id = randomUUID()) =>
       emitFrom(emitter, repo, number, id);
 
-    const rpcAt = (
-      path: string,
-      credential: Redacted.Redacted<string>,
-      method: string,
-      params: Readonly<Record<string, unknown>> = {},
-    ) =>
-      Effect.gen(function* () {
-        const request = HttpClientRequest.post(`${target.metadata.origin}${path}`).pipe(
-          HttpClientRequest.bearerToken(reveal(credential)),
-          HttpClientRequest.setHeaders({
-            accept: "application/json, text/event-stream",
-            "content-type": "application/json",
-            "mcp-protocol-version": revision,
-            "mcp-method": method,
-            ...(method === "tools/call" && typeof params.name === "string"
-              ? { "mcp-name": params.name }
-              : {}),
-            "x-executor-organization": organizationId,
-          }),
-        );
-        const { response, text, started } = yield* readResponse(
-          http.execute(
-            yield* HttpClientRequest.bodyJson(request, {
-              jsonrpc: "2.0",
-              id: 1,
-              method,
-              params: { ...params, _meta: meta },
-            }),
-          ),
-        );
-        return yield* parseJson(text, response.status, started, response.headers);
-      }).pipe(
-        Effect.scoped,
-        Effect.mapError((error) =>
-          error instanceof CallFailed
-            ? withCause(
-                new RequestFailed({
-                  method: "POST",
-                  path,
-                  reason: "request",
-                  failure: error.failure,
-                  cause: error.cause,
-                }),
-              )
-            : error,
-        ),
-      );
+    const rpcAt = yield* eventRpc(organizationId);
     const rpcAs = (
       credential: Redacted.Redacted<string>,
       method: string,

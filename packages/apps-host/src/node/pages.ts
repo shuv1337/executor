@@ -119,7 +119,9 @@ export const pagesRoutes = (options: {
 
   const checkOnce = (app: string, ref: AccountRef, account: string) =>
     Effect.gen(function* () {
-      const read = yield* Effect.flatMap(options.host, (host) => host.readProfile(app, ref));
+      const read = yield* Effect.flatMap(options.host, (host) =>
+        host.readProfile(app, { ...ref, accountId: account }),
+      );
       return yield* options.broker.recordProfile(
         app,
         account,

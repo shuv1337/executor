@@ -59,8 +59,7 @@ export const policyPins = (
   app: AppId,
 ): { readonly by: string; readonly accounts: ReadonlyArray<string> } | undefined => {
   const targets = permittedTargets(authority.tools, app);
-  const accounts = targets === undefined ? [] : [...targets.accounts];
-  return accounts.length === 0 ? undefined : { by, accounts };
+  return targets === undefined ? undefined : { by, accounts: [...targets.accounts] };
 };
 export const grantPins = (
   grant: { readonly id: string; readonly policy: GrantPolicy },

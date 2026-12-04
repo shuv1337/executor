@@ -53,6 +53,7 @@ import {
 } from "@executor-js/hosted-server";
 import { hostedResourceLifecycle } from "@executor-js/hosted-server/resource-lifecycle";
 import { hostedEventAuthority } from "@executor-js/hosted-server/events";
+import { singleResourceOrigin } from "@executor-js/mcp-auth/grants";
 import { deliverEvents } from "@executor-js/sdk/scheduling";
 import { markdownRefusals } from "@executor-js/sdk/markdown";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -180,7 +181,7 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
         background,
         events: {
           sender: httpEventSender(egress),
-          authorize: hostedEventAuthority(Effect.succeed(productSql)),
+          authorize: hostedEventAuthority(Effect.succeed(productSql), singleResourceOrigin(origin)),
           allowInsecureCallbacks: egress.policy.allowLoopbackHttp,
           ...Option.match(
             yield* Config.Int("EXECUTOR_TEST_EVENT_RETENTION_MS").pipe(Config.option),

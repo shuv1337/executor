@@ -1,6 +1,7 @@
 import { Clock, Effect, Redacted, Ref } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HttpApiBuilder } from "effect/http-api";
+import { callerConnectionHeader } from "@executor-js/sdk/core";
 import {
   AuthForbidden,
   LocalAuthApi,
@@ -172,7 +173,7 @@ export const localBearer = (
   authorization: string | undefined,
 ) => bearerMatches(authorization, [config.apiKey, config.password]);
 
-export const localRequest = (port: number, browserOrigin?: string) =>
+export const localMcpRequest = (port: number, browserOrigin?: string) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const origins = [
@@ -194,6 +195,14 @@ export const localRequest = (port: number, browserOrigin?: string) =>
       return yield* new AuthForbidden();
     return request;
   });
+
+export const localRequest = (port: number, browserOrigin?: string) =>
+  localMcpRequest(port, browserOrigin).pipe(
+    Effect.filterOrFail(
+      (request) => request.headers[callerConnectionHeader] === undefined,
+      () => new AuthForbidden(),
+    ),
+  );
 
 export const requestOrigin = (
   config: ServerConfig,

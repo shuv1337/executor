@@ -72,9 +72,9 @@ Older desktop releases kept a separate data folder. Desktop can migrate a nonemp
 
 ### New-format apps
 
-The app platform for new-format apps (those whose `package.json` depends on `apps` 2 or later) is unavailable in this fork pending [issue #138](https://github.com/shuv1337/executor/issues/138). Leave `EXECUTOR_APPS_PLATFORM` unset in the background service, desktop app, and foreground `executor serve`; setting it to `true` makes the server refuse to start.
+New-format apps (those whose `package.json` depends on `apps` 2 or later) are off by default. Set `EXECUTOR_APPS_PLATFORM=true` in the environment of the process that starts your Local server and restart it to enable them.
 
-Executor rejects new-format deploys and does not start an app host. Previously deployed new-format apps remain listed without a running version, and their data is retained.
+With the setting unset or `false`, Executor rejects new-format deploys and does not start an app host. Previously deployed new-format apps remain listed without a running version, and their data is retained.
 
 ## Key storage
 
