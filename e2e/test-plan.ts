@@ -878,9 +878,9 @@ export const scenarios = plan({
       cloud: na("Cloud does not own the Worker process lifecycle."),
     },
   },
-  selfHostNativeAppsPlatformRefused: {
+  selfHostNativeAppsPlatformSetting: {
     file: "self-host-native-telemetry.spec.ts",
-    title: "Native self-host refuses to start with EXECUTOR_APPS_PLATFORM=true",
+    title: "Native self-host refuses a misspelled apps-platform setting before creating data",
     targets: {
       "self-host": {
         status: "not-run",
@@ -889,6 +889,20 @@ export const scenarios = plan({
       },
       local: na("Local does not use the Go/workerd host."),
       cloud: na("Cloud does not own the Worker process lifecycle."),
+    },
+  },
+  selfHostNativeAppsBindings: {
+    file: "self-host-native-telemetry.spec.ts",
+    title:
+      "Native self-host does not open the product with a missing or unexpected apps-host binding",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason:
+          "Runs against the separately prepared Go host through e2e/self-host-native.config.ts; the ordinary self-host runner uses Bun.",
+      },
+      local: na("Local does not use the Go/workerd host."),
+      cloud: na("Cloud does not use the self-host runtime templates."),
     },
   },
   teamRegistry: {
@@ -13076,6 +13090,18 @@ export const scenarios = plan({
       local: na("This scenario uses hosted personal access token and webhook routes."),
     },
   },
+  retiredEventConsent: {
+    fixtures: "actors",
+    legacyStorage: true,
+    file: "mcp-events-grants.spec.ts",
+    title:
+      "After restart, retired app consent stops event delivery while ordinary OAuth and personal keys deliver with the apps platform off and on",
+    targets: {
+      "self-host": fromSourceOnly("Seeds historical consent in the runner-owned database."),
+      local: na("This scenario uses the hosted OAuth consent store."),
+      cloud: na("Needs a disposable self-host that can restart against historical consent."),
+    },
+  },
   mcpEventGrants: {
     fixtures: "actors",
     file: "mcp-events-grants.spec.ts",
@@ -15804,12 +15830,11 @@ export const scenarios = plan({
     fixtures: "actors",
     file: "self-host-apps-platform-off.spec.ts",
     newFormat: true,
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "false" },
     title:
       "on self-host, an app deployed in the new format while EXECUTOR_APPS_PLATFORM was on, with it then off, stays listed with no active version and answers its own read, lists and calls no tool, runs nothing, refuses a redeploy with the operator's sentence, and with it on again answers with the rows it had",
     targets: {
-      "self-host": fromSourceOnly(
-        "It restarts the server with another setting and reads the host's /proc, which the released image's runner does not offer.",
-      ),
+      "self-host": scheduled,
       local: na("localAppsPlatformOffAfterOn is the local twin."),
       cloud: na("Cloud's setting is chosen when the stage is built, not at a start."),
     },
@@ -20946,6 +20971,54 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: na("This fork scenario verifies self-host connection keys."),
       local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  appsHostRemoteListing: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
+    title:
+      "A remote MCP app keeps each connection's tool list separate, honors live narrowing and keeps app-only selections free of member accounts",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("The remote MCP stand-in listens on the test runner's loopback."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  appsHostNestedIdentity: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
+    title:
+      "A new-format app reads nested Executor whoami for full access and two connections in both orders and concurrently",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("This fork scenario verifies self-host connection keys."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
+  appsHostScopedRest: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
+    title:
+      "Hosted REST and MCP enforce the same connection for new-format tool calls, records and setup",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Uses a disposable self-host and its own Executor credential."),
+      local: na("Local has no hosted REST organization."),
+    },
+  },
+  appsHostPersonApproval: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
+    title:
+      "A new-format tool and form wait for a person and resume once under the requesting connection",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Uses the managed self-host's app host."),
+      local: na("Exercises hosted API keys and a signed-in organization member."),
     },
   },
   mcpToolListingScopedConnection: {

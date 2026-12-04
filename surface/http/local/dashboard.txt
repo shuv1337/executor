@@ -1353,6 +1353,7 @@ GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.requestId: string (pattern "^apr_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.status: "approval-required"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1: closed object
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.approvalUrl?: string
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation._meta?: object | null
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation.message: string
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation.mode: "form"

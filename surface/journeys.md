@@ -795,7 +795,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
-- `tools.find-and-call/nested-connection` (works): blocked: The apps platform startup refusal is still in place. The broker binds a credential to the issuing caller, but the outbound Worker is shared by the app. It cannot verify that the work redeeming a credential belongs to that caller, including a catalog refresh after the response (#138).
+- `tools.find-and-call/nested-connection` (works): blocked: The fork's appsHostNestedIdentity scenario in e2e/tests/mcp-tool-listing-connections.spec.ts verifies the full-access and connection-bound whoami responses, in both orders and concurrently. The journey harness does not provide an apps-platform-on self-host instance.
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/unavailable-app` (fails): journey `find-and-call.unavailable-mcp`

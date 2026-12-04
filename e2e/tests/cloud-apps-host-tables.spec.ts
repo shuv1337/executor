@@ -1,7 +1,10 @@
 import { expect, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, Stream } from "effect";
+import { randomUUID } from "node:crypto";
+import { Effect, FileSystem, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { startCloudPostgres } from "../support/cloud-postgres.ts";
+import { reservedPort } from "../support/ports.ts";
 
 const migrate = (env: Record<string, string>) =>
   Effect.gen(function* () {
@@ -11,6 +14,11 @@ const migrate = (env: Record<string, string>) =>
         env: {
           PATH: process.env.PATH ?? "",
           DATABASE_URL: "postgres://nobody:nothing@127.0.0.1:9/none",
+          GOOGLE_CLIENT_ID: "migration-test",
+          GOOGLE_CLIENT_SECRET: "migration-test",
+          GITHUB_CLIENT_ID: "migration-test",
+          GITHUB_CLIENT_SECRET: "migration-test",
+          BETTER_AUTH_SECRET: "migration-test-secret-for-a-disposable-database",
           ...env,
         },
         extendEnv: false,
@@ -32,11 +40,10 @@ const refusal = (stage: string) =>
 
 layer(NodeServices.layer, { excludeTestServices: true })("Cloud app host tables", (it) => {
   it.effect(
-    "Cloud's migration refuses the app host's tables on production, on an unknown stage and on any stage that is not a test stage, by the deploy's own refusal and before it touches a database",
+    "Cloud's migration refuses unnamed production, unknown and non-test app host stages before it touches a database",
     () =>
       Effect.gen(function* () {
         for (const [stage, env] of [
-          ["v2", { EXECUTOR_APPS_PLATFORM: "true", ALCHEMY_STAGE: "v2" }],
           ["unknown", { EXECUTOR_APPS_PLATFORM: "true" }],
           ["staging", { EXECUTOR_APPS_PLATFORM: "true", ALCHEMY_STAGE: "staging" }],
         ] as const) {
@@ -44,6 +51,11 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cloud app host tables"
           expect(refused.exitCode, refused.output).not.toBe(0);
           expect(refused.output).toContain(refusal(stage));
         }
+        const unnamed = yield* migrate({ EXECUTOR_APPS_PLATFORM: "true", ALCHEMY_STAGE: "v2" });
+        expect(unnamed.exitCode, unnamed.output).not.toBe(0);
+        expect(unnamed.output).toContain(
+          "on for production without EXECUTOR_APPS_PLATFORM_ORGANIZATIONS",
+        );
         const allowed = yield* migrate({ ALCHEMY_STAGE: "v2" });
         expect(allowed.exitCode, allowed.output).not.toBe(0);
         expect(allowed.output).not.toContain("New-format apps on Cloud are built on test stages");
@@ -52,18 +64,102 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cloud app host tables"
   );
 
   it.effect(
-    "Cloud refuses app-host migrations on a test stage even with its own database marker",
+    "Named production migrates a fresh database and refuses to switch off while it holds a new-format app",
+    () =>
+      Effect.gen(function* () {
+        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const fs = yield* FileSystem.FileSystem;
+        const directory = yield* fs.makeTempDirectoryScoped({ prefix: "executor-cloud-rollout-" });
+        const container = `executor-cloud-rollout-${randomUUID()}`;
+        const port = yield* reservedPort;
+        const password = randomUUID();
+        const dockerHost = (yield* processes.string(
+          ChildProcess.make("docker", [
+            "context",
+            "inspect",
+            "--format",
+            "{{.Endpoints.docker.Host}}",
+          ]),
+        )).trim();
+        expect(dockerHost.startsWith("unix://") || dockerHost.startsWith("npipe://")).toBe(true);
+        yield* startCloudPostgres({
+          container,
+          databasePort: port,
+          databasePassword: password,
+          log: `${directory}/postgres.log`,
+          dockerEnv: {
+            PATH: process.env.PATH ?? "",
+            DOCKER_HOST: dockerHost,
+            DOCKER_CONFIG: directory,
+          },
+        });
+        const base = {
+          ALCHEMY_STAGE: "v2",
+          BETTER_AUTH_URL: "https://rollout.example.invalid",
+          DATABASE_URL: `postgres://executor:${password}@127.0.0.1:${port}/executor`,
+        };
+        const on = {
+          ...base,
+          EXECUTOR_APPS_PLATFORM: "true",
+          EXECUTOR_APPS_PLATFORM_ORGANIZATIONS: "named",
+          EXECUTOR_APPS_SETTINGS_KEY: "ab".repeat(32),
+        };
+        const sql = (statement: string) =>
+          processes.string(
+            ChildProcess.make("docker", [
+              "--host",
+              dockerHost,
+              "exec",
+              container,
+              "psql",
+              "-XAt",
+              "-v",
+              "ON_ERROR_STOP=1",
+              "-U",
+              "executor",
+              "-d",
+              "executor",
+              "-c",
+              statement,
+            ]),
+          );
+        const first = yield* migrate(on);
+        expect(first.exitCode, first.output).toBe(0);
+        yield* sql(`insert into executor_apps (id, code, owner, name, created_at, slug)
+          values ('test-app', 'test-code', 'organization:named', 'Test', now(), 'test');
+          insert into apps_host_formats (app, format) values ('test-app', 'apps-host')`);
+        const off = yield* migrate(base);
+        expect(off.exitCode, off.output).not.toBe(0);
+        expect(off.output).toContain("off for production while 1 new-format app exists");
+        const again = yield* migrate(on);
+        expect(again.exitCode, again.output).toBe(0);
+        expect(
+          (yield* sql("select format from apps_host_formats where app = 'test-app'")).trim(),
+        ).toBe("apps-host");
+      }).pipe(Effect.scoped),
+    120_000,
+  );
+
+  it.effect(
+    "Cloud permits app-host migrations on a test stage only with its own database marker",
     () =>
       Effect.gen(function* () {
         const refused = yield* migrate({
           EXECUTOR_APPS_PLATFORM: "true",
           ALCHEMY_STAGE: "test-e2e-tables3",
-          TEST_STAGE_DATABASE_FOR: "test-e2e-tables3",
+          TEST_STAGE_DATABASE_FOR: "test-e2e-other",
         });
         expect(refused.exitCode, refused.output).not.toBe(0);
         expect(refused.output).toContain(
-          "EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138",
+          "only in the preview database its own deploy gives this migration",
         );
+        const allowed = yield* migrate({
+          EXECUTOR_APPS_PLATFORM: "true",
+          ALCHEMY_STAGE: "test-e2e-tables3",
+          TEST_STAGE_DATABASE_FOR: "test-e2e-tables3",
+        });
+        expect(allowed.exitCode, allowed.output).not.toBe(0);
+        expect(allowed.output).toMatch(/ECONNREFUSED|connection refused/i);
       }),
     120_000,
   );

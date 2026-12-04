@@ -59,8 +59,9 @@ export const policyPins = (
   app: AppId,
 ): { readonly by: string; readonly accounts: ReadonlyArray<string> } | undefined => {
   const targets = permittedTargets(authority.tools, app);
-  const accounts = targets === undefined ? [] : [...targets.accounts];
-  return accounts.length === 0 ? undefined : { by, accounts };
+  // An app-only target has no member accounts. Only an unrestricted target may
+  // resolve whichever member account is linked at the time of the call.
+  return targets === undefined ? undefined : { by, accounts: [...targets.accounts] };
 };
 export const grantPins = (
   grant: { readonly id: string; readonly policy: GrantPolicy },

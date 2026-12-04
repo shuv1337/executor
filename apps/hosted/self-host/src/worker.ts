@@ -4,7 +4,7 @@ import type { DurableObjectState, Fetcher } from "@cloudflare/workers-types";
 import { PGlite } from "@electric-sql/pglite";
 import { PgliteClient } from "@effect/sql-pglite";
 import { executorSkillFiles } from "@executor-js/app-templates/executor";
-import { appsPlatformSetting, appsPlatformUnavailable } from "@executor-js/sdk/core";
+import { appsPlatformSetting } from "@executor-js/sdk/core";
 import { bindingWorkerdApps } from "@executor-js/sdk/workerd";
 import { ScheduleHostReady } from "@executor-js/sdk/scheduling";
 import { telemetryConfig, telemetryLayer } from "@executor-js/telemetry";
@@ -313,20 +313,20 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
   }
   async #open() {
     const env = this.#env;
-    if (
-      env.APPS_HOST !== undefined ||
-      env.APPS_HOST_DATA !== undefined ||
-      env.APPS_HOST_SHIPPED !== undefined ||
-      env.APPS_HOST_AUTH !== undefined
-    )
-      throw new Error(appsPlatformUnavailable);
     const scope = Scope.makeUnsafe();
     let settings: string | undefined;
     let failure: unknown;
     try {
       const config = await Effect.runPromise(configuration(env.NATIVE));
-      if (config[appsPlatformSetting] === "true") {
-        settings = appsPlatformUnavailable;
+      const on = config[appsPlatformSetting] === "true";
+      const bindings = [
+        env.APPS_HOST,
+        env.APPS_HOST_DATA,
+        env.APPS_HOST_SHIPPED,
+        env.APPS_HOST_AUTH,
+      ];
+      if (!bindings.every((binding) => (binding !== undefined) === on)) {
+        settings = `${appsPlatformSetting} requires all four apps-host bindings when on, and none when off.`;
         throw new Error(settings);
       }
       const opened = await Effect.runPromiseExit(

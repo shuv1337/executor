@@ -9,6 +9,7 @@ import { appsManifest } from "../support/apps-release.ts";
 import { collectorRequest, nativeSelfHost } from "../support/native-self-host.ts";
 import { lockedNpmRegistry } from "../support/npm-registry.ts";
 import { driver } from "../support/platform.ts";
+import { freePort } from "../support/ports.ts";
 import { scenarios } from "../test-plan.ts";
 
 const hex = (bytes: number) => randomBytes(bytes).toString("hex");
@@ -107,7 +108,7 @@ const productSpans = (socket: string, traceId: string) =>
     return trace;
   });
 
-it.live(scenarios.selfHostNativeAppsPlatformRefused.title, () =>
+it.live(scenarios.selfHostNativeAppsPlatformSetting.title, () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
@@ -121,7 +122,7 @@ it.live(scenarios.selfHostNativeAppsPlatformRefused.title, () =>
       ChildProcess.make(binary, [], {
         extendEnv: false,
         env: {
-          EXECUTOR_APPS_PLATFORM: "true",
+          EXECUTOR_APPS_PLATFORM: "TRUE",
           EXECUTOR_DATA_DIR: dataDirectory,
           EXECUTOR_MOTEL_DATA_DIR: path.join(directory, "telemetry"),
           EXECUTOR_RUNTIME_DIR: path.join(directory, "no-runtime"),
@@ -133,9 +134,66 @@ it.live(scenarios.selfHostNativeAppsPlatformRefused.title, () =>
       { concurrency: 2 },
     );
     expect(exitCode, stderr).not.toBe(0);
-    expect(stderr).toContain("EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138");
+    expect(stderr).toContain("EXECUTOR_APPS_PLATFORM must be true or false");
     expect(yield* fs.exists(dataDirectory)).toBe(false);
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live(scenarios.selfHostNativeAppsBindings.title, () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const binary = yield* Config.String("EXECUTOR_E2E_NATIVE_HOST").pipe(
+      Config.withDefault(path.resolve(".local/native-auth/executor-host")),
+    );
+    const original = path.resolve("apps/hosted/self-host/dist/workerd");
+    for (const on of [false, true])
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const directory = yield* fs.makeTempDirectoryScoped();
+          const runtime = path.join(directory, "runtime");
+          yield* fs.makeDirectory(runtime);
+          const template = on ? "product-with-apps-platform.capnp" : "product.capnp";
+          for (const name of yield* fs.readDirectory(original)) {
+            if (name !== template)
+              yield* fs.symlink(path.join(original, name), path.join(runtime, name));
+          }
+          const normal = yield* fs.readFileString(path.join(original, template));
+          const changed = on
+            ? normal.replace('(name="APPS_HOST_DATA",service="apps-host-data"),', "")
+            : normal.replace("bindings=[", 'bindings=[(name="APPS_HOST_AUTH",text="unexpected"),');
+          expect(changed !== normal).toBe(true);
+          yield* fs.writeFileString(path.join(runtime, template), changed);
+          const port = String(yield* freePort);
+          const child = yield* processes.spawn(
+            ChildProcess.make(binary, [], {
+              extendEnv: false,
+              env: {
+                PATH: process.env.PATH ?? "",
+                HOST: "127.0.0.1",
+                PORT: port,
+                BETTER_AUTH_URL: `http://127.0.0.1:${port}`,
+                DO_NOT_TRACK: "1",
+                EXECUTOR_APPS_PLATFORM: String(on),
+                EXECUTOR_RUNTIME_DIR: runtime,
+                EXECUTOR_DATA_DIR: path.join(directory, "data"),
+                EXECUTOR_MOTEL_DATA_DIR: path.join(directory, "motel"),
+              },
+            }),
+          );
+          const refused = yield* child.stderr.pipe(
+            Stream.decodeText(),
+            Stream.splitLines,
+            Stream.filter((line) =>
+              line.includes("requires all four apps-host bindings when on, and none when off"),
+            ),
+            Stream.runHead,
+          );
+          expect(refused._tag).toBe("Some");
+        }),
+      );
+  }).pipe(Effect.provide(NodeServices.layer)),
 );
 
 it.live(scenarios.selfHostNativeTelemetry.title, () =>

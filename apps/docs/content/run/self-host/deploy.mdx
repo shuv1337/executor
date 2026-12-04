@@ -90,9 +90,9 @@ A page with its own `ui/vite.config.ts` is built on the server only by the Bun e
 
 ## New-format apps and `EXECUTOR_APPS_PLATFORM`
 
-The app platform for new-format apps (those whose `package.json` depends on `apps` 2 or later) is unavailable in this fork pending [issue #138](https://github.com/shuv1337/executor/issues/138). Leave `EXECUTOR_APPS_PLATFORM` unset. Setting it to `true` makes both the container and the Bun server refuse to start.
+New-format apps (those whose `package.json` depends on `apps` 2 or later) are off by default. To enable them, set `EXECUTOR_APPS_PLATFORM=true` in the container or Bun server environment and restart Executor.
 
-Executor starts no app-host process and opens no app-host port or database tables. Previously deployed new-format apps remain listed without a running version; their data is retained and redeploys are refused.
+With the setting unset or `false`, Executor starts no app host. Previously deployed new-format apps remain listed without a running version. Their data is retained, and they can run again when you re-enable the platform.
 
 ## Private network fetch, Worker, and MCP client limits
 

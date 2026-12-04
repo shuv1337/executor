@@ -1843,7 +1843,10 @@ export const makeOAuth = (
                 return saved;
               }),
             ),
-          checkBeforeLink(db, lifecycle?.newFormatAccounts, input, input.method, fields),
+          checkBeforeLink(db, lifecycle?.newFormatAccounts, input, input.method, fields, {
+            account: account.id,
+            ...expiry(completedAt, tokens.expires_in),
+          }),
         );
         return { status: "completed" as const, account: saved };
       }
@@ -2431,7 +2434,13 @@ export const makeOAuth = (
               return saved;
             }),
           ),
-        checkBeforeLink(db, lifecycle?.newFormatAccounts, input, attempt.method, fields),
+        checkBeforeLink(db, lifecycle?.newFormatAccounts, input, attempt.method, fields, {
+          account: attempt.account,
+          ...expiry(completedAt, tokens.expires_in),
+          ...(isFirstPartyAttempt(attempt)
+            ? { managed: { client: firstPartyClients.get(attempt.firstParty) } }
+            : {}),
+        }),
       );
     });
 

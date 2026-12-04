@@ -19,7 +19,12 @@ import {
   type WebhookSourceConfig,
   WebhookSourceFields,
 } from "@executor-js/sdk/core";
-import { permitsAccounts, permitsApp, permittedTargets } from "@executor-js/authorization";
+import {
+  permitsAccounts,
+  permitsApp,
+  permittedTargets,
+  type AuthorizationPolicy,
+} from "@executor-js/authorization";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { CurrentUserId } from "../contracts/auth.ts";
@@ -237,8 +242,20 @@ export const stillLinked = (used: AppAccounts, current: AppAccounts) => {
     ids.every((id) => now.get(slot)?.includes(id)),
   );
 };
+// The app host resolves the actual slot against live links when the tool uses it.
+// REST and MCP authorize that operation against the same set of selected accounts.
+export const hostSelectedAccounts = (policy: AuthorizationPolicy, app: AppId): AppAccounts => {
+  const targets = permittedTargets(policy.tools, app);
+  return targets === undefined ? { app: {} } : { app: {}, user: { pinned: [...targets.accounts] } };
+};
 export const callerAccounts = (app: App, links?: CallerLinks) =>
-  versionAccounts(activeVersion(app), links);
+  app.hostDeployment === undefined
+    ? versionAccounts(activeVersion(app), links)
+    : Effect.flatMap(CurrentPolicy, (policy) =>
+        permitsApp(policy, app.id)
+          ? Effect.succeed(hostSelectedAccounts(policy, app.id))
+          : Effect.fail(new OrganizationForbidden()),
+      );
 
 export type WebhookSources = Pick<Executor["webhooks"], "link" | "unlink">;
 

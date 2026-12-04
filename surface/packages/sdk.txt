@@ -4904,11 +4904,16 @@
 @executor-js/sdk  NewFormatAccounts.accountLinked?: (account: string & Brand<"acc">) => Effect<boolean, StorageError, never> | undefined
 @executor-js/sdk  NewFormatAccounts.accountRemoving?: (account: string & Brand<"acc">) => Effect<void, StorageError, never> | undefined
 @executor-js/sdk  NewFormatAccounts.checkCredential?: (input: {1}) => Effect<AccountCheckWarning | undefined, AccountCheckRefused | StorageError, never> | undefined
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.account: string & Brand<"acc">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app.id: string & Brand<"app">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app.owner: string & Brand<"OwnerId">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.app: object
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.confinement: Pick<{1}, "managed" | "provider">
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.confinement{1}: same shape as BrokeredCredential.confinement{1}
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.expiresAt?: number | undefined
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.fields: typeof contentTypes
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.method: string
+@executor-js/sdk  NewFormatAccounts.checkCredential?{1}.provider: string & Brand<"prv">
 @executor-js/sdk  NewFormatAccounts.checkCredential?{1}.requirement: string
 @executor-js/sdk  NewFormatAccounts.connected: (input: {1}) => Effect<void, AccountConnectionRefused | AccountConnectionTargetChanged | StorageError, never>
 @executor-js/sdk  NewFormatAccounts.connected{1}.account.id: string & Brand<"acc">
@@ -8630,12 +8635,8 @@
 @executor-js/sdk  appsPlatformOff  value: "New-format apps are switched off on this Executor. An administrator turns them on with EXECUTOR_APPS_PLATFORM=true."
 @executor-js/sdk  appsPlatformOn  const
 @executor-js/sdk  appsPlatformOn  value: Effect<boolean, never, never>
-@executor-js/sdk  appsPlatformRequested  const
-@executor-js/sdk  appsPlatformRequested  value: Effect<boolean, never, never>
 @executor-js/sdk  appsPlatformSetting  const
 @executor-js/sdk  appsPlatformSetting  value: "EXECUTOR_APPS_PLATFORM"
-@executor-js/sdk  appsPlatformUnavailable  const
-@executor-js/sdk  appsPlatformUnavailable  value: "EXECUTOR_APPS_PLATFORM is unavailable in this fork until issue #138 is fixed."
 @executor-js/sdk  boundBuildMessage  const
 @executor-js/sdk  boundBuildMessage  signature: (message: string) => string
 @executor-js/sdk  builtPageSourcePrefix  const

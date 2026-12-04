@@ -11,9 +11,12 @@ import type { Account } from "../contracts/account.ts";
 import type { AccountCheckWarning } from "../contracts/account-connection.ts";
 import type { ResourceLifecycle } from "../contracts/executor.ts";
 import type { NewFormatAccounts } from "../contracts/new-format-accounts.ts";
-import { StorageError } from "../contracts/shared.ts";
+import { AccountId, StorageError } from "../contracts/shared.ts";
+import type { FirstPartyOAuthClient } from "../contracts/oauth.ts";
+import { grantedDefinition, managedDefinition } from "./provider.ts";
+import { ownedAccount } from "./accounts.ts";
 import { StoredConnectionState, StoredConnectionTarget } from "../contracts/storage.ts";
-import { applyConnectionTarget } from "./connection-target.ts";
+import { applyConnectionTarget, requireTargetProvider } from "./connection-target.ts";
 import { query, transaction, type Query } from "./database.ts";
 
 export const StoredState = Schema.toCodecJson(StoredConnectionState);
@@ -106,14 +109,39 @@ export const checkBeforeLink = (
   input: typeof GetAccountConnection.Type,
   method: string,
   fields: Readonly<Record<string, unknown>>,
+  issued?: {
+    readonly account: AccountId;
+    readonly expiresAt?: number;
+    readonly managed?: { readonly client: FirstPartyOAuthClient | undefined };
+  },
 ) =>
   Effect.gen(function* () {
     const check = newFormat?.checkCredential;
     if (check === undefined) return undefined;
     const row = yield* readConnection(db, input);
     if (row.state.status !== "pending" || row.target.format !== "new") return undefined;
+    const { definition } = yield* requireTargetProvider(db, row, newFormat);
+    const prior =
+      row.reconnectAccount === null
+        ? undefined
+        : yield* ownedAccount(db, { account: row.reconnectAccount, owner: row.owner });
+    const allowedHosts = prior?.allowedHosts ?? null;
     return yield* check({
       app: { id: row.target.app, owner: row.target.owner },
+      account: prior?.id ?? issued?.account ?? AccountId.make(`acc_check_${row.id}`),
+      provider: row.provider,
+      confinement:
+        issued?.managed === undefined
+          ? { provider: grantedDefinition(definition, allowedHosts) }
+          : {
+              managed: true,
+              provider: managedDefinition(
+                definition,
+                { method, allowedHosts },
+                issued.managed.client,
+              ),
+            },
+      ...(issued?.expiresAt === undefined ? {} : { expiresAt: issued.expiresAt }),
       requirement: row.target.requirement,
       method,
       fields: Object.fromEntries(

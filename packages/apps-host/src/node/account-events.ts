@@ -1,8 +1,8 @@
 import { Data, Duration, Effect, Schedule } from "effect";
 import { SqlClient } from "effect/sql";
 import { StorageError } from "@executor-js/sdk/core";
+import type { BoundCredential } from "../contracts/broker-credential.ts";
 import type {
-  AccountCredential,
   AccountEvent,
   AccountEventResult,
   AccountProfile,
@@ -91,7 +91,7 @@ export const beginUnlink = (
 export type CredentialCheck = (
   app: string,
   account: AccountRef,
-  credential: AccountCredential,
+  credential: BoundCredential,
 ) => Effect.Effect<Result<AccountProfile>, unknown>;
 
 export interface Doorbell {

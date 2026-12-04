@@ -226,6 +226,7 @@ GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 a
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.requestId: string (pattern "^apr_[\\s\\S]+$")
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.status: "approval-required"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1: closed object
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.approvalUrl?: string
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation._meta?: object | null
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation.message: string
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2.elicitation.mode: "form"

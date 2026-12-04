@@ -77,6 +77,10 @@ export interface NewFormatAccounts {
     readonly requirement: string;
     readonly method: string;
     readonly fields: Readonly<Record<string, string>>;
+    readonly account: AccountId;
+    readonly provider: ProviderId;
+    readonly confinement: BrokeredCredential["confinement"];
+    readonly expiresAt?: number;
   }) => Effect.Effect<AccountCheckWarning | undefined, StorageError | AccountCheckRefused>;
   /**
    * Whether this new-format app has this account linked, under any name it declares and for any of

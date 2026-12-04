@@ -57,7 +57,12 @@ export const makeCheckSaved =
           owner:
             declaration.owner === "app" ? { kind: "app" } : { kind: "user", userId: input.subject },
         },
-        credential,
+        {
+          account: resolved.value.account,
+          provider: resolved.value.provider,
+          confinement: resolved.value.confinement,
+          credential,
+        },
         Object.values(raw).filter((value): value is string => typeof value === "string"),
       );
     });

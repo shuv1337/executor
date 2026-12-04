@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Deferred, Effect, Fiber, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Redacted, Schema } from "effect";
 import { randomBytes, randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
@@ -12,6 +12,9 @@ import { Evidence, Telemetry, type DeliveredSpan } from "../support/evidence.ts"
 import { McpClient } from "../support/mcp-client.ts";
 import { ConnectionView, Execution } from "../support/mcp-connections.ts";
 import { Target } from "../support/platform.ts";
+import { memberToolsApp, memberToolsManifest } from "../support/member-tools-app.ts";
+import { memberMcpUpstream } from "../support/member-mcp-upstream.ts";
+import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
 const Pending = Schema.Struct({
@@ -81,7 +84,55 @@ const declarations = (value: unknown) =>
     evaluation,
   }));
 
-const fixture = Effect.gen(function* () {
+const whoamiFiles = (origin: string) => [
+  memberToolsManifest,
+  {
+    path: "index.ts",
+    content: `import { Accounts, McpServer, Provider } from "apps";
+import { Cron, Effect, Layer, Redacted, Schema } from "effect";
+import { McpProtocol, Tool, Toolkit } from "effect/ai";
+import { ClusterCron } from "effect/cluster";
+import { HttpServerRequest } from "effect/http";
+export const accounts = Accounts.declare({ user: {
+  executor: Provider.apiKey({ name: "Executor", label: "Executor token", method: "token",
+    hosts: [${JSON.stringify(new URL(origin).host)}], fields: { token: { label: "Token" } } }),
+} });
+const Identity = Tool.make("identity", { success: Schema.String }).annotate(Tool.Readonly, true);
+const Contextless = Tool.make("contextless", { success: Schema.String }).annotate(Tool.Readonly, true);
+const Write = Tool.make("write", { success: Schema.String });
+const tools = Toolkit.make(Identity, Contextless, Write);
+const mcp = McpServer.toolkit(tools).pipe(
+  Layer.provide(tools.toLayer({ identity: () => Effect.gen(function* () {
+    const account = yield* accounts.user.executor.mine;
+    const credential = yield* account.credential;
+    const response = yield* Effect.promise(() => fetch(${JSON.stringify(`${origin}/mcp/whoami`)}, {
+      headers: { authorization: "Bearer " + Redacted.value(credential.token) },
+    }));
+    if (!response.ok) return "HTTP " + response.status;
+    const { access } = yield* Effect.promise(() => response.json());
+    return access.kind === "connection" ? access.id : access.kind;
+   }).pipe(Effect.orDie),
+   contextless: () => Effect.gen(function* () {
+     const account = yield* accounts.user.executor.mine;
+     // A background operation has no incoming Executor request.
+     return yield* account.credential.pipe(
+       Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(new Request("https://example.invalid/"))),
+       Effect.match({ onSuccess: () => "issued", onFailure: error => error.message }),
+     );
+   }).pipe(Effect.orDie),
+   write: () => Effect.succeed("written") })),
+  Layer.provide(McpServer.layerHttpRequestScoped({
+    name: "identity", version: "1.0.0", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
+  })),
+);
+export const app = Layer.merge(mcp, ClusterCron.make({
+  name: "review", cron: Cron.parseUnsafe("0 0 1 1 *", "UTC"),
+  calculateNextRunFromPrevious: false, execute: Effect.never,
+}));`,
+  },
+];
+
+const setup = Effect.fn(function* (filesFor: typeof listerFiles) {
   const api = yield* Api,
     actors = yield* Actors,
     mcp = yield* McpClient,
@@ -114,7 +165,7 @@ const fixture = Effect.gen(function* () {
       .pipe(Effect.orDie),
   );
   const [lister, plain] = yield* Effect.all(
-    [deploy("Connection lister", listerFiles(target.metadata.origin)), deploy("Plain", plainFiles)],
+    [deploy("Connection lister", filesFor(target.metadata.origin)), deploy("Plain", plainFiles)],
     { concurrency: 2 },
   );
   const pending = yield* api.request(
@@ -182,8 +233,11 @@ const fixture = Effect.gen(function* () {
           )
           .pipe(Effect.map((result) => result.structuredContent));
       const run = (operation: string, code: string) => tool(operation, "execute", { code });
-      const resume = (operation: string, requestId: string) =>
-        tool(operation, "resume", { requestId, response: { action: "accept" } });
+      const resume = (
+        operation: string,
+        requestId: string,
+        response: Record<string, unknown> = { action: "accept" },
+      ) => tool(operation, "resume", { requestId, response });
       const execute = (operation: string, code: string) =>
         run(operation, code).pipe(
           Effect.flatMap((result) => Schema.decodeUnknownEffect(Execution)(result)),
@@ -210,12 +264,303 @@ const fixture = Effect.gen(function* () {
           expect(full).toEqual(found);
           return found[0]!;
         });
-      return { listed, run, resume };
+      return { listed, run, resume, execute, tool };
     });
-  return { api, org, actors, lister, plain, entries, connection, session };
+  return { api, org, actors, lister, plain, entries, connection, session, deploy };
 });
+const fixture = setup(listerFiles);
+const personalTools = [
+  memberToolsManifest,
+  {
+    path: "index.ts",
+    content: `import { Ask, McpServer, Session } from "apps";
+import { Effect, Layer, Schema } from "effect";
+import { McpProtocol, Tool, Toolkit } from "effect/ai";
+const identity = Session.current.pipe(Effect.map(({ connection }) => connection?.id ?? "all"), Effect.orDie);
+const form = Toolkit.make(Tool.make("form", { success: Schema.String }).annotate(Tool.Readonly, true));
+export const app = Layer.mergeAll(
+  McpServer.toolCatalog({
+    list: Effect.succeed([{ name: "personal", inputSchema: { type: "object" },
+      annotations: { readOnlyHint: true }, _meta: { "io.executor/approval": "human" } }]),
+    call: name => name !== "personal" ? Effect.succeed(undefined) :
+      Effect.map(identity, text => ({ content: [{ type: "text", text }] })),
+  }),
+  McpServer.toolkit(form).pipe(Layer.provide(form.toLayer({
+    form: () => Effect.gen(function* () {
+      const answer = yield* Ask.human({ message: "Confirm this read", schema: Schema.Struct({ confirm: Schema.Boolean }) });
+      return answer.confirm ? yield* identity : "declined";
+    }).pipe(Effect.orDie),
+  }))),
+  Ask.layer,
+).pipe(Layer.provide(McpServer.layerHttpRequestScoped({
+  name: "personal", version: "1", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
+})));`,
+  },
+];
 
 layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connection", (it) => {
+  it.effect(scenarios.appsHostRemoteListing.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, org, actors, entries, deploy, connection, session } =
+          yield* setup(whoamiFiles);
+        const { linkKey } = yield* selfHostAppsHostSetup;
+        const upstream = yield* memberMcpUpstream({ manyTools: 6 });
+        const app = yield* deploy("Remote calendar", personalTools);
+        const appOnly = yield* connection([
+          { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
+        ]);
+        const deployed = yield* api.request(actors.owner, "POST", `${org}/apps/${app.id}/deploy`, {
+          files: [memberToolsManifest, memberToolsApp(upstream.url)],
+        });
+        expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
+        const account = yield* linkKey(actors.owner, app.id, "work", upstream.few.token);
+        const selected = {
+          app: app.id,
+          runsAs: [{ kind: "account", id: account }],
+          tools: { kind: "all" },
+        };
+        const a = yield* connection([selected]);
+        const b = yield* connection([selected]);
+        const first = yield* session("first calendar", a);
+        const second = yield* session("second calendar", b);
+        const paths = (client: typeof first) =>
+          client
+            .tool("Find the calendar tools", "search", {
+              namespace: app.slug,
+              query: "",
+              limit: 100,
+            })
+            .pipe(
+              Effect.flatMap(
+                Schema.decodeUnknownEffect(
+                  Schema.Struct({ items: Schema.Array(Schema.Struct({ path: Schema.String })) }),
+                ),
+              ),
+              Effect.map(({ items }) => items.map((item) => item.path)),
+            );
+        const path = (name: string) => `tools[${JSON.stringify(app.slug)}].work.${name}`;
+        const existing = path((yield* upstream.toolNames(upstream.few))[0]!);
+        expect(yield* paths(first)).toContain(existing);
+        yield* upstream.addTool(upstream.few, {
+          name: "new_calendar",
+          description: "List a newly created calendar",
+          inputSchema: { type: "object", properties: {} },
+          annotations: { readOnlyHint: true },
+        });
+        expect(yield* paths(second)).toContain(path("new_calendar"));
+        expect(yield* paths(first)).not.toContain(path("new_calendar"));
+        const narrowed = yield* api.request(actors.owner, "PUT", `${org}/mcp-connections/${b.id}`, {
+          name: b.name,
+          apps: [entries.plain],
+        });
+        expect(narrowed.status, JSON.stringify(narrowed.body)).toBe(200);
+        expect(yield* paths(second)).toEqual([]);
+        const empty = yield* paths(yield* session("no member accounts", appOnly));
+        expect(empty).not.toContain(existing);
+        expect(empty).not.toContain(path("new_calendar"));
+        expect(yield* paths(first)).toContain(existing);
+        expect(yield* paths(yield* session("full calendar"))).toContain(path("new_calendar"));
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.appsHostPersonApproval.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, actors, deploy, connection, session } = yield* setup(whoamiFiles);
+        const app = yield* deploy("Person-only", personalTools);
+        const scoped = yield* connection([
+          { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
+        ]);
+        const personRequest = Schema.Struct({
+          status: Schema.Literals(["approval-required", "input-required"]),
+          requestId: Schema.String,
+          approvalUrl: Schema.String,
+          human: Schema.Literal(true),
+        });
+        for (const [mode, target] of [
+          [undefined, undefined],
+          ["model", scoped],
+        ] as const) {
+          const client = yield* session(`person-${mode ?? "automatic"}`, target, mode);
+          for (const tool of ["personal", "form"] as const) {
+            const opened = yield* client.run(
+              `Request ${tool}`,
+              `return await tools[${JSON.stringify(app.slug)}].${tool}({})`,
+            );
+            expect(opened).toMatchObject({
+              human: true,
+              status: tool === "form" ? "input-required" : "approval-required",
+            });
+            const pending = yield* Schema.decodeUnknownEffect(personRequest)(opened);
+            const review = `/api/mcp/approvals/${encodeURIComponent(pending.requestId)}${new URL(pending.approvalUrl).search}`;
+            const response =
+              tool === "form"
+                ? { action: "accept", content: { confirm: true } }
+                : { action: "accept" };
+            expect(
+              yield* client.resume(
+                "The agent cannot accept for the person",
+                pending.requestId,
+                response,
+              ),
+            ).toMatchObject({
+              requestId: pending.requestId,
+              human: true,
+            });
+            const view = yield* api.request(actors.owner, "GET", review);
+            expect(view.body).toMatchObject({ status: "pending" });
+            const accepted = yield* api.request(actors.owner, "POST", review, { response });
+            expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+            expect(accepted.body).toMatchObject({ status: "answered" });
+            const result = yield* client.resume("Collect the person's answer", pending.requestId);
+            expect(result).toMatchObject({
+              status: "completed",
+              execution: { ok: true, value: target?.id ?? "all" },
+            });
+            const again = yield* api.request(actors.owner, "POST", review, { response });
+            expect(again.body).toMatchObject({ status: "unavailable" });
+          }
+        }
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.appsHostScopedRest.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { api, org, actors, lister, entries, connection, session, deploy } =
+          yield* setup(whoamiFiles);
+        const fs = yield* FileSystem.FileSystem;
+        const files = [
+          memberToolsManifest,
+          {
+            path: "index.ts",
+            content: yield* fs.readFileString("packages/apps-next/testing/needs-setup/index.ts"),
+          },
+        ];
+        const visible = yield* deploy("Visible setup", files);
+        const other = yield* deploy("Other setup", files);
+        const scoped = yield* connection([
+          { ...entries.lister, tools: { kind: "readOnly" } },
+          { app: visible.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } },
+        ]);
+        const request = (scope: boolean, method: "GET" | "POST", path: string, payload?: unknown) =>
+          api.request(
+            actors.owner,
+            method,
+            `${org}/${path}`,
+            payload,
+            scope ? { "x-executor-caller-connection": scoped.id } : {},
+          );
+        const read = (scope: boolean, path: string) => request(scope, "GET", path);
+        const base = `apps/${lister.id}`;
+        for (const [narrow, expected] of [
+          [false, "all"],
+          [true, scoped.id],
+        ] as const) {
+          const identity = yield* request(narrow, "POST", `${base}/tools/call`, {
+            tool: "identity",
+            kind: "query",
+            input: {},
+          });
+          expect(identity.status, JSON.stringify(identity.body)).toBe(200);
+          expect(identity.body).toBe(expected);
+          const client = yield* session(
+            narrow ? "scoped-rest-parity" : "full-rest-parity",
+            narrow ? scoped : undefined,
+          );
+          expect(
+            yield* client.execute(
+              "Read nested MCP identity",
+              `return await tools[${JSON.stringify(lister.slug)}].identity({})`,
+            ),
+          ).toBe(expected);
+          const facts = yield* read(narrow, `apps/${visible.id}/host`);
+          expect(facts.status).toBe(200);
+          expect(facts.body).toMatchObject({ needsSetup: { settings: ["STRIPE_SECRET"] } });
+          const list = yield* read(narrow, "apps-host/setup");
+          expect(list.status).toBe(200);
+          const waiting = yield* body(
+            Schema.Struct({ apps: Schema.Array(Schema.Struct({ app: Schema.String })) }),
+            list,
+          );
+          expect(waiting.apps.map(({ app }) => app).sort()).toEqual(
+            (narrow ? [visible.id] : [visible.id, other.id]).sort(),
+          );
+          expect((yield* read(narrow, `apps/${other.id}/host`)).status).toBe(narrow ? 403 : 200);
+          expect((yield* read(narrow, `${base}/records/calls`)).status).toBe(narrow ? 403 : 200);
+          for (const path of ["records/query", "database/query"]) {
+            const result = yield* request(narrow, "POST", `${base}/${path}`, { sql: "select 1" });
+            expect(result.status, JSON.stringify(result.body)).toBe(narrow ? 403 : 200);
+          }
+        }
+        const denied = yield* request(true, "POST", `${base}/tools/call`, {
+          tool: "write",
+          kind: "mutation",
+          input: {},
+        });
+        expect(denied.status, JSON.stringify(denied.body)).toBe(403);
+        const job = `${base}/jobs/review/run`;
+        expect((yield* request(true, "POST", job)).status).toBe(403);
+        const started = yield* request(false, "POST", job);
+        expect(started.status, JSON.stringify(started.body)).toBe(200);
+        const { run } = yield* body(Schema.Struct({ run: Schema.String }), started);
+        const detail = `${base}/runs/${encodeURIComponent(run)}`;
+        expect((yield* read(true, detail)).status).toBe(403);
+        expect((yield* read(false, detail)).body).toMatchObject({ actions: ["cancel", "rerun"] });
+        for (const action of ["rerun", "cancel"]) {
+          expect((yield* request(true, "POST", `${detail}/${action}`)).status).toBe(403);
+          const accepted = yield* request(false, "POST", `${detail}/${action}`);
+          expect(accepted.status, JSON.stringify(accepted.body)).toBe(200);
+          expect(accepted.body).toMatchObject({
+            status: action === "rerun" ? "running" : "cancelling",
+          });
+        }
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.appsHostNestedIdentity.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { lister, entries, connection, session } = yield* setup(whoamiFiles);
+        const first = yield* connection([entries.lister]);
+        const second = yield* connection([entries.lister]);
+        const full = yield* session("full");
+        const a = yield* session("first", first);
+        const b = yield* session("second", second);
+        const call = (client: typeof full) =>
+          client.execute(
+            "Read nested whoami",
+            `return await tools[${JSON.stringify(lister.slug)}].identity({})`,
+          );
+        for (const [client, expected] of [
+          [full, "all"],
+          [a, first.id],
+          [b, second.id],
+          [b, second.id],
+          [a, first.id],
+          [full, "all"],
+        ] as const)
+          expect(yield* call(client)).toEqual(expected);
+        expect(yield* Effect.all([call(a), call(full), call(b)], { concurrency: 3 })).toEqual([
+          first.id,
+          "all",
+          second.id,
+        ]);
+        for (const client of [full, a]) {
+          const result = yield* client.execute(
+            "Read the credential without a request",
+            `return await tools[${JSON.stringify(lister.slug)}].contextless({})`,
+          );
+          expect(result).toContain("requires an active verified invocation");
+        }
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
   it.effect(scenarios.mcpToolListingScopedConnection.title, (context) =>
     withHostedCase(
       context,

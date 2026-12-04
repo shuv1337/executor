@@ -33,6 +33,7 @@ import {
   visibleToModel,
 } from "@executor-js/mcp";
 import {
+  AccountId,
   AppEvaluationFailed,
   AppFailure,
   AppId,
@@ -253,7 +254,7 @@ const pinsKey = (pins: unknown) => {
   const accounts = Array.isArray(read?.["accounts"])
     ? read["accounts"].filter((account): account is string => typeof account === "string")
     : [];
-  return accounts.length === 0
+  return read === undefined
     ? ""
     : JSON.stringify([String(read?.["by"] ?? ""), [...accounts].sort()]);
 };
@@ -783,6 +784,12 @@ export const appsHostBackend = <E extends Error>(
       scope === undefined
         ? Effect.succeed(undefined)
         : plane.memberList(deployment, scope.caller, scope.pins),
+    );
+  const listingAccounts = (app: string) =>
+    Effect.map(options.pins?.(app) ?? Effect.succeed(undefined), (pins) =>
+      pins === undefined
+        ? noAccounts
+        : { app: {}, user: { pinned: pins.accounts.map((account) => AccountId.make(account)) } },
     );
   const toolsFor = (
     deployment: ActiveDeployment,
@@ -1536,7 +1543,7 @@ export const appsHostBackend = <E extends Error>(
         );
         return {
           version: VersionId.make(deployment.id),
-          accounts: noAccounts,
+          accounts: yield* listingAccounts(input.app),
           items: tools.map((tool) => toolOf(deployment, tool)),
           routers: [],
         };
@@ -1571,7 +1578,7 @@ export const appsHostBackend = <E extends Error>(
           listing: listed.listing,
           target: listed.digest,
           version: VersionId.make(deployment.id),
-          accounts: noAccounts,
+          accounts: yield* listingAccounts(input.app),
           routers: [],
           ...(member?.listedTotal === undefined || member.listedTotal === null
             ? {}
@@ -2003,25 +2010,29 @@ export const appsHostBackend = <E extends Error>(
   const tagOf = (error: unknown) => (error as { readonly _tag?: unknown } | null)?._tag;
   const notToday = (error: unknown) =>
     tagOf(error) === "AppNotDeployed" || tagOf(error) === "VersionNotFound";
+  const pinnedHost = (app: string) =>
+    Effect.flatMap(options.pins?.(app) ?? Effect.succeed(undefined), (pins) =>
+      pins === undefined ? Effect.succeed(false) : isHosted(app),
+    );
   const dispatch = <A, Err>(
     app: string,
     newFormat: () => Effect.Effect<A, Error>,
     today: () => Effect.Effect<A, Err>,
-    alsoNotToday: (error: unknown) => boolean = () => false,
-  ): Effect.Effect<A, Err | Error> =>
-    today().pipe(
-      Effect.catchIf(
-        (error) => notToday(error) || alsoNotToday(error),
-        (error) =>
-          Effect.flatMap(hostedOrToday(app), (yes): Effect.Effect<A, Err | Error> =>
-            yes
-              ? options.admit === undefined
-                ? newFormat()
-                : Effect.andThen(options.admit(app), Effect.suspend(newFormat))
-              : Effect.fail(error),
+  ): Effect.Effect<A, Err | Error> => {
+    const admitted = () =>
+      Effect.andThen(options.admit?.(app) ?? Effect.void, Effect.suspend(newFormat));
+    return Effect.flatMap(pinnedHost(app), (pinned): Effect.Effect<A, Err | Error> =>
+      pinned
+        ? admitted()
+        : today().pipe(
+            Effect.catchIf(notToday, (error) =>
+              Effect.flatMap(hostedOrToday(app), (yes): Effect.Effect<A, Err | Error> =>
+                yes ? admitted() : Effect.fail(error),
+              ),
+            ),
           ),
-      ),
     );
+  };
   return {
     ...backend,
     hostPicksAccounts: (app) => hostedOrToday(app).pipe(Effect.orElseSucceed(() => false)),
@@ -2190,17 +2201,9 @@ export const appsHostBackend = <E extends Error>(
           );
           return options.recordCall === undefined ? work : options.recordCall(input, work);
         });
-      const pinned =
-        options.pins === undefined
-          ? Effect.succeed(false)
-          : Effect.flatMap(options.pins(input.app), (pins) =>
-              pins === undefined
-                ? Effect.succeed(false)
-                : hostedOrToday(input.app).pipe(Effect.orElseSucceed(() => false)),
-            );
       return markedApprovalWhenHosted(input.app)(
         Effect.flatMap(
-          Effect.flatMap(pinned, (yes) =>
+          Effect.flatMap(pinnedHost(input.app), (yes) =>
             yes
               ? Effect.succeed(true)
               : options.unversioned === undefined
@@ -2303,17 +2306,16 @@ export const appsHostBackend = <E extends Error>(
       ),
     resumeInvocation: (request, response, resumeOptions) =>
       markedApprovalWhenHosted(request.invocation.app)(
-        dispatch(
-          request.invocation.app,
-          () => {
-            const work = restricted.resumeInvocation(request, response, resumeOptions);
-            return options.recordResume === undefined
-              ? work
-              : options.recordResume(request.requestId, work);
-          },
-          () => backend.resumeInvocation(request, response, resumeOptions),
-          (error) => tagOf(error) === "ToolApprovalNotFound",
-        ),
+        Effect.gen(function* () {
+          const stored = yield* plane.approvals.read(request.requestId);
+          if (stored === undefined)
+            return yield* backend.resumeInvocation(request, response, resumeOptions);
+          if (options.admit !== undefined) yield* options.admit(stored.app);
+          const work = restricted.resumeInvocation(request, response, resumeOptions);
+          return yield* options.recordResume === undefined
+            ? work
+            : options.recordResume(request.requestId, work);
+        }),
       ),
   };
 };

@@ -556,7 +556,7 @@ const stampOf = (links: ReadonlyArray<{ readonly stamp: string }>, pins?: CallPi
 
 const memberScopeOf = (caller: CallerIdentity, pins?: CallPins) => {
   const { organization, user, connection } = caller;
-  if (connection === undefined && !pins?.accounts.length) return `${organization.id}:${user.id}`;
+  if (connection === undefined && pins === undefined) return `${organization.id}:${user.id}`;
   if (connection?.revision === undefined) return undefined;
   return `scope-v1/${encodeURIComponent(
     JSON.stringify([

@@ -26,7 +26,6 @@ import {
 import {
   CALL_HEADER,
   IDENTITY_HEADER,
-  type AccountCredential,
   type AccountProfile,
   type AppDescription,
   type AccountRef,
@@ -36,6 +35,7 @@ import {
   type Result,
 } from "../../../apps-next/src/contract.ts";
 import { AppsHostUnavailable } from "../contracts/errors.ts";
+import type { BoundCredential } from "../contracts/broker-credential.ts";
 
 export interface AppsHost {
   readonly build: (
@@ -81,7 +81,7 @@ export interface AppsHost {
   readonly checkCredential: (
     app: string,
     account: AccountRef,
-    credential: AccountCredential,
+    credential: BoundCredential,
   ) => Effect.Effect<Result<AccountProfile>, AppsHostUnavailable>;
   readonly pruneVendor: (
     builds: ReadonlyArray<string>,
@@ -391,7 +391,7 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
     }
     forwarded.delete(CALL_HEADER);
     forwarded.delete(PINS_HEADER);
-    if (source.from === "gateway" && source.pins !== undefined && source.pins.accounts.length > 0)
+    if (source.from === "gateway" && source.pins !== undefined)
       forwarded.set(PINS_HEADER, JSON.stringify(source.pins));
     for (const name of TRACE_HEADERS) forwarded.delete(name);
     const described = describeCall(request, source);

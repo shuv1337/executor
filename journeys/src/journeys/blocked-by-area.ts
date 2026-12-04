@@ -33,7 +33,7 @@ const webhookStaysListed =
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   ...at(
     "mcp",
-    "The apps platform startup refusal is still in place. The broker binds a credential to the issuing caller, but the outbound Worker is shared by the app. It cannot verify that the work redeeming a credential belongs to that caller, including a catalog refresh after the response (#138).",
+    "The fork's appsHostNestedIdentity scenario in e2e/tests/mcp-tool-listing-connections.spec.ts verifies the full-access and connection-bound whoami responses, in both orders and concurrently. The journey harness does not provide an apps-platform-on self-host instance.",
     ["tools.find-and-call/nested-connection"],
   ),
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),

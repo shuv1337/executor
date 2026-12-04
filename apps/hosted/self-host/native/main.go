@@ -471,8 +471,10 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
 
 func serve(mode string) error {
-	if os.Getenv(appsPlatformSetting) == "true" {
-		return fmt.Errorf("%s is unavailable in this fork until issue #138 is fixed.", appsPlatformSetting)
+	switch os.Getenv(appsPlatformSetting) {
+	case "", "true", "false":
+	default:
+		return fmt.Errorf("%s must be true or false", appsPlatformSetting)
 	}
 	trustedProxy, err := trustedProxyConfiguration()
 	if err != nil {

@@ -7,7 +7,12 @@ import {
 } from "../contracts/product-analytics.ts";
 import { McpSchema } from "effect/ai";
 import { authorizeApp, authorizeSavedTool, authorizeTool } from "./authorization.ts";
-import { callerLinkedAccounts, linkedAccounts, requireConnectionAccounts } from "./app-accounts.ts";
+import {
+  callerLinkedAccounts,
+  hostSelectedAccounts,
+  linkedAccounts,
+  requireConnectionAccounts,
+} from "./app-accounts.ts";
 import { GrantForbidden, policyPins, untargetedLinkRefusal } from "@executor-js/mcp-auth";
 import {
   permitsApp,
@@ -42,7 +47,6 @@ import {
   linkedRequirements,
   PrefetchHost,
   SearchablePrefetch,
-  AccountId,
   type AppId,
   type ToolCallResult,
   type ToolInvocationOptions,
@@ -285,7 +289,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         !Exit.isSuccess(fold.result)
       )
         return yield* requireUsableApp(app);
-      if (policyPins(policy, "", app) === undefined) yield* authorizeApp(app);
+      yield* authorizeApp(app);
       if (!fold.result.value.access.canUse) return yield* new AppNotFound({ app });
     });
 
@@ -515,12 +519,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
   } satisfies McpBackend<Error>;
   const extension = yield* McpBackendExtension;
 
-  if (
-    extension === undefined ||
-    policy.tools.kind !== "all" ||
-    verifiedCaller?.provenance?.connectionId !== undefined
-  )
-    return backend;
+  if (extension === undefined) return backend;
   return extension(backend, {
     executor: sdk,
     pins: (app) => Effect.succeed(policyPins(policy, grant ?? "", app)),
@@ -560,12 +559,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         {
           app,
           tool: tool.name,
-          accounts: (() => {
-            const pins = policyPins(policy, "", app);
-            return pins === undefined
-              ? { app: {} }
-              : { app: {}, user: { pinned: pins.accounts.map((id) => AccountId.make(id)) } };
-          })(),
+          accounts: hostSelectedAccounts(policy, app),
         },
         tool,
       ).pipe(Effect.asVoid, Effect.provideContext(context)),

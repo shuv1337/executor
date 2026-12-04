@@ -96,6 +96,7 @@ import {
 import { isPrivateHostname } from "@executor-js/utils/url-policy";
 import { callerConnectionHeader } from "@executor-js/sdk/core";
 import { brokerCredentialKey, credentialFetch } from "@executor-js/sdk/workerd/broker-credentials";
+import { appCredential, type BoundCredential } from "../contracts/broker-credential.ts";
 import {
   isNamedOwner,
   parseNamedOrganizations,
@@ -4859,9 +4860,23 @@ const routeRequest = async (
       case "check-credential": {
         const { account, credential } = (await request.json()) as {
           readonly account: AccountRef;
-          readonly credential: AccountCredential;
+          readonly credential: BoundCredential;
         };
-        return json(await env.APPS.getByName(route.app).checkCredential(account, credential));
+        if (!env.CREDENTIAL_SECRET) throw new Error("App host credential binding is unavailable");
+        const issued = await Effect.runPromise(
+          appCredential(
+            credential,
+            route.app,
+            hostOrigins(env),
+            "account-check",
+            brokerCredentialKey(env.CREDENTIAL_SECRET),
+          ),
+        );
+        return json(
+          issued.ok
+            ? await env.APPS.getByName(route.app).checkCredential(account, issued.value)
+            : issued,
+        );
       }
       case "remove":
         return json(await env.APPS.getByName(route.app).remove());

@@ -15,6 +15,7 @@ import {
   type McpAddress,
 } from "@executor-js/mcp-auth";
 import { Connection } from "@executor-js/mcp-auth/connections";
+import { permitsApp } from "@executor-js/authorization";
 import { localBearer, localMcpRequest } from "./auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
 import { LocalMcpAuthUnavailable, LocalMcpUnauthorized, type LocalMcpOAuth } from "./mcp-oauth.ts";
@@ -27,7 +28,7 @@ import {
   callerConnectionHeader,
   eventRelayUrl,
   resolveLinkedAccounts,
-  type AppId,
+  AppId,
   type VersionId,
   type Executor,
   type ToolInvocationOptions,
@@ -145,22 +146,16 @@ export const localMcpBackend = <G extends Error>(
     callTool: (input, options) =>
       resolved(input, false).pipe(Effect.flatMap((input) => restricted.callTool(input, options))),
   };
-  if (
-    appsHostPlane(executor) === undefined ||
-    initial.policy.kind !== "all" ||
-    initial.target.kind !== "mcp" ||
-    initial.target.connection !== undefined
-  )
-    return local;
-  const admit = () =>
-    Effect.flatMap(current, (grant) =>
-      grantRefusal(grant) === undefined &&
-      grant.policy.kind === "all" &&
-      grant.target.kind === "mcp" &&
-      grant.target.connection === undefined
-        ? Effect.void
-        : Effect.fail(new GrantForbidden({ refusal: { reason: "calling_connection" } })),
-    );
+  if (appsHostPlane(executor) === undefined) return local;
+  const admit = (id: string) =>
+    Effect.gen(function* () {
+      const app = AppId.make(id);
+      const grant = yield* current;
+      const refusal = grantRefusal(grant);
+      if (refusal !== undefined) return yield* new GrantForbidden({ refusal });
+      if (!permitsApp(grantAuthorization(grant.policy), app))
+        return yield* new GrantForbidden({ refusal: { reason: "app", app } });
+    });
   const extended = appsHostBackend(executor, local, {
     ...localAppsHostCalls(current),
     ...(origin === undefined
