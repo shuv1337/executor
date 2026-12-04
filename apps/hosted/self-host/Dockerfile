@@ -1,6 +1,7 @@
 # Release and local builds pass none of the following and build every stage below. The suites'
 # builds (lab/src/implementation/self-host.ts) pass what their machine already holds instead of
-# fetching or compiling it again; the image is the same either way.
+# fetching or compiling it again. Cache-mode lab builds leave the shipped vendor directory empty;
+# registry-mode builds, including releases, publish the vendor sets into it.
 #
 # - `--build-context workerd-archives=<directory>` and
 #   `--build-arg EXECUTOR_WORKERD_ARCHIVES=/workerd-archives`: package:runtime takes the pinned
@@ -47,13 +48,19 @@ FROM build-sources AS packages-cache
 RUN --network=none --mount=type=bind,from=bun-cache,target=/root/.bun/install/cache,rw bun install --frozen-lockfile --filter @executor-js/hosted-self-host --filter @executor-js/hosted-self-host-web --filter @executor-js/telemetry --filter apps --filter @executor-js/app-live-inbox
 
 FROM packages-${EXECUTOR_PACKAGES} AS build
+ARG EXECUTOR_PACKAGES=registry
 RUN bun run --cwd apps/hosted/self-host/web build
 RUN bun run --cwd packages/apps build
 ARG EXECUTOR_WORKERD_ARCHIVES=""
 RUN --mount=type=bind,from=workerd-archives,target=/workerd-archives bun run --cwd apps/hosted/self-host package:runtime
-# The vendor sets the app host ships (none yet: publishing them needs the npm registry, which this
-# build does not reach). The directory exists so the app host starts with the new format on.
-RUN mkdir -p apps/hosted/self-host/dist/workerd/apps-host-shipped/vendor
+# Release images ship vendor sets. Offline lab builds supply fixtures at runtime as needed.
+ARG EXECUTOR_VENDOR_REGISTRY=""
+RUN if [ "$EXECUTOR_PACKAGES" = "registry" ]; then \
+      if [ -z "$EXECUTOR_VENDOR_REGISTRY" ]; then unset EXECUTOR_VENDOR_REGISTRY; fi; \
+      node --import=./packages/apps-host/scripts/esbuild-in-node.mjs packages/apps-host/scripts/publish-vendor-sets.ts apps/hosted/self-host/dist/workerd/apps-host-shipped; \
+    else \
+      mkdir -p apps/hosted/self-host/dist/workerd/apps-host-shipped/vendor; \
+    fi
 # Readable by everyone and writable by none but root, whatever modes the packages it copies carry.
 RUN chmod -R u=rwX,go=rX apps/hosted/self-host/dist/workerd
 

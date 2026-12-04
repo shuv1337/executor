@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "c3943563c128105a172d18c73305282c4f848e5cfcc90216efef3b59e56ba576",
+ "digest": "c599d2598cf610d859593de2cca59b9fffe009f2977477148fdf878c24c3fdb1",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -2608,7 +2608,7 @@
   {
    "symbol": "apps.Settings.generated",
    "kind": "function",
-   "summary": "A random secret Executor makes once, e.g. to sign webhooks.",
+   "summary": "An app-internal secret Executor generates once and never reveals, such as a session signing\nkey. Use `Settings.secret()` for a secret shared with an external sender like GitHub or Stripe.",
    "signatures": [
     "(options?: { readonly description?: string; }): Spec<Redacted.Redacted<string>>"
    ],

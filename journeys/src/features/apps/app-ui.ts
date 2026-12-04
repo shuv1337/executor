@@ -71,7 +71,8 @@ export const feature: Feature = {
     {
       id: "open-page",
       outcome: "works",
-      observed: "Open app opens the app's page in a new tab, signed in as you.",
+      observed:
+        "Open app opens the app's page in a new tab, signed in as you. On self-host, a new-format app's published address follows the configured host format and default organization.",
       proof: "The app's page loads and shows data from your linked accounts.",
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },

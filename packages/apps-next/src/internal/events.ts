@@ -139,7 +139,10 @@ const ensureOutbox = (sql: SqlClient.SqlClient) =>
     for (const column of LATER_COLUMNS)
       if (!columns.some((existing) => column.startsWith(`${existing.name} `)))
         yield* sql.unsafe(`ALTER TABLE ${OUTBOX} ADD COLUMN ${column}`).raw;
-  });
+  }).pipe(
+    // external: Node SQLite includes the last row ID in raw DDL results, even when it is a Snowflake.
+    Effect.provideService(SqlClient.SafeIntegers, true),
+  );
 
 /**
  * Declare an event. `name` is dotted lower-case words, such as `issue.opened`, at most 64

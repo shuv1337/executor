@@ -13297,6 +13297,7 @@ export const scenarios = plan({
   },
   appUiDefaultOrganization: {
     file: "app-ui-default-organization.spec.ts",
+    newFormat: true,
     title: "a self-host with a default organization publishes its apps directly under the app base",
     targets: {
       "self-host": scheduled,

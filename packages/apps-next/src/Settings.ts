@@ -5,7 +5,7 @@
  *
  * ```ts
  * export const settings = Settings.declare({
- *   GITHUB_HOOK_SECRET: Settings.generated(),                        // Executor makes it
+ *   SESSION_SIGNING_KEY: Settings.generated(),                      // an app-internal secret Executor makes
  *   STRIPE_SIGNING_SECRET: Settings.secret("Stripe signing secret"), // a person pastes it on Executor's page
  *   TIME_ZONE: Settings.text("Time zone", { default: "UTC" }),
  * })
@@ -73,7 +73,10 @@ export const secret = (
   check: options.check,
 });
 
-/** A random secret Executor makes once, e.g. to sign webhooks. */
+/**
+ * An app-internal secret Executor generates once and never reveals, such as a session signing
+ * key. Use `Settings.secret()` for a secret shared with an external sender like GitHub or Stripe.
+ */
 export const generated = (
   options: { readonly description?: string } = {},
 ): Spec<Redacted.Redacted<string>> => ({

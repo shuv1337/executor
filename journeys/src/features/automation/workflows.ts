@@ -98,7 +98,8 @@ export const feature: Feature = {
     {
       id: "api-start",
       outcome: "works",
-      observed: "POST to an app's workflow runs starts a workflow with the given input.",
+      observed:
+        "POST to an app's workflow runs starts a workflow with the given input. Events emitted in a workflow activity's database transaction are recorded when the transaction commits.",
       proof: "The run is listed with its status and can be terminated through the API.",
       surfaces: ["local-api", "cloud-api", "self-host-api"],
     },

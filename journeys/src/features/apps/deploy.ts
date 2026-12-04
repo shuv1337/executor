@@ -135,7 +135,7 @@ export const feature: Feature = {
       id: "api-deploy",
       outcome: "works",
       observed:
-        "Deploying through the API builds the source into a new version and makes it active.",
+        "Deploying through the API builds the source into a new version and makes it active. Registry-built self-host images include the vendor files needed to build a new-format app's ui/ page. A new-format app can pin the host's apps version or the matching upstream or .shuv revision.",
       proof: "The app's active version is the new one.",
       surfaces: ["local-api", "cloud-api", "self-host-api"],
     },

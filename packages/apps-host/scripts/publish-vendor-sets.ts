@@ -7,7 +7,7 @@ if (directory === undefined) {
   );
   process.exit(2);
 }
-const registry = process.env.EXECUTOR_VENDOR_REGISTRY;
+const registry = process.env.EXECUTOR_VENDOR_REGISTRY?.replace(/\/+$/u, "") || undefined;
 console.log(
   JSON.stringify(await publishVendorSets(directory, registry === undefined ? {} : { registry })),
 );

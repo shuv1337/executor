@@ -66,7 +66,7 @@ import { SessionAuthentication } from "@executor-js/hosted-server/auth";
 import { urlPolicyConfig } from "@executor-js/utils/url-policy";
 import { Config, Context, Effect, Layer, Option, Redacted, Ref, Schema, type Scope } from "effect";
 import { SqlClient } from "effect/sql";
-import { appUiBaseUrl } from "../contracts/config.ts";
+import { appUiBaseUrl, appUiDefaultOrganization, appUiHostFormat } from "../contracts/config.ts";
 
 const organizationOf = (owner: string) =>
   owner.startsWith("organization:") ? owner.slice("organization:".length) : owner;
@@ -171,7 +171,10 @@ export const selfHostAppsHost =
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const origin = (yield* authSettings).url;
-      const addresses = appAddresses(origin, yield* appUiBaseUrl(origin));
+      const addresses = appAddresses(origin, yield* appUiBaseUrl(origin), {
+        format: yield* appUiHostFormat,
+        defaultOrganization: Option.getOrUndefined(yield* appUiDefaultOrganization),
+      });
       const rules = hostedAppsHostAccountRules(sql);
       const e2e =
         (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e";
