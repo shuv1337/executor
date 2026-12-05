@@ -346,6 +346,44 @@ organization, and leaves it unset otherwise. Releases before the one that added
 the record refuse every sign-in once a database holds a second organization, so
 do not roll back below it after one exists.
 
+### Persistent server logs
+
+`docker logs` keeps a container's output only as long as the container exists,
+so replacing it on an update or rollback loses the history to compare the new
+release against. Set `EXECUTOR_LOG_DIR` to a clean absolute directory to also
+keep a copy of `executor-host serve` logs on a volume. Other commands, including
+`executor-host export`, do not write to this log:
+
+```sh
+EXECUTOR_LOG_DIR=/app/data/logs docker compose -f apps/hosted/self-host/compose.yaml up -d
+```
+
+Everything the host, the product and app processes and the telemetry collector
+log is appended to `server.log` in that directory, and still goes to
+`docker logs` unchanged. Before a write would take `server.log` past 20 MiB it
+becomes `server.log.1`, older files move up one number, and the oldest past
+`server.log.4` is removed, so the directory holds at most 100 MiB: about the last
+day of a busy instance. A new container appends to the same file, so the lines
+from before and after a replacement read in order. The active log file is
+owner-only (mode `0600`). The root entrypoint prepares the directory for
+`executor` with mode `0700`. When starting as a non-root user, the server creates
+missing directories with mode `0700` and uses an existing directory's ownership
+and permissions as-is; the running user must be able to write there.
+
+The directory can be inside the product data volume, as above, or on a volume of
+its own. It cannot be the product or telemetry data directory, a directory
+holding either, a directory inside the telemetry directory or one of the
+product's reserved subdirectories, or a symbolic link. The root entrypoint
+also refuses symlinked parents. Outside the product data directory, it accepts
+an existing log directory only if `executor` owns it or it is an empty
+root-owned mount point.
+
+If the volume fills or fails, the server reports the failure on stderr and keeps
+logging to `docker logs`. Bytes dropped because the file queue fell behind are
+counted in the next missed-bytes notice the file can accept; if the file stays
+unwritable, that notice cannot be persisted. Shutdown waits up to five seconds
+for logs to drain. Unset, logs stay in the container only.
+
 ### Operator feedback receiver
 
 Set `EXECUTOR_FEEDBACK_WEBHOOK_URL` to send explicit `feedback.submit` submissions

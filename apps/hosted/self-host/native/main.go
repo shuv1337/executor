@@ -211,7 +211,7 @@ func configuration(directory string, exporting bool) (map[string]string, error) 
 
 // Retain the previous proper-lockfile heartbeat, so an old image cannot open
 // PostgreSQL while the workerd image owns the product volume.
-func lockVolume(directory string) (func(), error) {
+func lockVolume(directory string, originalStderr io.Writer) (func(), error) {
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
 	}
@@ -261,7 +261,7 @@ func lockVolume(directory string) (func(), error) {
 				return
 			case now := <-ticker.C:
 				if err := os.Chtimes(lock, now, now); err != nil {
-					fmt.Fprintln(os.Stderr, "Product volume lock heartbeat failed")
+					fmt.Fprintln(originalStderr, "Product volume lock heartbeat failed")
 					os.Exit(1)
 				}
 			}
@@ -470,7 +470,7 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 
 const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
 
-func serve(mode string) error {
+func serve(mode string, originalStderr io.Writer) error {
 	switch os.Getenv(appsPlatformSetting) {
 	case "", "true", "false":
 	default:
@@ -484,7 +484,7 @@ func serve(mode string) error {
 	if err != nil {
 		return err
 	}
-	release, err := lockVolume(directory)
+	release, err := lockVolume(directory, originalStderr)
 	if err != nil {
 		return err
 	}
@@ -1359,9 +1359,15 @@ func main() {
 		mode = os.Args[1]
 	}
 	var err error
+	var logs *persistentLog
+	originalStderr := os.Stderr
 	switch mode {
-	case "serve", "export":
-		err = serve(mode)
+	case "serve":
+		if logs, err = startPersistentLog(); err == nil {
+			err = serve(mode, originalStderr)
+		}
+	case "export":
+		err = serve(mode, originalStderr)
 	case "telemetry":
 		err = queryTelemetry(os.Args[2:], os.Stdout)
 	case "health":
@@ -1371,6 +1377,12 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Executor:", err)
+	}
+	if logs != nil {
+		// serve has stopped every child, so the last shutdown lines reach the file.
+		logs.Close(logCloseGrace)
+	}
+	if err != nil {
 		os.Exit(1)
 	}
 }
