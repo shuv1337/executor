@@ -17,9 +17,9 @@ const RetirementWarning = Schema.fromJsonString(
     level: Schema.Literal("WARN"),
     message: Schema.Literal(retirementMessage),
     annotations: Schema.Struct({
-      scheduleId: Schema.String,
-      app: Schema.String,
-      reason: Schema.Literal("app_not_found"),
+      "executor.schedule.id": Schema.String,
+      "executor.app.id": Schema.String,
+      "executor.schedule.retired_reason": Schema.Literal("app_not_found"),
     }),
   }),
 );
@@ -128,13 +128,13 @@ layer(TestLive, { excludeTestServices: true })("Legacy schedule storage", (it) =
         expect(
           warnings
             .map(({ annotations }) => annotations)
-            .toSorted((a, b) => a.scheduleId.localeCompare(b.scheduleId)),
+            .toSorted((a, b) => a["executor.schedule.id"].localeCompare(b["executor.schedule.id"])),
           "each retired schedule leaves one structured warning",
         ).toEqual(
           Array.from({ length: orphans }, (_, i) => ({
-            scheduleId: `legacy-orphan-${String(i).padStart(2, "0")}`,
-            app: `app_legacy_missing_${i}`,
-            reason: "app_not_found",
+            "executor.schedule.id": `legacy-orphan-${String(i).padStart(2, "0")}`,
+            "executor.app.id": `app_legacy_missing_${i}`,
+            "executor.schedule.retired_reason": "app_not_found",
           })),
         );
       }),

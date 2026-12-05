@@ -675,9 +675,9 @@ export const makeSchedules = (
           ? Effect.void
           : Effect.logWarning("Schedule retired because its app was not found").pipe(
               Effect.annotateLogs({
-                scheduleId: setting.id,
-                app: setting.app,
-                reason: "app_not_found",
+                "executor.schedule.id": setting.id,
+                "executor.app.id": setting.app,
+                "executor.schedule.retired_reason": "app_not_found",
               }),
             ),
       ),
