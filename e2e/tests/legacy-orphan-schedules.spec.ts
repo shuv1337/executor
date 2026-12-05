@@ -123,7 +123,7 @@ layer(TestLive, { excludeTestServices: true })("Legacy schedule storage", (it) =
         );
         const warnings = yield* Effect.forEach(
           log.split("\n").filter((line) => line.includes(retirementMessage)),
-          Schema.decodeUnknownEffect(RetirementWarning),
+          (line) => Schema.decodeUnknownEffect(RetirementWarning)(line),
         );
         expect(
           warnings
