@@ -647,17 +647,42 @@ export const makeSchedules = (
     }
   };
   const retireMissingTarget = (setting: ScheduleSettings) =>
-    query(() =>
-      db.updateMany("schedules", {
-        where: (b) =>
-          b.and(
-            b("id", "=", setting.id),
-            b("revision", "=", setting.revision),
-            b("activeRun", "is", null),
-          ),
-        set: { enabled: false, nextAt: null },
+    transaction(db, () =>
+      Effect.gen(function* () {
+        const revision = yield* uuid;
+        yield* query(() =>
+          db.updateMany("schedules", {
+            where: (b) =>
+              b.and(
+                b("id", "=", setting.id),
+                b("revision", "=", setting.revision),
+                b("activeRun", "is", null),
+                b("enabled", "=", true),
+              ),
+            set: { enabled: false, nextAt: null, revision },
+          }),
+        );
+        return yield* query(() =>
+          db.findFirst("schedules", {
+            select: ["id"],
+            where: (b) => b.and(b("id", "=", setting.id), b("revision", "=", revision)),
+          }),
+        );
       }),
-    ).pipe(Effect.as(null));
+    ).pipe(
+      Effect.tap((retired) =>
+        retired === null
+          ? Effect.void
+          : Effect.logWarning("Schedule retired because its app was not found").pipe(
+              Effect.annotateLogs({
+                scheduleId: setting.id,
+                app: setting.app,
+                reason: "app_not_found",
+              }),
+            ),
+      ),
+      Effect.as(null),
+    );
   const dispatcher: ScheduleDispatcher = {
     recover: (runner) =>
       Effect.gen(function* () {

@@ -32,6 +32,7 @@ import {
   outputLines,
   unboundPort,
 } from "./alchemy-dev-output.ts";
+import { cloudCommand } from "./cloud-command.ts";
 import { startFixtureControl, fixtureRequest } from "../sdk/fixtures.ts";
 import { roleHost } from "./role-hosts.ts";
 import { freePort } from "./ports.ts";
@@ -329,7 +330,7 @@ export const startCloudEnvironment = (input: {
         Effect.forkScoped,
       );
     const ssoIssuer = yield* processes.spawn(
-      ChildProcess.make(
+      cloudCommand(
         "node",
         ["apps/hosted/testing/sso-idp.ts", "--directory", directory, "--application", browser],
         {
@@ -363,7 +364,7 @@ export const startCloudEnvironment = (input: {
       input.prebuilt === true
         ? 0
         : yield* processes.exitCode(
-            ChildProcess.make("bun", ["run", "framework:build"], {
+            cloudCommand("bun", ["run", "framework:build"], {
               cwd: cloud,
               env,
               extendEnv: false,
@@ -374,7 +375,7 @@ export const startCloudEnvironment = (input: {
     if (built !== 0)
       return yield* new CloudStartFailed({ operation: "Build the actual Cloud Worker" });
     const server = yield* processes.spawn(
-      ChildProcess.make("node", ["scripts/dev.ts", "--stage", stage], {
+      cloudCommand("node", ["scripts/dev.ts", "--stage", stage], {
         cwd: cloud,
         env: {
           ...env,

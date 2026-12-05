@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Redacted, Schedule, Schema } from "effect";
+import { Effect, FileSystem, Redacted, Schedule, Schema } from "effect";
 import { Api, body } from "../support/api.ts";
 import { Target } from "../support/platform.ts";
 import { TestLive, withCase } from "../support/case.ts";
@@ -10,6 +10,18 @@ import { scenarios } from "../test-plan.ts";
 
 const Runs = Schema.Array(
   Schema.Struct({ id: Schema.String, name: Schema.String, status: Schema.String }),
+);
+const retirementMessage = "Schedule retired because its app was not found";
+const RetirementWarning = Schema.fromJsonString(
+  Schema.Struct({
+    level: Schema.Literal("WARN"),
+    message: Schema.Literal(retirementMessage),
+    annotations: Schema.Struct({
+      scheduleId: Schema.String,
+      app: Schema.String,
+      reason: Schema.Literal("app_not_found"),
+    }),
+  }),
 );
 const source = `import { defineApp, mutation, userInterval, object, router } from "apps";
 const record = mutation({ input: object({}) }, async () => ({ done: true }));
@@ -104,6 +116,27 @@ layer(TestLive, { excludeTestServices: true })("Legacy schedule storage", (it) =
           })),
         );
         expect(orphanRuns, "orphans never start runs").toEqual([{ runs: 0 }]);
+
+        const fs = yield* FileSystem.FileSystem;
+        const log = yield* fs.readFileString(
+          `${target.directory}/data/diagnostics/executor-local.jsonl`,
+        );
+        const warnings = yield* Effect.forEach(
+          log.split("\n").filter((line) => line.includes(retirementMessage)),
+          Schema.decodeUnknownEffect(RetirementWarning),
+        );
+        expect(
+          warnings
+            .map(({ annotations }) => annotations)
+            .toSorted((a, b) => a.scheduleId.localeCompare(b.scheduleId)),
+          "each retired schedule leaves one structured warning",
+        ).toEqual(
+          Array.from({ length: orphans }, (_, i) => ({
+            scheduleId: `legacy-orphan-${String(i).padStart(2, "0")}`,
+            app: `app_legacy_missing_${i}`,
+            reason: "app_not_found",
+          })),
+        );
       }),
     ),
   );

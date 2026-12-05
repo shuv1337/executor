@@ -14,15 +14,25 @@ const alchemyDevFailures = [
   "alchemy dev: run was interrupted internally",
 ];
 
-export const isAlchemyDevFailure = (line: string) =>
-  alchemyDevFailures.some((prefix) => line.startsWith(prefix));
-
 export const alchemyResourceFailure = (line: string) => {
   const match =
     /^\[[^\]]+\] \w+ \(#\d+\): \[([^\]]+)\] fail\b[^—]*—\s*(.*?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(
       line,
     );
   return match === null ? undefined : { resource: match[1] ?? "", reason: match[2] ?? "" };
+};
+
+const workerdSpawnResourceReasons = new Set([
+  "SystemError: Failed to spawn the Workers runtime (workerd) process.",
+  "SystemError: Failed to write to the workerd process stdin.",
+  "SystemError: The workerd process did not have a stdin.",
+  "SystemError: The workerd process did not have a control fd.",
+]);
+
+export const isAlchemyDevFailure = (line: string) => {
+  if (alchemyDevFailures.some((prefix) => line.startsWith(prefix))) return true;
+  const resourceFailure = alchemyResourceFailure(line);
+  return resourceFailure !== undefined && workerdSpawnResourceReasons.has(resourceFailure.reason);
 };
 
 export const unboundPort = (reason: string) => {
