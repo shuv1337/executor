@@ -346,6 +346,27 @@ organization, and leaves it unset otherwise. Releases before the one that added
 the record refuse every sign-in once a database holds a second organization, so
 do not roll back below it after one exists.
 
+### Telemetry collector limits
+
+Set these environment variables on the `server` container (or in the shell or
+`.env` that Compose reads). Changes take effect when the server is recreated.
+
+| Variable                             |   Default | Accepted values     |
+| ------------------------------------ | --------: | ------------------- |
+| `EXECUTOR_TELEMETRY_MAX_STORE_MB`    |  1024 MiB | 1–1,073,741,824 MiB |
+| `EXECUTOR_TELEMETRY_RETENTION_HOURS` | 168 hours | 1–876,000 hours     |
+
+Unset or empty uses the default. Other values must contain only decimal digits
+and be in range; an invalid value prevents the server from starting.
+
+On a small VM, start with a shorter window (for example, 24 hours) and a lower
+size limit (for example, 256 MiB) if you can afford to lose older traces and logs.
+The size limit applies to pages holding retained data. Leave extra disk space
+for free pages, the write-ahead log, and bursts above the limit. Lower limits
+do not reduce incoming telemetry. Check `executor-host telemetry /api/ingest`.
+If write load stays high or `refused.queueFull` keeps increasing across
+successive reads, consider reducing [trace sampling](#trace-sampling) as well.
+
 ### Persistent server logs
 
 `docker logs` keeps a container's output only as long as the container exists,
@@ -458,15 +479,44 @@ records everything, as before. The native host passes both variables to the
 product with the other `EXECUTOR_*` settings; the app and telemetry collector
 processes export no spans of their own.
 
-The product database is PGlite
-(PostgreSQL). Bun development stores it at `/app/data/hosted.pglite`; the native
-image stores the active database in `/app/data/product` and retains an imported
-`hosted.pglite` directory when present. Copying only that legacy directory does
-not back up a running native image. The native `executor-host export` command
-exports PostgreSQL data from an exclusively locked, stopped product volume; it
-does not include the whole product volume or downgrade its schema.
+### Offline database export
 
-Before an upgrade, stop the server and back up the whole `/app/data` volume,
+The native image stores the active PGlite (PostgreSQL) database in
+`/app/data/product`, backed by workerd's SQLite storage. Bun development uses
+`/app/data/hosted.pglite`; the native image can retain this directory after
+importing it, but it is no longer the active database.
+
+Stop the server before running `executor-host export`. It takes the same
+exclusive volume lock as the server and opens the local PGlite database
+offline from the mounted product volume. Give it the stopped volume (or a
+complete copy from when it was stopped), rather than a SQLite file or a copy
+made while the server was running.
+
+For the Compose installation, use the same image and volume as the stopped
+server. Create a private `backups` directory writable by the container's
+`executor` user (fixed at UID 1000 in the image) before running:
+
+```sh
+docker compose -f apps/hosted/self-host/compose.yaml stop server
+docker compose -f apps/hosted/self-host/compose.yaml run --rm --no-deps \
+  --volume "$PWD/backups:/backups" server executor-host export /backups/product.tar
+```
+
+The destination must be a new file. The command writes a PGlite data-directory
+tar archive owned by the image's UID 1000 with mode `0600` and refuses to
+overwrite an existing archive.
+It does not include keys, Git repositories, builds, app data, workflow state, or
+telemetry. After the export process exits, you can restart the server with
+`docker compose -f apps/hosted/self-host/compose.yaml start server`.
+
+### Single-instance maintenance and rollout verification
+
+Schedule downtime for a migration on a single-instance self-host. Stop the
+server before backing up or migrating its volume, and keep only one instance
+using that volume. [Cloud migrations](../../../AGENTS.md#boundaries--architecture)
+must keep the app online while the old and new server versions overlap.
+
+Before an upgrade, back up the whole stopped `/app/data` volume,
 including key files, Git repositories, builds, app data, and workflow state.
 Keep the exact previous image digest as well as the backup. This upgrade changes
 the SDK schema to 4.0.17 and registry schema to 2.0.0; the previous binary cannot
@@ -475,8 +525,18 @@ restore the complete pre-upgrade backup into a clean volume, and start the exact
 previous image with the original origin and secrets. Restoring that snapshot
 discards writes made after it; a PostgreSQL export is not a schema rollback.
 Back up `/app/motel-data` separately if traces must also survive restoration.
-Keep any explicit secret overrides in your secret manager. An existing database with a missing or invalid saved key will not start; restore the original
-key instead of generating a replacement. To build and start an updated version:
+Keep any explicit secret overrides in your secret manager. An existing database
+with a missing or invalid saved key will not start; restore the original key
+instead of generating a replacement.
+
+For rollout verification, start with `GET /health` and direct provider reads
+that do not change provider or Executor state. An authenticated request through
+Executor can record audit events or PAT usage even when the provider operation
+is read-only. Treat those requests and any create, update, or delete checks as
+mutating verification; run them against isolated test data or in an authorized
+post-rollout check.
+
+To build and start an updated version:
 
 ```sh
 git pull --ff-only

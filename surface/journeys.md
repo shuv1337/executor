@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 29        | 19             | 5       | 5       |
 | `self-host-api` | 29        | 17             | 7       | 5       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 69        | 59             | 10      | 0       |
+| `cli`           | 71        | 59             | 12      | 0       |
 | `mcp`           | 27        | 23             | 4       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -726,6 +726,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.stdio/host-unreachable` (fails): journey `stdio.host-unreachable`
 - `connections.stdio/local-by-default` (works): blocked: product defect: when the background Executor is slow to start, executor mcp prints Starting background Executor..., never answers the client's initialize and exits 0 with no message, 69-121 s in (gate admission, milder starved cell of 2 CPUs and 4 busy loops at time scale 4: cell 1 failed 8 of 10 and then 6 of 10 runs, cell 3 passed 10 of 10); the journey comes back when executor mcp answers with an error and a non-zero exit whenever the background start does not finish in time, as the feature map says it does
 - `connections.stdio/serve-host` (works): journey `stdio.serve-host`
+- `install.self-host-telemetry/invalid-limits-refused` (refuses): blocked: the journey harness does not expose the native host's startup failure or volume before boot; the fork's native Go startup test checks both
+- `install.self-host-telemetry/uses-configured-limits` (works): blocked: the journey harness does not expose the native host's startup environment or collector socket; the fork's native telemetry E2E scenario reads the configured limits from the collector
 - `install.upgrade/downgrade-needs-confirmation` (refuses): blocked: executor upgrade replaces a real installation with a release it downloads; journeys run the CLI from source, which is no installation. Needs a journey-owned standalone install (a built release under runtime/versions) and a stand-in npm registry that serves release tarballs
 - `install.upgrade/outdated-cli-notice` (works): journey `upgrade.outdated-notice`
 - `install.upgrade/rollback-standalone` (works): blocked: executor upgrade replaces a real installation with a release it downloads; journeys run the CLI from source, which is no installation. Needs a journey-owned standalone install (a built release under runtime/versions) and a stand-in npm registry that serves release tarballs
