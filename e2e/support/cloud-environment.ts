@@ -28,10 +28,13 @@ import { v1McpForwardFile } from "./v1-mcp-forward.ts";
 import { v1SessionHandoffFile } from "./v1-session-handoff.ts";
 import {
   alchemyResourceFailure,
+  awaitCloudDevReady,
+  CloudStartFailed,
   followAlchemyDev,
   outputLines,
   unboundPort,
 } from "./alchemy-dev-output.ts";
+import { cloudCommand } from "./cloud-command.ts";
 import { startFixtureControl, fixtureRequest } from "../sdk/fixtures.ts";
 import { roleHost } from "./role-hosts.ts";
 import { freePort } from "./ports.ts";
@@ -62,14 +65,6 @@ const operatorOAuthClients = (fixture: typeof OperatorOAuthFixture.Type) => {
     EXECUTOR_OAUTH_GOOGLE_CLIENT_SECRET: syntheticCloudGoogle.clientSecret,
   };
 };
-
-class CloudStartFailed extends Schema.TaggedError<CloudStartFailed>()("CloudStartFailed", {
-  operation: Schema.String,
-}) {
-  get message() {
-    return `Cloud test environment failed: ${this.operation}`;
-  }
-}
 
 const readinessDeadline = "10 minutes";
 
@@ -329,7 +324,7 @@ export const startCloudEnvironment = (input: {
         Effect.forkScoped,
       );
     const ssoIssuer = yield* processes.spawn(
-      ChildProcess.make(
+      cloudCommand(
         "node",
         ["apps/hosted/testing/sso-idp.ts", "--directory", directory, "--application", browser],
         {
@@ -363,7 +358,7 @@ export const startCloudEnvironment = (input: {
       input.prebuilt === true
         ? 0
         : yield* processes.exitCode(
-            ChildProcess.make("bun", ["run", "framework:build"], {
+            cloudCommand("bun", ["run", "framework:build"], {
               cwd: cloud,
               env,
               extendEnv: false,
@@ -374,7 +369,7 @@ export const startCloudEnvironment = (input: {
     if (built !== 0)
       return yield* new CloudStartFailed({ operation: "Build the actual Cloud Worker" });
     const server = yield* processes.spawn(
-      ChildProcess.make("node", ["scripts/dev.ts", "--stage", stage], {
+      cloudCommand("node", ["scripts/dev.ts", "--stage", stage], {
         cwd: cloud,
         env: {
           ...env,
@@ -450,32 +445,7 @@ export const startCloudEnvironment = (input: {
           ),
       }),
     );
-    yield* Effect.raceFirst(
-      ready,
-      Effect.raceFirst(
-        server.exitCode.pipe(
-          Effect.flatMap(() =>
-            Effect.fail(
-              new CloudStartFailed({ operation: "Cloud stopped before readiness; see cloud.log" }),
-            ),
-          ),
-        ),
-        dev.failed.pipe(
-          Effect.andThen(describeResourceFailures),
-          Effect.flatMap((failures) =>
-            dev.report.pipe(
-              Effect.flatMap((report) =>
-                Effect.fail(
-                  new CloudStartFailed({
-                    operation: `Alchemy could not start every Cloud resource${failures === "" ? "" : ` (${failures})`}; see cloud.log. Alchemy reported:\n${report}`,
-                  }),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+    yield* awaitCloudDevReady(ready, server, dev, describeResourceFailures);
     const fixtures = yield* startFixtureControl(input.origin, directory, browser);
     yield* fixtureRequest(fixtures, "/configure", {
       origin: input.origin,

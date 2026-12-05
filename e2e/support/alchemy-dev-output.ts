@@ -1,5 +1,13 @@
-import { Deferred, Effect, Fiber, Ref, Stream } from "effect";
+import { Deferred, Effect, Fiber, Ref, Schema, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+
+export class CloudStartFailed extends Schema.TaggedError<CloudStartFailed>()("CloudStartFailed", {
+  operation: Schema.String,
+}) {
+  get message() {
+    return `Cloud test environment failed: ${this.operation}`;
+  }
+}
 
 export const outputLines = (child: ChildProcessSpawner.ChildProcessHandle) =>
   Stream.merge(
@@ -14,15 +22,27 @@ const alchemyDevFailures = [
   "alchemy dev: run was interrupted internally",
 ];
 
-export const isAlchemyDevFailure = (line: string) =>
-  alchemyDevFailures.some((prefix) => line.startsWith(prefix));
-
 export const alchemyResourceFailure = (line: string) => {
   const match =
     /^\[[^\]]+\] \w+ \(#\d+\): \[([^\]]+)\] fail\b[^—]*—\s*(.*?)(?: \(\d+(?:\.\d+)?m?s\))?$/.exec(
       line,
     );
   return match === null ? undefined : { resource: match[1] ?? "", reason: match[2] ?? "" };
+};
+
+// external: These messages come from Workerd.ts in Alchemy 2.0.0-beta.80.
+const workerdStartupResourceReasons = new Set([
+  "SystemError: Failed to spawn the Workers runtime (workerd) process.",
+  "SystemError: Failed to start the Workers runtime (workerd) process.",
+  "SystemError: Failed to write to the workerd process stdin.",
+  "SystemError: The workerd process did not have a stdin.",
+  "SystemError: The workerd process did not have a control fd.",
+]);
+
+export const isAlchemyDevFailure = (line: string) => {
+  if (alchemyDevFailures.some((prefix) => line.startsWith(prefix))) return true;
+  const resourceFailure = alchemyResourceFailure(line);
+  return resourceFailure !== undefined && workerdStartupResourceReasons.has(resourceFailure.reason);
 };
 
 export const unboundPort = (reason: string) => {
@@ -68,4 +88,29 @@ export const followAlchemyDev = (
         Effect.map((lines) => lines.join("\n")),
       ),
     };
+  });
+
+export const awaitCloudDevReady = <E, R>(
+  ready: Effect.Effect<void, E, R>,
+  server: ChildProcessSpawner.ChildProcessHandle,
+  dev: Effect.Success<ReturnType<typeof followAlchemyDev>>,
+  describeResourceFailures: Effect.Effect<string>,
+) =>
+  Effect.gen(function* () {
+    const outcome = yield* Effect.raceAllFirst([
+      ready.pipe(Effect.as("ready" as const)),
+      server.exitCode.pipe(Effect.ignore, Effect.as("exited" as const)),
+      dev.failed.pipe(Effect.as("alchemy-failed" as const)),
+    ]);
+    if (outcome === "ready") return;
+    if (outcome === "exited")
+      return yield* new CloudStartFailed({
+        operation: "Cloud stopped before readiness; see cloud.log",
+      });
+
+    const failures = yield* describeResourceFailures;
+    const report = yield* dev.report;
+    return yield* new CloudStartFailed({
+      operation: `Alchemy could not start every Cloud resource${failures === "" ? "" : ` (${failures})`}; see cloud.log. Alchemy reported:\n${report}`,
+    });
   });
