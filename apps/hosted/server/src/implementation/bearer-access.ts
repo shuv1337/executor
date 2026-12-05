@@ -244,6 +244,7 @@ const loadOAuth = (
   left join lateral (
     select resources from "oauthConsent"
     where "userId" = g."userId" and "clientId" = g."clientId" and "referenceId" = g.id
+    order by "updatedAt" desc nulls last, id desc
     limit 1) consent on true
   left join member m on m."userId" = g."userId" and m."organizationId" = g.resource
   left join organization o on o.id = g.resource

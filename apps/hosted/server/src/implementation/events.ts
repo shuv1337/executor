@@ -90,6 +90,7 @@ const grantStanding = (sql: SqlClient.SqlClient, id: string, origins: ResourceOr
       left join lateral (
         select resources from "oauthConsent"
         where "userId" = g."userId" and "clientId" = g."clientId" and "referenceId" = g.id
+        order by "updatedAt" desc nulls last, id desc
         limit 1) consent on true
       where g.id = ${id}`;
     if (rows.length !== 1) return Option.none();

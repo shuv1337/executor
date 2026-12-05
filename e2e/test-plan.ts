@@ -13833,6 +13833,18 @@ export const scenarios = plan({
       local: na("Local's clear_notes scenario answers a question for its one operator."),
     },
   },
+  selfHostAppsQuestionReauthorization: {
+    fixtures: "actors",
+    file: "apps-question-answered.spec.ts",
+    newFormat: true,
+    title:
+      "answering a new-format app's question distinguishes a failed member tool lookup from a tool that is no longer visible",
+    targets: {
+      "self-host": scheduled,
+      local: na("Self-host covers reauthorization through a member's scoped connection."),
+      cloud: na("The gateway reauthorization logic is shared with self-host."),
+    },
+  },
   selfHostAppsConnectionCompleter: {
     fixtures: "actors",
     file: "apps-connection-completer.spec.ts",
@@ -19255,6 +19267,20 @@ export const scenarios = plan({
       local: scheduled,
       "self-host": na("Self-host's file changes go through the same app host lock; local pins it."),
       cloud: na("Cloud's file changes go through the same app host lock; local pins it."),
+    },
+  },
+  selfHostWorkflowAccountPins: {
+    fixtures: "actors",
+    file: "self-host-workflow-account-pins.spec.ts",
+    newFormat: true,
+    title:
+      "resumed and rerun workflows keep their initiating member account pins, app-owned external accounts still work, and a pruned key can run under a new scope",
+    targets: {
+      "self-host": scheduled,
+      local: na(
+        "Self-host exercises the shared app host with a member's scoped OAuth connections.",
+      ),
+      cloud: na("Self-host exercises the shared app host without an external test stage."),
     },
   },
   selfHostAppsRecordsRedactCredentials: {

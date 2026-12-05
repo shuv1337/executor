@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 56        | 5    | 44           | 0         | 7       |
 | `publishing`    | 15        | 0    | 8            | 0         | 7       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
-| `tools`         | 27        | 1    | 25           | 0         | 1       |
+| `tools`         | 28        | 1    | 25           | 0         | 2       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
-| `approvals`     | 13        | 0    | 11           | 0         | 2       |
+| `approvals`     | 14        | 0    | 11           | 0         | 3       |
 | `connections`   | 21        | 0    | 16           | 0         | 5       |
 | `activity`      | 7         | 0    | 6            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 357       | 8    | 239          | 0         | 110     |
+| all             | 359       | 8    | 239          | 0         | 112     |
 
 ## Entrypoints
 
@@ -556,6 +556,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/describe` (works; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`
 - `tools.find-and-call/describe-unknown-path` (refuses; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`
 - `tools.find-and-call/call` (works; cli, mcp): journey `find-and-call.call-cli (cli)`, `find-and-call.call-mcp (mcp)`
+- `tools.find-and-call/resumed-workflow-pins` (works; mcp): neither
 - `tools.find-and-call/call-needs-approval` (works; cli, mcp): journey `find-and-call.approval-cli (cli)`, `find-and-call.approval-mcp (mcp)`
 - `tools.find-and-call/unavailable-app` (fails; mcp): journey `find-and-call.unavailable-mcp (mcp)`
 - `tools.find-and-call/api-call` (works; local-api, cloud-api, self-host-api): journey `api-runtime.call-cloud (cloud-api)`, `api-runtime.call-self-host (self-host-api)`
@@ -615,6 +616,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `approvals.agent-approvals/answer-through-agent` (works; cli, mcp): journey `agent-approvals.answer-cli (cli)`, `agent-approvals.answer-mcp (mcp)`
 - `approvals.agent-approvals/client-confirms` (works; mcp): journey `agent-approvals.client-confirms (mcp)`
 - `approvals.agent-approvals/resume-unavailable` (refuses; cli, mcp): journey `agent-approvals.resume-refused-cli (cli)`, `agent-approvals.resume-refused-mcp (mcp)`
+- `approvals.agent-approvals/question-authorization` (fails; mcp): neither
 - `approvals.agent-approvals/cannot-open` (refuses; local-web, cloud-web, self-host-web): journey `agent-approvals.cannot-open (local-web)`, `hosted-agent-approvals.unknown-cloud (cloud-web)`, `hosted-agent-approvals.unknown-self-host (self-host-web)`
 - `approvals.agent-approvals/api-resume` (works; local-api): journey `api-runtime.resume-local (local-api)`
 - `approvals.scheduled-run-approvals/waiting-list` (works; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.waiting-list-cloud (cloud-web)`, `scheduled-run-approvals.waiting-list (local-web)`

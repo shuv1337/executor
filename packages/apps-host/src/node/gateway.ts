@@ -2308,16 +2308,31 @@ export const appsHostBackend = <E extends Error>(
     authorizeElicitation: (input) =>
       Effect.gen(function* () {
         const forbidden = () => new ElicitationFailed({ reason: "forbidden" });
-        const deployment = yield* active(input.app).pipe(Effect.mapError(forbidden));
+        const unavailable = () => new ElicitationFailed({ reason: "unavailable" });
+        const policyFailure = (error: Error) => {
+          switch (objectOf(error)?.["_tag"]) {
+            case "StorageError":
+            case "SqlError":
+            case "MemberListTooLarge":
+            case "AuthStorageError":
+            case "AuthenticationUnavailable":
+            case "AppsHostUnavailable":
+              return unavailable();
+            default:
+              return forbidden();
+          }
+        };
+        const deployment = yield* active(input.app).pipe(Effect.mapError(unavailable));
         if (deployment === undefined) return yield* backend.authorizeElicitation(input);
         if (options.admit !== undefined)
-          yield* options.admit(input.app).pipe(Effect.mapError(forbidden));
-        const scope = yield* memberFor(deployment).pipe(Effect.mapError(forbidden));
+          yield* options.admit(input.app).pipe(Effect.mapError(policyFailure));
+        if (deployment.mcp_path === null) return yield* forbidden();
+        const scope = yield* memberFor(deployment).pipe(Effect.mapError(policyFailure));
         const tool = yield* (
           scope === undefined
             ? plane.tool(deployment, input.tool)
             : scopedTool(deployment, scope, input.tool)
-        ).pipe(Effect.mapError(forbidden));
+        ).pipe(Effect.mapError(unavailable));
         if (tool === undefined) return yield* forbidden();
         if (options.authorizeCall !== undefined) {
           yield* options
@@ -2325,7 +2340,7 @@ export const appsHostBackend = <E extends Error>(
               name: ToolName.make(input.tool),
               readOnly: tool.readOnly,
             })
-            .pipe(Effect.mapError(forbidden));
+            .pipe(Effect.mapError(policyFailure));
         }
       }),
     resumeInvocation: (request, response, resumeOptions) =>
