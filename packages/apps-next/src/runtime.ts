@@ -696,12 +696,13 @@ export const makeApp = (
     #kick: ReturnType<typeof setTimeout> | undefined;
     readonly #telemetry = makeTelemetry();
     readonly #backgroundCalls = new Set<string>();
-    readonly #recorder = makeRecorder({
-      backgroundInvocation: () => this.#backgroundCalls.values().next().value,
-    });
+    #backgroundAccounts: string | undefined;
+    readonly #recorder: ReturnType<typeof makeRecorder>;
 
     async #withBackground<A>(call: HostCall | undefined, work: () => Promise<A>): Promise<A> {
       if (call === undefined) return work();
+      // external: Effect's cluster handlers can continue after a poll or enqueue returns.
+      if (call.backgroundAccounts !== undefined) this.#backgroundAccounts = call.backgroundAccounts;
       this.#backgroundCalls.add(call.invocation);
       try {
         return await work();
@@ -712,6 +713,15 @@ export const makeApp = (
 
     constructor(ctx: DurableObjectState, env: AppEnv) {
       super(ctx, env);
+      this.#recorder = makeRecorder({
+        backgroundInvocation: () =>
+          this.#backgroundAccounts ?? this.#backgroundCalls.values().next().value,
+        bindWorkflow:
+          env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true
+            ? (run, invocation, parent) =>
+                env.EXECUTOR.accounts.bindWorkflow!(run, invocation, parent)
+            : undefined,
+      });
       Events.emittingBuild.current = env.EXECUTOR_APP_BUILD ?? null;
     }
 
@@ -1655,6 +1665,7 @@ export const makeApp = (
         Layer.provideMerge(this.#sqlLayer()),
       );
       const until = Date.now() + CLEANUP_MS;
+      const recorder = this.#recorder;
       const pruned = await Effect.runPromise(
         Effect.gen(function* () {
           let scheduled = 0;
@@ -1663,6 +1674,7 @@ export const makeApp = (
             const step = yield* Retention.prune(retention);
             scheduled += step.scheduled;
             workflows += step.workflows;
+            recorder.stateCleared(step.removed);
             if (step.scheduled + step.workflows === 0) break;
           }
           return { scheduled, workflows };

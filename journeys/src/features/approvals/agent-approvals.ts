@@ -88,6 +88,14 @@ export const feature: Feature = {
       surfaces: ["mcp", "cli"],
     },
     {
+      id: "question-authorization",
+      outcome: "fails",
+      observed:
+        "When an agent answers a new-format app's question, a temporary tool lookup failure is reported as unavailable and a tool the connection cannot use is reported as forbidden.",
+      proof: "Resuming a paused call reports the matching reason and the answer is not delivered.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "cannot-open",
       outcome: "refuses",
       observed:

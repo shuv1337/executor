@@ -27,14 +27,16 @@ import { SqlClient } from "effect/sql";
 import { Workflow, WorkflowEngine } from "effect/workflow";
 import { RunsFor } from "../Session.ts";
 import { RunMember } from "./member.ts";
-import { HostInvocation } from "./host.ts";
+import { accountInvocation, HostInvocation } from "./host.ts";
 import type {
+  HostAccounts,
   RecordedError,
   Result,
   RunControlResult,
   RunRef,
   RunUpdate,
   StepAttempt,
+  WorkflowRunRef,
 } from "../contract.ts";
 
 export const RUNS_TABLE = "apps_runs";
@@ -204,6 +206,7 @@ export const makeRecorder = (
     readonly now?: () => number;
     readonly maxPending?: number;
     readonly backgroundInvocation?: () => string | undefined;
+    readonly bindWorkflow?: HostAccounts["bindWorkflow"];
   } = {},
 ): Recorder => {
   const now = options.now ?? Date.now;
@@ -477,7 +480,7 @@ export const makeRecorder = (
       Effect.catchCause(() => Effect.succeed(plain(payload))),
     ) as Effect.Effect<unknown>;
 
-  const workflowRef = (workflow: WorkflowLike, executionId: string): RunRef => ({
+  const workflowRef = (workflow: WorkflowLike, executionId: string): WorkflowRunRef => ({
     kind: "workflow",
     workflow: workflow._tag,
     executionId,
@@ -573,6 +576,21 @@ export const makeRecorder = (
           const encoded = yield* encodePayload(workflow, executeOptions.payload);
           const named = namedMember(workflow, executeOptions.payload);
           const forUser = named === undefined ? yield* RunMember : named.member;
+          const bind = options.bindWorkflow;
+          if (bind !== undefined) {
+            const invocation = yield* accountInvocation;
+            const parent = yield* Effect.serviceOption(WorkflowEngine.WorkflowInstance);
+            const bound = yield* Effect.promise(() =>
+              bind(
+                workflowRef(workflow, executeOptions.executionId),
+                invocation,
+                Option.isNone(parent)
+                  ? undefined
+                  : workflowRef(parent.value.workflow, parent.value.executionId),
+              ),
+            );
+            if (!bound.ok) return yield* Effect.die(new Error(bound.error.message));
+          }
           yield* storePayload(workflow, executeOptions.executionId, encoded, forUser);
           return yield* upstream.execute(workflow, executeOptions);
         }) as never,

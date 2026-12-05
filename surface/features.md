@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 74
-- behaviors: 357
+- behaviors: 359
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -516,6 +516,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `resume-unavailable` refuses: resume on a request that was answered, expired, ended or not found says why and lists the caller's open requests.
 - behavior `resume-unavailable` proof: No tool call is repeated.
 - behavior `resume-unavailable` only on: `mcp`, `cli`
+- behavior `question-authorization` fails: When an agent answers a new-format app's question, a temporary tool lookup failure is reported as unavailable and a tool the connection cannot use is reported as forbidden.
+- behavior `question-authorization` proof: Resuming a paused call reports the matching reason and the answer is not delivered.
+- behavior `question-authorization` only on: `mcp`
 - behavior `cannot-open` refuses: An approval link for someone else's request, or one that no longer exists, says it cannot open this request.
 - behavior `cannot-open` proof: No decision is recorded.
 - behavior `cannot-open` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -2622,6 +2625,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call` works: call runs one tool, or several independent ones concurrently, returning each result in order with ok and its value or error.
 - behavior `call` proof: The calls appear in the activity log with the same results.
 - behavior `call` only on: `mcp`, `cli`
+- behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.
+- behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
+- behavior `resumed-workflow-pins` only on: `mcp`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.
 - behavior `call-needs-approval` only on: `mcp`, `cli`

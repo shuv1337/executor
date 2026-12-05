@@ -54,7 +54,9 @@ import {
   type EmittedEvent,
   type Settled,
   type TelemetryBatch,
+  type WorkflowRunRef,
 } from "../../../apps-next/src/contract.ts";
+import { WorkflowAccountScopes } from "./workflow-account-scopes.ts";
 import { CapabilityPaths } from "../contracts/capability-paths.ts";
 import { checkIcon, dataBytes, ICON_BYTES } from "./icon-check.ts";
 import {
@@ -248,7 +250,16 @@ interface AppHostStub {
     account: AccountRef,
     credential: AccountCredential,
   ): Promise<Result<AccountProfile>>;
-  accountUse(invocation: string, account: AccountRef): Promise<AccountUse | null>;
+  accountUse(
+    invocation: string,
+    account: AccountRef,
+    workflow?: WorkflowRunRef,
+  ): Promise<AccountUse | null>;
+  bindWorkflow(
+    run: WorkflowRunRef,
+    invocation: string | null,
+    parent?: WorkflowRunRef,
+  ): Promise<Result<null>>;
   ingest(batch: TelemetryBatch): Promise<void>;
   facetUsage(usage: ReadonlyArray<FacetUsage>): Promise<void>;
   records(request: RecordsRequest): Promise<Result<unknown>>;
@@ -387,11 +398,13 @@ export class Capabilities extends WorkerEntrypoint<Environment> {
   get accounts(): HostAccounts {
     const app = this.#app();
     return {
+      bindWorkflow: (run, invocation, parent) =>
+        this.env.APPS.getByName(app).bindWorkflow(run, invocation, parent),
       token: async (account, use) => {
         const host = this.env.APPS.getByName(app);
         const called =
           typeof use.invocation === "string"
-            ? await host.accountUse(use.invocation, account)
+            ? await host.accountUse(use.invocation, account, use.workflow)
             : null;
         if (called === null)
           return failure("Unavailable", "Account token requires an active verified invocation");
@@ -402,10 +415,10 @@ export class Capabilities extends WorkerEntrypoint<Environment> {
       },
       owners: (name) => this.#control(CapabilityPaths.accounts(app, "owners"), { name }),
       list: (name, owner) => this.#control(CapabilityPaths.accounts(app, "list"), { name, owner }),
-      rejected: async (account, token, invocation) => {
+      rejected: async (account, token, invocation, workflow) => {
         const called =
           typeof invocation === "string"
-            ? await this.env.APPS.getByName(app).accountUse(invocation, account)
+            ? await this.env.APPS.getByName(app).accountUse(invocation, account, workflow)
             : null;
         if (called === null)
           return failure(
@@ -1016,9 +1029,11 @@ export class AppHost extends DurableObject<Environment> {
   #deployQueue: Promise<void> = Promise.resolve();
   #generation = 0;
   #store: Records | undefined;
+  #scopes: WorkflowAccountScopes | undefined;
   #unsavedFailures: RecordWriteFailures | undefined;
   #calls = new Set<OpenCall>();
   #hostCalls = new Map<string, LifecycleCall>();
+  #backgroundAccounts: string | undefined;
   readonly #stopping = new Map<string, AbortController>();
 
   #records(): Records {
@@ -1027,6 +1042,10 @@ export class AppHost extends DurableObject<Environment> {
       measuresUsage: this.env.MEASURES_USAGE === true,
     });
     return this.#store;
+  }
+
+  #workflowScopes(): WorkflowAccountScopes {
+    return (this.#scopes ??= new WorkflowAccountScopes(this.ctx.storage.sql));
   }
 
   #keep(write: (records: Records) => void) {
@@ -1681,7 +1700,14 @@ export class AppHost extends DurableObject<Environment> {
   }
 
   #ingest(batch: TelemetryBatch | null, version: string | null) {
-    if (batch !== null) this.#keep((records) => records.ingest(batch, { version }));
+    if (batch === null) return;
+    this.#keep((records) => {
+      for (const update of batch.runs ?? []) {
+        if (update.stateCleared === true && update.run.kind === "workflow")
+          this.#workflowScopes().revokeAfterPrune(update.run);
+      }
+      records.ingest(batch, { version });
+    });
   }
 
   #invocation(row: Invocation) {
@@ -1725,6 +1751,7 @@ export class AppHost extends DurableObject<Environment> {
       EXECUTOR_APP_BUILD: this.#buildGivenForTest(build),
       EXECUTOR_APP_URL: stored.url,
       EXECUTOR_CONTRACT_VERSION: CONTRACT_VERSION,
+      EXECUTOR_WORKFLOW_ACCOUNT_SCOPE: true,
     };
     return {
       compatibilityDate: "2026-07-30",
@@ -1878,6 +1905,7 @@ export class AppHost extends DurableObject<Environment> {
     if (this.#countedForTest("tool", NEW_ISOLATES, this.env.NEW_ISOLATE_AFTER_STOP_FOR_TEST ?? 0))
       this.#stubs.clear();
     this.ctx.facets.abort(FACET, new Error(reason));
+    this.#backgroundAccounts = undefined;
     this.#facetBuild = undefined;
     this.#loaded = undefined;
     this.#started = undefined;
@@ -2186,6 +2214,7 @@ export class AppHost extends DurableObject<Environment> {
         new Error(`The app's copy runs build ${this.#facetBuild}, and build ${build} is wanted`),
       );
       this.#isolates.clear();
+      this.#backgroundAccounts = undefined;
     }
     this.#facetBuild = build;
     const facet = this.ctx.facets.get(FACET, async () => ({
@@ -3711,8 +3740,85 @@ export class AppHost extends DurableObject<Environment> {
     }
   }
 
-  async accountUse(invocation: string, account: AccountRef): Promise<AccountUse | null> {
+  #openCall(invocation: string | null): OpenCall | undefined {
+    for (const call of this.#calls) {
+      if (call.row.id === invocation && !call.cutOff) return call;
+    }
+    return undefined;
+  }
+
+  #backgroundCall(invocation: string): HostCall {
+    return {
+      invocation,
+      backgroundAccounts: (this.#backgroundAccounts ??= crypto.randomUUID()),
+    };
+  }
+
+  async bindWorkflow(
+    run: WorkflowRunRef,
+    invocation: string | null,
+    parent?: WorkflowRunRef,
+  ): Promise<Result<null>> {
+    const call = this.#openCall(invocation);
+    if (
+      invocation !== null &&
+      invocation !== this.#backgroundAccounts &&
+      call === undefined &&
+      !this.#hostCalls.has(invocation)
+    )
+      return failure("Unavailable", "The invocation starting this workflow has ended.");
+    const inherited = parent === undefined ? undefined : this.#workflowScopes().get(parent);
+    if (inherited === null)
+      return failure("Unavailable", "The parent workflow's account scope has been retired.");
+    const scope =
+      inherited ??
+      (call?.pins == null
+        ? undefined
+        : { hostCaller: call.row.callerUser, connectionId: call.connectionId, pins: call.pins });
+    if (scope === undefined) return { ok: true, value: null };
+    const scopes = this.#workflowScopes();
+    const existing = scopes.get(run);
+    if (
+      existing === null ||
+      (existing !== undefined &&
+        (existing.hostCaller !== scope.hostCaller ||
+          existing.connectionId !== scope.connectionId ||
+          existing.pins.by !== scope.pins.by ||
+          existing.pins.accounts.length !== scope.pins.accounts.length ||
+          !existing.pins.accounts.every((id) => scope.pins.accounts.includes(id))))
+    )
+      return failure("Unavailable", "This workflow run already has a different account scope.");
+    scopes.bind(run, scope);
+    return { ok: true, value: null };
+  }
+
+  async accountUse(
+    invocation: string,
+    account: AccountRef,
+    workflow?: WorkflowRunRef,
+  ): Promise<AccountUse | null> {
     const hosted = this.#hostCalls.get(invocation);
+    const background =
+      invocation === this.#backgroundAccounts ||
+      hosted?.name === "wake" ||
+      hosted?.name === "runJob" ||
+      hosted?.name === "rerun";
+    if (background) {
+      const scope = workflow === undefined ? undefined : this.#workflowScopes().get(workflow);
+      if (
+        scope === null ||
+        (scope !== undefined &&
+          (account.owner.kind !== "user" || account.owner.userId !== scope.hostCaller))
+      )
+        return null;
+      return {
+        hostCall: hosted?.name ?? "background",
+        hostCaller: null,
+        ...scope,
+        sharedListing: false,
+        externalOnly: true,
+      };
+    }
     if (hosted !== undefined) {
       const target = hosted.account;
       const same =
@@ -3722,9 +3828,7 @@ export class AppHost extends DurableObject<Environment> {
         target.owner.kind === account.owner.kind &&
         (target.owner.kind === "app" ||
           (account.owner.kind === "user" && target.owner.userId === account.owner.userId));
-      const background =
-        hosted.name === "wake" || hosted.name === "runJob" || hosted.name === "rerun";
-      if (!background && !same && account.owner.kind !== "app") return null;
+      if (!same && account.owner.kind !== "app") return null;
       const checking = same && hosted.name === `profile:${account.name}`;
       return {
         hostCall: hosted.name,
@@ -3735,8 +3839,9 @@ export class AppHost extends DurableObject<Environment> {
         ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
       };
     }
-    for (const { row, cutOff, connectionId, pins } of this.#calls) {
-      if (row.id !== invocation || cutOff) continue;
+    const call = this.#openCall(invocation);
+    if (call !== undefined) {
+      const { row, connectionId, pins } = call;
       const sharedListing =
         row.callerUser === null && (row.kind === "internal" || row.kind === "mcp");
       const otherMember = account.owner.kind === "user" && account.owner.userId !== row.callerUser;
@@ -3865,7 +3970,7 @@ export class AppHost extends DurableObject<Environment> {
     this.#hostCalls.set(row.id, { name: "wake" });
     try {
       const settled = await this.#keepLate(
-        app.wake({ invocation: row.id }),
+        app.wake(this.#backgroundCall(row.id)),
         WAKE_MS,
         "wake()",
         build,
@@ -4079,10 +4184,14 @@ export class AppHost extends DurableObject<Environment> {
     let admitted: Admitted | undefined;
     try {
       admitted = await this.#admit(active.app, active.build);
-      if (name === "runJob" || name === "rerun") this.#hostCalls.set(row.id, { name });
-      const result = await this.#held(admitted, active.build, () =>
-        Promise.resolve(act(this.#app(active.app, active.build), { invocation: row.id })),
-      );
+      const background = name === "runJob" || name === "rerun";
+      if (background) this.#hostCalls.set(row.id, { name });
+      const result = await this.#held(admitted, active.build, () => {
+        const app = this.#app(active.app, active.build);
+        return Promise.resolve(
+          act(app, background ? this.#backgroundCall(row.id) : { invocation: row.id }),
+        );
+      });
       const answer =
         result ??
         failure("Unsupported", "This app was built with a version of apps that cannot do this.");

@@ -73,6 +73,15 @@ export const feature: Feature = {
       surfaces: ["mcp", "cli"],
     },
     {
+      id: "resumed-workflow-pins",
+      outcome: "works",
+      observed:
+        "A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.",
+      proof:
+        "After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "call-needs-approval",
       outcome: "works",
       observed: "A call that needs approval returns approval-required instead of running.",

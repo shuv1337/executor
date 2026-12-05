@@ -26,10 +26,9 @@ import {
   HttpClient,
   HttpClientError,
   HttpClientRequest,
-  HttpServerRequest,
 } from "effect/http";
+import { WorkflowEngine } from "effect/workflow";
 import * as AccountIdentity from "./internal/account-identity.ts";
-import { CALL_HEADER } from "./contract.ts";
 import type {
   AccountCredential,
   AccountDeclaration,
@@ -40,8 +39,9 @@ import type {
   AccountRef,
   ContractError,
   HostCapabilities,
+  WorkflowRunRef,
 } from "./contract.ts";
-import { Host, HostInvocation } from "./internal/host.ts";
+import { accountInvocation, Host, HostInvocation } from "./internal/host.ts";
 import { remember } from "./internal/secrets.ts";
 import type { Check, Identity, Many, Provider } from "./Provider.ts";
 import * as Session from "./Session.ts";
@@ -233,27 +233,23 @@ const fromError = (ref: AccountRef, error: ContractError): AccountError => {
         });
 };
 
-/** The user the app is acting for: the caller of the current request, if any. */
-const requestInvocation = Effect.map(
-  Effect.serviceOption(HttpServerRequest.HttpServerRequest),
-  Option.match({
-    onNone: () => null,
-    onSome: (request) => {
-      const header = request.headers[CALL_HEADER];
-      if (header === undefined) return null;
-      try {
-        const parsed = JSON.parse(header) as { readonly invocation?: unknown };
-        return typeof parsed.invocation === "string" ? parsed.invocation : null;
-      } catch {
-        return null;
-      }
-    },
-  }),
+const workflowRun = Effect.map(
+  Effect.serviceOption(WorkflowEngine.WorkflowInstance),
+  (instance): WorkflowRunRef | undefined =>
+    Option.isNone(instance)
+      ? undefined
+      : {
+          kind: "workflow",
+          workflow: instance.value.workflow._tag,
+          executionId: instance.value.executionId,
+        },
 );
 
-const invocation = Effect.flatMap(Effect.service(HostInvocation), (hosted) =>
-  hosted === null ? requestInvocation : Effect.succeed(hosted),
-);
+const accountUse = Effect.gen(function* () {
+  const workflow = yield* workflowRun;
+  const invocation = yield* workflow === undefined ? accountInvocation : HostInvocation;
+  return { invocation, workflow };
+});
 
 const caller = Effect.map(
   Effect.option(Session.current),
@@ -323,7 +319,7 @@ const makeAccount = (
       given !== undefined
         ? Effect.sync(() => kept(given))
         : Effect.gen(function* () {
-            const use = { caller: yield* caller, invocation: yield* invocation };
+            const use = { ...(yield* accountUse), caller: yield* caller };
             const result = yield* call(ref.name, (host) => host.accounts.token(ref, use));
             return result.ok
               ? kept(result.value)
@@ -334,9 +330,12 @@ const makeAccount = (
       given !== undefined
         ? Effect.succeed(false)
         : Effect.flatMap(
-            Effect.flatMap(invocation, (id) =>
-              call(ref.name, (host) => host.accounts.rejected(ref, Redacted.value(token), id)),
-            ),
+            Effect.gen(function* () {
+              const { invocation, workflow } = yield* accountUse;
+              return yield* call(ref.name, (host) =>
+                host.accounts.rejected(ref, Redacted.value(token), invocation, workflow),
+              );
+            }),
             (result) =>
               result.ok
                 ? Effect.succeed(result.value.renewed)

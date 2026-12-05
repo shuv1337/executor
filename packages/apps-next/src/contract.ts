@@ -179,9 +179,16 @@ export interface AppObject {
   query?(request: QueryRequest): Promise<Result<QueryResult>>;
 }
 
+/** A workflow's identity across attempts and reruns. */
+export interface WorkflowRunRef {
+  readonly kind: "workflow";
+  readonly workflow: string;
+  readonly executionId: string;
+}
+
 /** One run: a workflow execution, or one slot of a scheduled job. */
 export type RunRef =
-  | { readonly kind: "workflow"; readonly workflow: string; readonly executionId: string }
+  | WorkflowRunRef
   /** `slot` is the slot's time as an ISO string, as the job's runs carry it. */
   | { readonly kind: "scheduled"; readonly job: string; readonly slot: string };
 
@@ -571,6 +578,8 @@ export interface AccountEvent {
 /** A call the host makes into the app itself, with the host's id for its record of it. */
 export interface HostCall {
   readonly invocation: string;
+  /** External-account authorization for background work that outlives this call. */
+  readonly backgroundAccounts?: string;
 }
 
 export interface LinkedAccount extends AccountRef {
@@ -639,6 +648,8 @@ export interface CallerIdentity {
 /** The Worker Loader `env` the host gives the app's worker. */
 export interface AppEnv {
   readonly EXECUTOR: HostCapabilities;
+  /** The host can bind durable workflow runs to the account scope of their initiating call. */
+  readonly EXECUTOR_WORKFLOW_ACCOUNT_SCOPE?: true;
   /** The installed app's id. */
   readonly EXECUTOR_APP_ID: string;
   /** The app's own public address, e.g. `https://my-app.example.com`. */
@@ -742,6 +753,12 @@ export interface AccountList {
  * (with `url`), `NotDeclared`, `Unavailable`.
  */
 export interface HostAccounts {
+  /** Bind a run before queuing it. Only the host knows the initiating invocation's account scope. */
+  bindWorkflow?(
+    run: WorkflowRunRef,
+    invocation: string | null,
+    parent?: WorkflowRunRef,
+  ): Promise<Result<null>>;
   /**
    * A fresh, real credential for the named account and owner. `caller` is the
    * user the app is acting for, when there is one; Executor records each use.
@@ -756,6 +773,7 @@ export interface HostAccounts {
        * `CALL_HEADER`), so Executor records the caller it put on that call beside the claimed one.
        */
       readonly invocation?: string | null | undefined;
+      readonly workflow?: WorkflowRunRef | undefined;
     },
   ): Promise<Result<AccountCredential>>;
   /** Every owner who has linked the named account, for `.all`. */
@@ -771,6 +789,7 @@ export interface HostAccounts {
     account: AccountRef,
     token: string,
     invocation?: string | null,
+    workflow?: WorkflowRunRef,
   ): Promise<Result<{ readonly renewed: boolean }>>;
 }
 
