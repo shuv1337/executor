@@ -58,6 +58,9 @@ const traceExport = (spans: number) => {
 };
 
 const Ingested = Schema.Struct({ insertedSpans: Schema.Number });
+const IngestStatus = Schema.Struct({
+  store: Schema.Struct({ maxBytes: Schema.Number, retentionHours: Schema.Number }),
+});
 const DeliveredSpans = Schema.Struct({
   data: Schema.Array(Schema.Struct({ span: Schema.Struct({ serviceName: Schema.String }) })),
 });
@@ -199,12 +202,21 @@ it.live(scenarios.selfHostNativeAppsBindings.title, () =>
 it.live(scenarios.selfHostNativeTelemetry.title, () =>
   Effect.scoped(
     Effect.gen(function* () {
-      const host = yield* nativeSelfHost({});
+      const host = yield* nativeSelfHost({
+        EXECUTOR_TELEMETRY_MAX_STORE_MB: "256",
+        EXECUTOR_TELEMETRY_RETENTION_HOURS: "24",
+      });
       const exports = 3;
       const spans = 12_000;
       const body = traceExport(spans);
       expect(Buffer.byteLength(body)).toBeLessThan(16 * 1024 * 1024);
       yield* collectorReady(host.collectorSocket);
+      const status = yield* collectorRequest(host.collectorSocket, "/api/ingest");
+      expect(status.status).toBe(200);
+      const { store } = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(IngestStatus))(
+        status.text,
+      );
+      expect(store).toEqual({ maxBytes: 256 * 1024 * 1024, retentionHours: 24 });
       let exporting = true;
       const health: number[] = [];
       const poll = yield* Effect.whileLoop({

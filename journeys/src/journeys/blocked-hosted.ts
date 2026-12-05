@@ -16,6 +16,16 @@ const on = (
 ): ReadonlyArray<Blocked> => behaviors.map((behavior) => ({ behavior, surface, seam }));
 
 export const hostedBlocked: ReadonlyArray<Blocked> = [
+  {
+    behavior: "install.self-host-telemetry/uses-configured-limits",
+    surface: "cli",
+    seam: "the journey harness does not expose the native host's startup environment or collector socket; the fork's native telemetry E2E scenario reads the configured limits from the collector",
+  },
+  {
+    behavior: "install.self-host-telemetry/invalid-limits-refused",
+    surface: "cli",
+    seam: "the journey harness does not expose the native host's startup failure or volume before boot; the fork's native Go startup test checks both",
+  },
   ...on("cloud-web", frontPageCallsGitHub, ["sign-in.web-sign-in/sign-out"]),
   ...on("cloud-web", unknownApp, ["apps.app-page/unknown-app"]),
   ...on("cloud-web", provisioning, [

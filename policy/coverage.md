@@ -9,7 +9,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | Area            | Behaviors | both | journey only | test only | neither |
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
-| `install`       | 15        | 0    | 2            | 0         | 13      |
+| `install`       | 17        | 0    | 2            | 0         | 15      |
 | `sign-in`       | 20        | 0    | 18           | 0         | 2       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 21        | 0    | 16           | 0         | 5       |
 | `activity`      | 7         | 0    | 6            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 359       | 8    | 239          | 0         | 112     |
+| all             | 361       | 8    | 239          | 0         | 114     |
 
 ## Entrypoints
 
@@ -319,6 +319,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `install.install-cli/chosen-version` (works; docs): neither
 - `install.install-cli/unsupported-system-refused` (refuses; docs): neither
 - `install.install-cli/failed-download-stops` (fails; docs): neither
+- `install.self-host-telemetry/uses-configured-limits` (works; cli): neither
+- `install.self-host-telemetry/invalid-limits-refused` (refuses; cli): neither
 - `install.self-host-update/notice-when-newer` (works; self-host-web): neither
 - `install.self-host-update/update-steps` (works; self-host-web): neither
 - `install.upgrade/upgrade-to-newest` (works; cli): neither
