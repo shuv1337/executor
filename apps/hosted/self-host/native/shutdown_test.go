@@ -25,6 +25,10 @@ import (
 
 func TestMain(m *testing.M) {
 	if role := os.Getenv("EXECUTOR_TEST_CHILD"); role != "" {
+		if role == "host" {
+			main()
+			os.Exit(0)
+		}
 		runShutdownChild(role, os.Args[1], os.Args[2], os.Args[3], os.Args[4])
 		os.Exit(0)
 	}

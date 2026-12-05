@@ -470,7 +470,7 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 
 const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
 
-func serve(mode string, originalStderr io.Writer) error {
+func serve(mode string, originalStderr io.Writer, bounds []string) error {
 	switch os.Getenv(appsPlatformSetting) {
 	case "", "true", "false":
 	default:
@@ -898,7 +898,7 @@ func serve(mode string, originalStderr io.Writer) error {
 		// removes a path it did not create; this directory is the host's own, so the next one
 		// binds the same path.
 		os.Remove(collector)
-		command := exec.Command(filepath.Join(runtime, "executor-collector"), append([]string{"serve", "--data=" + telemetry, "--listen=unix:" + collector}, collectorBounds...)...)
+		command := exec.Command(filepath.Join(runtime, "executor-collector"), append([]string{"serve", "--data=" + telemetry, "--listen=unix:" + collector}, bounds...)...)
 		configureChild(command)
 		// Its one stdout line says it is listening; its log is JSON lines on stderr.
 		command.Stdout = os.Stderr
@@ -1001,9 +1001,24 @@ func serve(mode string, originalStderr io.Writer) error {
 	return shutdown(parts, shutdownPlan{drainGrace, workerdGrace, collectorGrace, time.After, os.Stderr})
 }
 
-// collectorBounds are the bounds the image gives its telemetry collector, the ones it gave Motel:
-// four exports at once of at most 16 MiB each, a week of telemetry in at most 1 GiB.
-var collectorBounds = []string{"--max-pending=4", "--max-export-bytes=16777216", "--max-store-mb=1024", "--retention-hours=168"}
+// These defaults and ranges mirror packages/telemetry/collector/src/args.rs.
+func collectorBounds() ([]string, error) {
+	maxStore, storeErr := collectorBound("EXECUTOR_TELEMETRY_MAX_STORE_MB", "1024", 1<<30)
+	retention, retentionErr := collectorBound("EXECUTOR_TELEMETRY_RETENTION_HOURS", "168", 24*365*100)
+	if err := errors.Join(storeErr, retentionErr); err != nil {
+		return nil, err
+	}
+	return []string{"--max-pending=4", "--max-export-bytes=16777216", "--max-store-mb=" + maxStore, "--retention-hours=" + retention}, nil
+}
+
+func collectorBound(name, fallback string, maximum uint64) (string, error) {
+	value := setting(name, fallback)
+	number, err := strconv.ParseUint(value, 10, 64)
+	if err != nil || number < 1 || number > maximum {
+		return "", fmt.Errorf("%s must be a whole number from 1 to %d (digits only); unset it to use the default of %s", name, maximum, fallback)
+	}
+	return strconv.FormatUint(number, 10), nil
+}
 
 // startupProgressInterval is how often the log says the product is still opening.
 const startupProgressInterval = 15 * time.Second
@@ -1363,11 +1378,16 @@ func main() {
 	originalStderr := os.Stderr
 	switch mode {
 	case "serve":
+		var bounds []string
+		bounds, err = collectorBounds()
+		if err != nil {
+			break
+		}
 		if logs, err = startPersistentLog(); err == nil {
-			err = serve(mode, originalStderr)
+			err = serve(mode, originalStderr, bounds)
 		}
 	case "export":
-		err = serve(mode, originalStderr)
+		err = serve(mode, originalStderr, nil)
 	case "telemetry":
 		err = queryTelemetry(os.Args[2:], os.Stdout)
 	case "health":

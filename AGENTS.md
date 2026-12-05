@@ -8,6 +8,20 @@ Follow the architecture and testing rules below. Read [fork sync guidance](notes
 - **Product-owned authorization.** Core SDK ownership is a lookup primitive, not permission enforcement. Share capabilities and UI views without forcing hosted organizations into local or adding `isCloud` flags.
 - **Migrations must keep the app online.** Cloud migrations run before the replacement server deploys; a failed deploy does not roll back SQL. Add schema first, deploy code that uses it, drop obsolete fields in a later release. Never drop/rename a required column before replacement deploys, never add a maintenance Worker, never reset data or relabel a schema version. Verify fresh setup, retained data, repeat runs, and rollback on real adapters ([fork migration numbering](notes/fork-migration-numbering.md)).
 
+### Self-host maintenance and rollout checks
+
+A single-instance self-host can take a scheduled outage for migrations.
+This is operator procedure; migration code still follows the online sequence.
+Stop it before copying or migrating its product volume, keep the complete backup and
+previous image, and start only one server on that volume. Cloud still needs the
+online migration sequence above.
+
+Use `GET /health` and provider probes that do not change provider or Executor
+state for read-only verification. Mark authenticated checks that record audit
+events or PAT usage, and checks that change product or provider data, as
+mutating; run them against isolated test data or as authorized post-rollout
+checks. See the [self-host runbook](apps/hosted/self-host/README.md#single-instance-maintenance-and-rollout-verification).
+
 ## Tests
 
 - **Every product change is proven from what a person or agent sees.** Add or change its behavior in the feature map, then prove it with a journey or a test that ships a break, or block it with the reason. The pieces: [feature map](journeys/src/features/README.md), [journeys](journeys/README.md), [lab](lab/README.md), [test policy](policy/README.md), [gate and proof](ci/README.md).

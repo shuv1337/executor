@@ -18,8 +18,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 ## Counts
 
-- features: 74
-- behaviors: 359
+- features: 75
+- behaviors: 361
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -27,7 +27,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - features on `cloud-api`: 25
 - features on `self-host-api`: 25
 - features on `desktop`: 10
-- features on `cli`: 17
+- features on `cli`: 18
 - features on `mcp`: 6
 - features on `docs`: 1
 - features on `marketing`: 2
@@ -1738,6 +1738,17 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `unsupported-system-refused` proof: executor is not installed afterwards.
 - behavior `failed-download-stops` fails: When the release cannot be read or downloaded, the script stops with a message saying what failed.
 - behavior `failed-download-stops` proof: The previously installed version, if any, still runs.
+
+## install.self-host-telemetry
+
+- title: Set self-host telemetry limits
+- summary: Choose how much telemetry a self-hosted server keeps and for how long.
+- surfaces: `cli`
+- reach `cli` 1: Set EXECUTOR_TELEMETRY_MAX_STORE_MB and EXECUTOR_TELEMETRY_RETENTION_HOURS in the server environment › Start the self-hosted server
+- behavior `uses-configured-limits` works: The collector uses the configured size and retention limits, with defaults for unset or empty values.
+- behavior `uses-configured-limits` proof: The collector reports those limits in its ingest status.
+- behavior `invalid-limits-refused` refuses: The server refuses to start with an invalid limit and names the setting to fix.
+- behavior `invalid-limits-refused` proof: The host exits with the validation error before opening the product volume or persistent log.
 
 ## install.self-host-update
 
