@@ -65,6 +65,10 @@ services:
       EXECUTOR_APP_UI_HOST_FORMAT:
       # Optional organization whose apps use <app>.<base>.
       EXECUTOR_APP_UI_DEFAULT_ORGANIZATION:
+      # Optional absolute directory, such as /app/data/logs, that keeps a copy of the server's
+      # logs across container replacement: server.log plus rotated server.log.1 to .4, at most
+      # 100 MiB. Logs still go to `docker logs`. Unset keeps logs in the container only.
+      EXECUTOR_LOG_DIR:
       # Unset passthrough entries stay absent; the default is the bundled Rust collector.
       OTEL_EXPORTER_OTLP_ENDPOINT:
       OTEL_EXPORTER_OTLP_HEADERS:

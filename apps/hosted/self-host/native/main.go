@@ -1359,8 +1359,13 @@ func main() {
 		mode = os.Args[1]
 	}
 	var err error
+	var logs *persistentLog
 	switch mode {
-	case "serve", "export":
+	case "serve":
+		if logs, err = startPersistentLog(); err == nil {
+			err = serve(mode)
+		}
+	case "export":
 		err = serve(mode)
 	case "telemetry":
 		err = queryTelemetry(os.Args[2:], os.Stdout)
@@ -1371,6 +1376,12 @@ func main() {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Executor:", err)
+	}
+	if logs != nil {
+		// serve has stopped every child, so the last shutdown lines reach the file.
+		logs.Close(logCloseGrace)
+	}
+	if err != nil {
 		os.Exit(1)
 	}
 }

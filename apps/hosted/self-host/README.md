@@ -346,6 +346,34 @@ organization, and leaves it unset otherwise. Releases before the one that added
 the record refuse every sign-in once a database holds a second organization, so
 do not roll back below it after one exists.
 
+### Persistent server logs
+
+`docker logs` keeps a container's output only as long as the container exists,
+so replacing it on an update or rollback loses the history to compare the new
+release against. Set `EXECUTOR_LOG_DIR` to an absolute directory to also keep a
+copy on a volume:
+
+```sh
+EXECUTOR_LOG_DIR=/app/data/logs docker compose -f apps/hosted/self-host/compose.yaml up -d
+```
+
+Everything the host, the product and app processes and the telemetry collector
+log is appended to `server.log` in that directory, and still goes to
+`docker logs` unchanged. Before a write would take `server.log` past 20 MiB it
+becomes `server.log.1`, older files move up one number, and the oldest past
+`server.log.4` is removed, so the directory holds at most 100 MiB: about the last
+day of a busy instance. A new container appends to the same file, so the lines
+from before and after a replacement read in order. The files are readable only
+by the `executor` user (mode `0600`, directory `0700`).
+
+The directory can be inside the product data volume, as above, or on a volume of
+its own. It cannot be the product or telemetry data directory, a directory
+holding either, a directory inside the telemetry directory or one of the
+product's own subdirectories, or a symbolic link; the server refuses to start
+with such a value. If the volume fills or fails, the server reports it once on
+stderr and keeps running with `docker logs` only; output the file could not keep
+up with is counted in the file. Unset, logs stay in the container only.
+
 ### Operator feedback receiver
 
 Set `EXECUTOR_FEEDBACK_WEBHOOK_URL` to send explicit `feedback.submit` submissions
