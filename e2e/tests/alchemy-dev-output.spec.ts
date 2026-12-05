@@ -1,12 +1,15 @@
 import { expect, it, layer } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, Stream } from "effect";
+import { Effect, Ref, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
+  alchemyResourceFailure,
+  awaitCloudDevReady,
   followAlchemyDev,
   isAlchemyDevFailure,
   outputLines,
 } from "../support/alchemy-dev-output.ts";
+import { cloudCommand } from "../support/cloud-command.ts";
 import {
   runtimeCrashNote,
   runtimeCrashNotesFor,
@@ -45,6 +48,22 @@ const pieces: ReadonlyArray<readonly ["stdout" | "stderr", Buffer]> = [
 ];
 
 layer(NodeServices.layer, { excludeTestServices: true })("alchemy dev output", (it) => {
+  it.effect("Cloud commands get the null device on stdin", () =>
+    Effect.gen(function* () {
+      const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const child = yield* processes.spawn(
+        cloudCommand("node", [
+          "--input-type=module",
+          "--eval",
+          `import { fstatSync, readSync } from "node:fs";
+           process.exitCode = fstatSync(0).isCharacterDevice() &&
+             readSync(0, Buffer.alloc(1), 0, 1, null) === 0 ? 0 : 1;`,
+        ]),
+      );
+      expect(yield* child.exitCode).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("lines written in pieces to both pipes reach the harness whole", () =>
     Effect.gen(function* () {
       const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -100,9 +119,81 @@ setInterval(() => {}, 1000);`,
       }).pipe(Effect.scoped),
   );
 
+  it.effect("a Workerd spawn failure is reported before the apply ends", () =>
+    Effect.gen(function* () {
+      const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const resource =
+        "[03:54:00.830] INFO (#12): [AppData] fail — SystemError: Failed to spawn the Workers runtime (workerd) process. (1.2s)";
+      const report = [resource, applyFailed, "Caused by: Error: spawn EBADF"];
+      const child = yield* processes.spawn(
+        cloudCommand("node", [
+          "--eval",
+          `process.stderr.write(${JSON.stringify(`${report.join("\n")}\n`)});`,
+        ]),
+      );
+      const dev = yield* followAlchemyDev(child, () => Effect.void);
+      yield* dev.failed;
+      expect(yield* dev.report).toBe(report.join("\n"));
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("readiness reports the failed Workerd resource and then the child is stopped", () =>
+    Effect.gen(function* () {
+      const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const resource = "AppData";
+      const reason = "SystemError: Failed to spawn the Workers runtime (workerd) process.";
+      const line = `[03:54:00.830] INFO (#12): [${resource}] fail — ${reason} (1.2s)`;
+      const child = yield* processes.spawn(
+        ChildProcess.make(
+          "node",
+          [
+            "--eval",
+            `process.stdin.resume(); process.stderr.write(${JSON.stringify(`${line}\n`)});`,
+          ],
+          { stdin: "pipe" },
+        ),
+      );
+      const failures = yield* Ref.make("");
+      const dev = yield* followAlchemyDev(child, (line) => {
+        const failure = alchemyResourceFailure(line);
+        return failure === undefined
+          ? Effect.void
+          : Ref.set(failures, `${failure.resource}: ${failure.reason}`);
+      });
+      const failure = yield* Effect.flip(
+        awaitCloudDevReady(Effect.never, child, dev, Ref.get(failures)),
+      );
+      expect(failure._tag).toBe("CloudStartFailed");
+      expect(failure.message).toContain(`(${resource}: ${reason})`);
+      expect(failure.message).toContain(line);
+      expect(yield* child.isRunning).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a child that exits before readiness without a report fails at once", () =>
+    Effect.gen(function* () {
+      const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const child = yield* processes.spawn(
+        cloudCommand("node", ["--eval", "process.exitCode = 1;"]),
+      );
+      const dev = yield* followAlchemyDev(child, () => Effect.void);
+      const failure = yield* Effect.flip(
+        awaitCloudDevReady(Effect.never, child, dev, Effect.succeed("")),
+      );
+      expect(failure._tag).toBe("CloudStartFailed");
+      expect(failure.message).toContain("Cloud stopped before readiness");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("each way alchemy dev reports giving up is a failure, and nothing else is", () =>
     Effect.sync(() => {
-      for (const line of [applyFailed, applyInterrupted, runFailed, runInterrupted]) {
+      for (const line of [
+        applyFailed,
+        applyInterrupted,
+        runFailed,
+        runInterrupted,
+        "[03:54:00.830] INFO (#12): [AppData] fail — SystemError: Failed to start the Workers runtime (workerd) process. (1.2s)",
+      ]) {
         expect(isAlchemyDevFailure(line), line).toBe(true);
       }
       for (const line of [
@@ -110,6 +201,8 @@ setInterval(() => {}, 1000);`,
         "[Dashboard] creating",
         "BuildMessage: Unexpected <<",
         `  quoted: ${applyFailed}`,
+        "[03:54:00.830] INFO (#12): [AppData] fail — Could not bind to port 9000 (1.2s)",
+        "[AppData] SystemError: Failed to spawn the Workers runtime (workerd) process.",
       ]) {
         expect(isAlchemyDevFailure(line), line).toBe(false);
       }
