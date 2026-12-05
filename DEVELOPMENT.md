@@ -315,8 +315,16 @@ bun run test
 
 `bun run check` runs every check the pull request gate runs (format, lint, types, generated
 files, the feature map, the test policy and the rest, listed in `ci/src/contracts/checks.ts`).
-On a shared host run both through `bun run remote`. What else a change needs before it is pushed,
-and how the gate judges it, is in [proving a change](AGENTS.md#tests).
+On a shared host, upstream runs both through `bun run remote`; fork checkouts use the
+workflow below. What else a change needs before it is pushed, and how the gate judges it,
+is in [proving a change](AGENTS.md#tests).
+
+In a fork checkout (`shuv1337/executor`), `bun run remote` is unavailable: it uses
+upstream's `agent-vault` account for `boat.dev`, which forks do not have. Run targeted
+commands locally under `nice -n 19`, and let
+[fork CI](.github/workflows/fork-ci.yml) run `bun run check` and the suites on the pull
+request. The supported fork commands are in
+[fork checks and tests](AGENTS.md#fork-checks-and-tests).
 
 ## Desktop development
 

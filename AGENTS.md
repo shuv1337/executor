@@ -31,6 +31,26 @@ Follow the architecture and testing rules below. Read [fork sync guidance](notes
 
 The fork also keeps its E2E harness in `e2e/` and native Go regression tests. Run only named E2E scenarios locally; fork CI runs the security lanes.
 
+### Fork checks and tests
+
+`bun run remote` is upstream-only. It runs `scripts/remote.ts` through upstream's
+`agent-vault` account for `boat.dev`, which fork checkouts (`shuv1337/executor`) do
+not have, so `bun run remote status` fails there. Do not use it from a fork checkout.
+Instead run targeted checks locally under `nice -n 19` and let
+[.github/workflows/fork-ci.yml](.github/workflows/fork-ci.yml) run the full set on
+every pull request:
+
+- Local, targeted: `bun run format`, `bun run tests:check`, `bun run features:check`,
+  `node scripts/check-docs.ts`, `node scripts/check-apps-pins.ts`, and a single
+  `bun run test <path>`.
+- Native Go tests: `go vet ./...` and `go test -race -count=1 ./...` in
+  `apps/hosted/self-host/native`.
+- Named E2E scenarios: `bun run e2e:self-host --test-name '<scenario>'` or
+  `bun run e2e:local --test-name '<scenario>'` for a scenario in `e2e/tests/*.spec.ts`.
+- Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
+  suites, `fork-ci/native` runs the Go tests, and `fork-ci/security-e2e` runs the
+  fork's security scenarios. Rely on those jobs instead of a local full suite.
+
 ## Heavy commands go to boat.dev
 
 - On a host that other agents share, run every suite, browser run or build that takes more than a minute or a few cores with `bun run remote -- <command>`: `bun run check`, `bun run test`, `bun run journeys:build`/`journeys`, `bun run test:hosted`, `bun run typecheck`, image builds. Quick single-file runs may stay local, under `nice -n 10`; on a machine that allows no network namespace they run with a network (see No network).
