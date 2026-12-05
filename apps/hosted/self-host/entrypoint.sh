@@ -83,21 +83,20 @@ if [ "$(id -u)" = 0 ]; then
     if [ ! -d "$log_dir" ]; then
       create_log_dir=true
     else
-      case "$log_dir" in
-        "${data_dir_root%/}/"*) ;;
-        *)
-          owner="$(stat -c %u -- "$log_dir")"
-          if [ "$owner" != "$(id -u executor)" ]; then
-            if [ "$owner" != 0 ] || [ "$(stat -c %m -- "$log_dir")" != "$log_dir" ]; then
-              refuse 'An existing EXECUTOR_LOG_DIR outside the product data directory must be owned by executor or be an empty root-owned mount point.'
+      case "$(stat -c %u -- "$log_dir")" in
+        "$(id -u executor)") ;;
+        0)
+          case "$log_dir" in
+            "${data_dir_root%/}/"* | "$(stat -c %m -- "$log_dir")") ;;
+            *) refuse 'A root-owned EXECUTOR_LOG_DIR outside the product data directory must be a mount point.' ;;
+          esac
+          for entry in "$log_dir"/* "$log_dir"/.[!.]* "$log_dir"/..?*; do
+            if [ -e "$entry" ] || [ -L "$entry" ]; then
+              refuse 'A root-owned EXECUTOR_LOG_DIR must be empty.'
             fi
-            for entry in "$log_dir"/* "$log_dir"/.[!.]* "$log_dir"/..?*; do
-              if [ -e "$entry" ] || [ -L "$entry" ]; then
-                refuse 'A root-owned EXECUTOR_LOG_DIR mount point outside the product data directory must be empty.'
-              fi
-            done
-          fi
+          done
           ;;
+        *) refuse 'An existing EXECUTOR_LOG_DIR must be owned by executor or be an empty root-owned directory.' ;;
       esac
     fi
   fi
