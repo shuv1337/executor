@@ -12,6 +12,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -115,8 +116,12 @@ func TestPrepareLogDirectory(t *testing.T) {
 		{filepath.Join(telemetry, "logs"), "telemetry collector"},
 		{root, "must not contain the product data directory"},
 		{filepath.Join(product, "product", "logs"), "product's product directory"},
+		{filepath.Join(product, "hosted.pglite.lock"), "product's hosted.pglite.lock directory"},
 		{filepath.Join(product, "workerd"), "product's workerd directory"},
 		{filepath.Join(product, "repositories", "logs"), "product's repositories directory"},
+		{filepath.Join(product, "app-data", "logs"), "product's app-data directory"},
+		{filepath.Join(product, "workflow-engine", "logs"), "product's workflow-engine directory"},
+		{filepath.Join(product, "motel", "logs"), "product's motel directory"},
 		{filepath.Join(root, "link"), "symbolic link"},
 		{filepath.Join(root, "file"), "must be a directory"},
 		{filepath.Join(root, "telemetry-link", "logs"), "telemetry collector"},
@@ -253,6 +258,29 @@ func TestRotatingFileRefusesALinkedLogFile(t *testing.T) {
 	}
 	if _, err := os.Lstat(target); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("the link's target was written: %v", err)
+	}
+}
+
+func TestRotatingFileRefusesAFIFOWithoutWaitingForAReader(t *testing.T) {
+	directory := t.TempDir()
+	if err := syscall.Mkfifo(filepath.Join(directory, logFileName), 0644); err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() {
+		file, err := openRotatingFile(directory, logFileName, 100, 2)
+		if file != nil {
+			file.Close()
+		}
+		result <- err
+	}()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("a FIFO was opened as the log file")
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("opening a FIFO waited for a reader")
 	}
 }
 
@@ -417,6 +445,84 @@ func TestPersistentLogReportsAFailingFileOnceAndCarriesOn(t *testing.T) {
 	if !strings.Contains(output, "line 49\n") {
 		t.Fatal("stderr stopped with the file")
 	}
+}
+
+type failOnceSink struct {
+	content strings.Builder
+	failed  bool
+}
+
+func (s *failOnceSink) Write(data []byte) (int, error) {
+	if !s.failed {
+		s.failed = true
+		return 0, errors.New("no space left on device")
+	}
+	return s.content.Write(data)
+}
+
+func (s *failOnceSink) Close() error { return nil }
+
+func TestPersistentLogKeepsDroppedCountWhenTheNoticeFails(t *testing.T) {
+	sink := &failOnceSink{}
+	logs := &persistentLog{
+		original: io.Discard,
+		sink:     sink,
+		queue:    make(chan []byte, 1),
+		written:  make(chan struct{}),
+	}
+	logs.dropped.Store(42)
+	logs.queue <- []byte("file recovered\n")
+	close(logs.queue)
+	logs.persist()
+	if got := sink.content.String(); !strings.Contains(got, "missed 42 bytes") {
+		t.Fatalf("the recovered log is missing the dropped-byte notice: %q", got)
+	}
+}
+
+type blockedStderr struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (w *blockedStderr) Write(data []byte) (int, error) {
+	select {
+	case w.started <- struct{}{}:
+	default:
+	}
+	<-w.release
+	return len(data), nil
+}
+
+func TestPersistentLogCloseReturnsWhenOriginalStderrIsStalled(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stderr := &blockedStderr{started: make(chan struct{}, 1), release: make(chan struct{})}
+		defer close(stderr.release)
+		sink := &blockedSink{release: make(chan struct{})}
+		close(sink.release)
+		logs, err := newPersistentLog(stderr, sink, logQueueChunks)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := fmt.Fprintln(logs.writer, "before shutdown"); err != nil {
+			t.Fatal(err)
+		}
+		<-stderr.started
+
+		start := time.Now()
+		done := make(chan struct{})
+		go func() {
+			logs.Close(logCloseGrace)
+			close(done)
+		}()
+		select {
+		case <-done:
+			if elapsed := time.Since(start); elapsed > logCloseGrace {
+				t.Fatalf("Close took %v; want at most %v", elapsed, logCloseGrace)
+			}
+		case <-time.After(logCloseGrace + time.Second):
+			t.Fatal("Close did not return while original stderr was stalled")
+		}
+	})
 }
 
 func TestPersistentLogCloseCutsOffAProcessStillHoldingThePipe(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"time"
 )
 
-// EXECUTOR_LOG_DIR opts in to a persistent copy of everything the host and its children
+// EXECUTOR_LOG_DIR opts in to a persistent copy of everything the serving host and its children
 // (the product and app workerd processes and the telemetry collector) write to stderr.
 // Unset, logs go to stderr only. Set, they still go to stderr unchanged, so `docker logs`
 // keeps working, and are also appended to rotated files in that directory, so replacing the
@@ -39,9 +39,12 @@ const (
 	logCloseGrace = 5 * time.Second
 )
 
-// productDataDirectories are the directories inside EXECUTOR_DATA_DIR that the product
-// owns. A log directory may live elsewhere in the data directory, never in one of these.
-var productDataDirectories = []string{"product", "hosted.pglite", "workerd", "builds", "repositories", "apps-host"}
+// productDataDirectories are paths inside EXECUTOR_DATA_DIR that the product owns.
+// Keep in sync with the reserved paths in entrypoint.sh.
+var productDataDirectories = []string{
+	"product", "hosted.pglite", "hosted.pglite.lock", "builds", "workerd",
+	"repositories", "apps-host", "app-data", "workflow-engine", "motel",
+}
 
 func within(path, directory string) bool {
 	return path == directory || strings.HasPrefix(path, strings.TrimSuffix(directory, string(os.PathSeparator))+string(os.PathSeparator))
@@ -176,13 +179,17 @@ func (r *rotatingFile) path(index int) string {
 // open appends to the current file, refusing a symbolic link, so a restart or a replaced
 // container continues the history.
 func (r *rotatingFile) open() error {
-	file, err := os.OpenFile(r.path(0), os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW, 0600)
+	// Opening a FIFO for writing would wait for a reader before we could inspect it.
+	file, err := os.OpenFile(r.path(0), os.O_CREATE|os.O_WRONLY|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0600)
 	if err != nil {
 		return err
 	}
 	info, err := file.Stat()
 	if err == nil && !info.Mode().IsRegular() {
 		err = errors.New(r.path(0) + " is not a regular file")
+	}
+	if err == nil {
+		err = syscall.SetNonblock(int(file.Fd()), false)
 	}
 	if err == nil {
 		err = file.Chmod(0600)
@@ -315,20 +322,25 @@ func (l *persistentLog) copy() {
 func (l *persistentLog) persist() {
 	defer close(l.written)
 	failed := false
-	write := func(data []byte) {
+	write := func(data []byte) bool {
 		if _, err := l.sink.Write(data); err != nil {
 			if !failed {
 				failed = true
 				fmt.Fprintf(l.original, "Executor: writing the persistent log failed, logs continue on stderr only: %v\n", err)
 			}
-		} else if failed {
+			return false
+		}
+		if failed {
 			failed = false
 			fmt.Fprintln(l.original, "Executor: the persistent log is being written again")
 		}
+		return true
 	}
 	noteDropped := func() {
 		if missed := l.dropped.Swap(0); missed > 0 {
-			write([]byte(fmt.Sprintf("Executor: the persistent log fell behind and missed %d bytes that went to stderr only\n", missed)))
+			if !write([]byte(fmt.Sprintf("Executor: the persistent log fell behind and missed %d bytes that went to stderr only\n", missed))) {
+				l.dropped.Add(missed)
+			}
 		}
 	}
 	for chunk := range l.queue {
@@ -342,36 +354,23 @@ func (l *persistentLog) persist() {
 }
 
 // Close closes the host's end of the pipe, waits up to grace for the rest of the output,
-// including the last lines of shutdown, to reach stderr and the file, then closes the file.
-// Children must have exited first; a process still holding the pipe is cut off at grace.
+// including the last lines of shutdown, to reach stderr and the file. At the deadline
+// the read end is closed even if a child still holds the pipe or a write is stalled.
 func (l *persistentLog) Close(grace time.Duration) {
 	l.close.Do(func() {
-		l.writer.Close()
 		timer := time.NewTimer(grace)
 		defer timer.Stop()
-		expired := false
+		defer l.reader.Close()
+		l.writer.Close()
 		select {
 		case <-l.copied:
 		case <-timer.C:
-			// Closing the read end ends the copy even while a write end stays open.
-			expired = true
-			l.reader.Close()
-			<-l.copied
+			return
 		}
-		if expired {
-			select {
-			case <-l.written:
-			default:
-				fmt.Fprintln(l.original, "Executor: the persistent log did not finish writing before shutdown")
-			}
-		} else {
-			select {
-			case <-l.written:
-			case <-timer.C:
-				fmt.Fprintln(l.original, "Executor: the persistent log did not finish writing before shutdown")
-			}
+		select {
+		case <-l.written:
+		case <-timer.C:
 		}
-		l.reader.Close()
 	})
 }
 
