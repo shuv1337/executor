@@ -696,13 +696,10 @@ export const makeApp = (
     #kick: ReturnType<typeof setTimeout> | undefined;
     readonly #telemetry = makeTelemetry();
     readonly #backgroundCalls = new Set<string>();
-    #backgroundAccounts: string | undefined;
     readonly #recorder: ReturnType<typeof makeRecorder>;
 
     async #withBackground<A>(call: HostCall | undefined, work: () => Promise<A>): Promise<A> {
       if (call === undefined) return work();
-      // external: Effect's cluster handlers can continue after a poll or enqueue returns.
-      if (call.backgroundAccounts !== undefined) this.#backgroundAccounts = call.backgroundAccounts;
       this.#backgroundCalls.add(call.invocation);
       try {
         return await work();
@@ -714,8 +711,7 @@ export const makeApp = (
     constructor(ctx: DurableObjectState, env: AppEnv) {
       super(ctx, env);
       this.#recorder = makeRecorder({
-        backgroundInvocation: () =>
-          this.#backgroundAccounts ?? this.#backgroundCalls.values().next().value,
+        backgroundInvocation: () => this.#backgroundCalls.values().next().value,
         bindWorkflow:
           env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true
             ? (run, invocation, parent) =>
@@ -1656,7 +1652,16 @@ export const makeApp = (
       return this.#settled();
     }
 
-    async cleanup(): Promise<Settled> {
+    #prune(call: HostCall | undefined) {
+      return Retention.prune(
+        retention,
+        this.env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true && call !== undefined
+          ? (run) => this.env.EXECUTOR.accounts.workflowPruned!(run, call.invocation)
+          : undefined,
+      );
+    }
+
+    async cleanup(call?: HostCall): Promise<Settled> {
       const storage = SqlMessageStorage.layer.pipe(
         Layer.provide([
           Digest.layerWebCrypto,
@@ -1666,27 +1671,20 @@ export const makeApp = (
       );
       const until = Date.now() + CLEANUP_MS;
       const recorder = this.#recorder;
+      const prune = this.#prune(call);
       const pruned = await Effect.runPromise(
         Effect.gen(function* () {
           let scheduled = 0;
           let workflows = 0;
           while (Date.now() < until) {
-            const step = yield* Retention.prune(retention);
+            const step = yield* prune;
             scheduled += step.scheduled;
             workflows += step.workflows;
             recorder.stateCleared(step.removed);
             if (step.scheduled + step.workflows === 0) break;
           }
           return { scheduled, workflows };
-        }).pipe(
-          Effect.provide(storage),
-          Effect.catchCause((cause) =>
-            Effect.sync(() => {
-              this.#telemetry.note("apps: cleanup failed", { cause: Cause.pretty(cause) });
-              return { scheduled: 0, workflows: 0 };
-            }),
-          ),
-        ),
+        }).pipe(Effect.provide(storage)),
       );
       this.#telemetry.note("apps: cleanup", pruned);
       return this.#settled();
@@ -1740,7 +1738,7 @@ export const makeApp = (
             await this.#run(poll);
           }
           await this.#run(
-            Retention.prune(retention).pipe(
+            this.#prune(call).pipe(
               Effect.tap(({ scheduled, workflows, removed }) =>
                 scheduled + workflows === 0
                   ? Effect.void
@@ -1760,16 +1758,25 @@ export const makeApp = (
       } catch (cause) {
         if (!(cause instanceof StartFailed)) throw cause;
       }
-      const settleBy = Date.now() + WAKE_SETTLE_MS;
-      while (Date.now() < settleBy) {
-        const { inFlight, reasons } = this.#status();
-        if (!inFlight || reasons.includes("workflow") || reasons.includes("pending")) break;
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
+      await this.#settleBackground(call);
       this.ctx.waitUntil(this.#report());
       await this.#reconcile();
       await this.#flushPages();
       return this.#settled();
+    }
+
+    async #settleBackground(call: HostCall | undefined) {
+      const settleBy = Date.now() + WAKE_SETTLE_MS;
+      while (Date.now() < settleBy) {
+        const { inFlight, reasons } = this.#status();
+        if (
+          !inFlight ||
+          (call === undefined &&
+            reasons.some((reason) => reason === "workflow" || reason === "pending"))
+        )
+          return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
     }
 
     async migrate(): Promise<MigrateResult> {
@@ -1800,15 +1807,23 @@ export const makeApp = (
     }
 
     rerunRun(run: RunRef, call?: HostCall): Promise<Result<RunControlResult>> {
-      return this.#withBackground(call, () =>
-        this.#enter(() => this.#run(hostCall(call?.invocation, this.#recorder.rerun(run)))),
-      );
+      return this.#withBackground(call, async () => {
+        const result = await this.#enter(() =>
+          this.#run(hostCall(call?.invocation, this.#recorder.rerun(run))),
+        );
+        if (call !== undefined && result.ok) await this.#settleBackground(call);
+        return result;
+      });
     }
 
     runJob(job: { readonly name: string }, call?: HostCall): Promise<Result<RunControlResult>> {
-      return this.#withBackground(call, () =>
-        this.#enter(() => this.#run(hostCall(call?.invocation, this.#recorder.runJob(job.name)))),
-      );
+      return this.#withBackground(call, async () => {
+        const result = await this.#enter(() =>
+          this.#run(hostCall(call?.invocation, this.#recorder.runJob(job.name))),
+        );
+        if (call !== undefined && result.ok) await this.#settleBackground(call);
+        return result;
+      });
     }
 
     query(request: QueryRequest): Promise<Result<QueryResult>> {

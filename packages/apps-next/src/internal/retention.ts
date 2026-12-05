@@ -18,6 +18,7 @@
 import { Clock, Duration, Effect } from "effect";
 import { EntityAddress, EntityId, EntityType, MessageStorage, ShardId } from "effect/cluster";
 import { SqlClient } from "effect/sql";
+import type { WorkflowRunRef } from "../contract.ts";
 import { RUNS_TABLE } from "./records.ts";
 
 /** How long a completed scheduled run is kept. */
@@ -40,7 +41,10 @@ export const defaultPeriods: Periods = {
 };
 
 /** One bounded pruning step. Returns how many runs of each kind it removed, and which workflow runs. */
-export const prune = (periods: Periods = defaultPeriods) =>
+export const prune = (
+  periods: Periods = defaultPeriods,
+  workflowPruned?: (run: WorkflowRunRef) => Promise<void>,
+) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const storage = yield* MessageStorage.MessageStorage;
@@ -77,6 +81,10 @@ export const prune = (periods: Periods = defaultPeriods) =>
             }),
           );
       }
+      if (workflowPruned !== undefined)
+        yield* Effect.promise(() =>
+          workflowPruned({ kind: "workflow", workflow, executionId: execution_id }),
+        );
       yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${execution_id}`;
     }
     return {

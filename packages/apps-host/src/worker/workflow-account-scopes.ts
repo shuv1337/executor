@@ -13,12 +13,12 @@ export class WorkflowAccountScopes {
     sql.exec(`CREATE TABLE IF NOT EXISTS workflow_account_scopes (
       workflow TEXT NOT NULL,
       execution_id TEXT NOT NULL,
-      scope TEXT,
+      scope TEXT NOT NULL,
       PRIMARY KEY (workflow, execution_id)
     )`);
   }
 
-  get(run: WorkflowRunRef): WorkflowAccountScope | null | undefined {
+  get(run: WorkflowRunRef): WorkflowAccountScope | undefined {
     const [row] = this.sql
       .exec<{ scope: string | null }>(
         "SELECT scope FROM workflow_account_scopes WHERE workflow = ? AND execution_id = ?",
@@ -26,7 +26,7 @@ export class WorkflowAccountScopes {
         run.executionId,
       )
       .toArray();
-    return row?.scope == null ? row?.scope : (JSON.parse(row.scope) as WorkflowAccountScope);
+    return row?.scope == null ? undefined : (JSON.parse(row.scope) as WorkflowAccountScope);
   }
 
   bind(run: WorkflowRunRef, scope: WorkflowAccountScope): void {
@@ -38,9 +38,9 @@ export class WorkflowAccountScopes {
     );
   }
 
-  revokeAfterPrune(run: WorkflowRunRef): void {
+  delete(run: WorkflowRunRef): void {
     this.sql.exec(
-      "UPDATE workflow_account_scopes SET scope = NULL WHERE workflow = ? AND execution_id = ? AND scope IS NOT NULL",
+      "DELETE FROM workflow_account_scopes WHERE workflow = ? AND execution_id = ?",
       run.workflow,
       run.executionId,
     );

@@ -1,5 +1,20 @@
 [
   {
+    "id": "background-workflow-account-pins-and-question-authorization (#156)",
+    "security": true,
+    "paths": [
+      "packages/apps-host/src/worker/{entry,records,workflow-account-scopes}.ts",
+      "packages/apps-host/src/node/gateway.ts",
+      "packages/apps-next/src/{Accounts,contract,runtime}.ts",
+      "packages/apps-next/src/internal/{host,records,retention}.ts",
+      "e2e/tests/{self-host-workflow-account-pins,apps-question-answered}.spec.ts"
+    ],
+    "specTitles": [
+      "resumed and rerun workflows keep their initiating member account pins, app-owned external accounts still work, and a pruned key can run under a new scope",
+      "answering a new-format app's question distinguishes a failed member tool lookup from a tool that is no longer visible"
+    ]
+  },
+  {
     "id": "mcp-discovery-and-kept-orders (#88, #89, #106–#108, #111, #128)",
     "security": false,
     "paths": [

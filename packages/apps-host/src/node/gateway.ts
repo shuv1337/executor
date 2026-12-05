@@ -2312,6 +2312,8 @@ export const appsHostBackend = <E extends Error>(
         const policyFailure = (error: Error) => {
           switch (objectOf(error)?.["_tag"]) {
             case "StorageError":
+            case "SqlError":
+            case "MemberListTooLarge":
             case "AuthStorageError":
             case "AuthenticationUnavailable":
             case "AppsHostUnavailable":
@@ -2330,11 +2332,7 @@ export const appsHostBackend = <E extends Error>(
           scope === undefined
             ? plane.tool(deployment, input.tool)
             : scopedTool(deployment, scope, input.tool)
-        ).pipe(
-          Effect.mapError((error) =>
-            error._tag === "MemberListTooLarge" ? forbidden() : unavailable(),
-          ),
-        );
+        ).pipe(Effect.mapError(unavailable));
         if (tool === undefined) return yield* forbidden();
         if (options.authorizeCall !== undefined) {
           yield* options

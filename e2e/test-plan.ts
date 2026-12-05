@@ -19274,7 +19274,7 @@ export const scenarios = plan({
     file: "self-host-workflow-account-pins.spec.ts",
     newFormat: true,
     title:
-      "resumed and rerun workflows use only their initiating connection's pinned accounts, while unpinned workflows and jobs use external accounts and no background run uses Executor credentials",
+      "resumed and rerun workflows keep their initiating member account pins, app-owned external accounts still work, and a pruned key can run under a new scope",
     targets: {
       "self-host": scheduled,
       local: na(

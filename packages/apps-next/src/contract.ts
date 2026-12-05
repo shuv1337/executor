@@ -117,7 +117,7 @@ export interface AppObject {
    * have passed. The host calls it while the app's database is full, and reads
    * `status.databaseBytes` to see whether the app is back under its limit.
    */
-  cleanup(): Promise<Settled>;
+  cleanup(call?: HostCall): Promise<Settled>;
   /**
    * Whether anything is in flight and when the next work is due. Cheap: no
    * start-up, no I/O beyond the app's own database. The host asks after every
@@ -578,8 +578,6 @@ export interface AccountEvent {
 /** A call the host makes into the app itself, with the host's id for its record of it. */
 export interface HostCall {
   readonly invocation: string;
-  /** External-account authorization for background work that outlives this call. */
-  readonly backgroundAccounts?: string;
 }
 
 export interface LinkedAccount extends AccountRef {
@@ -759,6 +757,8 @@ export interface HostAccounts {
     invocation: string | null,
     parent?: WorkflowRunRef,
   ): Promise<Result<null>>;
+  /** Acknowledge a run whose cluster messages were pruned before removing its durable run row. */
+  workflowPruned?(run: WorkflowRunRef, invocation: string): Promise<void>;
   /**
    * A fresh, real credential for the named account and owner. `caller` is the
    * user the app is acting for, when there is one; Executor records each use.
@@ -773,6 +773,10 @@ export interface HostAccounts {
        * `CALL_HEADER`), so Executor records the caller it put on that call beside the claimed one.
        */
       readonly invocation?: string | null | undefined;
+      /**
+       * In a background call, use this run's host-recorded member pins. The host only
+       * brokers external credentials in background calls.
+       */
       readonly workflow?: WorkflowRunRef | undefined;
     },
   ): Promise<Result<AccountCredential>>;
