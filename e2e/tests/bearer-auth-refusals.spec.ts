@@ -223,6 +223,7 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
             readonly client?: boolean;
             readonly session?: boolean;
             readonly connection?: boolean;
+            readonly resource?: string;
           } = {},
         ) =>
           Effect.gen(function* () {
@@ -232,16 +233,17 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
             const client = options.client === true ? unique("client-") : source.clientId;
             const session = options.session === true ? unique("session-") : source.sessionId;
             const resource =
-              options.connection === true
-                ? `${origin}/mcp?connection=${connection}`
-                : `${origin}/mcp`;
+              options.resource !== undefined
+                ? `${origin}${options.resource}`
+                : options.connection === true
+                  ? `${origin}/mcp?connection=${connection}`
+                  : `${origin}/mcp`;
+            const ownResource = options.connection === true || options.resource !== undefined;
             owned.grants.push(grant);
             if (options.client === true) owned.clients.push(client);
             if (options.session === true) owned.sessions.push(session);
-            if (options.connection === true) {
-              owned.connections.push(connection);
-              owned.resources.push(resource);
-            }
+            if (options.connection === true) owned.connections.push(connection);
+            if (ownResource) owned.resources.push(resource);
             yield* rows([
               ...(options.client === true
                 ? [
@@ -267,6 +269,10 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                         values ($1, $2, $3, 'Bearer refusals', '{"apps":[]}', false, now(), now())`,
                       params: [connection, source.userId, organization],
                     },
+                  ]
+                : []),
+              ...(ownResource
+                ? [
                     copy(
                       "oauthResource",
                       "r.identifier = $2",
@@ -681,6 +687,66 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               yield* status(`/org/${ambiguous}/mcp`, named.token),
               forbidden,
             );
+          }),
+        );
+
+        yield* evidence.step(
+          "MCP grants reach only the CLI's API routes, within their own authority",
+          Effect.gen(function* () {
+            const scoped = (path: string) => `/api/organizations/${organization}${path}`;
+            const retired = Effect.suspend(() =>
+              oauthCase(() => [], { resource: `/mcp/apps/${unique("retired-")}` }),
+            );
+            const invalidApproval = oauthCase(
+              grantUpdate(
+                `policy = $2, mode = 'model'`,
+                JSON.stringify({ kind: "tools", apps: [], approval: "browser" }),
+              ),
+            );
+            const connection = oauthCase(() => [], { connection: true });
+            const full = oauthCase(() => []);
+            const cases: ReadonlyArray<
+              readonly [
+                string,
+                Effect.Effect<{ token: string; path: string }, unknown>,
+                ReadonlyArray<number>,
+                string,
+                Record<string, string>?,
+              ]
+            > = [
+              ["retired app-server grant on context", retired, unauthorized, "/api/context"],
+              ["retired app-server grant on apps", retired, unauthorized, scoped("/apps")],
+              ["invalid approval grant on context", invalidApproval, unauthorized, "/api/context"],
+              ["invalid approval grant on apps", invalidApproval, unauthorized, scoped("/apps")],
+              ["connection grant on context", connection, accepted, "/api/context"],
+              ["connection grant on apps", connection, accepted, scoped("/apps")],
+              [
+                "connection grant on the framework release",
+                connection,
+                forbidden,
+                scoped("/framework/release"),
+              ],
+              ["connection grant on inventory", connection, unauthorized, scoped("/inventory")],
+              [
+                "connection grant on MCP connections",
+                connection,
+                unauthorized,
+                scoped("/mcp-connections"),
+              ],
+              ["MCP grant on MCP connections", full, unauthorized, scoped("/mcp-connections")],
+              ["MCP grant on groups", full, unauthorized, scoped("/groups")],
+              [
+                "MCP grant on apps naming a calling connection",
+                full,
+                forbidden,
+                scoped("/apps"),
+                { "x-executor-caller-connection": "synthetic-connection" },
+              ],
+            ];
+            for (const [name, create, expected, path, headers] of cases) {
+              const created = yield* create.pipe(Effect.orDie);
+              yield* expectStatus(name, yield* status(path, created.token, headers), expected);
+            }
           }),
         );
 
