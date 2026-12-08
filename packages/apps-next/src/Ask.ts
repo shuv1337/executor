@@ -29,7 +29,7 @@
  * McpServer.toolkit(Tools).pipe(Layer.provide(Ask.layer), ...)
  * ```
  */
-import { Context, Effect, Option, Result, Schema } from "effect";
+import { Context, Effect, Option, Result, Schema, SchemaAST } from "effect";
 import { McpSchema } from "effect/ai";
 import * as McpServer from "./McpServer.ts";
 import { Base64Url } from "effect/encoding";
@@ -87,11 +87,55 @@ const hmac = (key: string, text: string) =>
     );
   });
 
+const ElicitationFormSchema = McpSchema.ElicitRequestFormParams.fields.requestedSchema;
+
+const isEmptyObjectAst = (ast: SchemaAST.AST): boolean =>
+  ast._tag === "Objects" &&
+  ast.propertySignatures.length === 0 &&
+  (ast.indexSignatures.length === 0 ||
+    (ast.indexSignatures.length === 1 &&
+      ast.indexSignatures[0]!.parameter._tag === "String" &&
+      ast.indexSignatures[0]!.type._tag === "Never"));
+
+const resolveRequestedSchema = (
+  label: "Ask.ask" | "Ask.human",
+  schema: Schema.ConstraintEncoder<Record<string, unknown>, unknown>,
+): typeof ElicitationFormSchema.Type => {
+  const encodedAst = SchemaAST.toEncoded(Schema.toCodecJson(schema).ast);
+  if (isEmptyObjectAst(encodedAst)) {
+    return { type: "object", properties: {} };
+  }
+  const raw = Schema.toJsonSchemaDocument(schema, {
+    referencePolicy: () => undefined,
+  }).schema;
+  const decoded = Schema.decodeUnknownResult(ElicitationFormSchema)(raw);
+  if (Result.isFailure(decoded)) {
+    let message: string;
+    if (raw["type"] !== "object") {
+      const preview = JSON.stringify(raw);
+      const shown = preview.length > 200 ? `${preview.slice(0, 200)}...` : preview;
+      message = `${label}: schema must encode to a JSON Schema with an object root (type: "object"), such as Schema.Struct({ ... }) (got ${shown}).`;
+    } else if (
+      typeof raw["properties"] !== "object" ||
+      raw["properties"] === null ||
+      Array.isArray(raw["properties"])
+    ) {
+      message = `${label}: schema must declare explicit form properties (use Schema.Struct({ ... }), not a dynamic Schema.Record).\n\n${decoded.failure.message}`;
+    } else {
+      message = `${label}: schema must encode to a flat MCP elicitation form with primitive properties (string, finite number, boolean, or enum; use Schema.optionalKey for optional fields).\n\n${decoded.failure.message}`;
+    }
+    throw new Error(message);
+  }
+  return decoded.success;
+};
+
 /**
- * Asks the person a question. The same arguments as `McpServer.elicit`.
- * Fails with `ElicitationDeclined` when they decline; a cancel stops the call.
- * An answer counts only for the question it was given to: if the call asks
- * something else in that place on a later round, it is asked again.
+ * Asks the person a question. Accepts flat MCP elicitation form schemas
+ * (including empty confirmation schemas such as `Schema.Struct({})` and
+ * `Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline; a
+ * cancel stops the call. An answer counts only for the question it was given
+ * to: if the call asks something else in that place on a later round, it is
+ * asked again.
  */
 export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: {
   readonly message: string;
@@ -99,11 +143,14 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
   readonly human?: boolean;
 }): Effect.Effect<S["Type"], McpSchema.ElicitationDeclined, S["DecodingServices"]> =>
   Effect.gen(function* () {
+    const label = options.human === true ? "Ask.human" : "Ask.ask";
     const round = yield* CurrentRound;
     if (round === undefined)
-      return yield* Effect.die(new Error("Ask.ask: Ask.layer is not installed on this MCP server"));
+      return yield* Effect.die(
+        new Error(`${label}: Ask.layer is not installed on this MCP server`),
+      );
+    const requestedSchema = yield* Effect.sync(() => resolveRequestedSchema(label, options.schema));
     const key = `q${round.count++}`;
-    const requestedSchema = Schema.toJsonSchemaDocument(options.schema).schema;
     const request = {
       mode: "form",
       message: options.message,
@@ -120,7 +167,7 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
     switch (answered.answer["action"]) {
       case "accept":
         return yield* Effect.orDie(
-          Schema.decodeUnknownEffect(options.schema)(answered.answer["content"]),
+          Schema.decodeUnknownEffect(options.schema)(answered.answer["content"] ?? {}),
         );
       case "cancel":
         return yield* Effect.interrupt;
