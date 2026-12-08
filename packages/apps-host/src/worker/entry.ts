@@ -57,7 +57,8 @@ import {
   type RunRef,
   type WorkflowRunRef,
 } from "../../../apps-next/src/contract.ts";
-import { type WorkflowAccountScope, WorkflowAccountScopes } from "./workflow-account-scopes.ts";
+import { WorkflowAccountScopes } from "./workflow-account-scopes.ts";
+import { RunInvocations } from "./run-invocations.ts";
 import { CapabilityPaths } from "../contracts/capability-paths.ts";
 import { checkIcon, dataBytes, ICON_BYTES } from "./icon-check.ts";
 import {
@@ -857,14 +858,9 @@ interface AccountUse {
   readonly externalOnly?: boolean;
 }
 
-interface RunInvocation {
-  readonly run: RunRef;
-  readonly hostCall: string;
-  readonly startedAt: number;
-}
-
 interface LifecycleCall {
   readonly name: string;
+  readonly rerun?: RunRef;
   readonly account?: AccountRef;
   readonly unlinkEvent?: string;
 }
@@ -1050,7 +1046,7 @@ export class AppHost extends DurableObject<Environment> {
   #unsavedFailures: RecordWriteFailures | undefined;
   #calls = new Set<OpenCall>();
   #hostCalls = new Map<string, LifecycleCall>();
-  readonly #runInvocations = new Map<string, RunInvocation>();
+  readonly #runs = new RunInvocations(() => this.#workflowScopes());
   readonly #stopping = new Map<string, AbortController>();
 
   #records(): Records {
@@ -1909,7 +1905,7 @@ export class AppHost extends DurableObject<Environment> {
     this.#stoppedFor = cause;
     this.#stoppedBecause = reason;
     for (const call of this.#calls) call.cutOff = true;
-    this.#runInvocations.clear();
+    this.#runs.clear();
     this.#isolates.clear();
     if (this.#countedForTest("tool", NEW_ISOLATES, this.env.NEW_ISOLATE_AFTER_STOP_FOR_TEST ?? 0))
       this.#stubs.clear();
@@ -3759,74 +3755,26 @@ export class AppHost extends DurableObject<Environment> {
     invocation: string | null,
     parent?: WorkflowRunRef,
   ): Promise<Result<null>> {
-    const scopes = this.#workflowScopes();
     const call = this.#openCall(invocation);
-    const runInvocation =
-      typeof invocation === "string" ? this.#runInvocations.get(invocation) : undefined;
-    const hosted = typeof invocation === "string" ? this.#hostCalls.get(invocation) : undefined;
-    if (invocation === null) {
-      if (parent === undefined)
-        return failure(
-          "Unavailable",
-          "Starting a workflow requires an active verified invocation.",
-        );
-      return this.#pinWorkflow(run, scopes.get(parent), false);
-    }
-    if (call === undefined && runInvocation === undefined && hosted === undefined)
-      return failure("Unavailable", "The invocation starting this workflow has ended.");
-    if (
-      call !== undefined &&
-      call.row.callerUser === null &&
-      (call.row.kind === "internal" || call.row.kind === "mcp")
-    )
-      return failure("Unavailable", "A shared tool listing cannot start a workflow.");
-    if (hosted?.name === "rerun") {
-      scopes.reopenRun(run);
-      return { ok: true, value: null };
-    }
-    if (call !== undefined)
-      return this.#pinWorkflow(
-        run,
-        call.pins === null
+    return this.#runs.bind(run, invocation, parent, {
+      call:
+        call === undefined
           ? undefined
-          : { hostCaller: call.row.callerUser, connectionId: call.connectionId, pins: call.pins },
-        true,
-      );
-    if (runInvocation !== undefined) {
-      const started = runInvocation.run;
-      if (started.kind === "scheduled") return this.#pinWorkflow(run, undefined, true);
-      if (
-        parent === undefined ||
-        parent.workflow !== started.workflow ||
-        parent.executionId !== started.executionId
-      )
-        return failure("Unavailable", "The invocation starting this workflow has ended.");
-      return this.#pinWorkflow(run, scopes.get(started), true);
-    }
-    return this.#pinWorkflow(run, parent === undefined ? undefined : scopes.get(parent), true);
-  }
-
-  #pinWorkflow(
-    run: WorkflowRunRef,
-    scope: WorkflowAccountScope | undefined,
-    record: boolean,
-  ): Result<null> {
-    const scopes = this.#workflowScopes();
-    const existing = scopes.get(run);
-    const conflict =
-      existing !== undefined
-        ? scope === undefined ||
-          existing.hostCaller !== scope.hostCaller ||
-          existing.connectionId !== scope.connectionId ||
-          existing.pins.by !== scope.pins.by ||
-          existing.pins.accounts.length !== scope.pins.accounts.length ||
-          !existing.pins.accounts.every((id) => scope.pins.accounts.includes(id))
-        : scope !== undefined && scopes.runState(run) !== "absent";
-    if (conflict)
-      return failure("Unavailable", "This workflow run already has a different account scope.");
-    if (scope !== undefined) scopes.bind(run, scope);
-    if (record) scopes.recordRun(run);
-    return { ok: true, value: null };
+          : {
+              sharedListing:
+                call.row.callerUser === null &&
+                (call.row.kind === "internal" || call.row.kind === "mcp"),
+              scope:
+                call.pins === null
+                  ? undefined
+                  : {
+                      hostCaller: call.row.callerUser,
+                      connectionId: call.connectionId,
+                      pins: call.pins,
+                    },
+            },
+      hosted: invocation === null ? undefined : this.#hostCalls.get(invocation),
+    });
   }
 
   async workflowPruned(run: WorkflowRunRef, invocation: string): Promise<void> {
@@ -3834,6 +3782,7 @@ export class AppHost extends DurableObject<Environment> {
     if (call !== "wake" && call !== "cleanup")
       throw new Error("Workflow scope pruning requires an active cleanup or wake.");
     this.#workflowScopes().delete(run);
+    this.#runs.revoke(run);
   }
 
   async beginRun(
@@ -3841,68 +3790,17 @@ export class AppHost extends DurableObject<Environment> {
     invocation?: string | null,
   ): Promise<Result<{ readonly invocation: string }>> {
     if (this.#loaded === undefined) return failure("Unavailable", "The app is not running.");
-    const hosted = typeof invocation === "string" ? this.#hostCalls.get(invocation) : undefined;
-    let hostCall: string;
-    if (run.kind === "workflow") {
-      const state = this.#workflowScopes().runState(run);
-      const background = hosted?.name === "wake" || hosted?.name === "rerun";
-      if (state === "open") hostCall = background ? hosted.name : "workflow";
-      else if (state === "absent" && background) hostCall = hosted.name;
-      else return failure("Unavailable", "Workflow run has no active host binding.");
-    } else {
-      if (hosted?.name !== "wake" && hosted?.name !== "runJob")
-        return failure(
-          "Unavailable",
-          "Scheduled job requires an active wake or runJob invocation.",
-        );
-      hostCall = hosted.name;
-    }
-    const id = crypto.randomUUID();
-    this.#runInvocations.set(id, { run, hostCall, startedAt: Date.now() });
-    return { ok: true, value: { invocation: id } };
+    return this.#runs.begin(
+      run,
+      typeof invocation === "string" ? this.#hostCalls.get(invocation) : undefined,
+    );
   }
 
   async endRun(
     invocation: string,
     options?: { readonly terminal?: boolean | undefined },
   ): Promise<void> {
-    const entry = this.#runInvocations.get(invocation);
-    if (entry === undefined) return;
-    this.#runInvocations.delete(invocation);
-    if (options?.terminal === true && entry.run.kind === "workflow")
-      this.#workflowScopes().markEnded(entry.run);
-  }
-
-  #runAccountUse(
-    started: RunInvocation,
-    account: AccountRef,
-    workflow: WorkflowRunRef | undefined,
-  ): AccountUse | null {
-    const run = started.run;
-    if (run.kind === "scheduled")
-      return workflow === undefined
-        ? { hostCall: started.hostCall, hostCaller: null, sharedListing: false, externalOnly: true }
-        : null;
-    if (
-      workflow === undefined ||
-      workflow.workflow !== run.workflow ||
-      workflow.executionId !== run.executionId
-    )
-      return null;
-    const scope = this.#workflowScopes().get(run);
-    if (
-      scope !== undefined &&
-      account.owner.kind === "user" &&
-      account.owner.userId !== scope.hostCaller
-    )
-      return null;
-    return {
-      hostCall: started.hostCall,
-      hostCaller: null,
-      ...scope,
-      sharedListing: false,
-      externalOnly: true,
-    };
+    this.#runs.end(invocation, options?.terminal === true);
   }
 
   async accountUse(
@@ -3910,27 +3808,12 @@ export class AppHost extends DurableObject<Environment> {
     account: AccountRef,
     workflow?: WorkflowRunRef,
   ): Promise<AccountUse | null> {
-    const started = this.#runInvocations.get(invocation);
-    if (started !== undefined) return this.#runAccountUse(started, account, workflow);
+    const leased = this.#runs.use(invocation, account, workflow);
+    if (leased !== undefined) return leased;
     const hosted = this.#hostCalls.get(invocation);
     const background =
       hosted?.name === "wake" || hosted?.name === "runJob" || hosted?.name === "rerun";
-    if (background) {
-      const scope = workflow === undefined ? undefined : this.#workflowScopes().get(workflow);
-      if (
-        scope !== undefined &&
-        account.owner.kind === "user" &&
-        account.owner.userId !== scope.hostCaller
-      )
-        return null;
-      return {
-        hostCall: hosted.name,
-        hostCaller: null,
-        ...scope,
-        sharedListing: false,
-        externalOnly: true,
-      };
-    }
+    if (background) return this.#runs.background(hosted.name, account, workflow);
     if (hosted !== undefined) {
       const target = hosted.account;
       const same =
@@ -4235,8 +4118,12 @@ export class AppHost extends DurableObject<Environment> {
       case "rerun": {
         const run = parseRunKey(request.run);
         if (run === undefined) return failure("RunNotFound", `${request.run} is not a run id.`);
-        return this.#intoApp("run-control", request.op, (app, call) =>
-          request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
+        return this.#intoApp(
+          "run-control",
+          request.op,
+          (app, call) =>
+            request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
+          request.op === "rerun" ? run : undefined,
         );
       }
     }
@@ -4246,6 +4133,7 @@ export class AppHost extends DurableObject<Environment> {
     kind: InvocationKind,
     name: string,
     act: (app: AppObject, call: HostCall) => Promise<Result<unknown>> | undefined,
+    rerun?: RunRef,
   ): Promise<Result<unknown>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");
     if (this.#suspended())
@@ -4297,7 +4185,7 @@ export class AppHost extends DurableObject<Environment> {
     try {
       admitted = await this.#admit(active.app, active.build);
       const background = name === "runJob" || name === "rerun";
-      if (background) this.#hostCalls.set(row.id, { name });
+      if (background) this.#hostCalls.set(row.id, rerun === undefined ? { name } : { name, rerun });
       const result = await this.#held(admitted, active.build, () =>
         Promise.resolve(act(this.#app(active.app, active.build), { invocation: row.id })),
       );

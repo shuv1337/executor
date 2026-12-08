@@ -48,6 +48,12 @@ export const openGate = (name: string) => signal(gates, name).resolve();
 /** What the probe named `name` saw, once it has looked. */
 export const probed = (name: string) => signal(results, name).done;
 
+/** Forget every gate and result, so each test starts with none. */
+export const resetProbes = () => {
+  gates.clear();
+  results.clear();
+};
+
 const outcome = <E extends { readonly _tag: string; readonly message?: string }>(
   effect: Effect.Effect<unknown, E>,
 ) =>

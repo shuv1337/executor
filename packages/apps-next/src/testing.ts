@@ -483,6 +483,7 @@ const makeInvocations = () => {
     workflow: WorkflowRunRef | undefined,
   ): boolean => {
     if (typeof invocation !== "string") return false;
+    if (workflow !== undefined && boundRuns.get(runKey(workflow)) === "ended") return false;
     const run = runInvocations.get(invocation);
     if (run !== undefined)
       return run.kind === "workflow" ? sameRun(run, workflow) : workflow === undefined;
@@ -494,12 +495,12 @@ const makeInvocations = () => {
     parent,
   ) => {
     if (invocation === null)
-      return parent === undefined
-        ? fail("Unavailable", "Starting a workflow requires an active verified invocation.")
-        : ok(null);
+      return fail("Unavailable", "Starting a workflow requires an active verified invocation.");
     const started = runInvocations.get(invocation);
     if (started === undefined && !hostCalls.has(invocation) && !openCalls.has(invocation))
       return fail("Unavailable", "The invocation starting this workflow has ended.");
+    if (hostCalls.get(invocation) === "check")
+      return fail("Unavailable", "A check cannot start a workflow.");
     if (started?.kind === "workflow" && !sameRun(started, parent))
       return fail("Unavailable", "The invocation starting this workflow has ended.");
     if (!boundRuns.has(runKey(run))) boundRuns.set(runKey(run), "open");
@@ -527,8 +528,10 @@ const makeInvocations = () => {
     const run = runInvocations.get(invocation);
     if (run === undefined) return;
     runInvocations.delete(invocation);
-    if (endOptions?.terminal === true && run.kind === "workflow")
-      boundRuns.set(runKey(run), "ended");
+    if (endOptions?.terminal !== true || run.kind !== "workflow") return;
+    boundRuns.set(runKey(run), "ended");
+    for (const [id, other] of runInvocations)
+      if (other.kind === "workflow" && sameRun(other, run)) runInvocations.delete(id);
   };
   const hostCall = <A, E, R>(name: HostCallName, effect: Effect.Effect<A, E, R>) =>
     Effect.acquireUseRelease(

@@ -19288,7 +19288,7 @@ export const scenarios = plan({
     file: "self-host-workflow-account-pins.spec.ts",
     newFormat: true,
     title:
-      "a warm detached workflow and its child keep the initiating member's account pins after the call answered, while another member's pinned call runs, and a public request's workflow reaches app-owned accounts",
+      "a warm detached workflow and its child keep the initiating member's account pins after the call answered, while another member's pinned call runs, and a public request's workflow reaches members' and the app's external accounts",
     targets: {
       "self-host": scheduled,
       local: na(

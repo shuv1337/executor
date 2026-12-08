@@ -1,7 +1,7 @@
-import { expect, it } from "@effect/vitest";
+import { beforeEach, expect, it } from "@effect/vitest";
 import * as Testing from "apps/testing";
 import { Effect, Fiber } from "effect";
-import { app, openGate, probed, type Probe } from "./detached.ts";
+import { app, openGate, probed, resetProbes, type Probe } from "./detached.ts";
 
 const tokens = { "service:u1": "member-1", "service:u2": "member-2", shared: "app-owned" };
 
@@ -16,6 +16,8 @@ const refusal = {
 };
 
 const make = Testing.make(app, { tokens });
+
+beforeEach(resetProbes);
 
 it.effect(
   "a detached workflow a tool started reaches the member's and the app's accounts after the call answered",

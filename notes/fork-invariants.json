@@ -3,7 +3,7 @@
     "id": "background-workflow-account-pins-and-question-authorization (#156)",
     "security": true,
     "paths": [
-      "packages/apps-host/src/worker/{entry,records,workflow-account-scopes}.ts",
+      "packages/apps-host/src/worker/{entry,records,run-invocations,workflow-account-scopes}.ts",
       "packages/apps-host/src/node/gateway.ts",
       "packages/apps-host/testing/workflow-run-invocations.test.ts",
       "packages/apps-next/src/{Accounts,contract,runtime,testing}.ts",
@@ -13,7 +13,7 @@
     ],
     "specTitles": [
       "resumed and rerun workflows keep their initiating member account pins, app-owned external accounts still work, and a pruned key can run under a new scope",
-      "a warm detached workflow and its child keep the initiating member's account pins after the call answered, while another member's pinned call runs, and a public request's workflow reaches app-owned accounts",
+      "a warm detached workflow and its child keep the initiating member's account pins after the call answered, while another member's pinned call runs, and a public request's workflow reaches members' and the app's external accounts",
       "answering a new-format app's question distinguishes a failed member tool lookup from a tool that is no longer visible"
     ]
   },
