@@ -19283,6 +19283,20 @@ export const scenarios = plan({
       cloud: na("Self-host exercises the shared app host without an external test stage."),
     },
   },
+  selfHostWarmWorkflowAccountPins: {
+    fixtures: "actors",
+    file: "self-host-workflow-account-pins.spec.ts",
+    newFormat: true,
+    title:
+      "a warm detached workflow and its child keep the initiating member's account pins after the call answered, while another member's pinned call runs, and a public request's workflow reaches app-owned accounts",
+    targets: {
+      "self-host": scheduled,
+      local: na(
+        "Self-host exercises the shared app host with a member's scoped OAuth connections.",
+      ),
+      cloud: na("Self-host exercises the shared app host without an external test stage."),
+    },
+  },
   selfHostAppsRecordsRedactCredentials: {
     fixtures: "actors",
     file: "self-host-apps-records-redaction.spec.ts",

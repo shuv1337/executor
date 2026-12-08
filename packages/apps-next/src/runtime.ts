@@ -711,12 +711,20 @@ export const makeApp = (
     constructor(ctx: DurableObjectState, env: AppEnv) {
       super(ctx, env);
       this.#recorder = makeRecorder({
-        backgroundInvocation: () => this.#backgroundCalls.values().next().value,
+        backgroundInvocation: () => [...this.#backgroundCalls].at(-1),
         bindWorkflow:
           env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true
             ? (run, invocation, parent) =>
                 env.EXECUTOR.accounts.bindWorkflow!(run, invocation, parent)
             : undefined,
+        ...(env.EXECUTOR_BACKGROUND_RUN_INVOCATIONS === true
+          ? {
+              beginRun: (run: RunRef, invocation?: string | null) =>
+                env.EXECUTOR.accounts.beginRun!(run, invocation),
+              endRun: (invocation: string, options?: { readonly terminal?: boolean | undefined }) =>
+                env.EXECUTOR.accounts.endRun!(invocation, options),
+            }
+          : {}),
       });
       Events.emittingBuild.current = env.EXECUTOR_APP_BUILD ?? null;
     }

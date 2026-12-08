@@ -201,12 +201,39 @@ export interface Recorder {
   readonly jobs: () => ReadonlyArray<string>;
 }
 
+const answered = <A, B>(
+  call: () => PromiseLike<A> | A,
+  onAnswer: (answer: A) => B,
+  orElse: B,
+): Effect.Effect<B> =>
+  Effect.suspend(() => {
+    let answer: PromiseLike<A> | A;
+    try {
+      answer = call();
+    } catch {
+      return Effect.succeed(orElse);
+    }
+    if (typeof (answer as { readonly then?: unknown } | null)?.then !== "function")
+      return Effect.sync(() => onAnswer(answer as A));
+    return Effect.promise(() => Promise.resolve(answer).then(onAnswer, () => orElse));
+  });
+
 export const makeRecorder = (
   options: {
     readonly now?: () => number;
     readonly maxPending?: number;
     readonly backgroundInvocation?: () => string | undefined;
     readonly bindWorkflow?: HostAccounts["bindWorkflow"];
+    readonly beginRun?: (
+      run: RunRef,
+      invocation: string | null,
+    ) =>
+      | PromiseLike<Result<{ readonly invocation: string }>>
+      | Result<{ readonly invocation: string }>;
+    readonly endRun?: (
+      invocation: string,
+      options: { readonly terminal: boolean },
+    ) => PromiseLike<void> | void;
   } = {},
 ): Recorder => {
   const now = options.now ?? Date.now;
@@ -480,6 +507,41 @@ export const makeRecorder = (
       Effect.catchCause(() => Effect.succeed(plain(payload))),
     ) as Effect.Effect<unknown>;
 
+  const withRunInvocation = <A, E, R>(
+    ref: RunRef,
+    body: Effect.Effect<A, E, R>,
+    isTerminal: (exit: Exit.Exit<A, E>) => boolean,
+  ): Effect.Effect<A, E, R> => {
+    const beginRun = options.beginRun;
+    const endRun = options.endRun;
+    if (beginRun === undefined || endRun === undefined)
+      return Effect.suspend(() =>
+        Effect.provideService(body, HostInvocation, options.backgroundInvocation?.() ?? null),
+      );
+    return Effect.acquireUseRelease(
+      Effect.suspend(() => {
+        const background = options.backgroundInvocation?.() ?? null;
+        return Effect.map(
+          answered(
+            () => beginRun(ref, background),
+            (result) => (result.ok ? result.value.invocation : undefined),
+            undefined,
+          ),
+          (begun) => ({ background, begun }),
+        );
+      }),
+      ({ background, begun }) => Effect.provideService(body, HostInvocation, begun ?? background),
+      ({ begun }, exit) =>
+        begun === undefined
+          ? Effect.void
+          : answered(
+              () => endRun(begun, { terminal: isTerminal(exit) }),
+              () => undefined,
+              undefined,
+            ),
+    );
+  };
+
   const workflowRef = (workflow: WorkflowLike, executionId: string): WorkflowRunRef => ({
     kind: "workflow",
     workflow: workflow._tag,
@@ -517,8 +579,15 @@ export const makeRecorder = (
             });
             const instance = yield* WorkflowEngine.WorkflowInstance;
             sleeping.delete(key);
-            return yield* execute(payload, executionId).pipe(
-              Effect.provideService(HostInvocation, options.backgroundInvocation?.() ?? null),
+            return yield* withRunInvocation(
+              ref,
+              execute(payload, executionId),
+              (exit) =>
+                Exit.isSuccess(exit) ||
+                (!Cause.hasInterruptsOnly(exit.cause) &&
+                  !Cause.hasDies(exit.cause) &&
+                  !Context.get(workflow.annotations, Workflow.SuspendOnFailure)),
+            ).pipe(
               Effect.provideService(RunMember, forUser),
               Effect.onExit((exit) =>
                 Effect.andThen(
@@ -713,8 +782,7 @@ export const makeRecorder = (
         const traceId = yield* currentTraceId;
         runningSlots.add(key);
         run({ run: ref, status: "running", time: now(), traceId });
-        return yield* handler(request).pipe(
-          Effect.provideService(HostInvocation, options.backgroundInvocation?.() ?? null),
+        return yield* withRunInvocation(ref, handler(request), () => false).pipe(
           Effect.onExit((exit) =>
             Effect.sync(() => {
               runningSlots.delete(key);

@@ -604,7 +604,7 @@ export const pagesRoutes = (options: {
         claimedCaller:
           "Who the app said it was acting for; the app's own word, not checked by Executor.",
         hostCall:
-          "The call the app used the account in, as Executor recorded it: a member's call by its kind and name, hook:<kind>:<name> for a link or unlink hook, profile:<name> or check:<name> for a check Executor ran, outside any call for work the app started on its own, or null for a use recorded before Executor kept this.",
+          "The call the app used the account in, as Executor recorded it: a member's call by its kind and name, hook:<kind>:<name> for a link or unlink hook, profile:<name> or check:<name> for a check Executor ran, wake, rerun or runJob for background work Executor started, workflow for a workflow attempt that outlived the call that started it, outside any call for work the app started on its own, or null for a use recorded before Executor kept this.",
         pinnedBy:
           "The grant whose pin chose this account for the call, or null when the caller's own link did.",
       },

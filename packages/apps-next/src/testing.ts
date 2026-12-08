@@ -55,12 +55,16 @@ import {
   type AccountOwnerEntry,
   type AccountProfile,
   type AccountRef,
+  CALL_HEADER,
   type CallerIdentity,
   type FileInfo,
+  type HostAccounts,
   type HostCapabilities,
   type HostFiles,
   IDENTITY_HEADER,
   type Result,
+  type RunRef,
+  type WorkflowRunRef,
 } from "./contract.ts";
 import * as Access from "./Access.ts";
 import { isPublic } from "./Access.ts";
@@ -71,7 +75,8 @@ import * as Settings from "./Settings.ts";
 import * as Files from "./internal/files.ts";
 import { setSourceFiles } from "./internal/source-files.ts";
 import { servedSourceFile } from "./internal/source-rule.ts";
-import { Host } from "./internal/host.ts";
+import { Host, HostInvocation } from "./internal/host.ts";
+import { makeRecorder } from "./internal/records.ts";
 import { migrationKey, sqlMigrationByStatement } from "./migrations.ts";
 
 /**
@@ -454,10 +459,163 @@ const parseEntry = (entry: string): AccountRef => {
   return { ...ref, accountId: mark === -1 ? `test:${entry}` : entry.slice(mark + 1) };
 };
 
+type HostCallName = "wake" | "hook" | "check";
+
+const runKey = (run: WorkflowRunRef) => `${run.workflow}\u0000${run.executionId}`;
+
+const sameRun = (a: WorkflowRunRef, b: WorkflowRunRef | undefined) =>
+  b !== undefined && a.workflow === b.workflow && a.executionId === b.executionId;
+
+/**
+ * The host's record of which invocations are live, as the app host keeps it: a request lives until
+ * its response's body has been read, a hook or check while it runs, a wake while the test settles,
+ * and an attempt of a bound run from `beginRun` to `endRun`. An account is reached only from a live
+ * one, as on Executor.
+ */
+const makeInvocations = () => {
+  const openCalls = new Set<string>();
+  const hostCalls = new Map<string, HostCallName>();
+  const backgroundCalls = new Set<string>();
+  const boundRuns = new Map<string, "open" | "ended">();
+  const runInvocations = new Map<string, RunRef>();
+  const verified = (
+    invocation: string | null | undefined,
+    workflow: WorkflowRunRef | undefined,
+  ): boolean => {
+    if (typeof invocation !== "string") return false;
+    const run = runInvocations.get(invocation);
+    if (run !== undefined)
+      return run.kind === "workflow" ? sameRun(run, workflow) : workflow === undefined;
+    return hostCalls.has(invocation) || openCalls.has(invocation);
+  };
+  const bindWorkflow: NonNullable<HostAccounts["bindWorkflow"]> = async (
+    run,
+    invocation,
+    parent,
+  ) => {
+    if (invocation === null)
+      return parent === undefined
+        ? fail("Unavailable", "Starting a workflow requires an active verified invocation.")
+        : ok(null);
+    const started = runInvocations.get(invocation);
+    if (started === undefined && !hostCalls.has(invocation) && !openCalls.has(invocation))
+      return fail("Unavailable", "The invocation starting this workflow has ended.");
+    if (started?.kind === "workflow" && !sameRun(started, parent))
+      return fail("Unavailable", "The invocation starting this workflow has ended.");
+    if (!boundRuns.has(runKey(run))) boundRuns.set(runKey(run), "open");
+    return ok(null);
+  };
+  const beginRun = (
+    run: RunRef,
+    invocation?: string | null,
+  ): Result<{ readonly invocation: string }> => {
+    const hosted = typeof invocation === "string" ? hostCalls.get(invocation) : undefined;
+    if (run.kind === "workflow") {
+      const state = boundRuns.get(runKey(run));
+      if (state !== "open" && !(state === undefined && hosted === "wake"))
+        return fail("Unavailable", "Workflow run has no active host binding.");
+    } else if (hosted !== "wake")
+      return fail("Unavailable", "Scheduled job requires an active wake or runJob invocation.");
+    const id = crypto.randomUUID();
+    runInvocations.set(id, run);
+    return ok({ invocation: id });
+  };
+  const endRun = (
+    invocation: string,
+    endOptions?: { readonly terminal?: boolean | undefined },
+  ): void => {
+    const run = runInvocations.get(invocation);
+    if (run === undefined) return;
+    runInvocations.delete(invocation);
+    if (endOptions?.terminal === true && run.kind === "workflow")
+      boundRuns.set(runKey(run), "ended");
+  };
+  const hostCall = <A, E, R>(name: HostCallName, effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => {
+        const id = crypto.randomUUID();
+        hostCalls.set(id, name);
+        if (name === "wake") backgroundCalls.add(id);
+        return id;
+      }),
+      (id) => Effect.provideService(effect, HostInvocation, id),
+      (id) =>
+        Effect.sync(() => {
+          hostCalls.delete(id);
+          backgroundCalls.delete(id);
+        }),
+    );
+  const openCall = () => {
+    const id = crypto.randomUUID();
+    openCalls.add(id);
+    return { id, retire: () => void openCalls.delete(id) };
+  };
+  return {
+    verified,
+    bindWorkflow,
+    beginRun,
+    endRun,
+    hostCall,
+    openCall,
+    backgroundInvocation: () => [...backgroundCalls].at(-1),
+  };
+};
+
+type Invocations = ReturnType<typeof makeInvocations>;
+
+const withInvocation = (request: Request, invocation: string) => {
+  const headers = new Headers(request.headers);
+  const given = headers.get(CALL_HEADER);
+  let fields: Record<string, unknown> = {};
+  if (given !== null) {
+    try {
+      const parsed: unknown = JSON.parse(given);
+      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
+        fields = parsed as Record<string, unknown>;
+    } catch {
+      fields = {};
+    }
+  }
+  headers.set(CALL_HEADER, JSON.stringify({ ...fields, invocation }));
+  return new Request(request, { headers });
+};
+
+const retiredWithBody = (response: Response, retire: () => void): Response => {
+  if (response.body === null) {
+    retire();
+    return response;
+  }
+  const reader = response.body.getReader();
+  const body = new ReadableStream<Uint8Array>({
+    pull: async (controller) => {
+      try {
+        const { done, value } = await reader.read();
+        if (done) {
+          retire();
+          controller.close();
+        } else controller.enqueue(value);
+      } catch (error) {
+        retire();
+        controller.error(error);
+      }
+    },
+    cancel: (reason) => {
+      retire();
+      return reader.cancel(reason);
+    },
+  });
+  return new Response(body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+};
+
 const capabilities = (
   options: Options,
   tokens: Map<string, string | TestCredential>,
   ended: ReadonlySet<string>,
+  invocations: Invocations,
 ): HostCapabilities => {
   const rejected = new Set<string>();
   const ownerKey = (account: AccountRef) =>
@@ -476,7 +634,12 @@ const capabilities = (
   };
   return {
     accounts: {
-      token: async (account): Promise<Result<AccountCredential>> => {
+      bindWorkflow: invocations.bindWorkflow,
+      beginRun: async (run, invocation) => invocations.beginRun(run, invocation),
+      endRun: async (invocation, endOptions) => invocations.endRun(invocation, endOptions),
+      token: async (account, use): Promise<Result<AccountCredential>> => {
+        if (!invocations.verified(use.invocation, use.workflow))
+          return fail("Unavailable", "Account token requires an active verified invocation");
         const found = credential(key(account));
         if (found === undefined) return fail("NotLinked", `${key(account)} is not linked`);
         if (rejected.has(key(account)))
@@ -531,7 +694,9 @@ const capabilities = (
           }),
           url: `https://executor.test/accounts/${name}`,
         }),
-      rejected: async (account) => {
+      rejected: async (account, _token, invocation, workflow) => {
+        if (!invocations.verified(invocation, workflow))
+          return fail("Unavailable", "Credential rejection requires an active verified invocation");
         rejected.add(key(account));
         return ok({ renewed: false });
       },
@@ -639,15 +804,25 @@ export const make = (
 
     const linked = new Map(Object.entries(options.tokens ?? {}));
     const ended = new Set<string>();
-    const host = capabilities(options, linked, ended);
+    const invocations = makeInvocations();
+    const host = capabilities(options, linked, ended, invocations);
+    const recorder = makeRecorder({
+      now: () => clock.currentTimeMillisUnsafe(),
+      backgroundInvocation: invocations.backgroundInvocation,
+      bindWorkflow: invocations.bindWorkflow,
+      beginRun: invocations.beginRun,
+      endRun: invocations.endRun,
+    });
     const cluster = SingleRunner.layer({
       shardingConfig: { shardsPerGroup: 1, entityMessagePollInterval: Duration.minutes(10) },
     }).pipe(
       Layer.provide([sqlLayer, Digest.layerWebCrypto, testClockForEveryFiber]),
       Layer.provide(ConfigProvider.layer(ConfigProvider.fromEnvRecord({}))),
     );
+    const engine = ClusterWorkflowEngine.layer.pipe(Layer.provideMerge(cluster));
     const platform = Layer.mergeAll(
-      ClusterWorkflowEngine.layer.pipe(Layer.provideMerge(cluster)),
+      engine,
+      recorder.layer.pipe(Layer.provide(Layer.merge(engine, sqlLayer))),
       sqlLayer,
       HttpRouter.layer,
       options.http === undefined
@@ -700,12 +875,17 @@ export const make = (
         !isPublic(Access.declarations.public, new URL(request.url).pathname)
       )
         return Effect.succeed(new Response("Sign in to reach this app", { status: 401 }));
-      return Effect.promise((signal) =>
-        handler(
-          new Request(withCaller(request, callOptions), {
-            signal: AbortSignal.any([request.signal, signal]),
-          }),
-        ),
+      return Effect.acquireUseRelease(
+        Effect.sync(invocations.openCall),
+        (call) =>
+          Effect.promise((signal) =>
+            handler(
+              new Request(withInvocation(withCaller(request, callOptions), call.id), {
+                signal: AbortSignal.any([request.signal, signal]),
+              }),
+            ),
+          ).pipe(Effect.map((response) => retiredWithBody(response, call.retire))),
+        (call, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.sync(call.retire)),
       );
     };
 
@@ -716,14 +896,15 @@ export const make = (
           n: number;
         }>`SELECT count(*) AS n FROM cluster_messages WHERE processed = 0 AND (deliver_at IS NULL OR deliver_at <= ${clock.currentTimeMillisUnsafe()})`,
     ).pipe(Effect.map((rows) => rows[0]!.n === 0 && CatalogStore.backgroundRefreshes() === 0));
-    const settle = Effect.gen(function* () {
+    const settleRounds = Effect.gen(function* () {
       let quietRounds = 0;
       for (let round = 0; round < 400 && quietRounds < 3; round++) {
         yield* sharding.pollStorage;
         yield* realPause;
         quietRounds = (yield* quiet) ? quietRounds + 1 : 0;
       }
-    }).pipe(Effect.orDie);
+    });
+    const settle = invocations.hostCall("wake", settleRounds).pipe(Effect.orDie);
 
     const refOf = parseEntry;
     const hook = (kind: "linked" | "unlinking", account: string, hookOptions?: HookOptions) =>
@@ -740,7 +921,7 @@ export const make = (
         let externalId = hookOptions?.externalId ?? null;
         let profile: AccountProfile = { status: "unchecked" };
         if (kind === "linked" && hookOptions?.externalId === undefined) {
-          profile = yield* Accounts.runCheck(ref);
+          profile = yield* invocations.hostCall("check", Accounts.runCheck(ref));
           if (profile.status === "ok") externalId = profile.info["externalId"] ?? null;
           const refusing: ReadonlyArray<AccountCheckKind> = ["unauthorized", "forbidden"];
           if (
@@ -756,15 +937,25 @@ export const make = (
             });
           }
         }
-        yield* Accounts.runHooks(
-          {
-            id: hookOptions?.id ?? crypto.randomUUID(),
-            kind,
-            cause: hookOptions?.cause ?? (kind === "linked" ? "link" : "unlink"),
-            account: { ...ref, accountId: ref.accountId ?? `test:${account}`, label, externalId },
-          },
-          externalId,
-        ).pipe(Effect.timeout(Duration.seconds(30)));
+        yield* invocations
+          .hostCall(
+            "hook",
+            Accounts.runHooks(
+              {
+                id: hookOptions?.id ?? crypto.randomUUID(),
+                kind,
+                cause: hookOptions?.cause ?? (kind === "linked" ? "link" : "unlink"),
+                account: {
+                  ...ref,
+                  accountId: ref.accountId ?? `test:${account}`,
+                  label,
+                  externalId,
+                },
+              },
+              externalId,
+            ),
+          )
+          .pipe(Effect.timeout(Duration.seconds(30)));
         return profile;
       }).pipe(
         Effect.ensuring(
@@ -1029,7 +1220,10 @@ export const make = (
               .map((line) => line.cause ?? line.message),
           } satisfies ToolCall;
         }),
-      advance: (duration) => Effect.andThen(TestClock.adjust(duration), settle),
+      advance: (duration) =>
+        invocations
+          .hostCall("wake", Effect.andThen(TestClock.adjust(duration), settleRounds))
+          .pipe(Effect.orDie),
       settle,
       sql,
       logs: Effect.sync(() => [...lines]),
