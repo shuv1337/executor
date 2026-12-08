@@ -1,0 +1,231 @@
+import type { SqlStorage } from "@cloudflare/workers-types";
+import { DatabaseSync } from "node:sqlite";
+import { expect, it } from "vitest";
+import type { AccountRef, RunRef, WorkflowRunRef } from "../../apps-next/src/contract.ts";
+import {
+  type HostedCall,
+  RUN_INVOCATION_TTL_MS,
+  RunInvocations,
+} from "../src/worker/run-invocations.ts";
+import { WorkflowAccountScopes } from "../src/worker/workflow-account-scopes.ts";
+
+type Binding = string | number | null;
+
+const storage = (database: DatabaseSync): SqlStorage =>
+  ({
+    exec: (query: string, ...bindings: Array<Binding>) => {
+      const statement = database.prepare(query);
+      const rows = /^\s*select\b/iu.test(query)
+        ? statement.all(...bindings)
+        : (statement.run(...bindings), []);
+      return { toArray: () => rows };
+    },
+  }) as unknown as SqlStorage;
+
+const run = (executionId: string): WorkflowRunRef => ({
+  kind: "workflow",
+  workflow: "Probe",
+  executionId,
+});
+
+const scope = {
+  hostCaller: "user-a",
+  connectionId: "connection-a",
+  pins: { by: "grant-a", accounts: ["account-a"] },
+};
+
+it("a bound run is open until its last attempt ends, a rerun opens it again, and pruning forgets it", () => {
+  const scopes = new WorkflowAccountScopes(storage(new DatabaseSync(":memory:")));
+  const first = run("first");
+  expect(scopes.runState(first)).toBe("absent");
+  scopes.recordRun(first);
+  expect(scopes.runState(first)).toBe("open");
+  scopes.markEnded(first);
+  expect(scopes.runState(first)).toBe("ended");
+  scopes.recordRun(first);
+  expect(scopes.runState(first), "binding the same key again does not reopen an ended run").toBe(
+    "ended",
+  );
+  scopes.reopenRun(first);
+  expect(scopes.runState(first)).toBe("open");
+  scopes.bind(first, scope);
+  scopes.delete(first);
+  expect(scopes.runState(first)).toBe("absent");
+  expect(scopes.get(first)).toBeUndefined();
+  const second = run("second");
+  scopes.reopenRun(second);
+  expect(scopes.runState(second), "a rerun of a run bound before runs were recorded opens it").toBe(
+    "open",
+  );
+  scopes.markEnded(run("never-bound"));
+  expect(scopes.runState(run("never-bound"))).toBe("absent");
+});
+
+it("a scope written before runs were recorded is still read, and recording a run leaves it as it was", () => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(`CREATE TABLE workflow_account_scopes (
+    workflow TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (workflow, execution_id)
+  )`);
+  database
+    .prepare("INSERT INTO workflow_account_scopes VALUES (?, ?, ?)")
+    .run("Probe", "earlier", JSON.stringify(scope));
+  const scopes = new WorkflowAccountScopes(storage(database));
+  const earlier = run("earlier");
+  expect(scopes.get(earlier)).toEqual(scope);
+  expect(scopes.runState(earlier)).toBe("absent");
+  scopes.recordRun(earlier);
+  scopes.markEnded(earlier);
+  expect(scopes.get(earlier)).toEqual(scope);
+  expect(
+    database
+      .prepare("SELECT scope FROM workflow_account_scopes WHERE execution_id = ?")
+      .all("earlier"),
+  ).toEqual([{ scope: JSON.stringify(scope) }]);
+  scopes.delete(earlier);
+  expect(scopes.get(earlier)).toBeUndefined();
+  expect(scopes.runState(earlier)).toBe("absent");
+});
+
+const scheduled: RunRef = { kind: "scheduled", job: "digest", slot: "2026-12-07T00:00:00.000Z" };
+const member = (userId: string): AccountRef => ({
+  name: "external",
+  owner: { kind: "user", userId },
+});
+
+const host = () => {
+  let now = 0;
+  const scopes = new WorkflowAccountScopes(storage(new DatabaseSync(":memory:")));
+  const runs = new RunInvocations(
+    () => scopes,
+    () => now,
+  );
+  const lease = (ref: RunRef, hosted?: HostedCall) => {
+    const begun = runs.begin(ref, hosted);
+    if (!begun.ok) throw new Error(begun.error.message);
+    return begun.value.invocation;
+  };
+  return { scopes, runs, lease, advance: (ms: number) => (now += ms) };
+};
+
+const message = (result: {
+  readonly ok: boolean;
+  readonly error?: { readonly message: string };
+}) => (result.ok ? "ok" : result.error?.message);
+
+it("a rerun reopens only the run it reruns, and a child started during it inherits its parent's pins", () => {
+  const { scopes, runs } = host();
+  const target = run("target");
+  const unrelated = run("unrelated");
+  const pinned = run("pinned");
+  expect(runs.bind(target, "call", undefined, { call: { sharedListing: false, scope } })).toEqual({
+    ok: true,
+    value: null,
+  });
+  scopes.markEnded(target);
+  scopes.recordRun(unrelated);
+  scopes.markEnded(unrelated);
+  scopes.bind(pinned, scope);
+  const rerun = { hosted: { name: "rerun", rerun: target } };
+  expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
+  expect(scopes.runState(target)).toBe("open");
+  expect(message(runs.bind(unrelated, "rerun", undefined, rerun))).toBe("ok");
+  expect(scopes.runState(unrelated), "another ended run stays ended").toBe("ended");
+  expect(message(runs.bind(pinned, "rerun", undefined, rerun))).toBe(
+    "This workflow run already has a different account scope.",
+  );
+  const child = run("child");
+  expect(message(runs.bind(child, "rerun", target, rerun))).toBe("ok");
+  expect(scopes.get(child)).toEqual(scope);
+  expect(scopes.runState(child)).toBe("open");
+});
+
+it("a workflow with no verified invocation starts only as the child of a run the host knows", () => {
+  const { scopes, runs } = host();
+  const known = run("known");
+  scopes.bind(known, scope);
+  const refusal = "Starting a workflow requires an active verified invocation.";
+  expect(message(runs.bind(run("orphan"), null, undefined, {}))).toBe(refusal);
+  expect(message(runs.bind(run("forged"), null, run("never-bound"), {}))).toBe(refusal);
+  expect(message(runs.bind(run("legacy-child"), null, known, {}))).toBe("ok");
+  expect(scopes.get(run("legacy-child"))).toEqual(scope);
+});
+
+it("only a wake, runJob, rerun or hook starts a workflow among the host's own calls", () => {
+  const { runs } = host();
+  const from = (name: string) =>
+    message(runs.bind(run(name), name, undefined, { hosted: { name } }));
+  expect(from("check:API_KEY")).toBe("check:API_KEY cannot start a workflow.");
+  expect(from("profile:external")).toBe("profile:external cannot start a workflow.");
+  expect(from("cleanup")).toBe("cleanup cannot start a workflow.");
+  expect(from("hook:linked:external")).toBe("ok");
+  expect(from("wake")).toBe("ok");
+  expect(
+    message(
+      runs.bind(run("listing"), "listing", undefined, {
+        call: { sharedListing: true, scope: undefined },
+      }),
+    ),
+  ).toBe("A shared tool listing cannot start a workflow.");
+});
+
+it("a scheduled job gets a lease in a wake, runJob or its own rerun, and a workflow only while bound", () => {
+  const { scopes, runs, lease } = host();
+  expect(runs.begin(scheduled, { name: "rerun", rerun: scheduled }).ok).toBe(true);
+  expect(runs.begin(scheduled, { name: "runJob" }).ok).toBe(true);
+  expect(message(runs.begin(scheduled, { name: "rerun", rerun: run("target") }))).toBe(
+    "Scheduled job requires an active wake or runJob invocation.",
+  );
+  expect(message(runs.begin(scheduled, undefined))).toBe(
+    "Scheduled job requires an active wake or runJob invocation.",
+  );
+  const bound = run("bound");
+  expect(message(runs.begin(bound, undefined))).toBe("Workflow run has no active host binding.");
+  expect(runs.begin(bound, { name: "wake" }).ok, "a run bound before runs were recorded").toBe(
+    true,
+  );
+  scopes.recordRun(bound);
+  const id = lease(bound);
+  expect(runs.use(id, member("user-b"), bound)).toMatchObject({ hostCall: "workflow" });
+  expect(runs.use(id, member("user-b"), run("other")), "another run's ref").toBeNull();
+  expect(runs.use("not-a-lease", member("user-b"), bound)).toBeUndefined();
+});
+
+it("a lease keeps its run's pins, and ends with the run, its pruning or its time", () => {
+  const { scopes, runs, lease, advance } = host();
+  const bound = run("bound");
+  runs.bind(bound, "call", undefined, { call: { sharedListing: false, scope } });
+  const first = lease(bound);
+  const second = lease(bound);
+  expect(runs.use(first, member("user-a"), bound)).toEqual({
+    hostCall: "workflow",
+    hostCaller: "user-a",
+    connectionId: "connection-a",
+    pins: scope.pins,
+    sharedListing: false,
+    externalOnly: true,
+  });
+  expect(runs.use(first, member("user-b"), bound)).toBeNull();
+  runs.end(first, true);
+  expect(scopes.runState(bound)).toBe("ended");
+  expect(runs.use(second, member("user-a"), bound), "a terminal end revokes every lease").toBe(
+    undefined,
+  );
+  expect(runs.background("wake", member("user-a"), bound), "an ended run in a wake").toBeNull();
+
+  const pruned = run("pruned");
+  scopes.recordRun(pruned);
+  const kept = lease(pruned);
+  runs.revoke(pruned);
+  expect(runs.use(kept, member("user-a"), pruned)).toBeUndefined();
+
+  const slow = run("slow");
+  scopes.recordRun(slow);
+  const late = lease(slow);
+  advance(RUN_INVOCATION_TTL_MS + 1);
+  expect(runs.use(late, member("user-a"), slow), "an expired lease").toBeNull();
+  lease(slow);
+  expect(runs.use(late, member("user-a"), slow), "a later lease sweeps it").toBeUndefined();
+});

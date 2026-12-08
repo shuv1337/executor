@@ -648,6 +648,8 @@ export interface AppEnv {
   readonly EXECUTOR: HostCapabilities;
   /** The host can bind durable workflow runs to the account scope of their initiating call. */
   readonly EXECUTOR_WORKFLOW_ACCOUNT_SCOPE?: true;
+  /** The host mints a verified invocation for each attempt of a bound run ({@link HostAccounts.beginRun}). */
+  readonly EXECUTOR_BACKGROUND_RUN_INVOCATIONS?: true;
   /** The installed app's id. */
   readonly EXECUTOR_APP_ID: string;
   /** The app's own public address, e.g. `https://my-app.example.com`. */
@@ -759,6 +761,18 @@ export interface HostAccounts {
   ): Promise<Result<null>>;
   /** Acknowledge a run whose cluster messages were pruned before removing its durable run row. */
   workflowPruned?(run: WorkflowRunRef, invocation: string): Promise<void>;
+  /**
+   * Start one attempt of a run the host bound (a workflow) or woke (a scheduled job): the host
+   * mints an invocation that stays verified until {@link endRun}, so the attempt keeps its account
+   * access after the call that started it has ended. `invocation` is the host call the attempt
+   * runs in, when there is one.
+   */
+  beginRun?(
+    run: RunRef,
+    invocation?: string | null,
+  ): Promise<Result<{ readonly invocation: string }>>;
+  /** End an attempt `beginRun` started. `terminal`: the run has ended and no attempt follows it. */
+  endRun?(invocation: string, options?: { readonly terminal?: boolean | undefined }): Promise<void>;
   /**
    * A fresh, real credential for the named account and owner. `caller` is the
    * user the app is acting for, when there is one; Executor records each use.
