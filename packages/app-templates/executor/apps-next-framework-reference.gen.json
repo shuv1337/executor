@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "c599d2598cf610d859593de2cca59b9fffe009f2977477148fdf878c24c3fdb1",
+ "digest": "40675140067cfbfef51c4ce013103caa16dd3dc52cd39354e7b1a44528cc3b91",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -511,7 +511,7 @@
   {
    "symbol": "apps.Ask.ask",
    "kind": "function",
-   "summary": "Asks the person a question. The same arguments as `McpServer.elicit`.\nFails with `ElicitationDeclined` when they decline; a cancel stops the call.\nAn answer counts only for the question it was given to: if the call asks\nsomething else in that place on a later round, it is asked again.",
+   "summary": "Asks the person a question. Accepts flat MCP elicitation form schemas\n(including empty confirmation schemas such as `Schema.Struct({})` and\n`Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline; a\ncancel stops the call. An answer counts only for the question it was given\nto: if the call asks something else in that place on a later round, it is\nasked again.",
    "signatures": [
     "<S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: { readonly message: string; readonly schema: S; readonly human?: boolean; }): Effect.Effect<S[\"Type\"], McpSchema.ElicitationDeclined, S[\"DecodingServices\"]>"
    ],
