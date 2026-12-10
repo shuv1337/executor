@@ -5,7 +5,7 @@ import {
   type AccountCheckRefused,
   type AccountCheckWarning,
   type AccountConnectionRefused,
-  type AppId,
+  AppId,
   type OwnerId,
 } from "@executor-js/sdk/core";
 import type { Broker } from "./accounts.ts";
@@ -30,6 +30,9 @@ export type AgentLinkOwner =
   | { readonly kind: "app" }
   | { readonly kind: "user"; readonly userId: string };
 
+const AccountApp = Schema.Struct({ app: AppId, scope: Schema.Literals(["user", "app"]) });
+export type AccountApp = typeof AccountApp.Type;
+
 const Row = Schema.Struct({
   requirement: Schema.String,
   account: Schema.String,
@@ -45,6 +48,11 @@ export interface AgentAccounts {
     readonly owner: AgentLinkOwner;
     readonly requirement?: string | undefined;
   }) => Effect.Effect<ReadonlyArray<AgentLink>, StorageError>;
+  readonly appsLinkingAccount: (input: {
+    readonly account: string;
+    readonly among: ReadonlyArray<AppId>;
+    readonly forMember: string;
+  }) => Effect.Effect<ReadonlyArray<AccountApp>, StorageError>;
   readonly unlink: (input: {
     readonly app: AppId;
     readonly owner: AgentLinkOwner;
@@ -94,6 +102,17 @@ export const makeAgentAccounts = (options: {
         ),
         Effect.mapError(() => new StorageError()),
       ),
+    appsLinkingAccount: ({ account, among, forMember }) =>
+      among.length === 0
+        ? Effect.succeed([])
+        : sql`select distinct l.app, l.owner_kind as scope
+            from apps_host_account_links l
+            where l.account = ${account} and l.state = 'linked' and ${sql.in("l.app", among)}
+              and (l.owner_kind = 'app' or l.user_id = ${forMember})
+            order by l.app, l.owner_kind`.pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(AccountApp))),
+            Effect.mapError(() => new StorageError()),
+          ),
     unlink: ({ app, owner, requirement, account }) =>
       Effect.gen(function* () {
         const unlinking = yield* options.broker.unlink(app, {

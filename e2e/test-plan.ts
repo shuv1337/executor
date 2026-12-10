@@ -14461,6 +14461,18 @@ export const scenarios = plan({
       cloud: na("Cloud has its own scenario: cloudAppsAccountsRecheck."),
     },
   },
+  selfHostAppsAccountHealth: {
+    fixtures: "actors",
+    file: "self-host-apps-account-health.spec.ts",
+    newFormat: true,
+    title:
+      "on self-host, an account linked only to new-format apps lists those apps with their declared check and the checks they recorded, and never an app its owner can no longer see",
+    targets: {
+      "self-host": scheduled,
+      local: na("Local has one operator, so no app is hidden from an account's owner."),
+      cloud: na("Cloud reads account links through the same hosted server; self-host pins it."),
+    },
+  },
   localAppsAccountsUses: {
     file: "local-apps-accounts-uses.spec.ts",
     newFormat: true,

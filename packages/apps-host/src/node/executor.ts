@@ -66,7 +66,7 @@ import {
   releaseFormat,
   type AppFormat,
 } from "./storage.ts";
-import { activeDescription, type Membership } from "./accounts.ts";
+import { activeDescription, type Broker, type Membership } from "./accounts.ts";
 import { activeForRequest } from "./request-deployments.ts";
 import { accountCapabilityParts } from "./account-capabilities.ts";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -96,6 +96,7 @@ import {
 } from "./account-events.ts";
 import { pagesRoutes, type PagesLinks } from "./pages.ts";
 import { makeAgentAccounts, type AgentAccounts } from "./agent-accounts.ts";
+import { makeHostAccountHealth, type ServedChecks } from "./account-health.ts";
 import { makeCheckSaved } from "./check-saved.ts";
 import type { PagesAccess } from "../contracts/pages-access.ts";
 import { hostProblems, type HostPolicy } from "./provider-hosts.ts";
@@ -937,8 +938,77 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
                     : Effect.void,
             )
             .pipe(Effect.catchTag("Unversioned", () => unversionedDeploy(input)));
+    const servedChecks = (apps: ReadonlyArray<AppId>) =>
+      Effect.gen(function* () {
+        const unversioned = (yield* executor.apps.list({ ids: apps }))
+          .filter((app) => app.activeVersion === null)
+          .map((app) => app.id);
+        const active = yield* activeForRequest(unversioned, plane.activeFor);
+        return new Map(
+          yield* Effect.forEach(active, (deployment) =>
+            Effect.map(
+              accountsOf((deployment.description ?? undefined) as AppDescription | undefined),
+              (declared): [string, ServedChecks] => [
+                deployment.app,
+                {
+                  deployedAt: deployment.created_at,
+                  providersWithProfileCheck: new Set(
+                    Object.values(declared ?? {}).flatMap((need) =>
+                      need.health === true ? [need.provider] : [],
+                    ),
+                  ),
+                },
+              ],
+            ),
+          ),
+        );
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.as(
+            Effect.logWarning(
+              "The app host could not be asked for the apps it serves; today's account health stands",
+              { reason: String(error) },
+            ),
+            new Map<string, ServedChecks>(),
+          ),
+        ),
+      );
+    const profileCheck = (broker: Broker) => (app: string, account: string) =>
+      Effect.gen(function* () {
+        const ref = yield* broker.linkRef(app, account);
+        if (ref === undefined) return;
+        const read = yield* Effect.flatMap(host, (running) => running.readProfile(app, ref));
+        yield* broker.recordProfile(
+          app,
+          account,
+          read.ok
+            ? read.value
+            : { status: "failed", kind: "unverified", message: read.error.message },
+        );
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("The app host could not check a linked account", {
+            app,
+            account,
+            reason: String(error),
+          }),
+        ),
+      );
     const wrapped: WithAppsHost = {
       ...executor,
+      ...(accounts === undefined
+        ? {}
+        : {
+            accounts: {
+              ...executor.accounts,
+              ...makeHostAccountHealth({
+                sql: options.sql,
+                accounts: executor.accounts,
+                servedAmong: servedChecks,
+                runProfileCheck: profileCheck(accounts.broker),
+              }),
+            },
+          }),
       [AppsHostPlane]: plane,
       [AppsHostAddress]: addressOf,
       [AppsHostAppList]: executor.apps.list,

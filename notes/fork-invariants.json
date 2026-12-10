@@ -200,6 +200,19 @@
     ]
   },
   {
+    "id": "new-format-account-health-and-visibility (#170)",
+    "security": true,
+    "paths": [
+      "apps/hosted/server/src/implementation/accounts.ts",
+      "packages/apps-host/src/node/{account-health,agent-accounts,executor}.ts",
+      "packages/sdk/src/implementation/account-health.ts",
+      "e2e/tests/self-host-apps-account-health.spec.ts"
+    ],
+    "specTitles": [
+      "on self-host, an account linked only to new-format apps lists those apps with their declared check and the checks they recorded, and never an app its owner can no longer see"
+    ]
+  },
+  {
     "id": "per-app-shared-runtime",
     "security": true,
     "paths": [

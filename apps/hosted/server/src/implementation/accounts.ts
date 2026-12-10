@@ -2,7 +2,8 @@ import { accountOAuthRedirectUri } from "./auth.ts";
 import { audited, withCommittedAudits } from "./security-audit.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
-import { permittedAppIds } from "@executor-js/authorization";
+import { permittedAppIds, permittedTargets } from "@executor-js/authorization";
+import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
 import { OrganizationForbidden } from "../contracts/organization.ts";
 import {
   recordConnection,
@@ -55,6 +56,23 @@ import { AccountLinkedToApp, ExecutorKeyRefused } from "../contracts/accounts.ts
 import { visibleAccountRefusal } from "./webhooks.ts";
 import { RequirementMismatch } from "../contracts/app-accounts.ts";
 
+const newFormatLinkedApps = (executor: Executor, visible: readonly App[], account: AccountId) =>
+  Effect.gen(function* () {
+    const host = appsHostAgentAccounts(executor);
+    const served = visible
+      .filter((app) => app.accounts !== undefined || app.hostDeployment !== undefined)
+      .map((app) => app.id);
+    if (host === undefined || served.length === 0) return [];
+    const caller = yield* CurrentUserId;
+    if (caller === undefined) return yield* new OrganizationForbidden();
+    const policy = yield* CurrentPolicy;
+    return (yield* host.appsLinkingAccount({ account, among: served, forMember: caller })).flatMap(
+      (link) => {
+        const pinned = link.scope === "app" ? undefined : permittedTargets(policy.tools, link.app);
+        return pinned === undefined || pinned.accounts.has(account) ? [link.app] : [];
+      },
+    );
+  });
 const linkedApps = (owner: OwnerId, account: AccountId) =>
   Effect.gen(function* () {
     const executor = yield* Effect.flatten(HostedExecutor);
@@ -63,14 +81,15 @@ const linkedApps = (owner: OwnerId, account: AccountId) =>
       .list({ owner, ids: permittedAppIds(policy) })
       .pipe(Effect.flatMap(visibleApps));
     const ids = apps.map((app) => app.id);
-    const linked = new Set(
-      [
+    const linked = new Set([
+      ...[
         ...(yield* callerLinkedAccounts(ids)),
         ...(yield* appLinkedAccounts(yield* policyDatabase, ids)),
       ]
         .filter((entry) => entry.id === account)
         .map((entry) => entry.app),
-    );
+      ...(yield* newFormatLinkedApps(executor, apps, account)),
+    ]);
     return apps.filter((app) => linked.has(app.id));
   });
 export const getAccount = Effect.gen(function* () {
