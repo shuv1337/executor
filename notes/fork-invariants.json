@@ -8,7 +8,8 @@
       "packages/apps-host/testing/workflow-run-invocations.test.ts",
       "packages/apps-next/src/{Accounts,contract,runtime,testing}.ts",
       "packages/apps-next/src/internal/{host,records,retention}.ts",
-      "packages/apps-next/test-apps/host-invocation/*.ts",
+      "packages/apps-next/test-apps/{host-invocation,prune-restart}/*.ts",
+      "apps/hosted/server/src/implementation/events.ts",
       "e2e/tests/{self-host-workflow-account-pins,apps-question-answered}.spec.ts"
     ],
     "specTitles": [
@@ -154,6 +155,7 @@
       "apps/hosted/server/src/implementation/connection-revision.ts",
       "apps/hosted/{server,web}/src/{contracts,implementation}/mcp*.ts",
       "apps/hosted/server/src/{contracts/auth,implementation/{resource-policy,resource-lifecycle,access,bearer-access,security-audit,app-sessions}}.ts",
+      "apps/hosted/server/src/{app-management,implementation/api}.ts",
       "apps/hosted/cloud/src/{implementation/{oauth-proxy-guard,v1-legacy-mcp},infrastructure/{mcp-auth,mcp-session}}.ts",
       "apps/hosted/self-host/src/{auth,contracts/config,implementation/auth-options}.ts",
       "apps/local/server/src/implementation/mcp.ts",

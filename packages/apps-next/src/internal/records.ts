@@ -9,6 +9,7 @@ import {
   Layer,
   Option,
   Schema,
+  Semaphore,
   Tracer,
 } from "effect";
 import {
@@ -40,6 +41,15 @@ import type {
 } from "../contract.ts";
 
 export const RUNS_TABLE = "apps_runs";
+
+const RUN_PRUNING = "Retention is removing the ended run under this key. Try again shortly.";
+
+/** `execute` of a workflow run whose earlier run under the same key retention is removing; retryable. */
+export class WorkflowRunPruning extends Schema.TaggedError<WorkflowRunPruning>()(
+  "WorkflowRunPruning",
+  { workflow: Schema.String, executionId: Schema.String, message: Schema.String },
+) {}
+
 /** Stored for a run whose payload the recorder never saw: it cannot be started over. */
 export const UNKNOWN_PAYLOAD = "null";
 export const CRON_PREFIX = "ClusterCron/";
@@ -194,6 +204,17 @@ export interface Recorder {
   readonly rerun: (run: RunRef) => Effect.Effect<Result<RunControlResult>>;
   readonly runJob: (name: string) => Effect.Effect<Result<RunControlResult>>;
   readonly reconcile: Effect.Effect<void>;
+  /** Run one pruning pass at a time, from its selection to its last delete. */
+  readonly prunePass: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  /**
+   * Refuse `execute` and `rerun` of these workflow runs with {@link WorkflowRunPruning} until
+   * `effect` ends, however it ends: retention is removing their state, and a run started meanwhile
+   * would lose its rows and account scope to it.
+   */
+  readonly pruning: <A, E, R>(
+    runs: ReadonlyArray<WorkflowRunRef>,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
   readonly stateCleared: (
     removed: ReadonlyArray<{ readonly workflow: string; readonly executionId: string }>,
   ) => void;
@@ -248,6 +269,8 @@ export const makeRecorder = (
   let parkedScanned = false;
   const runKey = (ref: RunRef) =>
     ref.kind === "workflow" ? `${ref.workflow}:${ref.executionId}` : `${ref.job}@${ref.slot}`;
+  const pruningRuns = new Set<string>();
+  const prunePasses = Semaphore.makeUnsafe(1);
   const workflows = new Map<string, AnyWorkflow>();
   const entities = new Map<string, AnyEntity>();
   let engine: WorkflowEngine.WorkflowEngine["Service"] | undefined;
@@ -339,6 +362,21 @@ export const makeRecorder = (
         ),
       );
     }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
+
+  const knownRun = (workflow: string, executionId: string) =>
+    Effect.suspend(() => {
+      if (sql === undefined) return Effect.succeed(false);
+      const client = sql;
+      return ensureTable.pipe(
+        Effect.andThen(
+          client.unsafe(`SELECT 1 FROM ${RUNS_TABLE} WHERE workflow = ? AND execution_id = ?`, [
+            workflow,
+            executionId,
+          ]),
+        ),
+        Effect.map((rows) => rows.length > 0),
+      );
+    }).pipe(Effect.catchCause(() => Effect.succeed(false)));
 
   const readForUser = (workflow: WorkflowLike, executionId: string) =>
     Effect.suspend(() => {
@@ -582,8 +620,10 @@ export const makeRecorder = (
             return yield* withRunInvocation(
               ref,
               execute(payload, executionId),
+              // external: Effect's cluster engine reports a cancel to this attempt as a suspension, and marks the instance interrupted only after the attempt's release, so the recorder's own cancel mark is what tells them apart.
               (exit) =>
                 Exit.isSuccess(exit) ||
+                cancelling.has(key) ||
                 (!Cause.hasInterruptsOnly(exit.cause) &&
                   !Cause.hasDies(exit.cause) &&
                   !Context.get(workflow.annotations, Workflow.SuspendOnFailure)),
@@ -642,6 +682,12 @@ export const makeRecorder = (
       execute: (workflow, executeOptions) =>
         Effect.gen(function* () {
           workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
+          if (pruningRuns.has(`${workflow._tag}:${executeOptions.executionId}`))
+            return yield* new WorkflowRunPruning({
+              workflow: workflow._tag,
+              executionId: executeOptions.executionId,
+              message: RUN_PRUNING,
+            });
           const encoded = yield* encodePayload(workflow, executeOptions.payload);
           const named = namedMember(workflow, executeOptions.payload);
           const forUser = named === undefined ? yield* RunMember : named.member;
@@ -716,15 +762,23 @@ export const makeRecorder = (
           return result;
         }) as never,
       interrupt: (workflow, executionId) =>
-        Effect.andThen(
-          upstream.interrupt(workflow, executionId),
-          Effect.suspend(() => {
-            const ref = workflowRef(workflow, executionId);
-            record({ run: ref, status: "cancelling", time: now(), wakeAt: null });
-            cancelling.add(runKey(ref));
-            return markCancel(workflow._tag, executionId, now());
-          }),
-        ),
+        Effect.gen(function* () {
+          const ref = workflowRef(workflow, executionId);
+          const key = runKey(ref);
+          if (!(yield* knownRun(workflow._tag, executionId)))
+            return yield* upstream.interrupt(workflow, executionId);
+          const marked = !cancelling.has(key);
+          cancelling.add(key);
+          yield* upstream.interrupt(workflow, executionId).pipe(
+            Effect.onError(() =>
+              Effect.sync(() => {
+                if (marked) cancelling.delete(key);
+              }),
+            ),
+          );
+          record({ run: ref, status: "cancelling", time: now(), wakeAt: null });
+          yield* markCancel(workflow._tag, executionId, now());
+        }),
       scheduleClock: (workflow, clockOptions) =>
         Effect.gen(function* () {
           const key = `${workflow._tag}:${clockOptions.executionId}`;
@@ -957,6 +1011,7 @@ export const makeRecorder = (
   const rerun: Recorder["rerun"] = (ref) =>
     Effect.gen(function* () {
       if (ref.kind === "scheduled") return yield* runJob(ref.job);
+      if (pruningRuns.has(runKey(ref))) return failure("RunPruning", RUN_PRUNING);
       if (engine === undefined || sharding === undefined) return notRunning("The engine");
       const workflow = workflows.get(ref.workflow);
       if (workflow === undefined)
@@ -1025,6 +1080,20 @@ export const makeRecorder = (
     rerun,
     runJob,
     reconcile,
+    prunePass: (effect) => prunePasses.withPermit(effect),
+    pruning: (refs, effect) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const keys = refs.map(runKey);
+          for (const key of keys) pruningRuns.add(key);
+          return keys;
+        }),
+        () => effect,
+        (keys) =>
+          Effect.sync(() => {
+            for (const key of keys) pruningRuns.delete(key);
+          }),
+      ),
     stateCleared: (removed) => {
       for (const { workflow, executionId } of removed)
         record({
