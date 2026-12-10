@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 75
-- behaviors: 361
+- behaviors: 362
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2639,6 +2639,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.
 - behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
 - behavior `resumed-workflow-pins` only on: `mcp`
+- behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.
+- behavior `call-host-error-detail` proof: The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.
+- behavior `call-host-error-detail` only on: `cli`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.
 - behavior `call-needs-approval` only on: `mcp`, `cli`

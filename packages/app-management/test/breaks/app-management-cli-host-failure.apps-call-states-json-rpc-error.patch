@@ -1,0 +1,16 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+index cde5b6832..91677e81d 100644
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -18,11 +18,6 @@ const MessageOnly = Schema.Struct({ message: Schema.String });
+ 
+ const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+ const shapes: ReadonlyArray<(body: unknown) => Option.Option<string>> = [
+-  (body) =>
+-    Option.map(
+-      Schema.decodeUnknownOption(JsonRpcFailure)(body),
+-      ({ error }) => `JSON-RPC error ${error.code}: ${error.message}`,
+-    ),
+   (body) =>
+     Option.map(
+       Schema.decodeUnknownOption(TaggedFailure)(body),

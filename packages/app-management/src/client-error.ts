@@ -22,6 +22,7 @@ export class HostRequestFailed extends Schema.TaggedError<HostRequestFailed>()(
         recovery: Schema.optional(HostRecovery),
       }),
     ),
+    diagnostic: Schema.optional(Schema.String),
   },
 ) {}
 

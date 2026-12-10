@@ -77,6 +77,7 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "./client-error.ts";
+import { hostDiagnostic } from "./implementation/host-diagnostic.ts";
 import { hostFlag, namedHost, type LocalServer } from "./implementation/hosts.ts";
 import {
   AppAccess,
@@ -195,20 +196,27 @@ const HostAnswer = Schema.fromJsonString(
     recovery: Schema.optional(HostRecovery),
   }),
 );
-const hostAnswer = (response: HttpClientResponse.HttpClientResponse) =>
-  /^application\/(?:[\w.-]+\+)?json$/i.test(
-    response.headers["content-type"]?.split(";")[0]?.trim() ?? "",
-  ) && Number(response.headers["content-length"] ?? 0) <= 65_536
-    ? response.text.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(HostAnswer)),
-        Effect.map(({ _tag, message, recovery }) => ({
-          code: _tag,
-          message,
-          ...(recovery === undefined ? {} : { recovery }),
-        })),
-        Effect.option,
-      )
-    : Effect.succeedNone;
+const hostAnswer = (
+  response: HttpClientResponse.HttpClientResponse,
+  secrets: ReadonlyArray<string>,
+) =>
+  Effect.gen(function* () {
+    if (Number(response.headers["content-length"] ?? 0) > 65_536) return {};
+    const body = yield* response.text.pipe(Effect.option);
+    if (Option.isNone(body)) return {};
+    const contentType = response.headers["content-type"] ?? "";
+    const answer = /^application\/(?:[\w.-]+\+)?json$/i.test(
+      contentType.split(";")[0]?.trim() ?? "",
+    )
+      ? Schema.decodeUnknownOption(HostAnswer)(body.value)
+      : Option.none();
+    if (Option.isSome(answer)) {
+      const { _tag, message, recovery } = answer.value;
+      return { answer: { code: _tag, message, ...(recovery === undefined ? {} : { recovery }) } };
+    }
+    const diagnostic = hostDiagnostic(body.value, { contentType, secrets });
+    return diagnostic === undefined ? {} : { diagnostic };
+  });
 const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError) =>
   Effect.gen(function* () {
     if (!HttpClientError.isHttpClientError(error))
@@ -220,14 +228,18 @@ const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError
     const response = error.response;
     if (response === undefined) return new HostRequestFailed({ reason: "network", ...request });
     if (response.status === 401) return new AppClientError({ reason: "authentication" });
-    const answer = yield* hostAnswer(response);
-    if (response.status === 403 && Option.isNone(answer))
+    const authorization = error.request.headers["authorization"];
+    const said = yield* hostAnswer(
+      response,
+      authorization === undefined ? [] : [authorization.replace(/^\S+\s+/u, "")],
+    );
+    if (response.status === 403 && said.answer === undefined)
       return new AppClientError({ reason: "forbidden" });
     return new HostRequestFailed({
       reason: response.status < 400 ? "response" : "status",
       ...request,
       status: response.status,
-      ...(Option.isSome(answer) ? { answer: answer.value } : {}),
+      ...said,
     });
   }).pipe(Effect.flatMap(Effect.fail));
 const isTransportFailure = (
@@ -596,14 +608,16 @@ const hostRequestFailure = (error: HostRequestFailed): AppCommandFailure => {
         instructions: "Reduce the source below the limits; nothing was saved.",
       },
     };
+  const said = error.diagnostic === undefined ? "" : ` The host said: ${error.diagnostic}`;
   return {
     code: "UnexpectedStatus",
     ...status,
-    message: `The host answered ${request} with HTTP ${error.status ?? "error"}, which this command does not expect.`,
+    message: `The host answered ${request} with HTTP ${error.status ?? "error"}, which this command does not expect.${said}`,
     recovery: {
       action: "Retry. If it persists, report the command and this status.",
       instructions: `The host may have completed the operation: read the app's state before repeating a write. ${updateCli}`,
     },
+    ...(error.diagnostic === undefined ? {} : { details: { diagnostic: error.diagnostic } }),
   };
 };
 

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If executor call drops what the host said about an error status, it reports only the bare status again."
+}

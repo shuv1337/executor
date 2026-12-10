@@ -20,12 +20,18 @@ export interface FixedAnswer {
   readonly [fixedAnswerTag]: true;
   readonly status: number;
   readonly body: unknown;
+  readonly contentType?: string;
 }
 
-export const fixedAnswer = (status: number, body: unknown): FixedAnswer => ({
+export const fixedAnswer = (
+  status: number,
+  body: unknown,
+  options: { readonly contentType?: string } = {},
+): FixedAnswer => ({
   [fixedAnswerTag]: true,
   status,
   body,
+  ...(options.contentType === undefined ? {} : { contentType: options.contentType }),
 });
 
 const isFixedAnswer = (value: unknown): value is FixedAnswer =>
@@ -68,8 +74,11 @@ export const startFixedServer = (
               },
             ]),
           );
-          response.writeHead(answer.status, { "content-type": "application/json" });
-          response.end(JSON.stringify(answer.body));
+          const raw = answer.contentType !== undefined && typeof answer.body === "string";
+          response.writeHead(answer.status, {
+            "content-type": answer.contentType ?? "application/json",
+          });
+          response.end(raw ? answer.body : JSON.stringify(answer.body));
         });
         opened.once("error", (error) =>
           resume(
