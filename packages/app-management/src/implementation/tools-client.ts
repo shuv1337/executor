@@ -30,7 +30,7 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "../client-error.ts";
-import { hostDiagnostic } from "./host-diagnostic.ts";
+import { hostDiagnostic, readAnswer } from "./host-diagnostic.ts";
 import type { ToolsTarget } from "./hosts.ts";
 
 const toolResponseTimeoutMs = 15 * 60_000;
@@ -40,8 +40,22 @@ const clientInfo = {
   version: process.env.EXECUTOR_BUILD_VERSION ?? "0.0.0-dev",
 };
 
+const boundedFailure = async (response: Response) => {
+  if (response.ok) return response;
+  const body = await readAnswer(response.body);
+  return new Response(body === undefined ? null : new Blob([body]), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+};
+
 const authorizedFetch =
-  <E>(target: ToolsTarget<E>, failures: Array<unknown>, sent: Array<string> = []): FetchLike =>
+  <E>(
+    target: ToolsTarget<E>,
+    failures: Array<unknown>,
+    call?: { readonly sent: Set<string> },
+  ): FetchLike =>
   async (input, init) => {
     const token = await Effect.runPromiseExit(target.token);
     if (Exit.isFailure(token)) {
@@ -49,9 +63,10 @@ const authorizedFetch =
       throw new Error("The credential for this request could not be resolved.");
     }
     const headers = new Headers(init?.headers);
-    sent.push(Redacted.value(token.value));
     headers.set("authorization", `Bearer ${Redacted.value(token.value)}`);
-    return fetch(input, { ...init, headers, redirect: "error" });
+    if (call === undefined) return fetch(input, { ...init, headers, redirect: "error" });
+    call.sent.add(Redacted.value(token.value));
+    return boundedFailure(await fetch(input, { ...init, headers, redirect: "error" }));
   };
 
 const httpStatus = (error: unknown) => {
@@ -78,7 +93,7 @@ const toolFailure =
     target: ToolsTarget<E>,
     tool: string,
     failures: ReadonlyArray<unknown>,
-    sent: ReadonlyArray<string> = [],
+    sent: ReadonlySet<string> = new Set(),
   ) =>
   (error: unknown) => {
     const credential = failures.find((failure) => failure !== undefined);
@@ -89,7 +104,8 @@ const toolFailure =
       if (status === 401) return new ToolsSignInRequired({ host: target.host });
       if (status === 403) return new AppClientError({ reason: "forbidden" });
       const text = answerText(error);
-      const diagnostic = text === undefined ? undefined : hostDiagnostic(text, { secrets: sent });
+      const diagnostic =
+        text === undefined ? undefined : hostDiagnostic(text, { secrets: [...sent] });
       return new HostRequestFailed({
         reason: "status",
         method: "POST",
@@ -125,10 +141,10 @@ export const callTool = <E>(
 ) =>
   Effect.gen(function* () {
     const failures: Array<unknown> = [];
-    const sent: Array<string> = [];
+    const sent = new Set<string>();
     const failed = toolFailure(target, tool, failures, sent);
     const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-      fetch: authorizedFetch(target, failures, sent),
+      fetch: authorizedFetch(target, failures, { sent }),
       ...(session === undefined ? {} : { sessionId: session.id }),
     });
     if (session !== undefined) transport.setProtocolVersion(session.protocolVersion);

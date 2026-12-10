@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "If the CLI stops replacing its own credential in a host's answer, a host that echoes the key shows it in the CLI's output."
+  "why": "If the excerpt is no longer cut to its limit, a long answer is quoted whole."
 }

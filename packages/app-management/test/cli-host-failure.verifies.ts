@@ -15,6 +15,21 @@ export default {
         "executor apps call answered HTTP 502 with plain text quotes a bounded excerpt without terminal escapes, control characters or the CLI's credential",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
+    "apps-call-cleans-tagged-error": {
+      title:
+        "executor apps call answered HTTP 502 with an Executor error cleans its message and replaces the CLI's credential even when a control character splits it",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
+    "apps-call-redacts-at-the-limit": {
+      title:
+        "a credential that straddles the excerpt's length limit is replaced before the excerpt is cut, so no part of it shows",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
+    "apps-call-redacts-sent-credentials": {
+      title:
+        "a short CLI key, cookies, OAuth tokens, client secrets and other credentials in the host's answer are replaced, whatever their line or field",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
     "call-states-problem-details": {
       title:
         "executor call whose MCP request is answered HTTP 502 with problem details reports the status with their title and detail",

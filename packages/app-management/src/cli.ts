@@ -17,7 +17,7 @@ import {
   HttpClient,
   HttpClientError,
   HttpClientRequest,
-  type HttpClientResponse,
+  HttpClientResponse,
 } from "effect/http";
 import { HttpApi, HttpApiClient, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { isPlatformError } from "effect/PlatformError";
@@ -77,7 +77,12 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "./client-error.ts";
-import { hostDiagnostic } from "./implementation/host-diagnostic.ts";
+import {
+  answerLimit,
+  cleanHostText,
+  hostDiagnostic,
+  readAnswer,
+} from "./implementation/host-diagnostic.ts";
 import { hostFlag, namedHost, type LocalServer } from "./implementation/hosts.ts";
 import {
   AppAccess,
@@ -196,25 +201,49 @@ const HostAnswer = Schema.fromJsonString(
     recovery: Schema.optional(HostRecovery),
   }),
 );
+const answerBody = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.gen(function* () {
+    if (Number(response.headers["content-length"] ?? 0) > answerLimit) return undefined;
+    const web = HttpClientResponse.toWeb(response);
+    if (Option.isNone(web)) return undefined;
+    if (!web.value.bodyUsed) return yield* Effect.promise(() => readAnswer(web.value.body));
+    const read = yield* response.arrayBuffer.pipe(Effect.option);
+    return Option.isSome(read) && read.value.byteLength <= answerLimit
+      ? new Uint8Array(read.value)
+      : undefined;
+  });
 const hostAnswer = (
   response: HttpClientResponse.HttpClientResponse,
   secrets: ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
-    if (Number(response.headers["content-length"] ?? 0) > 65_536) return {};
-    const body = yield* response.text.pipe(Effect.option);
-    if (Option.isNone(body)) return {};
+    const bytes = yield* answerBody(response);
+    if (bytes === undefined) return {};
+    const body = new TextDecoder().decode(bytes);
     const contentType = response.headers["content-type"] ?? "";
-    const answer = /^application\/(?:[\w.-]+\+)?json$/i.test(
+    const decoded = /^application\/(?:[\w.-]+\+)?json$/i.test(
       contentType.split(";")[0]?.trim() ?? "",
     )
-      ? Schema.decodeUnknownOption(HostAnswer)(body.value)
+      ? Schema.decodeUnknownOption(HostAnswer)(body)
       : Option.none();
-    if (Option.isSome(answer)) {
-      const { _tag, message, recovery } = answer.value;
-      return { answer: { code: _tag, message, ...(recovery === undefined ? {} : { recovery }) } };
-    }
-    const diagnostic = hostDiagnostic(body.value, { contentType, secrets });
+    const clean = (text: string) => cleanHostText(text, secrets, 4096);
+    const answer = Option.flatMap(decoded, ({ _tag, message, recovery }) => {
+      const code = clean(_tag);
+      const stated = clean(message);
+      const action = recovery === undefined ? undefined : clean(recovery.action);
+      const instructions = recovery === undefined ? undefined : clean(recovery.instructions);
+      return code === undefined || stated === undefined
+        ? Option.none()
+        : Option.some({
+            code,
+            message: stated,
+            ...(action === undefined || instructions === undefined
+              ? {}
+              : { recovery: { action, instructions } }),
+          });
+    });
+    if (Option.isSome(answer)) return { answer: answer.value };
+    const diagnostic = hostDiagnostic(body, { contentType, secrets });
     return diagnostic === undefined ? {} : { diagnostic };
   });
 const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError) =>

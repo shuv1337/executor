@@ -3,7 +3,7 @@ import { fixedAnswer, openTestCli, startFixedServer, tests } from "@executor-js/
 import { Effect, Redacted, Schema } from "effect";
 import declarations from "./cli-host-failure.verifies.ts";
 
-const apiKey = "lab-api-key-5f0c2d9e7a41";
+const apiKey = "lab-key-5f0c2d9e7a41";
 
 const Printed = Schema.fromJsonString(
   Schema.Struct({
@@ -16,16 +16,27 @@ const Printed = Schema.fromJsonString(
   }),
 );
 
-const failingHost = (answer: ReturnType<typeof fixedAnswer>, args: ReadonlyArray<string>) =>
+const failingHost = (
+  answer: ReturnType<typeof fixedAnswer>,
+  args: ReadonlyArray<string>,
+  key = apiKey,
+) =>
   Effect.gen(function* () {
     const host = yield* startFixedServer({}, { otherwise: answer });
-    const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(apiKey) });
+    const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(key) });
     const result = yield* cli.run(args);
     const printed = yield* Schema.decodeUnknownEffect(Printed)(result.rawStdout);
     return { result, failure: printed.error };
   });
 
 const appsCall = ["apps", "call", "--app", "app_lab", "--tool", "lab_tool"];
+
+const unexpected = (path: string, diagnostic: string) => ({
+  code: "UnexpectedStatus",
+  status: 502,
+  message: `The host answered POST ${path} with HTTP 502, which this command does not expect. The host said: ${diagnostic}`,
+  details: { diagnostic },
+});
 
 tests(declarations, {
   "apps-call-states-json-rpc-error": () =>
@@ -43,18 +54,13 @@ tests(declarations, {
       );
       const diagnostic = "JSON-RPC error -32603: lab_tool failed: the upstream API timed out";
       expect(result.exitCode).toBe(1);
-      expect(failure).toEqual({
-        code: "UnexpectedStatus",
-        status: 502,
-        message: `The host answered POST /v1/tools/call with HTTP 502, which this command does not expect. The host said: ${diagnostic}`,
-        details: { diagnostic },
-      });
+      expect(failure).toEqual(unexpected("/v1/tools/call", diagnostic));
       expect(result.stderr).toContain("Code: UnexpectedStatus (HTTP 502)");
       expect(result.stderr).toContain(`The host said: ${diagnostic}`);
     }),
   "apps-call-quotes-bounded-text": () =>
     Effect.gen(function* () {
-      const body = `\u001b[1;31mBad gateway\u001b[0m\r\n\tapp said:\u0000 Authorization: Bearer ${apiKey}\u0007 retry with ${apiKey}\u202e ${"x".repeat(2_000)}`;
+      const body = `\u001b[1;31mBad gateway\u001b[0m\r\n\tapp said:\u0000 retry with Bearer ${apiKey}\u0007 or ${apiKey}\u202e ${"x".repeat(2_000)}`;
       const { result, failure } = yield* failingHost(
         fixedAnswer(502, body, { contentType: "text/plain; charset=utf-8" }),
         appsCall,
@@ -65,7 +71,7 @@ tests(declarations, {
       expect(failure.status).toBe(502);
       expect(
         diagnostic.startsWith(
-          "Bad gateway app said: Authorization: Bearer <redacted> retry with <redacted> xxx",
+          "Bad gateway app said: retry with Bearer <redacted> or <redacted> xxx",
         ),
       ).toBe(true);
       expect(diagnostic.endsWith("x…")).toBe(true);
@@ -73,6 +79,81 @@ tests(declarations, {
       expect(diagnostic).not.toMatch(/[\p{Cc}\p{Cf}]/u);
       expect(result.rawStdout).not.toContain(apiKey);
       expect(result.stderr).not.toContain(apiKey);
+    }),
+  "apps-call-cleans-tagged-error": () =>
+    Effect.gen(function* () {
+      const { result, failure } = yield* failingHost(
+        fixedAnswer(502, {
+          _tag: "ToolCallFailed",
+          message: `the app echoed ${apiKey.slice(0, 14)}\u0000${apiKey.slice(14)} and \u001b[31mfailed\u001b[0m`,
+          recovery: { action: "Retry.", instructions: "Check the app." },
+        }),
+        appsCall,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(failure).toEqual({
+        code: "ToolCallFailed",
+        status: 502,
+        message: "the app echoed <redacted> and failed",
+      });
+      expect(result.rawStdout).not.toContain(apiKey.slice(0, 14));
+      expect(result.stderr).not.toContain(apiKey.slice(0, 14));
+    }),
+  "apps-call-redacts-at-the-limit": () =>
+    Effect.gen(function* () {
+      const { result, failure } = yield* failingHost(
+        fixedAnswer(502, {
+          jsonrpc: "2.0",
+          id: 1,
+          error: {
+            code: -32603,
+            message: `${"y".repeat(470)} ${apiKey.slice(0, 14)}\u0000${apiKey.slice(14)} tail`,
+          },
+        }),
+        appsCall,
+      );
+      const diagnostic = failure.details?.diagnostic ?? "";
+      expect(result.exitCode).toBe(1);
+      expect(diagnostic).toBe(`JSON-RPC error -32603: ${"y".repeat(470)} <reda…`);
+      expect(result.rawStdout).not.toContain("lab-k");
+      expect(result.stderr).not.toContain("lab-k");
+    }),
+  "apps-call-redacts-sent-credentials": () =>
+    Effect.gen(function* () {
+      const shortKey = "k\t7";
+      const synthetic = [
+        "c00k1e-v4lue",
+        "s3t-c00k1e",
+        "r3fresh-t0ken",
+        "cl1ent-s3cret",
+        "acc3ss-t0ken",
+        "pr0xy-cr3d",
+        "x4pi-k3y",
+      ];
+      const { result, failure } = yield* failingHost(
+        fixedAnswer(502, {
+          message: [
+            `denied for ${shortKey}; Cookie: session=c00k1e-v4lue; theme=dark`,
+            "Set-Cookie: sid=s3t-c00k1e",
+            "refresh_token=r3fresh-t0ken&client_secret=cl1ent-s3cret access_token: acc3ss-t0ken",
+            "Proxy-Authorization: Digest pr0xy-cr3d",
+            "x-api-key: x4pi-k3y",
+          ].join("\n"),
+        }),
+        appsCall,
+        shortKey,
+      );
+      expect(result.exitCode).toBe(1);
+      expect(failure).toEqual(
+        unexpected(
+          "/v1/tools/call",
+          "denied for <redacted>; Cookie: <redacted> Set-Cookie: <redacted> refresh_token=<redacted>&client_secret=<redacted> access_token: <redacted> Proxy-Authorization: <redacted> x-api-key: <redacted>",
+        ),
+      );
+      for (const value of synthetic) {
+        expect(result.rawStdout).not.toContain(value);
+        expect(result.stderr).not.toContain(value);
+      }
     }),
   "call-states-problem-details": () =>
     Effect.gen(function* () {
@@ -89,13 +170,9 @@ tests(declarations, {
         ),
         ["call", "tools.lab.ping"],
       );
-      const diagnostic = "Bad Gateway: The app's MCP server did not answer.";
       expect(result.exitCode).toBe(1);
-      expect(failure).toEqual({
-        code: "UnexpectedStatus",
-        status: 502,
-        message: `The host answered POST /mcp with HTTP 502, which this command does not expect. The host said: ${diagnostic}`,
-        details: { diagnostic },
-      });
+      expect(failure).toEqual(
+        unexpected("/mcp", "Bad Gateway: The app's MCP server did not answer."),
+      );
     }),
 });
