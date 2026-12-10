@@ -106,6 +106,7 @@
       "apps/hosted/server/src/implementation/provisioning.ts",
       "packages/sdk/src/implementation/{worker-build,worker-dependencies}.ts",
       "packages/apps/{package.json,scripts/check-publish.mjs}",
+      "packages/apps-next/scripts/{check-publish,stage,publish}.mjs",
       "scripts/releases/apps-self-host.ts",
       "patches/*worker-bundler*.patch",
       "e2e/tests/{apps-published,local-registry-credentials,self-host-provisioning-failure}.spec.ts",
@@ -118,7 +119,8 @@
       "with private fetch off, a build refuses a dependency whose tarball URL is a private address and never requests it",
       "with private fetch off, a build installs a dependency whose tarball URL is a public address",
       "with private fetch off, a build installs from a private registry's own origin, refuses what it sends to other private addresses, and words failures without its text",
-      "self-host gate follows only the redirects the builder follows"
+      "self-host gate follows only the redirects the builder follows",
+      "apps 2 private fork publish stages a .shuv version and sends it only to the private registry under next"
     ]
   },
   {

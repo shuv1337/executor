@@ -135,7 +135,7 @@ jobs:
       - name: SDK release gate scenarios
         run: |
           bun run apps:build
-          bun run e2e:apps-published -- --testNamePattern 'self-host gate'
+          bun run e2e:apps-published -- --testNamePattern 'self-host gate|apps 2 private fork publish'
       - name: Tool error contract scenarios
         run: bun run e2e:self-host --test-name 'Every error tools/call and tools/run declare|Every error a write reports after its app code received the call'
       # The desktop's browser hand-off is refused with a typed code (#139).

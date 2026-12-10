@@ -452,6 +452,103 @@ layer(NodeServices.layer)("apps release check", (it) => {
   );
 
   it.effect(
+    "apps 2 private fork publish stages a .shuv version and sends it only to the private registry under next",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const directory = yield* fs.makeTempDirectoryScoped();
+        const readVersion = (file: string) =>
+          fs
+            .readFileString(file)
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))));
+        const { version } = yield* readVersion("packages/apps-next/package.json");
+        const run = (command: string, args: ReadonlyArray<string>, env: Record<string, string>) =>
+          Effect.gen(function* () {
+            const child = yield* processes.spawn(
+              ChildProcess.make(command, args, { env, extendEnv: true }),
+            );
+            const [log, exitCode] = yield* Effect.all(
+              [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+              { concurrency: "unbounded" },
+            );
+            return { log, exitCode: Number(exitCode) };
+          }).pipe(Effect.scoped);
+        const stage = (name: string, fork: string) =>
+          run("node", ["packages/apps-next/scripts/stage.mjs", path.join(directory, name)], {
+            APPS_NEXT_FORK_VERSION: fork,
+          });
+
+        const later = version.replace(/\d+$/u, (n) => String(Number(n) + 1));
+        for (const [index, refused] of [
+          `${version}.shuv`,
+          `${version}.shuv.x`,
+          `${version}.shuv.1.shuv.2`,
+          `1${version}.shuv.1`,
+          `${version}.other.1`,
+          `${later}.shuv.1`,
+        ].entries()) {
+          const result = yield* stage(`refused-${index}`, refused);
+          expect(result.exitCode, `${refused}\n${result.log}`).toBe(1);
+          expect(result.log).toContain(`APPS_NEXT_FORK_VERSION must be ${version}.shuv.M`);
+          expect(yield* fs.exists(path.join(directory, `refused-${index}`))).toBe(false);
+        }
+
+        const forkVersion = `${version}.shuv.1`;
+        const forked = yield* stage("fork", forkVersion);
+        expect(forked.exitCode, forked.log).toBe(0);
+        const upstream = yield* stage("upstream", "");
+        expect(upstream.exitCode, upstream.log).toBe(0);
+        const forkManifest = JSON.parse(
+          yield* fs.readFileString(path.join(directory, "fork/package.json")),
+        );
+        const upstreamManifest = JSON.parse(
+          yield* fs.readFileString(path.join(directory, "upstream/package.json")),
+        );
+        expect(forkManifest.version).toBe(forkVersion);
+        expect(upstreamManifest.version).toBe(version);
+        expect({ ...forkManifest, version }).toEqual(upstreamManifest);
+        expect((yield* readVersion("packages/apps-next/package.json")).version).toBe(version);
+
+        const privateRegistry = "http://127.0.0.1:4873";
+        for (const [staged, registry, configured, tag, refusal] of [
+          ["fork", privateRegistry, `${privateRegistry}/`, "next", undefined],
+          ["fork", "https://registry.npmjs.org", "https://registry.npmjs.org", "next", "registry"],
+          ["fork", "https://registry.npmjs.org", privateRegistry, "next", "registry"],
+          ["fork", privateRegistry, "", "next", "registry"],
+          ["fork", privateRegistry, "http://127.0.0.1:4874", "next", "registry"],
+          ["fork", privateRegistry, privateRegistry, "latest", "tag"],
+          ["fork", privateRegistry, privateRegistry, "beta", "tag"],
+          ["fork", privateRegistry, privateRegistry, "", "tag"],
+          ["upstream", "https://registry.npmjs.org", "", "next", undefined],
+          ["upstream", "https://registry.npmjs.org", "", "latest", "tag"],
+          ["upstream", "https://registry.npmjs.org", "", "beta", "tag"],
+          ["upstream", "https://registry.npmjs.org", "", "", "tag"],
+        ] as const) {
+          const result = yield* run(
+            "npm",
+            [
+              "publish",
+              path.join(directory, staged),
+              "--dry-run",
+              "--offline",
+              "--registry",
+              registry,
+              ...(tag === "" ? [] : ["--tag", tag]),
+            ],
+            { EXECUTOR_NPM_REGISTRY: configured },
+          );
+          const label = `${staged} ${registry} [${configured}] ${tag}\n${result.log}`;
+          expect(result.log, label).toContain("node check-publish.mjs");
+          expect(result.exitCode, label).toBe(refusal === undefined ? 0 : 1);
+          if (refusal === "tag") expect(result.log, label).toContain("with --tag next only");
+          if (refusal === "registry") expect(result.log, label).toContain("Fork apps 2 releases");
+        }
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
     "the release and pull request checks wait while npm lists a release before serving its archive",
     () =>
       Effect.gen(function* () {

@@ -139,6 +139,11 @@ existing publisher npmrc. A typical invocation uses a disposable Node container
 on that network with the checkout, compiled artifact and npmrc mounted read-only.
 No Executor restart is needed to add a missing SDK version.
 
+The fork's `apps` 2 build follows the same rule as `2.0.0-next.N.shuv.M` under
+the `next` tag only, staged at publish time so the checkout keeps upstream's
+version. Its guard and recipe are in
+[packages/apps-next/scripts/README.md](../../../packages/apps-next/scripts/README.md#fork-builds-on-a-private-registry).
+
 The build requires `EXECUTOR_BUILD_VERSION`, which names the build in telemetry.
 The command above sets it to the checked-out commit.
 

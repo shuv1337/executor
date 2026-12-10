@@ -3,6 +3,38 @@ import { readFile } from "node:fs/promises";
 const manifest = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 // external: npm leaves npm_config_tag unset both with no --tag and with --tag latest, and then publishes as latest whatever publishConfig says, so only an explicit --tag next passes.
 const tag = process.env.npm_config_tag;
-if (!/^2\.\d+\.\d+-next\.\d+$/u.test(manifest.version) || tag !== "next") {
-  throw new Error("Publish apps 2 as 2.x.y-next.N with --tag next only: never latest, never beta.");
+const fork = /^2\.\d+\.\d+-next\.\d+\.shuv\.\d+$/u.test(manifest.version);
+if ((!/^2\.\d+\.\d+-next\.\d+$/u.test(manifest.version) && !fork) || tag !== "next") {
+  throw new Error(
+    "Publish apps 2 as 2.x.y-next.N (or a private 2.x.y-next.N.shuv.M) with --tag next only: never latest, never beta.",
+  );
+}
+
+if (fork) {
+  const normalize = (value) => {
+    const url = new URL(value);
+    if (
+      !["http:", "https:"].includes(url.protocol) ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      /(^|\.)npmjs\.(org|com)\.?$/u.test(url.hostname)
+    )
+      throw new Error("Fork apps 2 releases must never be published to public npm.");
+    return url.href.replace(/\/+$/u, "");
+  };
+  const configured = process.env.EXECUTOR_NPM_REGISTRY;
+  const destination = process.env.npm_config_registry;
+  if (
+    !configured ||
+    !destination ||
+    normalize(configured) !== normalize(destination) ||
+    (manifest.publishConfig?.registry &&
+      normalize(configured) !== normalize(manifest.publishConfig.registry))
+  ) {
+    throw new Error(
+      "Fork apps 2 releases require EXECUTOR_NPM_REGISTRY and --registry to name the same private registry.",
+    );
+  }
 }

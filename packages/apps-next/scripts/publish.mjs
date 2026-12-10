@@ -10,6 +10,10 @@ const mode = process.argv[2];
 if (mode !== "--dry-run" && mode !== "--publish") {
   throw new Error("Usage: node scripts/publish.mjs --dry-run | --publish");
 }
+const privateRegistry = process.env.EXECUTOR_NPM_REGISTRY;
+if (process.env.APPS_NEXT_FORK_VERSION && !privateRegistry) {
+  throw new Error("A fork build publishes only to EXECUTOR_NPM_REGISTRY, the private registry.");
+}
 const dirty = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" });
 if (dirty.trim() !== "") throw new Error("Publish from a clean checkout of main.");
 const commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
@@ -26,7 +30,14 @@ try {
   execFileSync("node", [join(root, "scripts/fresh-check.mjs"), pack.path], {
     stdio: "inherit",
   });
-  const args = ["publish", "--tag", "next", ...(mode === "--dry-run" ? ["--dry-run"] : [])];
+  const registry = process.env.APPS_NEXT_FORK_VERSION ? ["--registry", privateRegistry] : [];
+  const args = [
+    "publish",
+    "--tag",
+    "next",
+    ...registry,
+    ...(mode === "--dry-run" ? ["--dry-run"] : []),
+  ];
   execFileSync("npm", args, { cwd: staged, stdio: "inherit" });
 } finally {
   await rm(packs, { recursive: true, force: true });
