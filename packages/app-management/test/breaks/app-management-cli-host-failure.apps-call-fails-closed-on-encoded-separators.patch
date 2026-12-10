@@ -1,0 +1,21 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+index 0d7d341e2..31299acb1 100644
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -130,7 +130,6 @@ const decodePercent = (encoded: string) => {
+ 
+ const probe = (text: string) =>
+   text
+-    .replace(percentEncoded, decodePercent)
+     .replace(
+       /&(?:#(\d+);?|#x([0-9a-f]+);?|([a-z][a-z0-9]*);)/giu,
+       (whole: string, ...found: Array<string>) => {
+@@ -141,7 +140,7 @@ const probe = (text: string) =>
+             : hex !== undefined
+               ? Number.parseInt(hex, 16)
+               : undefined;
+-        if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? "";
++        if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? whole;
+         return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+       },
+     )

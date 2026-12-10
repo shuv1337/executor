@@ -115,24 +115,37 @@ const entities: Readonly<Record<string, string>> = {
   gt: ">",
   quot: '"',
   apos: "'",
-  nbsp: " ",
+};
+
+const percentEncoded =
+  /%[0-7][0-9a-f]|%c[2-9a-f]%[89ab][0-9a-f]|%d[0-9a-f]%[89ab][0-9a-f]|%e[0-9a-f](?:%[89ab][0-9a-f]){2}|%f[0-4](?:%[89ab][0-9a-f]){3}/giu;
+
+const decodePercent = (encoded: string) => {
+  try {
+    return decodeURIComponent(encoded);
+  } catch {
+    return encoded;
+  }
 };
 
 const probe = (text: string) =>
   text
-    .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
-    .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/giu, (whole: string, ...found: Array<string>) => {
-      const [decimal, hex, name] = found;
-      const code =
-        decimal !== undefined
-          ? Number.parseInt(decimal, 10)
-          : hex !== undefined
-            ? Number.parseInt(hex, 16)
-            : undefined;
-      if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? whole;
-      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
-    })
-    .replace(/[\s\p{Cc}\p{Cf}\p{Z}]/gu, "");
+    .replace(percentEncoded, decodePercent)
+    .replace(
+      /&(?:#(\d+);?|#x([0-9a-f]+);?|([a-z][a-z0-9]*);)/giu,
+      (whole: string, ...found: Array<string>) => {
+        const [decimal, hex, name] = found;
+        const code =
+          decimal !== undefined
+            ? Number.parseInt(decimal, 10)
+            : hex !== undefined
+              ? Number.parseInt(hex, 16)
+              : undefined;
+        if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? "";
+        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      },
+    )
+    .replace(/[\s\p{Cc}\p{Cf}\p{Z}\p{Mn}]/gu, "");
 
 const recoverable = (text: string, secrets: ReadonlyArray<string>) => {
   const probed = probe(text);
@@ -165,7 +178,7 @@ export const hostDiagnostic = (
   options: { readonly contentType?: string; readonly secrets?: ReadonlyArray<string> } = {},
 ): string | undefined => {
   const secrets = options.secrets ?? [];
-  const stated = statedIn(withoutSecrets(body, secrets), options.contentType ?? "");
+  const stated = statedIn(body, options.contentType ?? "");
   return stated === undefined ? undefined : cleanHostText(stated, secrets);
 };
 

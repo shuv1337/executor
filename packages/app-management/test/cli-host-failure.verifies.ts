@@ -35,6 +35,16 @@ export default {
         "when a sent credential can still be read in the host's answer after whitespace, control characters, percent-encoding or HTML character references are undone, nothing of the answer is shown",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
+    "apps-call-fails-closed-on-encoded-separators": {
+      title:
+        "a sent key split by a UTF-8 percent-encoded or named-character-reference separator still fails the excerpt closed",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
+    "apps-call-classifies-json-before-masking": {
+      title:
+        "a JSON answer is classified before the CLI's key is masked, so an unrecognised JSON value shows nothing even when masking would break its syntax",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
     "apps-call-redacts-header-lines-and-quoted-fields": {
       title:
         "a credential header line is replaced to its end even after an earlier replacement, and a quoted password is replaced through its closing quote",

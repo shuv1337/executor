@@ -186,6 +186,38 @@ tests(declarations, {
         expect(result.stderr).not.toContain(apiKey.slice(12));
       }
     }),
+  "apps-call-fails-closed-on-encoded-separators": () =>
+    Effect.gen(function* () {
+      for (const separator of ["%E2%80%8B", "%C2%A0", "&Tab;", "&NewLine;", "&nbsp;"]) {
+        const { result, failure } = yield* failingHost(
+          fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}${separator}${apiKey.slice(12)}`, {
+            contentType: "text/plain",
+          }),
+          appsCall,
+        );
+        expect(failure).toEqual({
+          code: "UnexpectedStatus",
+          status: 502,
+          message:
+            "The host answered POST /v1/tools/call with HTTP 502, which this command does not expect.",
+        });
+        expect(result.stderr).not.toContain(apiKey.slice(12));
+      }
+    }),
+  "apps-call-classifies-json-before-masking": () =>
+    Effect.gen(function* () {
+      const { failure } = yield* failingHost(
+        fixedAnswer(502, { attempt: 1, busy: true }),
+        appsCall,
+        "true}",
+      );
+      expect(failure).toEqual({
+        code: "UnexpectedStatus",
+        status: 502,
+        message:
+          "The host answered POST /v1/tools/call with HTTP 502, which this command does not expect.",
+      });
+    }),
   "apps-call-redacts-header-lines-and-quoted-fields": () =>
     Effect.gen(function* () {
       const cookie = yield* failingHost(
