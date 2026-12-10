@@ -557,15 +557,23 @@ export const makeBroker = (options: {
             ),
           );
 
-  const markRejected = (app: string, account: AccountId, message: string, deployment?: string) =>
+  const markRejected = (
+    app: string,
+    account: AccountId,
+    message: string,
+    checked?: CheckRun | undefined,
+  ) =>
     storage(
       sql`insert into apps_host_account_checks
-          (app, account, generation, status, message, checked_at, rejected_deployment)
-        select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now(),
-          ${deployment === undefined ? sql`(select deployment from apps_host_active where app = ${app})` : sql`${deployment}::text`}
+          (app, account, generation, status, message, checked_at, rejected_recorded_at,
+            rejected_deployment)
+        select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now(), now(),
+          ${checked === undefined ? sql`(select deployment from apps_host_active where app = ${app})` : sql`${checked.deployment}::text`}
         from executor_accounts a where a.id = ${account}
+          and ${checked === undefined ? sql`true` : sql`a.credential_generation = ${checked.generation}`}
         on conflict (app, account) do update set generation = excluded.generation,
-          status = 'rejected', message = excluded.message, checked_at = now(),
+          status = 'rejected', message = excluded.message, checked_at = excluded.checked_at,
+          rejected_recorded_at = excluded.rejected_recorded_at,
           rejected_deployment = excluded.rejected_deployment`,
     );
 
@@ -942,7 +950,7 @@ export const makeBroker = (options: {
           app,
           account as AccountId,
           message ?? "The check refused the account.",
-          ran?.deployment,
+          ran,
         );
       return { status: health, kind, message, info };
     });

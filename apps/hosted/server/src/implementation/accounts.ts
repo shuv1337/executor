@@ -3,7 +3,7 @@ import { audited, withCommittedAudits } from "./security-audit.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { permittedAppIds } from "@executor-js/authorization";
-import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
+import { appsHostAgentAccounts, withLinkedCheckable } from "@executor-js/apps-host/portable";
 import { OrganizationForbidden } from "../contracts/organization.ts";
 import {
   recordConnection,
@@ -86,7 +86,7 @@ export const getAccount = Effect.gen(function* () {
   const executor = yield* Effect.flatten(HostedExecutor);
   const metadata = yield* executor.accounts.get({ owner, account });
   const provider = yield* executor.accounts.provider({ owner, account });
-  const { apps } = yield* linkedApps(owner, account);
+  const { apps, newFormat } = yield* linkedApps(owner, account);
   const health = yield* executor.accounts.health({
     owner,
     account,
@@ -99,14 +99,19 @@ export const getAccount = Effect.gen(function* () {
     account: metadata,
     provider,
     apps,
-    health: visibleHealth(health, apps),
+    health: visibleHealth(health, apps, newFormat),
     revocation,
     canManage: true,
   };
 });
-const visibleHealth = (health: AccountHealth, apps: readonly App[]): AccountHealth => {
+const visibleHealth = (
+  health: AccountHealth,
+  apps: readonly App[],
+  newFormat: Parameters<typeof withLinkedCheckable>[1],
+): AccountHealth => {
   const visible = new Set(apps.map((app) => app.id));
-  return { ...health, apps: health.apps.filter((entry) => visible.has(entry.app)) };
+  const [shown = health] = withLinkedCheckable(apps, newFormat, [health]);
+  return { ...shown, apps: shown.apps.filter((entry) => visible.has(entry.app)) };
 };
 export const checkCredentials = (
   owner: OwnerId,
@@ -125,7 +130,7 @@ export const checkAccount = Effect.gen(function* () {
     appsHostAgentAccounts(executor)?.checkLinked(newFormat) ?? Effect.void,
     executor.accounts.check({ owner, account, apps: apps.map((app) => app.id) }),
   ).pipe(audited("credential.read", { kind: "account", id: () => account }, { purpose: "check" }));
-  return visibleHealth(health, apps);
+  return visibleHealth(health, apps, newFormat);
 });
 export const oauthSetup = (
   owner: OwnerId,

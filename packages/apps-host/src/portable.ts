@@ -17,6 +17,7 @@ export {
   type VendorStore,
 } from "./node/host-client.ts";
 export { AppsHostUnavailable } from "./contracts/errors.ts";
+export { withLinkedCheckable } from "./node/account-health.ts";
 export {
   appListOf,
   appsHostAppView,

@@ -2,9 +2,11 @@ import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
   StorageError,
+  accountNeeds,
   type AccountAppHealth,
   type AccountCheckStatus,
   type AccountHealth,
+  type App,
   type Executor,
 } from "@executor-js/sdk/core";
 
@@ -30,7 +32,7 @@ const refusedCurrentCredential = (row: Row): AccountAppHealth["check"] =>
     ? {
         status: "credentials_rejected",
         checkedAt: date(row["checked_at"]),
-        current: row["rejected_deployment"] === row["deployment"],
+        current: yes(row["refusal_recorded"]) && row["rejected_deployment"] === row["deployment"],
         ...said(row["message"]),
       }
     : null;
@@ -49,6 +51,33 @@ const lastProfileCheck = (row: Row): AccountAppHealth["check"] => {
 
 const pair = (app: string, account: string) => `${app}\u0000${account}`;
 
+export const withLinkedCheckable = <Health extends AccountHealth>(
+  apps: ReadonlyArray<Pick<App, "id" | "requirements" | "accounts">>,
+  links: ReadonlyArray<{
+    readonly app: string;
+    readonly account: string;
+    readonly requirement: string;
+  }>,
+  healths: ReadonlyArray<Health>,
+): ReadonlyArray<Health> => {
+  const needs = new Map(apps.map((app) => [app.id as string, accountNeeds(app)]));
+  const checkable = new Map<string, boolean>();
+  for (const link of links) {
+    const key = pair(link.app, link.account);
+    const checked = needs
+      .get(link.app)
+      ?.some((need) => need.name === link.requirement && need.health);
+    checkable.set(key, checked === true || checkable.get(key) === true);
+  }
+  return healths.map((health) => ({
+    ...health,
+    apps: health.apps.map((entry) => {
+      const linked = checkable.get(pair(entry.app, health.account));
+      return linked === undefined ? entry : { ...entry, checkable: linked };
+    }),
+  }));
+};
+
 export const makeHostAccountHealth = (options: {
   readonly sql: SqlClient.SqlClient;
   readonly accounts: HostAccountHealth;
@@ -60,10 +89,8 @@ export const makeHostAccountHealth = (options: {
       const apps = [...new Set(healths.flatMap((health) => health.apps.map((entry) => entry.app)))];
       if (apps.length === 0) return healths;
       const rows = yield* sql`select l.app, l.account, v.deployment,
-          exists (select 1 from jsonb_array_elements(d.description -> 'accounts') declared
-            where declared ->> 'name' = l.name
-            and declared -> 'provider' ->> 'checked' = 'true') as checkable,
           c.status, c.message, c.checked_at, c.rejected_deployment,
+          (c.rejected_recorded_at >= c.checked_at) as refusal_recorded,
           c.health, c.health_kind, c.health_message, c.health_checked_at,
           c.health_recorded_at, c.health_deployment,
           (c.generation = a.credential_generation) as same_credential,
@@ -71,7 +98,6 @@ export const makeHostAccountHealth = (options: {
             and c.health_recorded_at >= c.health_checked_at) as ran_with_credential
         from apps_host_account_links l
         join apps_host_active v on v.app = l.app
-        join apps_host_deployments d on d.id = v.deployment
         join executor_apps e on e.id = l.app and e.active_deployment is null
         join executor_accounts a on a.id = l.account
         left join apps_host_account_checks c on c.app = l.app and c.account = l.account
@@ -80,19 +106,18 @@ export const makeHostAccountHealth = (options: {
             "l.account",
             healths.map((health) => health.account),
           )}`.pipe(Effect.mapError(() => new StorageError()));
-      const linked = new Map<string, AccountAppHealth>();
-      for (const row of rows) {
-        const app = String(row["app"]) as AccountAppHealth["app"];
-        const key = pair(app, String(row["account"]));
-        linked.set(key, {
-          app,
-          checkable: yes(row["checkable"]) || linked.get(key)?.checkable === true,
-          check: refusedCurrentCredential(row) ?? lastProfileCheck(row),
-        });
-      }
+      const checks = new Map(
+        rows.map((row) => [
+          pair(String(row["app"]), String(row["account"])),
+          refusedCurrentCredential(row) ?? lastProfileCheck(row),
+        ]),
+      );
       return healths.map((health): AccountHealth => ({
         ...health,
-        apps: health.apps.map((entry) => linked.get(pair(entry.app, health.account)) ?? entry),
+        apps: health.apps.map((entry) => {
+          const check = checks.get(pair(entry.app, health.account));
+          return check === undefined ? entry : { ...entry, check };
+        }),
       }));
     });
 

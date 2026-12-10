@@ -207,7 +207,10 @@
     "paths": [
       "apps/hosted/server/src/implementation/{accounts,app-accounts,organization,resource-access}.ts",
       "packages/apps-host/src/node/{account-health,account-tables,accounts,agent-accounts,executor,pages,storage}.ts",
+      "packages/apps-host/src/portable.ts",
+      "packages/apps-host/testing/account-health.test.ts",
       "packages/sdk/src/implementation/account-health.ts",
+      "e2e/support/held-check-service.ts",
       "e2e/tests/self-host-apps-account-health.spec.ts"
     ],
     "specTitles": [

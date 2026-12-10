@@ -1,10 +1,10 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Schedule, Schema } from "effect";
+import { Effect, Fiber, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { body, type Session } from "../support/api.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
-import { fakeOAuthService } from "../support/fake-oauth-service.ts";
+import { heldCheckService } from "../support/held-check-service.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
 
@@ -29,10 +29,14 @@ const Checked = Provider.apiKey({
   label: "API key",
   hosts: [${JSON.stringify(new URL(service).host)}],
   check: (account) =>
-    account.http.get(${JSON.stringify(service)} + "/heard?hook=check&name=${marker}&cause=" + (account.id ?? "")).pipe(
-      Effect.andThen(account.http.get(${JSON.stringify(service)} + "/me")),
-      Effect.flatMap(Provider.checkStatus),
-      Effect.as({ displayName: "Checked member" }),
+    account.http.get(${JSON.stringify(service)} + "/check?app=${marker}&account=" + (account.id ?? "")).pipe(
+      Effect.flatMap((response) => response.json),
+      Effect.flatMap((answer) => {
+        const status = (answer as { readonly answered: number }).answered
+        return status === 200
+          ? Effect.succeed({ displayName: "Checked member" })
+          : Provider.fail(status === 401 ? "unauthorized" : "rejected", "The service answered " + status + ".")
+      }),
     ),
 })
 const Unchecked = Provider.apiKey({ name: "Account health unchecked service", label: "API key" })
@@ -93,6 +97,7 @@ const AccountsPage = Schema.Struct({
         Schema.Struct({
           account: Schema.String,
           state: Schema.String,
+          needsReconnection: Schema.Boolean,
           check: Schema.NullOr(
             Schema.Struct({ status: Schema.String, kind: Schema.NullOr(Schema.String) }),
           ),
@@ -112,7 +117,7 @@ layer(HostedLive, { excludeTestServices: true })(
         Effect.gen(function* () {
           const { api, actors, prefix, deploy, redeploy, linkKey, submitKey, setAudience } =
             yield* selfHostAppsHostSetup;
-          const service = yield* fakeOAuthService;
+          const service = yield* heldCheckService;
           const { owner, member } = actors;
           const run = randomUUID().slice(0, 8);
           const openFiles = files(service.origin, "open");
@@ -127,7 +132,7 @@ layer(HostedLive, { excludeTestServices: true })(
           const named = (app: string) =>
             app === open.id ? "open" : app === closed.id ? "closed" : "another app";
 
-          const account = yield* linkKey(member, open.id, "key", `fake-access-${randomUUID()}`);
+          const account = yield* linkKey(member, open.id, "key", `health-${randomUUID()}`);
           const linked = yield* api.request(
             member,
             "PUT",
@@ -136,11 +141,9 @@ layer(HostedLive, { excludeTestServices: true })(
           expect(linked.status, JSON.stringify(linked.body)).toBe(200);
           const team = yield* linkKey(owner, open.id, "shared", `health-team-${randomUUID()}`);
 
-          const checksRun = Effect.map(service.heard, (heard) => {
+          const checksRun = Effect.map(service.checks, (checks) => {
             const of = (app: string) =>
-              heard.filter(
-                (entry) => entry.hook === "check" && entry.name === app && entry.cause === account,
-              ).length;
+              checks.filter((entry) => entry.app === app && entry.account === account).length;
             return { open: of("open"), closed: of("closed") };
           });
           const linkChecks = yield* checksRun.pipe(
@@ -215,7 +218,7 @@ layer(HostedLive, { excludeTestServices: true })(
             both(healthy),
           );
 
-          yield* service.profileAnswers(403);
+          yield* service.answers(403);
           const refused = {
             status: "check_failed",
             current: true,
@@ -238,7 +241,7 @@ layer(HostedLive, { excludeTestServices: true })(
             "the organization's account lists report the same checks as the account",
           ).toEqual({ inventory: read.health, resources: read.health });
 
-          yield* service.profileAnswers(401);
+          yield* service.answers(401);
           expect(
             yield* check(member, account),
             "a credential the service refuses is reported as rejected on the active deployment",
@@ -256,7 +259,7 @@ layer(HostedLive, { excludeTestServices: true })(
           ).toEqual({ apps: ["open"], health: [{ app: "open", checkable: false, check: null }] });
 
           yield* setAudience(closed.id, { kind: "private" });
-          yield* service.profileAnswers(200);
+          yield* service.answers(200);
           const hidden = yield* api.request(
             member,
             "GET",
@@ -283,7 +286,12 @@ layer(HostedLive, { excludeTestServices: true })(
               .filter((link) => link.account === account),
             "the member's link to the private app is still stored, with the verdict it last recorded",
           ).toEqual([
-            { account, state: "linked", check: { status: "failed", kind: "unauthorized" } },
+            {
+              account,
+              state: "linked",
+              needsReconnection: true,
+              check: { status: "failed", kind: "unauthorized" },
+            },
           ]);
           const visible = yield* detail(member, account);
           expect(visible, "the account no longer names the app its owner cannot see").toEqual({
@@ -295,9 +303,18 @@ layer(HostedLive, { excludeTestServices: true })(
             "the organization's account lists leave the private app out too",
           ).toEqual({ inventory: onlyOpen, resources: onlyOpen });
 
-          const outdated = [
-            { app: "open", checkable: true, check: { status: "healthy", current: false } },
-          ];
+          yield* service.answers(401);
+          yield* service.hold;
+          const heldBefore = yield* service.waiting;
+          const pending = yield* Effect.forkChild(check(member, account));
+          yield* service.waiting.pipe(
+            Effect.flatMap((held) =>
+              held > heldBefore
+                ? Effect.void
+                : Effect.fail("the check has not reached the service"),
+            ),
+            Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 100 }),
+          );
           const reconnecting = yield* api.request(
             member,
             "POST",
@@ -308,23 +325,50 @@ layer(HostedLive, { excludeTestServices: true })(
           const replaced = yield* submitKey(
             member,
             (yield* body(Connection, reconnecting)).id,
-            `fake-access-${randomUUID()}`,
+            `health-${randomUUID()}`,
           );
           expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
+          yield* service.release;
           expect(
-            (yield* detail(member, account)).health,
-            "a check that ran with the replaced credential is no longer current",
-          ).toEqual(outdated);
+            yield* Fiber.join(pending),
+            "a refusal the service answers for the credential replaced meanwhile is not current",
+          ).toEqual([
+            {
+              app: "open",
+              checkable: true,
+              check: {
+                status: "credentials_rejected",
+                current: false,
+                message: "The service answered 401.",
+              },
+            },
+          ]);
+          const own = yield* body(
+            AccountsPage,
+            yield* api.request(member, "GET", `/dashboard/api/apps-host/apps/${open.id}/accounts`),
+          );
+          expect(
+            own.accounts
+              .flatMap((slot) => slot.links)
+              .filter((link) => link.account === account)
+              .map((link) => link.needsReconnection),
+            "that refusal does not ask the member to reconnect the new credential",
+          ).toEqual([false]);
+          yield* service.answers(200);
           expect(
             yield* check(member, account),
             "checking again with the new credential is current",
           ).toEqual(onlyOpen);
 
+          yield* service.hold;
           yield* redeploy(owner, open.id, openFiles);
           expect(
             (yield* detail(member, account)).health,
-            "a check that ran on the earlier deployment is no longer current",
-          ).toEqual(outdated);
+            "a check that ran on the earlier deployment is no longer current, before the new deployment's own check answers",
+          ).toEqual([
+            { app: "open", checkable: true, check: { status: "healthy", current: false } },
+          ]);
+          yield* service.release;
         }).pipe(Effect.provide(McpClient.layer)),
       ),
     );

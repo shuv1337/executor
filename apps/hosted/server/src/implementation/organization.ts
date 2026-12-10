@@ -44,6 +44,7 @@ import { readOrganizationIconUpload } from "./organization-icons.ts";
 import { OrganizationTombstones } from "../contracts/organization-removal.ts";
 import { requireOrganizationAdmin } from "./access.ts";
 import { appLinkedAccounts, callerLinkedAccounts, newFormatLinks } from "./app-accounts.ts";
+import { withLinkedCheckable } from "@executor-js/apps-host/portable";
 import { CurrentPrincipal, CurrentUserId } from "../contracts/auth.ts";
 import {
   recordCaller,
@@ -402,18 +403,20 @@ export const inventory = (owner: OwnerId) =>
       provider: link.provider,
       label: link.label,
     }));
+    const newFormat = yield* newFormatLinks(executor, apps);
     const checked = [
       ...new Map(
-        [...links, ...appLinks, ...(yield* newFormatLinks(executor, apps))].map((link) => [
+        [...links, ...appLinks, ...newFormat].map((link) => [
           `${link.app}\u0000${link.account}`,
           { app: link.app, account: link.account },
         ]),
       ).values(),
     ];
     const health = new Map(
-      (accounts.length === 0
-        ? []
-        : yield* executor.accounts.listHealth({ owner, links: checked })
+      withLinkedCheckable(
+        apps,
+        newFormat,
+        accounts.length === 0 ? [] : yield* executor.accounts.listHealth({ owner, links: checked }),
       ).map((entry) => [entry.account, entry]),
     );
     const withHealth = (listedAccounts: typeof accounts) =>

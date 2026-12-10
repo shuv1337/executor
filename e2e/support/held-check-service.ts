@@ -1,0 +1,54 @@
+import { createServer } from "node:http";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { Deferred, Effect, Layer } from "effect";
+import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+export const heldCheckService = Effect.gen(function* () {
+  const state = { status: 200, held: undefined as Deferred.Deferred<void> | undefined, waiting: 0 };
+  const checks: Array<{ readonly app: string; readonly account: string }> = [];
+  const check = HttpRouter.add(
+    "GET",
+    "/check",
+    Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const query = new URL(request.url, "http://check.internal").searchParams;
+      const account = query.get("account") ?? "";
+      const answered = account === "" ? 200 : state.status;
+      if (account !== "") {
+        checks.push({ app: query.get("app") ?? "", account });
+        if (state.held !== undefined) {
+          state.waiting += 1;
+          yield* Deferred.await(state.held);
+        }
+      }
+      return HttpServerResponse.jsonUnsafe({ answered });
+    }),
+  );
+  const services = yield* Layer.build(
+    HttpRouter.serve(check, { disableLogger: true, disableListenLog: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })),
+    ),
+  );
+  const server = yield* HttpServer.HttpServer.pipe(Effect.provideContext(services));
+  if (!("port" in server.address))
+    return yield* Effect.die("The check fixture needs a TCP listener");
+  const release = Effect.suspend(() => {
+    const held = state.held;
+    state.held = undefined;
+    return held === undefined ? Effect.void : Deferred.succeed(held, undefined);
+  });
+  yield* Effect.addFinalizer(() => release);
+  return {
+    origin: `http://127.0.0.1:${server.address.port}`,
+    answers: (status: number) =>
+      Effect.sync(() => {
+        state.status = status;
+      }),
+    checks: Effect.sync(() => [...checks]),
+    waiting: Effect.sync(() => state.waiting),
+    hold: Effect.gen(function* () {
+      state.held = yield* Deferred.make<void>();
+    }),
+    release,
+  };
+});

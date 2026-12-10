@@ -14,4 +14,4 @@ The mapping lives in `apps/hosted/cloud/src/implementation/migrations.ts` (`priv
 
 The separate `apps_host_migrations` journal reserves `28_approval_human` for the `human` columns on saved approvals and questions. Both default to false for existing rows. Preserve that ID and name on future syncs.
 
-It also reserves `29_account_check_runs` (#170) for the nullable `health_recorded_at`, `health_generation`, `health_deployment` and `rejected_deployment` columns on `apps_host_account_checks`. Existing rows keep null there and are reported as not current. Preserve that ID and name on future syncs.
+It also reserves `29_account_check_runs` (#170) for the nullable `health_recorded_at`, `health_generation`, `health_deployment`, `rejected_deployment` and `rejected_recorded_at` columns on `apps_host_account_checks`. Existing rows keep null there and are reported as not current. Preserve that ID and name on future syncs.
