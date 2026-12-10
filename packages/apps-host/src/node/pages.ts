@@ -119,6 +119,7 @@ export const pagesRoutes = (options: {
 
   const checkOnce = (app: string, ref: AccountRef, account: string) =>
     Effect.gen(function* () {
+      const ran = yield* options.broker.checkRun(app, account);
       const read = yield* Effect.flatMap(options.host, (host) =>
         host.readProfile(app, { ...ref, accountId: account }),
       );
@@ -128,6 +129,7 @@ export const pagesRoutes = (options: {
         read.ok
           ? read.value
           : { status: "failed", kind: "unverified", message: read.error.message },
+        ran,
       );
     });
   type Recorded = Effect.Success<ReturnType<typeof checkOnce>>;

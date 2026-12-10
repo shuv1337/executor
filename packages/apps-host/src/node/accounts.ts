@@ -100,6 +100,11 @@ const displayInfo = (info: Readonly<Record<string, string>>) =>
     }),
   );
 
+export interface CheckRun {
+  readonly generation: number;
+  readonly deployment: string;
+}
+
 export const activeDescription = (sql: SqlClient.SqlClient, app: string) =>
   Effect.map(
     sql`select d.description from apps_host_active a
@@ -419,7 +424,7 @@ export type Membership = AccountMembers | typeof onePersonHost;
 export const makeBroker = (options: {
   readonly key: Effect.Effect<CryptoKey>;
   readonly sql: SqlClient.SqlClient;
-  readonly executor: Executor;
+  readonly executor: Pick<Executor, "brokeredAccounts">;
   readonly accountsUrl: (app: string) => Effect.Effect<string, StorageError>;
   readonly members: Membership;
   readonly departedCredentialMs?: number | undefined;
@@ -552,13 +557,24 @@ export const makeBroker = (options: {
             ),
           );
 
-  const markRejected = (app: string, account: AccountId, message: string) =>
+  const markRejected = (
+    app: string,
+    account: AccountId,
+    message: string,
+    checked?: CheckRun | undefined,
+  ) =>
     storage(
-      sql`insert into apps_host_account_checks (app, account, generation, status, message, checked_at)
-        select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now()
+      sql`insert into apps_host_account_checks
+          (app, account, generation, status, message, checked_at, rejected_recorded_at,
+            rejected_deployment)
+        select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now(), now(),
+          ${checked === undefined ? sql`(select deployment from apps_host_active where app = ${app})` : sql`${checked.deployment}::text`}
         from executor_accounts a where a.id = ${account}
+          and ${checked === undefined ? sql`true` : sql`a.credential_generation = ${checked.generation}`}
         on conflict (app, account) do update set generation = excluded.generation,
-          status = 'rejected', message = excluded.message, checked_at = now()`,
+          status = 'rejected', message = excluded.message, checked_at = excluded.checked_at,
+          rejected_recorded_at = excluded.rejected_recorded_at,
+          rejected_deployment = excluded.rejected_deployment`,
     );
 
   const prepareUse = (
@@ -866,7 +882,28 @@ export const makeBroker = (options: {
         : displayText(withoutCredentials(message, values), 500),
     );
 
-  const recordProfile = (app: string, account: string, profile: AccountProfile) =>
+  const checkRun = (app: string, account: string) =>
+    Effect.map(
+      storage(
+        sql`select a.credential_generation as generation, v.deployment
+          from executor_accounts a, apps_host_active v
+          where a.id = ${account} and v.app = ${app}`,
+      ),
+      (rows): CheckRun | undefined =>
+        rows[0] === undefined
+          ? undefined
+          : {
+              generation: Number(rows[0]["generation"]),
+              deployment: String(rows[0]["deployment"]),
+            },
+    );
+
+  const recordProfile = (
+    app: string,
+    account: string,
+    profile: AccountProfile,
+    ran?: CheckRun | undefined,
+  ) =>
     Effect.gen(function* () {
       if (profile.status === "unchecked")
         return { status: "unchecked" as const, kind: null, message: null, info: null };
@@ -882,15 +919,20 @@ export const makeBroker = (options: {
             : "unverified";
       yield* storage(
         sql`insert into apps_host_account_checks
-            (app, account, generation, status, health, health_kind, health_message, info, health_checked_at)
+            (app, account, generation, status, health, health_kind, health_message, info,
+              health_checked_at, health_recorded_at, health_generation, health_deployment)
           select ${app}, a.id, a.credential_generation, 'ok', ${health}, ${kind}, ${message},
-            ${info === null ? null : JSON.stringify(info)}::jsonb, now()
+            ${info === null ? null : JSON.stringify(info)}::jsonb, now(), now(),
+            ${ran?.generation ?? null}::integer, ${ran?.deployment ?? null}::text
           from executor_accounts a where a.id = ${account}
           on conflict (app, account) do update set health = excluded.health,
             health_kind = excluded.health_kind,
             health_message = excluded.health_message,
             info = coalesce(excluded.info, apps_host_account_checks.info),
-            health_checked_at = now()`,
+            health_checked_at = excluded.health_checked_at,
+            health_recorded_at = excluded.health_recorded_at,
+            health_generation = excluded.health_generation,
+            health_deployment = excluded.health_deployment`,
       );
       const externalId = info?.["externalId"];
       if (typeof externalId === "string")
@@ -898,13 +940,19 @@ export const makeBroker = (options: {
           sql`update apps_host_account_links set external_id = ${externalId}
             where app = ${app} and account = ${account}`,
         );
-      if (health === "ok")
+      if (health === "ok" && ran !== undefined)
         yield* storage(
           sql`update apps_host_account_checks set status = 'ok', message = null, checked_at = now()
-            where app = ${app} and account = ${account} and status = 'rejected'`,
+            where app = ${app} and account = ${account} and status = 'rejected'
+              and generation = ${ran.generation}`,
         );
-      if (kind === "unauthorized")
-        yield* markRejected(app, account as AccountId, message ?? "The check refused the account.");
+      if (kind === "unauthorized" && ran !== undefined)
+        yield* markRejected(
+          app,
+          account as AccountId,
+          message ?? "The check refused the account.",
+          ran,
+        );
       return { status: health, kind, message, info };
     });
 
@@ -1037,6 +1085,7 @@ export const makeBroker = (options: {
     list,
     rejected,
     linkRef,
+    checkRun,
     recordProfile,
     claimCheck,
     unlink,

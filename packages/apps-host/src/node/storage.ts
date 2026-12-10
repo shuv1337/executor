@@ -6,6 +6,7 @@ import {
   manyLinks,
   accountUseCall,
   accountEventLastAttempt,
+  accountCheckRuns,
   accountEventSequence,
   accountTables,
   accountUseCaller,
@@ -589,6 +590,7 @@ const migrateAppsHostTables = Effect.gen(function* () {
       "26_icon_theme": iconTheme,
       "27_approval_revision": approvalRevision,
       "28_approval_human": approvalHuman,
+      "29_account_check_runs": accountCheckRuns,
     }),
   });
 });

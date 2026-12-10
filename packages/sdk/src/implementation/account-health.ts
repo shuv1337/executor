@@ -20,7 +20,7 @@ import {
   type AppId,
   type OwnerId,
 } from "../contracts/shared.ts";
-import { AppNotFound, sharesRuntime } from "../contracts/apps.ts";
+import { AppNotFound, accountNeeds, sharesRuntime } from "../contracts/apps.ts";
 import { type AccountCredential, invocationAccount, validateFields } from "./provider.ts";
 import { StoredVersion, type StoredAccount } from "../contracts/storage.ts";
 import { storedAccount } from "./accounts.ts";
@@ -53,9 +53,9 @@ type CheckRow = {
 };
 
 const checkedSlot = (app: App, account: Pick<HealthAccount, "provider">) =>
-  Object.entries(app.requirements.accounts)
-    .filter(([, required]) => required.provider === account.provider && required.health === true)
-    .map(([slot, required]) => ({ slot, required }))
+  accountNeeds(app)
+    .filter((required) => required.provider === account.provider && required.health)
+    .map((required) => ({ slot: required.name, required }))
     .sort((a, b) => (a.slot < b.slot ? -1 : a.slot > b.slot ? 1 : 0))[0];
 
 const sameFields = Schema.toEquivalence(JsonObject);

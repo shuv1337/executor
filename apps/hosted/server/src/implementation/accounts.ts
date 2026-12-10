@@ -3,6 +3,7 @@ import { audited, withCommittedAudits } from "./security-audit.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { permittedAppIds } from "@executor-js/authorization";
+import { appsHostAgentAccounts, withLinkedCheckable } from "@executor-js/apps-host/portable";
 import { OrganizationForbidden } from "../contracts/organization.ts";
 import {
   recordConnection,
@@ -50,7 +51,12 @@ import {
 } from "../contracts/organization.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import { currentOrganizationSlug, currentOwner, ownedConnection } from "./access.ts";
-import { appLinkApps, appLinkedAccounts, callerLinkedAccounts } from "./app-accounts.ts";
+import {
+  appLinkApps,
+  appLinkedAccounts,
+  callerLinkedAccounts,
+  newFormatLinks,
+} from "./app-accounts.ts";
 import { AccountLinkedToApp, ExecutorKeyRefused } from "../contracts/accounts.ts";
 import { visibleAccountRefusal } from "./webhooks.ts";
 import { RequirementMismatch } from "../contracts/app-accounts.ts";
@@ -63,22 +69,24 @@ const linkedApps = (owner: OwnerId, account: AccountId) =>
       .list({ owner, ids: permittedAppIds(policy) })
       .pipe(Effect.flatMap(visibleApps));
     const ids = apps.map((app) => app.id);
-    const linked = new Set(
-      [
+    const newFormat = yield* newFormatLinks(executor, apps, account);
+    const linked = new Set([
+      ...[
         ...(yield* callerLinkedAccounts(ids)),
         ...(yield* appLinkedAccounts(yield* policyDatabase, ids)),
       ]
         .filter((entry) => entry.id === account)
         .map((entry) => entry.app),
-    );
-    return apps.filter((app) => linked.has(app.id));
+      ...newFormat.map((link) => link.app),
+    ]);
+    return { apps: apps.filter((app) => linked.has(app.id)), newFormat };
   });
 export const getAccount = Effect.gen(function* () {
   const { owner, account } = yield* AccountGrants.inspect;
   const executor = yield* Effect.flatten(HostedExecutor);
   const metadata = yield* executor.accounts.get({ owner, account });
   const provider = yield* executor.accounts.provider({ owner, account });
-  const apps = yield* linkedApps(owner, account);
+  const { apps, newFormat } = yield* linkedApps(owner, account);
   const health = yield* executor.accounts.health({
     owner,
     account,
@@ -91,14 +99,19 @@ export const getAccount = Effect.gen(function* () {
     account: metadata,
     provider,
     apps,
-    health: visibleHealth(health, apps),
+    health: visibleHealth(health, apps, newFormat),
     revocation,
     canManage: true,
   };
 });
-const visibleHealth = (health: AccountHealth, apps: readonly App[]): AccountHealth => {
+const visibleHealth = (
+  health: AccountHealth,
+  apps: readonly App[],
+  newFormat: Parameters<typeof withLinkedCheckable>[1],
+): AccountHealth => {
   const visible = new Set(apps.map((app) => app.id));
-  return { ...health, apps: health.apps.filter((entry) => visible.has(entry.app)) };
+  const [shown = health] = withLinkedCheckable(apps, newFormat, [health]);
+  return { ...shown, apps: shown.apps.filter((entry) => visible.has(entry.app)) };
 };
 export const checkCredentials = (
   owner: OwnerId,
@@ -112,11 +125,12 @@ export const checkCredentials = (
 export const checkAccount = Effect.gen(function* () {
   const { owner, account } = yield* AccountGrants.use;
   const executor = yield* Effect.flatten(HostedExecutor);
-  const apps = yield* linkedApps(owner, account);
-  const health = yield* executor.accounts
-    .check({ owner, account, apps: apps.map((app) => app.id) })
-    .pipe(audited("credential.read", { kind: "account", id: () => account }, { purpose: "check" }));
-  return visibleHealth(health, apps);
+  const { apps, newFormat } = yield* linkedApps(owner, account);
+  const health = yield* Effect.andThen(
+    appsHostAgentAccounts(executor)?.checkLinked(newFormat) ?? Effect.void,
+    executor.accounts.check({ owner, account, apps: apps.map((app) => app.id) }),
+  ).pipe(audited("credential.read", { kind: "account", id: () => account }, { purpose: "check" }));
+  return visibleHealth(health, apps, newFormat);
 });
 export const oauthSetup = (
   owner: OwnerId,

@@ -5,7 +5,8 @@ import {
   type AccountCheckRefused,
   type AccountCheckWarning,
   type AccountConnectionRefused,
-  type AppId,
+  AccountId,
+  AppId,
   type OwnerId,
 } from "@executor-js/sdk/core";
 import type { Broker } from "./accounts.ts";
@@ -30,6 +31,20 @@ export type AgentLinkOwner =
   | { readonly kind: "app" }
   | { readonly kind: "user"; readonly userId: string };
 
+const LinkedSlot = Schema.Struct({
+  app: AppId,
+  account: AccountId,
+  requirement: Schema.String,
+  scope: Schema.Literals(["user", "app"]),
+});
+
+export interface AccountLinkRef {
+  readonly app: AppId;
+  readonly account: AccountId;
+  readonly requirement: string;
+  readonly owner: AgentLinkOwner;
+}
+
 const Row = Schema.Struct({
   requirement: Schema.String,
   account: Schema.String,
@@ -45,6 +60,12 @@ export interface AgentAccounts {
     readonly owner: AgentLinkOwner;
     readonly requirement?: string | undefined;
   }) => Effect.Effect<ReadonlyArray<AgentLink>, StorageError>;
+  readonly linkedAmong: (input: {
+    readonly among: ReadonlyArray<AppId>;
+    readonly forMember: string;
+    readonly account?: AccountId | undefined;
+  }) => Effect.Effect<ReadonlyArray<AccountLinkRef>, StorageError>;
+  readonly checkLinked: (links: ReadonlyArray<AccountLinkRef>) => Effect.Effect<void, StorageError>;
   readonly unlink: (input: {
     readonly app: AppId;
     readonly owner: AgentLinkOwner;
@@ -66,6 +87,9 @@ export const makeAgentAccounts = (options: {
   readonly sql: SqlClient.SqlClient;
   readonly broker: Broker;
   readonly host: Effect.Effect<AppsHost, unknown>;
+  readonly checkedRequirements: (
+    apps: ReadonlyArray<AppId>,
+  ) => Effect.Effect<ReadonlyMap<string, ReadonlySet<string>>, StorageError>;
   readonly links: PagesLinks;
   readonly checkSaved: CheckSaved;
 }): AgentAccounts => {
@@ -93,6 +117,62 @@ export const makeAgentAccounts = (options: {
           })),
         ),
         Effect.mapError(() => new StorageError()),
+      ),
+    linkedAmong: ({ among, forMember, account }) =>
+      among.length === 0
+        ? Effect.succeed([])
+        : sql`select l.app, l.account, l.name as requirement, l.owner_kind as scope
+            from apps_host_account_links l
+            where l.state = 'linked' and ${sql.in("l.app", among)}
+              and (l.owner_kind = 'app' or l.user_id = ${forMember})
+              and ${account === undefined ? sql`true` : sql`l.account = ${account}`}
+            order by l.app, l.created_at, l.name, l.account`.pipe(
+            Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(LinkedSlot))),
+            Effect.map((rows) =>
+              rows.map(({ scope, ...link }): AccountLinkRef => ({
+                ...link,
+                owner: scope === "app" ? { kind: "app" } : { kind: "user", userId: forMember },
+              })),
+            ),
+            Effect.mapError(() => new StorageError()),
+          ),
+    checkLinked: (links) =>
+      Effect.gen(function* () {
+        const checked = yield* options.checkedRequirements([
+          ...new Set(links.map((link) => link.app)),
+        ]);
+        const firstCheckedSlot = new Map<string, AccountLinkRef>();
+        for (const link of links) {
+          const key = `${link.app}\u0000${link.account}`;
+          if (!firstCheckedSlot.has(key) && checked.get(link.app)?.has(link.requirement) === true)
+            firstCheckedSlot.set(key, link);
+        }
+        yield* Effect.forEach(
+          firstCheckedSlot.values(),
+          (link) =>
+            Effect.gen(function* () {
+              const ran = yield* options.broker.checkRun(link.app, link.account);
+              const read = yield* Effect.flatMap(options.host, (host) =>
+                host.readProfile(link.app, {
+                  name: link.requirement,
+                  owner: link.owner,
+                  accountId: link.account,
+                }),
+              );
+              yield* options.broker.recordProfile(
+                link.app,
+                link.account,
+                read.ok
+                  ? read.value
+                  : { status: "failed", kind: "unverified", message: read.error.message },
+                ran,
+              );
+            }),
+          { concurrency: 4, discard: true },
+        );
+      }).pipe(
+        Effect.mapError(() => new StorageError()),
+        Effect.withSpan("apps-host.accounts.checkLinked"),
       ),
     unlink: ({ app, owner, requirement, account }) =>
       Effect.gen(function* () {

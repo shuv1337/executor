@@ -96,6 +96,7 @@ import {
 } from "./account-events.ts";
 import { pagesRoutes, type PagesLinks } from "./pages.ts";
 import { makeAgentAccounts, type AgentAccounts } from "./agent-accounts.ts";
+import { makeHostAccountHealth } from "./account-health.ts";
 import { makeCheckSaved } from "./check-saved.ts";
 import type { PagesAccess } from "../contracts/pages-access.ts";
 import { hostProblems, type HostPolicy } from "./provider-hosts.ts";
@@ -937,8 +938,31 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
                     : Effect.void,
             )
             .pipe(Effect.catchTag("Unversioned", () => unversionedDeploy(input)));
+    const checkedRequirements = (apps: ReadonlyArray<AppId>) =>
+      Effect.map(
+        activeForRequest(apps, plane.activeFor),
+        (active) =>
+          new Map(
+            active.map((deployment) => [
+              deployment.app,
+              new Set(
+                ((deployment.description ?? undefined) as AppDescription | undefined)?.accounts
+                  .filter((declared) => declared.provider.checked === true)
+                  .map((declared) => declared.name),
+              ),
+            ]),
+          ),
+      );
     const wrapped: WithAppsHost = {
       ...executor,
+      ...(accounts === undefined
+        ? {}
+        : {
+            accounts: {
+              ...executor.accounts,
+              ...makeHostAccountHealth({ sql: options.sql, accounts: executor.accounts }),
+            },
+          }),
       [AppsHostPlane]: plane,
       [AppsHostAddress]: addressOf,
       [AppsHostAppList]: executor.apps.list,
@@ -950,6 +974,7 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
               sql: options.sql,
               broker: accounts.broker,
               host,
+              checkedRequirements,
               links: accounts.options.links,
               checkSaved: makeCheckSaved({
                 sql: options.sql,

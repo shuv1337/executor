@@ -14,7 +14,8 @@ import {
   type AccessRevision,
 } from "../contracts/resource-access.ts";
 import { requireGroupSharing } from "./group-sharing.ts";
-import { appLinkedAccounts, callerLinkedAccounts } from "./app-accounts.ts";
+import { appLinkedAccounts, callerLinkedAccounts, newFormatLinks } from "./app-accounts.ts";
+import { withLinkedCheckable } from "@executor-js/apps-host/portable";
 import {
   policyDatabase,
   currentResourceAuthority,
@@ -70,18 +71,21 @@ export const resourceDirectory = (view: "available" | "managed" = "available") =
       (account) => policy.tools.kind === "all" || linked.has(account.id),
     );
     const providers = new Map<ProviderId, Provider>();
+    const usable = listedApps.filter(({ access }) => access.canUse).map(({ app }) => app);
+    const newFormat = yield* newFormatLinks(executor, usable);
     const checked = [
       ...new Map(
-        [...links, ...appLinks].map((link) => [
-          `${link.app}\u0000${link.id}`,
-          { account: link.id, app: link.app },
-        ]),
+        [
+          ...[...links, ...appLinks].map((link) => ({ account: link.id, app: link.app })),
+          ...newFormat.map((link) => ({ account: link.account, app: link.app })),
+        ].map((link) => [`${link.app}\u0000${link.account}`, link]),
       ).values(),
     ];
     const health = new Map(
-      (accounts.length === 0
-        ? []
-        : yield* executor.accounts.listHealth({ owner, links: checked })
+      withLinkedCheckable(
+        usable,
+        newFormat,
+        accounts.length === 0 ? [] : yield* executor.accounts.listHealth({ owner, links: checked }),
       ).map((entry) => [entry.account, entry]),
     );
     const owned = yield* ownedAccountIds(
