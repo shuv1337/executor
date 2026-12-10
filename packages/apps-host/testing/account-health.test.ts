@@ -1,7 +1,13 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import type { AccountHealth, AccountId, App, AppId, Executor } from "@executor-js/sdk/core";
+import {
+  StorageError,
+  type AccountHealth,
+  type AccountId,
+  type App,
+  type AppId,
+} from "@executor-js/sdk/core";
 import { pgliteLayer } from "../../fumadb-effect/src/implementation/pglite.ts";
 import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-health.ts";
 import { makeBroker, onePersonHost } from "../src/node/accounts.ts";
@@ -16,6 +22,8 @@ const unchecked: AccountHealth = {
   apps: [{ app, checkable: false, check: null }],
 };
 const refused = { status: "failed", kind: "unauthorized", message: "refused" } as const;
+
+const noCredential = () => Effect.fail(new StorageError());
 
 const linkedAccount = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -34,8 +42,12 @@ const linkedAccount = Effect.gen(function* () {
     key: Effect.die("no credential handle is minted here"),
     sql,
     executor: {
-      brokeredAccounts: { resolve: () => Effect.fail("no credential is read here") },
-    } as unknown as Executor,
+      brokeredAccounts: {
+        resolve: noCredential,
+        resolveForLink: noCredential,
+        renewRejected: noCredential,
+      },
+    },
     accountsUrl: () => Effect.succeed("http://accounts.invalid"),
     members: onePersonHost,
   });

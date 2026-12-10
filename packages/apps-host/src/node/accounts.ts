@@ -424,7 +424,7 @@ export type Membership = AccountMembers | typeof onePersonHost;
 export const makeBroker = (options: {
   readonly key: Effect.Effect<CryptoKey>;
   readonly sql: SqlClient.SqlClient;
-  readonly executor: Executor;
+  readonly executor: Pick<Executor, "brokeredAccounts">;
   readonly accountsUrl: (app: string) => Effect.Effect<string, StorageError>;
   readonly members: Membership;
   readonly departedCredentialMs?: number | undefined;
