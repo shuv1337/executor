@@ -26,6 +26,22 @@ it.effect(
 );
 
 it.effect(
+  "a cancel whose lookup of the run fails leaves the run started later with that id bound while it suspends",
+  () =>
+    Effect.gen(function* () {
+      const { test, text } = yield* client;
+      expect(yield* text("/start?name=first", "POST")).toBe("started");
+      yield* test.settle;
+      yield* test.sql.unsafe("ALTER TABLE apps_runs RENAME TO apps_runs_away");
+      expect(yield* text("/cancel?name=ghost", "POST")).toBe("cancelled");
+      yield* test.sql.unsafe("ALTER TABLE apps_runs_away RENAME TO apps_runs");
+      expect(yield* text("/start?name=ghost", "POST")).toBe("started");
+      yield* test.settle;
+      expect(yield* text("/lease?name=ghost", "GET")).toBe("ok");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
   "a workflow the app cancels ends its host binding at once, and one that only suspends keeps it",
   () =>
     Effect.gen(function* () {

@@ -342,7 +342,7 @@ export const makeRecorder = (
 
   const knownRun = (workflow: string, executionId: string) =>
     Effect.suspend(() => {
-      if (sql === undefined) return Effect.succeed(true);
+      if (sql === undefined) return Effect.succeed(false);
       const client = sql;
       return ensureTable.pipe(
         Effect.andThen(
@@ -353,7 +353,7 @@ export const makeRecorder = (
         ),
         Effect.map((rows) => rows.length > 0),
       );
-    }).pipe(Effect.catchCause(() => Effect.succeed(true)));
+    }).pipe(Effect.catchCause(() => Effect.succeed(false)));
 
   const readForUser = (workflow: WorkflowLike, executionId: string) =>
     Effect.suspend(() => {
@@ -736,12 +736,10 @@ export const makeRecorder = (
         Effect.gen(function* () {
           const ref = workflowRef(workflow, executionId);
           const key = runKey(ref);
+          if (!(yield* knownRun(workflow._tag, executionId)))
+            return yield* upstream.interrupt(workflow, executionId);
           const marked = !cancelling.has(key);
           cancelling.add(key);
-          if (!(yield* knownRun(workflow._tag, executionId))) {
-            if (marked) cancelling.delete(key);
-            return yield* upstream.interrupt(workflow, executionId);
-          }
           yield* upstream.interrupt(workflow, executionId).pipe(
             Effect.onError(() =>
               Effect.sync(() => {
