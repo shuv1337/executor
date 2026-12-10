@@ -80,6 +80,11 @@ declare module "apps" {
 }
 ```
 
+The file is for typechecking only: it tells `tsc` what the app will find once
+deployed here and adds nothing at runtime. Run locally on the npm build, such
+as in an `apps/testing` test, a call to `Ask.human` fails (it is not a function
+there) and `connection` is never set; both work only on this Executor's build.
+
 The deploy installs and bundles the app and answers a build's errors, but it
 doesn't typecheck: a type error can deploy and misbehave. For example, an
 imported name clashing with a local one silently used the local one. So run
