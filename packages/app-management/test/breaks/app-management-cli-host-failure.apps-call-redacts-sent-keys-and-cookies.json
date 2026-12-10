@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If credentials are only replaced after cleaning, a key the cleaning changes shows, and header lines collapsed into one line hide the rest of the message."
+}

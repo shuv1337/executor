@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI no longer recognises a JSON-RPC error, it quotes the error's message without its JSON-RPC code."
+}

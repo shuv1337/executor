@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+index 4a78a8267..db164f566 100644
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -93,7 +93,7 @@ export const cleanHostText = (
+   secrets: ReadonlyArray<string>,
+   limit = diagnosticLength,
+ ): string | undefined => {
+-  const printable = redact(text, secrets)
++  const printable = text
+     .replace(terminalEscapes, "")
+     .replace(/\s+/gu, " ")
+     .replace(unprintable, "")

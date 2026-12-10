@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+index af84993e6..160be453b 100644
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -82,7 +82,7 @@ const terminalEscapes =
+   /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/gu;
+ const unprintable = /[\p{Cc}\p{Cf}]/gu;
+ const headerLines =
+-  /\b(Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-Api-Key)[^\S\r\n]*:[^\r\n]*/giu;
++  /\b(Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-Api-Key)[^\S\r\n]*:(?![ \t]*<redacted>)[^\r\n]*/giu;
+ const quoted = String.raw`"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'`;
+ const tokenFields = new RegExp(
+   String.raw`\b(access_token|refresh_token|id_token|client_secret|api[_-]?key|password)("?[^\S\r\n]*[:=][^\S\r\n]*)(${quoted}|[^\r\n]*)`,

@@ -58,6 +58,33 @@ deploy accepts `2.0.0-next.4`.
 `npm install --save-exact apps@2.0.0-next.4 effect@4.1.6`. Never
 `apps@latest`, an unrelated earlier package, nor `beta`, today's format.
 
+This Executor runs its own build of `apps` 2.0.0-next.4, which adds
+`Ask.human` (mcp.md) and `Session.current`'s `connection` (identity.md). The
+npm package of that version is the earlier build and does not declare them: a
+deployed app runs both, but a local `tsc` against the npm install reports them
+as missing. Until this Executor's build is published, declare them in a file
+beside `index.ts`, such as `apps-additions.d.ts`, and delete the file when
+`tsc` reports `human` as redeclared:
+
+```ts
+import type { Ask } from "apps";
+declare module "apps" {
+  namespace Ask {
+    const human: typeof Ask.ask;
+  }
+  namespace Session {
+    interface Session {
+      readonly connection?: { readonly id: string };
+    }
+  }
+}
+```
+
+The file is for typechecking only: it tells `tsc` what the app will find once
+deployed here and adds nothing at runtime. Run locally on the npm build, such
+as in an `apps/testing` test, a call to `Ask.human` fails (it is not a function
+there) and `connection` is never set; both work only on this Executor's build.
+
 The deploy installs and bundles the app and answers a build's errors, but it
 doesn't typecheck: a type error can deploy and misbehave. For example, an
 imported name clashing with a local one silently used the local one. So run

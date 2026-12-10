@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+index 6010af3d1..c5c583668 100644
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -111,7 +111,6 @@ const toolFailure =
+         method: "POST",
+         path,
+         status,
+-        ...(diagnostic === undefined ? {} : { diagnostic }),
+       });
+     }
+     if (error instanceof StreamableHTTPError || error instanceof SdkError)

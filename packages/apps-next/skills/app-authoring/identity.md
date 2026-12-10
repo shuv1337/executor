@@ -4,7 +4,8 @@
 
 `Session.current` is the signed-in member who made the request: `user.id`,
 `user.name`, `user.email`, `organization.id`, and `role` (`owner`, `admin` or
-`member`) where Executor knows one. It works in a route and in a tool call. In
+`member`) where Executor knows one, and `connection.id` when the call arrived
+on a scoped MCP connection. It works in a route and in a tool call. In
 background work (a scheduled job, a workflow) there is no caller, and it fails
 with `NoSession`: pass the user id into the workflow's payload instead.
 
@@ -30,6 +31,8 @@ export const Me = HttpRouter.add(
         id: session.user.id,
         organization: session.organization.id,
         role: session.role ?? null,
+        // The scoped MCP connection the call arrived on, when it arrived on one.
+        connection: session.connection?.id ?? null,
       }),
     ),
     Effect.catchTag("NoSession", (error) =>

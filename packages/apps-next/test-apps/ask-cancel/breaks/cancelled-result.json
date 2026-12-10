@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without Ask.layer's answer for a round the person cancelled, the interrupted handler's cause fails the request, and the app's MCP server answers JSON-RPC -32603 Internal error. Both cancel tests fail where they expect the result saying the question was cancelled. Manual: tests:check does not read test-apps breaks. Prove with git apply packages/apps-next/test-apps/ask-cancel/breaks/cancelled-result.patch, then bun run --cwd packages/apps-next test test-apps/ask-cancel."
+}

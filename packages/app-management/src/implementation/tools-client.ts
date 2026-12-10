@@ -30,6 +30,7 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "../client-error.ts";
+import { hostDiagnostic, readAnswer } from "./host-diagnostic.ts";
 import type { ToolsTarget } from "./hosts.ts";
 
 const toolResponseTimeoutMs = 15 * 60_000;
@@ -39,8 +40,22 @@ const clientInfo = {
   version: process.env.EXECUTOR_BUILD_VERSION ?? "0.0.0-dev",
 };
 
+const boundedFailure = async (response: Response) => {
+  if (response.ok || response.body === null) return response;
+  const body = await readAnswer(response.body);
+  return new Response(body === undefined ? null : new Blob([body]), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+};
+
 const authorizedFetch =
-  <E>(target: ToolsTarget<E>, failures: Array<unknown>): FetchLike =>
+  <E>(
+    target: ToolsTarget<E>,
+    failures: Array<unknown>,
+    call?: { readonly sent: Set<string> },
+  ): FetchLike =>
   async (input, init) => {
     const token = await Effect.runPromiseExit(target.token);
     if (Exit.isFailure(token)) {
@@ -49,7 +64,9 @@ const authorizedFetch =
     }
     const headers = new Headers(init?.headers);
     headers.set("authorization", `Bearer ${Redacted.value(token.value)}`);
-    return fetch(input, { ...init, headers, redirect: "error" });
+    if (call === undefined) return fetch(input, { ...init, headers, redirect: "error" });
+    call.sent.add(Redacted.value(token.value));
+    return boundedFailure(await fetch(input, { ...init, headers, redirect: "error" }));
   };
 
 const httpStatus = (error: unknown) => {
@@ -59,8 +76,25 @@ const httpStatus = (error: unknown) => {
   return undefined;
 };
 
+const postFailed = "Error POSTing to endpoint: ";
+
+const answerText = (error: unknown) => {
+  if (error instanceof SdkHttpError) {
+    const text = error.data["text"];
+    return typeof text === "string" ? text : undefined;
+  }
+  if (error instanceof StreamableHTTPError && error.message.includes(postFailed))
+    return error.message.slice(error.message.indexOf(postFailed) + postFailed.length);
+  return undefined;
+};
+
 const toolFailure =
-  <E>(target: ToolsTarget<E>, tool: string, failures: ReadonlyArray<unknown>) =>
+  <E>(
+    target: ToolsTarget<E>,
+    tool: string,
+    failures: ReadonlyArray<unknown>,
+    sent: ReadonlySet<string> = new Set(),
+  ) =>
   (error: unknown) => {
     const credential = failures.find((failure) => failure !== undefined);
     if (credential !== undefined) return credential;
@@ -69,7 +103,16 @@ const toolFailure =
     if (status !== undefined && status > 0) {
       if (status === 401) return new ToolsSignInRequired({ host: target.host });
       if (status === 403) return new AppClientError({ reason: "forbidden" });
-      return new HostRequestFailed({ reason: "status", method: "POST", path, status });
+      const text = answerText(error);
+      const diagnostic =
+        text === undefined ? undefined : hostDiagnostic(text, { secrets: [...sent] });
+      return new HostRequestFailed({
+        reason: "status",
+        method: "POST",
+        path,
+        status,
+        ...(diagnostic === undefined ? {} : { diagnostic }),
+      });
     }
     if (error instanceof StreamableHTTPError || error instanceof SdkError)
       return new HostRequestFailed({ reason: "response", method: "POST", path });
@@ -98,9 +141,10 @@ export const callTool = <E>(
 ) =>
   Effect.gen(function* () {
     const failures: Array<unknown> = [];
-    const failed = toolFailure(target, tool, failures);
+    const sent = new Set<string>();
+    const failed = toolFailure(target, tool, failures, sent);
     const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-      fetch: authorizedFetch(target, failures),
+      fetch: authorizedFetch(target, failures, { sent }),
       ...(session === undefined ? {} : { sessionId: session.id }),
     });
     if (session !== undefined) transport.setProtocolVersion(session.protocolVersion);

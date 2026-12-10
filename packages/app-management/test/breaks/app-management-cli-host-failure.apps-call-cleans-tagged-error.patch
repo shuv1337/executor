@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+index 8f6207a95..0dbae0f92 100644
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -226,7 +226,7 @@ const hostAnswer = (
+     )
+       ? Schema.decodeUnknownOption(HostAnswer)(body)
+       : Option.none();
+-    const clean = (text: string) => cleanHostText(text, secrets, 4096);
++    const clean = (text: string): string | undefined => text;
+     const answer = Option.flatMap(decoded, ({ _tag, message, recovery }) => {
+       const code = clean(_tag);
+       const stated = clean(message);

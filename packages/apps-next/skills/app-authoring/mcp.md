@@ -760,6 +760,51 @@ export const ClearTools = Toolkit.make(ClearItems).toLayer(
 
 <!-- /sample -->
 
+The person can also say no. When they decline, `Ask.ask` fails with
+`ElicitationDeclined`: catch it and answer what the tool did instead. When they
+cancel (close the question without answering), the call stops there: the
+handler is interrupted, nothing after the question runs and no `catchTag` sees
+it, and the call answers with an error result, "The question was cancelled, so
+the call stopped."
+
+`Ask.human` takes the same options and asks a person: an agent that may answer
+ordinary questions cannot accept this one for them, though it can still decline
+or cancel it. Use it for a decision only a person should make.
+
+<!-- sample: samples/ask.ts#human -->
+
+```ts
+export const WipeItems = Tool.make("wipe_items", {
+  description: "Delete all of the caller's items, after a person confirms",
+  success: Schema.String,
+  failure: Session.NoSession,
+});
+
+export const WipeTools = Toolkit.make(WipeItems).toLayer(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return {
+      wipe_items: () =>
+        Effect.gen(function* () {
+          const { user } = yield* Session.current;
+          // Ask.human asks a person: an agent cannot accept this for them.
+          yield* Ask.human({ message: "Delete all your items?", schema: Schema.Struct({}) });
+          yield* sql`DELETE FROM items WHERE user_id = ${user.id}`.pipe(Effect.orDie);
+          return "Deleted your items";
+        }).pipe(
+          // Only a decline arrives here: a cancel stops the call at the question.
+          Effect.catchTag("ElicitationDeclined", () => Effect.succeed("Kept your items")),
+        ),
+    };
+  }),
+);
+```
+
+<!-- /sample -->
+
+`Ask.human` and `Session.current`'s `connection` are this Executor's additions
+to `apps` 2.0.0-next.4; SKILL.md says what that means for a local `tsc`.
+
 ## Skills
 
 A `skills/<name>/SKILL.md` in the app is served by its MCP server with
