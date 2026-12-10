@@ -3,13 +3,13 @@ import {
   Cause,
   Context,
   DateTime,
-  Deferred,
   Duration,
   Effect,
   Exit,
   Layer,
   Option,
   Schema,
+  Semaphore,
   Tracer,
 } from "effect";
 import {
@@ -41,6 +41,15 @@ import type {
 } from "../contract.ts";
 
 export const RUNS_TABLE = "apps_runs";
+
+const RUN_PRUNING = "Retention is removing the ended run under this key. Try again shortly.";
+
+/** `execute` of a workflow run whose earlier run under the same key retention is removing; retryable. */
+export class WorkflowRunPruning extends Schema.TaggedError<WorkflowRunPruning>()(
+  "WorkflowRunPruning",
+  { workflow: Schema.String, executionId: Schema.String, message: Schema.String },
+) {}
+
 /** Stored for a run whose payload the recorder never saw: it cannot be started over. */
 export const UNKNOWN_PAYLOAD = "null";
 export const CRON_PREFIX = "ClusterCron/";
@@ -195,9 +204,12 @@ export interface Recorder {
   readonly rerun: (run: RunRef) => Effect.Effect<Result<RunControlResult>>;
   readonly runJob: (name: string) => Effect.Effect<Result<RunControlResult>>;
   readonly reconcile: Effect.Effect<void>;
+  /** Run one pruning pass at a time, from its selection to its last delete. */
+  readonly prunePass: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   /**
-   * Hold `execute` and `rerun` of these workflow runs until `effect` ends, however it ends:
-   * retention is removing their state, and a run started meanwhile would lose its rows to it.
+   * Refuse `execute` and `rerun` of these workflow runs with {@link WorkflowRunPruning} until
+   * `effect` ends, however it ends: retention is removing their state, and a run started meanwhile
+   * would lose its rows and account scope to it.
    */
   readonly pruning: <A, E, R>(
     runs: ReadonlyArray<WorkflowRunRef>,
@@ -257,14 +269,8 @@ export const makeRecorder = (
   let parkedScanned = false;
   const runKey = (ref: RunRef) =>
     ref.kind === "workflow" ? `${ref.workflow}:${ref.executionId}` : `${ref.job}@${ref.slot}`;
-  const pruningRuns = new Map<string, Deferred.Deferred<void>>();
-  const afterPruning = (key: string): Effect.Effect<void> =>
-    Effect.suspend(() => {
-      const held = pruningRuns.get(key);
-      return held === undefined
-        ? Effect.void
-        : Effect.andThen(Deferred.await(held), afterPruning(key));
-    });
+  const pruningRuns = new Set<string>();
+  const prunePasses = Semaphore.makeUnsafe(1);
   const workflows = new Map<string, AnyWorkflow>();
   const entities = new Map<string, AnyEntity>();
   let engine: WorkflowEngine.WorkflowEngine["Service"] | undefined;
@@ -659,7 +665,12 @@ export const makeRecorder = (
       execute: (workflow, executeOptions) =>
         Effect.gen(function* () {
           workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
-          yield* afterPruning(`${workflow._tag}:${executeOptions.executionId}`);
+          if (pruningRuns.has(`${workflow._tag}:${executeOptions.executionId}`))
+            return yield* new WorkflowRunPruning({
+              workflow: workflow._tag,
+              executionId: executeOptions.executionId,
+              message: RUN_PRUNING,
+            });
           const encoded = yield* encodePayload(workflow, executeOptions.payload);
           const named = namedMember(workflow, executeOptions.payload);
           const forUser = named === undefined ? yield* RunMember : named.member;
@@ -975,7 +986,7 @@ export const makeRecorder = (
   const rerun: Recorder["rerun"] = (ref) =>
     Effect.gen(function* () {
       if (ref.kind === "scheduled") return yield* runJob(ref.job);
-      yield* afterPruning(runKey(ref));
+      if (pruningRuns.has(runKey(ref))) return failure("RunPruning", RUN_PRUNING);
       if (engine === undefined || sharding === undefined) return notRunning("The engine");
       const workflow = workflows.get(ref.workflow);
       if (workflow === undefined)
@@ -1044,19 +1055,18 @@ export const makeRecorder = (
     rerun,
     runJob,
     reconcile,
+    prunePass: (effect) => prunePasses.withPermit(effect),
     pruning: (refs, effect) =>
       Effect.acquireUseRelease(
         Effect.sync(() => {
-          const held = Deferred.makeUnsafe<void>();
-          const keys = refs.map(runKey).filter((key) => !pruningRuns.has(key));
-          for (const key of keys) pruningRuns.set(key, held);
-          return { held, keys };
+          const keys = refs.map(runKey);
+          for (const key of keys) pruningRuns.add(key);
+          return keys;
         }),
         () => effect,
-        ({ held, keys }) =>
-          Effect.suspend(() => {
+        (keys) =>
+          Effect.sync(() => {
             for (const key of keys) pruningRuns.delete(key);
-            return Deferred.succeed(held, undefined);
           }),
       ),
     stateCleared: (removed) => {

@@ -74,43 +74,82 @@ const setup = Effect.gen(function* () {
   const answered = new Promise<void>((resolve) => {
     answer = resolve;
   });
-  const asked = Deferred.makeUnsafe<void>();
-  const pruning = yield* Retention.prune(
+  yield* Effect.addFinalizer(() => Effect.sync(() => answer()));
+  const asked: Array<string> = [];
+  const askedOnce = Deferred.makeUnsafe<void>();
+  const prune = Retention.prune(
     { scheduledMs: Duration.toMillis(Retention.SCHEDULED_RUN_RETENTION), workflowMs: 0 },
     async (run) => {
-      Deferred.doneUnsafe(asked, Exit.void);
+      asked.push(run.executionId);
+      Deferred.doneUnsafe(askedOnce, Exit.void);
       await answered;
       scopes.delete(run.executionId);
     },
-    recorder.pruning,
-  ).pipe(Effect.provide(context), Effect.forkChild);
-  yield* Deferred.await(asked);
-  const restart = start.pipe(Effect.forkChild({ startImmediately: true }));
-  return { scopes, binds, started, executionId, pruning, answer, restart };
+    recorder,
+  ).pipe(Effect.provide(context));
+  const pruning = yield* Effect.forkChild(prune);
+  yield* Deferred.await(askedOnce);
+  const run = { kind: "workflow", workflow: "Job", executionId } as const;
+  return {
+    recorder,
+    scopes,
+    binds,
+    started,
+    asked,
+    executionId,
+    run,
+    prune,
+    pruning,
+    answer,
+    start,
+  };
 });
 
+const refusal = { _tag: "WorkflowRunPruning", workflow: "Job", executionId: "run-1" };
+
 it.effect(
-  "a run restarted under a key whose prune waits on the host starts after it, and keeps the account scope it binds",
+  "a run restarted or rerun under a key whose prune waits on the host is refused as busy, and starts after it with the account scope it binds",
   () =>
     Effect.gen(function* () {
-      const { scopes, binds, started, executionId, pruning, answer, restart } = yield* setup;
-      const restarted = yield* restart;
+      const { recorder, scopes, binds, started, executionId, run, pruning, answer, start } =
+        yield* setup;
+      expect(yield* Effect.flip(start)).toMatchObject(refusal);
+      expect(yield* recorder.rerun(run)).toMatchObject({
+        ok: false,
+        error: { reason: "RunPruning" },
+      });
       expect([binds, started]).toEqual([[], []]);
       answer();
       const pruned = yield* Fiber.join(pruning);
-      yield* Fiber.join(restarted);
       expect(pruned.removed).toEqual([{ workflow: "Job", executionId }]);
+      yield* start;
       expect([binds, started, [...scopes]]).toEqual([[executionId], [executionId], [executionId]]);
     }).pipe(Effect.scoped),
 );
 
-it.effect("a prune interrupted while the host answers lets the run it held start", () =>
+it.effect(
+  "a prune interrupted while the host answers keeps refusing the run until the host's delete has landed",
+  () =>
+    Effect.gen(function* () {
+      const { scopes, binds, started, executionId, pruning, answer, start } = yield* setup;
+      const interrupted = yield* Effect.forkChild(Fiber.interrupt(pruning), {
+        startImmediately: true,
+      });
+      expect(yield* Effect.flip(start)).toMatchObject(refusal);
+      answer();
+      yield* Fiber.join(interrupted);
+      yield* start;
+      expect([binds, started, [...scopes]]).toEqual([[executionId], [executionId], [executionId]]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect("a second prune waits for the one in flight and asks the host about no run twice", () =>
   Effect.gen(function* () {
-    const { scopes, binds, started, executionId, pruning, restart } = yield* setup;
-    const restarted = yield* restart;
-    expect([binds, started]).toEqual([[], []]);
-    yield* Fiber.interrupt(pruning);
-    yield* Fiber.join(restarted);
-    expect([binds, started, [...scopes]]).toEqual([[executionId], [executionId], [executionId]]);
+    const { asked, executionId, prune, pruning, answer } = yield* setup;
+    const second = yield* Effect.forkChild(prune, { startImmediately: true });
+    answer();
+    yield* Fiber.join(pruning);
+    expect((yield* Fiber.join(second)).removed).toEqual([]);
+    expect(asked).toEqual([executionId]);
   }).pipe(Effect.scoped),
 );
