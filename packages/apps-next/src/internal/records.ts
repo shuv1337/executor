@@ -582,8 +582,10 @@ export const makeRecorder = (
             return yield* withRunInvocation(
               ref,
               execute(payload, executionId),
+              // external: Effect's cluster engine reports a cancel to this attempt as a suspension, and marks the instance interrupted only after the attempt's release, so the recorder's own cancel mark is what tells them apart.
               (exit) =>
                 Exit.isSuccess(exit) ||
+                cancelling.has(key) ||
                 (!Cause.hasInterruptsOnly(exit.cause) &&
                   !Cause.hasDies(exit.cause) &&
                   !Context.get(workflow.annotations, Workflow.SuspendOnFailure)),
