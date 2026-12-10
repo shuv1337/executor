@@ -31,3 +31,30 @@ export const ClearTools = Toolkit.make(ClearItems).toLayer(
 );
 // Mount Ask.layer beside McpServer.toolkit(...) on the same MCP server.
 // #endregion ask
+
+// #region human
+export const WipeItems = Tool.make("wipe_items", {
+  description: "Delete all of the caller's items, after a person confirms",
+  success: Schema.String,
+  failure: Session.NoSession,
+});
+
+export const WipeTools = Toolkit.make(WipeItems).toLayer(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return {
+      wipe_items: () =>
+        Effect.gen(function* () {
+          const { user } = yield* Session.current;
+          // Ask.human asks a person: an agent cannot accept this for them.
+          yield* Ask.human({ message: "Delete all your items?", schema: Schema.Struct({}) });
+          yield* sql`DELETE FROM items WHERE user_id = ${user.id}`.pipe(Effect.orDie);
+          return "Deleted your items";
+        }).pipe(
+          // Only a decline arrives here: a cancel stops the call at the question.
+          Effect.catchTag("ElicitationDeclined", () => Effect.succeed("Kept your items")),
+        ),
+    };
+  }),
+);
+// #endregion human

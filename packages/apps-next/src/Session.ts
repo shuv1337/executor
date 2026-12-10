@@ -23,6 +23,7 @@ export type Organization = typeof Organization.Type;
 export class Session extends Schema.Class<Session>("apps/Session")({
   user: User,
   organization: Organization,
+  /** The scoped MCP connection the call arrived on, when it arrived on one. */
   connection: Schema.optionalKey(Schema.Struct({ id: Schema.String })),
   /** The caller's role in the organization, where the host knows one. */
   role: Schema.optionalKey(Schema.Literals(["owner", "admin", "member"])),
