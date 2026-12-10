@@ -349,6 +349,7 @@ export const behaviorIds = [
   "tools.executor-app/send-feedback",
   "tools.find-and-call/api-call",
   "tools.find-and-call/call",
+  "tools.find-and-call/call-host-error-detail",
   "tools.find-and-call/call-needs-approval",
   "tools.find-and-call/describe",
   "tools.find-and-call/describe-unknown-path",

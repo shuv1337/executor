@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI shows an Executor error's message as the host sent it, terminal escapes and a credential split by a control character reach the output."
+}

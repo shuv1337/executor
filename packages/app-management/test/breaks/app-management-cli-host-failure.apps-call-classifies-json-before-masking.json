@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the key is masked before the body is classified, masking breaks the JSON's syntax and the unrecognised value is quoted as plain text."
+}

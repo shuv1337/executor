@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 29        | 19             | 5       | 5       |
 | `self-host-api` | 29        | 17             | 7       | 5       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 71        | 59             | 12      | 0       |
+| `cli`           | 72        | 59             | 12      | 1       |
 | `mcp`           | 28        | 23             | 5       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -767,6 +767,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.execute/pauses-for-approval` (works): journey `execute.pause-cli`
 - `tools.execute/program-error` (fails): journey `execute.error-cli`
 - `tools.find-and-call/call` (works): journey `find-and-call.call-cli`
+- `tools.find-and-call/call-host-error-detail` (fails): none
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-cli`
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-cli`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-cli`

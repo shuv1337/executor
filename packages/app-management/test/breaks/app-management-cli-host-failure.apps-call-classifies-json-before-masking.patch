@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+index 0d7d341e2..b47bb71ba 100644
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -178,7 +178,7 @@ export const hostDiagnostic = (
+   options: { readonly contentType?: string; readonly secrets?: ReadonlyArray<string> } = {},
+ ): string | undefined => {
+   const secrets = options.secrets ?? [];
+-  const stated = statedIn(body, options.contentType ?? "");
++  const stated = statedIn(withoutSecrets(body, secrets), options.contentType ?? "");
+   return stated === undefined ? undefined : cleanHostText(stated, secrets);
+ };
+ 

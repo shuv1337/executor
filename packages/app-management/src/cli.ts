@@ -17,7 +17,7 @@ import {
   HttpClient,
   HttpClientError,
   HttpClientRequest,
-  type HttpClientResponse,
+  HttpClientResponse,
 } from "effect/http";
 import { HttpApi, HttpApiClient, HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import { isPlatformError } from "effect/PlatformError";
@@ -77,6 +77,12 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "./client-error.ts";
+import {
+  answerLimit,
+  cleanHostText,
+  hostDiagnostic,
+  readAnswer,
+} from "./implementation/host-diagnostic.ts";
 import { hostFlag, namedHost, type LocalServer } from "./implementation/hosts.ts";
 import {
   AppAccess,
@@ -195,20 +201,55 @@ const HostAnswer = Schema.fromJsonString(
     recovery: Schema.optional(HostRecovery),
   }),
 );
-const hostAnswer = (response: HttpClientResponse.HttpClientResponse) =>
-  /^application\/(?:[\w.-]+\+)?json$/i.test(
-    response.headers["content-type"]?.split(";")[0]?.trim() ?? "",
-  ) && Number(response.headers["content-length"] ?? 0) <= 65_536
-    ? response.text.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(HostAnswer)),
-        Effect.map(({ _tag, message, recovery }) => ({
-          code: _tag,
-          message,
-          ...(recovery === undefined ? {} : { recovery }),
-        })),
-        Effect.option,
-      )
-    : Effect.succeedNone;
+const answerBody = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.gen(function* () {
+    const web = HttpClientResponse.toWeb(response);
+    if (Option.isNone(web)) return undefined;
+    if (Number(response.headers["content-length"] ?? 0) > answerLimit) {
+      const unread = web.value.bodyUsed ? null : web.value.body;
+      if (unread !== null) yield* Effect.promise(() => unread.cancel().catch(() => undefined));
+      return undefined;
+    }
+    if (!web.value.bodyUsed) return yield* Effect.promise(() => readAnswer(web.value.body));
+    const read = yield* response.arrayBuffer.pipe(Effect.option);
+    return Option.isSome(read) && read.value.byteLength <= answerLimit
+      ? new Uint8Array(read.value)
+      : undefined;
+  });
+const hostAnswer = (
+  response: HttpClientResponse.HttpClientResponse,
+  secrets: ReadonlyArray<string>,
+) =>
+  Effect.gen(function* () {
+    const bytes = yield* answerBody(response);
+    if (bytes === undefined) return {};
+    const body = new TextDecoder().decode(bytes);
+    const contentType = response.headers["content-type"] ?? "";
+    const decoded = /^application\/(?:[\w.-]+\+)?json$/i.test(
+      contentType.split(";")[0]?.trim() ?? "",
+    )
+      ? Schema.decodeUnknownOption(HostAnswer)(body)
+      : Option.none();
+    const clean = (text: string) => cleanHostText(text, secrets, 4096);
+    const answer = Option.flatMap(decoded, ({ _tag, message, recovery }) => {
+      const code = clean(_tag);
+      const stated = clean(message);
+      const action = recovery === undefined ? undefined : clean(recovery.action);
+      const instructions = recovery === undefined ? undefined : clean(recovery.instructions);
+      return code === undefined || stated === undefined
+        ? Option.none()
+        : Option.some({
+            code,
+            message: stated,
+            ...(action === undefined || instructions === undefined
+              ? {}
+              : { recovery: { action, instructions } }),
+          });
+    });
+    if (Option.isSome(answer)) return { answer: answer.value };
+    const diagnostic = hostDiagnostic(body, { contentType, secrets });
+    return diagnostic === undefined ? {} : { diagnostic };
+  });
 const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError) =>
   Effect.gen(function* () {
     if (!HttpClientError.isHttpClientError(error))
@@ -220,14 +261,18 @@ const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError
     const response = error.response;
     if (response === undefined) return new HostRequestFailed({ reason: "network", ...request });
     if (response.status === 401) return new AppClientError({ reason: "authentication" });
-    const answer = yield* hostAnswer(response);
-    if (response.status === 403 && Option.isNone(answer))
+    const authorization = error.request.headers["authorization"];
+    const said = yield* hostAnswer(
+      response,
+      authorization === undefined ? [] : [authorization.replace(/^\S+\s+/u, "")],
+    );
+    if (response.status === 403 && said.answer === undefined)
       return new AppClientError({ reason: "forbidden" });
     return new HostRequestFailed({
       reason: response.status < 400 ? "response" : "status",
       ...request,
       status: response.status,
-      ...(Option.isSome(answer) ? { answer: answer.value } : {}),
+      ...said,
     });
   }).pipe(Effect.flatMap(Effect.fail));
 const isTransportFailure = (
@@ -596,14 +641,16 @@ const hostRequestFailure = (error: HostRequestFailed): AppCommandFailure => {
         instructions: "Reduce the source below the limits; nothing was saved.",
       },
     };
+  const said = error.diagnostic === undefined ? "" : ` The host said: ${error.diagnostic}`;
   return {
     code: "UnexpectedStatus",
     ...status,
-    message: `The host answered ${request} with HTTP ${error.status ?? "error"}, which this command does not expect.`,
+    message: `The host answered ${request} with HTTP ${error.status ?? "error"}, which this command does not expect.${said}`,
     recovery: {
       action: "Retry. If it persists, report the command and this status.",
       instructions: `The host may have completed the operation: read the app's state before repeating a write. ${updateCli}`,
     },
+    ...(error.diagnostic === undefined ? {} : { details: { diagnostic: error.diagnostic } }),
   };
 };
 

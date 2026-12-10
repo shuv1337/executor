@@ -29,6 +29,7 @@ export {
 export * from "./contracts/journey.ts";
 export { launchBrowser, openBrowser } from "./implementation/browser.ts";
 export { openCli } from "./implementation/cli.ts";
+export { openTestCli } from "./implementation/test-cli.ts";
 export { freePort, serviceHandle } from "./implementation/service.ts";
 export {
   fixedAnswer,

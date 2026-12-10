@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the excerpt is cut before credentials are replaced, the start of a credential at the limit no longer matches and shows."
+}
