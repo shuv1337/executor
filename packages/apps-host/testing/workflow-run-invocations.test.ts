@@ -151,6 +151,110 @@ it("a workflow with no verified invocation starts only as the child of a run the
   expect(message(runs.bind(run("forged"), null, run("never-bound"), {}))).toBe(refusal);
   expect(message(runs.bind(run("legacy-child"), null, known, {}))).toBe("ok");
   expect(scopes.get(run("legacy-child"))).toEqual(scope);
+  const ended = run("ended");
+  runs.bind(ended, "call", undefined, { call: { sharedListing: false, scope } });
+  expect(message(runs.bind(run("open-child"), null, ended, {}))).toBe("ok");
+  scopes.markEnded(ended);
+  expect(
+    message(runs.bind(run("late-child"), null, ended, {})),
+    "a pinned parent that has ended",
+  ).toBe(refusal);
+});
+
+it("cancelling a run ends it at once: its leases, a wake and a child with no invocation reach nothing", () => {
+  const { scopes, runs, lease } = host();
+  const cancelled = run("cancelled");
+  runs.bind(cancelled, "call", undefined, { call: { sharedListing: false, scope } });
+  const attempt = lease(cancelled);
+  runs.close(cancelled);
+  expect(scopes.runState(cancelled)).toBe("ended");
+  expect(runs.use(attempt, member("user-a"), cancelled)).toBeUndefined();
+  expect(message(runs.begin(cancelled, undefined))).toBe(
+    "Workflow run has no active host binding.",
+  );
+  expect(message(runs.begin(cancelled, { name: "wake" }))).toBe(
+    "Workflow run has no active host binding.",
+  );
+  expect(runs.background("wake", member("user-a"), cancelled)).toBeNull();
+  expect(message(runs.bind(run("child"), null, cancelled, {}))).toBe(
+    "Starting a workflow requires an active verified invocation.",
+  );
+});
+
+it("cancelling a run bound before runs were recorded ends it too, so neither a wake nor a child with no invocation inherits its pins", () => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(`CREATE TABLE workflow_account_scopes (
+    workflow TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (workflow, execution_id)
+  )`);
+  database
+    .prepare("INSERT INTO workflow_account_scopes VALUES (?, ?, ?)")
+    .run("Probe", "legacy", JSON.stringify(scope));
+  const scopes = new WorkflowAccountScopes(storage(database));
+  const runs = new RunInvocations(() => scopes);
+  const legacy = run("legacy");
+  expect(scopes.runState(legacy)).toBe("absent");
+  runs.close(legacy);
+  expect(scopes.runState(legacy)).toBe("ended");
+  expect(message(runs.begin(legacy, undefined))).toBe("Workflow run has no active host binding.");
+  expect(message(runs.begin(legacy, { name: "wake" }))).toBe(
+    "Workflow run has no active host binding.",
+  );
+  expect(runs.background("wake", member("user-a"), legacy)).toBeNull();
+  expect(message(runs.bind(run("child"), null, legacy, {}))).toBe(
+    "Starting a workflow requires an active verified invocation.",
+  );
+  expect(scopes.get(run("child"))).toBeUndefined();
+  runs.close(run("never-bound"));
+  expect(scopes.runState(run("never-bound")), "a run the host never knew").toBe("absent");
+});
+
+it("only a lease of a bound open run lives on with use: a scheduled job's or a run's from before runs were recorded keeps its first deadline", () => {
+  const { scopes, runs, lease, advance } = host();
+  const job = lease(scheduled, { name: "wake" });
+  const earlier = run("earlier");
+  scopes.bind(earlier, scope);
+  const replayed = lease(earlier, { name: "wake" });
+  advance(RUN_INVOCATION_TTL_MS - 1);
+  expect(runs.use(job, member("user-a"), undefined)).toMatchObject({ hostCall: "wake" });
+  expect(runs.use(replayed, member("user-a"), earlier)).toMatchObject({ hostCall: "wake" });
+  advance(2);
+  expect(runs.use(job, member("user-a"), undefined), "a scheduled lease").toBeNull();
+  expect(runs.use(replayed, member("user-a"), earlier), "a lease of an unrecorded run").toBeNull();
+});
+
+it("a rerun supersedes the leases of the attempts before it, so none of them can end it", () => {
+  const { scopes, runs, lease } = host();
+  const target = run("target");
+  runs.bind(target, "call", undefined, { call: { sharedListing: false, scope } });
+  const orphaned = lease(target);
+  const rerun = { hosted: { name: "rerun", rerun: target } };
+  expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
+  runs.end(orphaned, true);
+  expect(scopes.runState(target)).toBe("open");
+  expect(runs.use(orphaned, member("user-a"), target)).toBeUndefined();
+});
+
+it("a lease lapses only after its time without a verified use, and a lapsed one starts no child", () => {
+  const { runs, lease, advance } = host();
+  const slow = run("slow");
+  runs.bind(slow, "call", undefined, { call: { sharedListing: false, scope } });
+  const used = lease(slow);
+  const idle = lease(slow);
+  for (let step = 0; step < 3; step += 1) {
+    advance(RUN_INVOCATION_TTL_MS - 1);
+    expect(runs.use(used, member("user-a"), slow), `used again, check ${step}`).toMatchObject({
+      hostCall: "workflow",
+    });
+    expect(runs.use(idle, member("user-b"), slow), "a refused use keeps nothing alive").toBeNull();
+  }
+  expect(runs.use(idle, member("user-a"), slow), "an expired lease").toBeNull();
+  expect(message(runs.bind(run("child"), idle, slow, {}))).toBe(
+    "The invocation starting this workflow has ended.",
+  );
+  expect(message(runs.bind(run("child"), used, slow, {}))).toBe("ok");
 });
 
 it("only a wake, runJob, rerun or hook starts a workflow among the host's own calls", () => {
@@ -176,10 +280,10 @@ it("a scheduled job gets a lease in a wake, runJob or its own rerun, and a workf
   expect(runs.begin(scheduled, { name: "rerun", rerun: scheduled }).ok).toBe(true);
   expect(runs.begin(scheduled, { name: "runJob" }).ok).toBe(true);
   expect(message(runs.begin(scheduled, { name: "rerun", rerun: run("target") }))).toBe(
-    "Scheduled job requires an active wake or runJob invocation.",
+    "Scheduled job requires an active wake, runJob or rerun invocation.",
   );
   expect(message(runs.begin(scheduled, undefined))).toBe(
-    "Scheduled job requires an active wake or runJob invocation.",
+    "Scheduled job requires an active wake, runJob or rerun invocation.",
   );
   const bound = run("bound");
   expect(message(runs.begin(bound, undefined))).toBe("Workflow run has no active host binding.");

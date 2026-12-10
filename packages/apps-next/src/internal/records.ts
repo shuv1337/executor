@@ -340,6 +340,21 @@ export const makeRecorder = (
       );
     }).pipe(Effect.catchCause(() => Effect.succeed(undefined)));
 
+  const knownRun = (workflow: string, executionId: string) =>
+    Effect.suspend(() => {
+      if (sql === undefined) return Effect.succeed(false);
+      const client = sql;
+      return ensureTable.pipe(
+        Effect.andThen(
+          client.unsafe(`SELECT 1 FROM ${RUNS_TABLE} WHERE workflow = ? AND execution_id = ?`, [
+            workflow,
+            executionId,
+          ]),
+        ),
+        Effect.map((rows) => rows.length > 0),
+      );
+    }).pipe(Effect.catchCause(() => Effect.succeed(false)));
+
   const readForUser = (workflow: WorkflowLike, executionId: string) =>
     Effect.suspend(() => {
       if (sql === undefined) return Effect.succeed(null);
@@ -582,8 +597,10 @@ export const makeRecorder = (
             return yield* withRunInvocation(
               ref,
               execute(payload, executionId),
+              // external: Effect's cluster engine reports a cancel to this attempt as a suspension, and marks the instance interrupted only after the attempt's release, so the recorder's own cancel mark is what tells them apart.
               (exit) =>
                 Exit.isSuccess(exit) ||
+                cancelling.has(key) ||
                 (!Cause.hasInterruptsOnly(exit.cause) &&
                   !Cause.hasDies(exit.cause) &&
                   !Context.get(workflow.annotations, Workflow.SuspendOnFailure)),
@@ -716,15 +733,23 @@ export const makeRecorder = (
           return result;
         }) as never,
       interrupt: (workflow, executionId) =>
-        Effect.andThen(
-          upstream.interrupt(workflow, executionId),
-          Effect.suspend(() => {
-            const ref = workflowRef(workflow, executionId);
-            record({ run: ref, status: "cancelling", time: now(), wakeAt: null });
-            cancelling.add(runKey(ref));
-            return markCancel(workflow._tag, executionId, now());
-          }),
-        ),
+        Effect.gen(function* () {
+          const ref = workflowRef(workflow, executionId);
+          const key = runKey(ref);
+          if (!(yield* knownRun(workflow._tag, executionId)))
+            return yield* upstream.interrupt(workflow, executionId);
+          const marked = !cancelling.has(key);
+          cancelling.add(key);
+          yield* upstream.interrupt(workflow, executionId).pipe(
+            Effect.onError(() =>
+              Effect.sync(() => {
+                if (marked) cancelling.delete(key);
+              }),
+            ),
+          );
+          record({ run: ref, status: "cancelling", time: now(), wakeAt: null });
+          yield* markCancel(workflow._tag, executionId, now());
+        }),
       scheduleClock: (workflow, clockOptions) =>
         Effect.gen(function* () {
           const key = `${workflow._tag}:${clockOptions.executionId}`;
