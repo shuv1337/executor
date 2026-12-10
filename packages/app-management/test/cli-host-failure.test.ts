@@ -188,7 +188,15 @@ tests(declarations, {
     }),
   "apps-call-fails-closed-on-encoded-separators": () =>
     Effect.gen(function* () {
-      for (const separator of ["%E2%80%8B", "%C2%A0", "&Tab;", "&NewLine;", "&nbsp;"]) {
+      for (const separator of [
+        "%E2%80%8B",
+        "%C2%A0",
+        "&Tab;",
+        "&NewLine;",
+        "&nbsp;",
+        "&constructor;",
+        "&toString;",
+      ]) {
         const { result, failure } = yield* failingHost(
           fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}${separator}${apiKey.slice(12)}`, {
             contentType: "text/plain",

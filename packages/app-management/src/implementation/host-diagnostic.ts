@@ -141,7 +141,9 @@ const probe = (text: string) =>
             : hex !== undefined
               ? Number.parseInt(hex, 16)
               : undefined;
-        if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? "";
+        const named = name?.toLowerCase() ?? "";
+        if (code === undefined)
+          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : "";
         return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
       },
     )
