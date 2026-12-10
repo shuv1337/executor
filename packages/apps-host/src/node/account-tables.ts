@@ -128,3 +128,12 @@ export const accountEventSequence = Effect.gen(function* () {
   yield* sql`alter table apps_host_account_events
     add column seq bigint generated always as identity`;
 });
+
+export const accountCheckRuns = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`alter table apps_host_account_checks
+    add column health_recorded_at timestamp with time zone,
+    add column health_generation integer,
+    add column health_deployment text,
+    add column rejected_deployment text`;
+});

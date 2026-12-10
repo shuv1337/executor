@@ -13,3 +13,5 @@ PR #92 keeps Cloud `14_v1_import_failed_keeps_id` unchanged. Upstream's IDs 14â€
 The mapping lives in `apps/hosted/cloud/src/implementation/migrations.ts` (`private_cloud_migrations`). Future syncs must retain it and append after the highest issued fork ID, not copy upstream numbering over existing entries. Cloud migrations run before server replacement: keep the running server online and compatible, including after deployment failure.
 
 The separate `apps_host_migrations` journal reserves `28_approval_human` for the `human` columns on saved approvals and questions. Both default to false for existing rows. Preserve that ID and name on future syncs.
+
+It also reserves `29_account_check_runs` (#170) for the nullable `health_recorded_at`, `health_generation`, `health_deployment` and `rejected_deployment` columns on `apps_host_account_checks`. Existing rows keep null there and are reported as not current. Preserve that ID and name on future syncs.

@@ -203,8 +203,8 @@
     "id": "new-format-account-health-and-visibility (#170)",
     "security": true,
     "paths": [
-      "apps/hosted/server/src/implementation/accounts.ts",
-      "packages/apps-host/src/node/{account-health,agent-accounts,executor}.ts",
+      "apps/hosted/server/src/implementation/{accounts,app-accounts,organization,resource-access}.ts",
+      "packages/apps-host/src/node/{account-health,account-tables,accounts,agent-accounts,executor,pages,storage}.ts",
       "packages/sdk/src/implementation/account-health.ts",
       "e2e/tests/self-host-apps-account-health.spec.ts"
     ],

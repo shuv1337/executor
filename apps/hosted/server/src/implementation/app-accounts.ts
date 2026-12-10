@@ -25,6 +25,7 @@ import {
   permittedTargets,
   type AuthorizationPolicy,
 } from "@executor-js/authorization";
+import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import { CurrentUserId } from "../contracts/auth.ts";
@@ -159,6 +160,25 @@ export const callerLinkedAccounts = (apps: readonly AppId[]) =>
     const subject = yield* CurrentUserId;
     if (subject === undefined) return yield* new OrganizationForbidden();
     return yield* permittedLinks(yield* linkedAccounts(yield* policyDatabase, { subject, apps }));
+  });
+
+export const newFormatLinks = (executor: Executor, visible: readonly App[], account?: AccountId) =>
+  Effect.gen(function* () {
+    const host = appsHostAgentAccounts(executor);
+    const served = visible
+      .filter((app) => app.accounts !== undefined || app.hostDeployment !== undefined)
+      .map((app) => app.id);
+    if (host === undefined || served.length === 0) return [];
+    const caller = yield* CurrentUserId;
+    if (caller === undefined) return yield* new OrganizationForbidden();
+    const policy = yield* CurrentPolicy;
+    return (yield* host.linkedAmong({ among: served, forMember: caller, account })).filter(
+      (link) => {
+        const pinned =
+          link.owner.kind === "app" ? undefined : permittedTargets(policy.tools, link.app);
+        return pinned === undefined || pinned.accounts.has(link.account);
+      },
+    );
   });
 
 export type CallerLinks = Effect.Effect<AppAccountReads, StorageError>;

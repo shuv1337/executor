@@ -43,7 +43,7 @@ import {
 import { readOrganizationIconUpload } from "./organization-icons.ts";
 import { OrganizationTombstones } from "../contracts/organization-removal.ts";
 import { requireOrganizationAdmin } from "./access.ts";
-import { appLinkedAccounts, callerLinkedAccounts } from "./app-accounts.ts";
+import { appLinkedAccounts, callerLinkedAccounts, newFormatLinks } from "./app-accounts.ts";
 import { CurrentPrincipal, CurrentUserId } from "../contracts/auth.ts";
 import {
   recordCaller,
@@ -404,7 +404,7 @@ export const inventory = (owner: OwnerId) =>
     }));
     const checked = [
       ...new Map(
-        [...links, ...appLinks].map((link) => [
+        [...links, ...appLinks, ...(yield* newFormatLinks(executor, apps))].map((link) => [
           `${link.app}\u0000${link.account}`,
           { app: link.app, account: link.account },
         ]),
