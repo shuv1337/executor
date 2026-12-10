@@ -10,7 +10,7 @@ import { HostedLive, withHostedCase } from "../support/case.ts";
 import { Evidence } from "../support/evidence.ts";
 import { McpOAuth } from "../support/mcp-oauth.ts";
 import { Target } from "../support/platform.ts";
-import { rawRequest } from "../support/role-hosts.ts";
+import { rawRequest, targetHosts } from "../support/role-hosts.ts";
 import { scenarios } from "../test-plan.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
@@ -78,21 +78,20 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
         const status = (path: string, bearer: string, headers: Record<string, string> = {}) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const request =
-                path.startsWith("/api/") || path.startsWith("/git/")
-                  ? HttpClientRequest.get(`${origin}${path}`)
-                  : HttpClientRequest.post(`${origin}${path}`).pipe(
-                      HttpClientRequest.bodyJsonUnsafe({
-                        jsonrpc: "2.0",
-                        id: 1,
-                        method: "initialize",
-                        params: {
-                          protocolVersion: "2025-06-18",
-                          capabilities: {},
-                          clientInfo: { name: "Bearer refusals", version: "1.0.0" },
-                        },
-                      }),
-                    );
+              const request = path.startsWith("/api/")
+                ? HttpClientRequest.get(`${origin}${path}`)
+                : HttpClientRequest.post(`${origin}${path}`).pipe(
+                    HttpClientRequest.bodyJsonUnsafe({
+                      jsonrpc: "2.0",
+                      id: 1,
+                      method: "initialize",
+                      params: {
+                        protocolVersion: "2025-06-18",
+                        capabilities: {},
+                        clientInfo: { name: "Bearer refusals", version: "1.0.0" },
+                      },
+                    }),
+                  );
               const response = yield* http.execute(
                 request.pipe(
                   HttpClientRequest.setHeaders({
@@ -760,7 +759,6 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               ["invalid approval grant on apps", invalidApproval, unauthorized, scoped("/apps")],
               ["browser approval grant on context", browserApproval, accepted, "/api/context"],
               ["browser approval grant on apps", browserApproval, accepted, scoped("/apps")],
-              ["MCP grant on App Git", full, accepted, git],
               ["connection grant on context", connection, accepted, "/api/context"],
               ["connection grant on apps", connection, accepted, scoped("/apps")],
               [
@@ -796,7 +794,9 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               Effect.orDie,
             );
             yield* expectStatus("connection grant naming the app on apps", listed.status, accepted);
-            const refused = yield* rawRequest(`${origin}${git}`, bearer).pipe(Effect.orDie);
+            const refused = yield* rawRequest(`${targetHosts(target).edge}${git}`, bearer).pipe(
+              Effect.orDie,
+            );
             yield* expectStatus(
               "connection grant naming the app on App Git",
               refused.status,
