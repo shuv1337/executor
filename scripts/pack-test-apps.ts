@@ -43,6 +43,8 @@ NodeRuntime.runMain(
     yield* pack("packages/apps/dist", ".local/test-runtime/apps.tgz");
     const staged = yield* processes.exitCode(
       ChildProcess.make(process.execPath, ["packages/apps-next/scripts/stage.mjs"], {
+        env: { APPS_NEXT_FORK_VERSION: "" },
+        extendEnv: true,
         stdout: "inherit",
         stderr: "inherit",
       }),
