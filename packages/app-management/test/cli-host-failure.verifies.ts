@@ -25,7 +25,7 @@ export default {
         "a credential that straddles the excerpt's length limit is replaced before the excerpt is cut, so no part of it shows",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
-    "apps-call-redacts-sent-credentials": {
+    "apps-call-redacts-sent-keys-and-cookies": {
       title:
         "a short CLI key, cookies, OAuth tokens, client secrets and other credentials in the host's answer are replaced, whatever their line or field",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],

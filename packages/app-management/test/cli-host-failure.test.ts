@@ -125,7 +125,7 @@ tests(declarations, {
       expect(result.rawStdout).not.toContain("lab-k");
       expect(result.stderr).not.toContain("lab-k");
     }),
-  "apps-call-redacts-sent-credentials": () =>
+  "apps-call-redacts-sent-keys-and-cookies": () =>
     Effect.gen(function* () {
       const shortKey = "k\t7";
       const synthetic = [
