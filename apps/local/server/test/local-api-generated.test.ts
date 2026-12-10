@@ -182,7 +182,7 @@ tests(declarations, {
         return yield* new Violation({ message: `${route}: ${found}` });
       }),
     {
-      runs: 7 * shapes.length,
+      runs: 10 * shapes.length,
       seed,
       setup,
       mustReach: declarations.tests["declared-responses-only"].verifies,

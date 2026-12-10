@@ -44,7 +44,10 @@ test. `apps/local/server/test/breaks/local-apps-model.agrees-with-model.patch` i
 - Commit the product change, make the breaking edit, save it with `git diff`, and undo the edit.
 - `bun run tests:break <file id>.<test name>` applies the break to a scratch copy, runs the test
   there and passes only when the test fails the way the `.json` says. A test that passes under its
-  break does not test what it claims.
+  break does not test what it claims. Scratch copies go under `~/.cache/executor-test-breaks` only
+  when `TMPDIR` is unset or empty. macOS and some harnesses set `TMPDIR` automatically; if it points
+  to tmpfs-backed `/tmp`, use a disk-backed directory to avoid running out of inodes.
+  After a killed run, remove its stale `~/.cache/executor-test-breaks/break-*` directory.
 - `bun run tests:check` fails when a break is missing or no longer applies.
 
 ## Known defects and properties

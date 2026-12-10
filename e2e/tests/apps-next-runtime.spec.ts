@@ -393,7 +393,7 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
             (yield* callTool(origin, "list_notes", {}, "u3")).result.structuredContent,
           ).toEqual([]);
           const forged = yield* callTool(origin, "clear_notes", {}, "u3", {
-            requestState: "forged.signature",
+            requestState: "ask.forged.signature",
             inputResponses: { q0: { action: "accept", content: { confirm: true } } },
           });
           expect(forged.error.message).toBe("requestState failed verification");

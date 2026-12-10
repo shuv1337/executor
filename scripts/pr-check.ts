@@ -31,6 +31,18 @@ const run = (command: string, args: ReadonlyArray<string>) =>
     const child = yield* processes.spawn(
       ChildProcess.make(command, args, { stdin: "ignore", extendEnv: true }),
     );
+    if (command === "gh" && args.includes("--json")) {
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      const status = Number(exitCode);
+      return { output: status === 0 ? stdout : `${stdout}${stderr}`, exitCode: status };
+    }
     const [output, exitCode] = yield* Effect.all(
       [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
       { concurrency: "unbounded" },
