@@ -61,6 +61,14 @@ export class WorkflowAccountScopes {
     );
   }
 
+  closeRun(run: WorkflowRunRef): void {
+    this.sql.exec(
+      "INSERT INTO workflow_bound_runs (workflow, execution_id, ended) VALUES (?, ?, 1) ON CONFLICT (workflow, execution_id) DO UPDATE SET ended = 1",
+      run.workflow,
+      run.executionId,
+    );
+  }
+
   get(run: WorkflowRunRef): WorkflowAccountScope | undefined {
     const [row] = this.sql
       .exec<{ scope: string | null }>(

@@ -181,6 +181,50 @@ it("cancelling a run ends it at once: its leases, a wake and a child with no inv
   );
 });
 
+it("cancelling a run bound before runs were recorded ends it too, so neither a wake nor a child with no invocation inherits its pins", () => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(`CREATE TABLE workflow_account_scopes (
+    workflow TEXT NOT NULL,
+    execution_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    PRIMARY KEY (workflow, execution_id)
+  )`);
+  database
+    .prepare("INSERT INTO workflow_account_scopes VALUES (?, ?, ?)")
+    .run("Probe", "legacy", JSON.stringify(scope));
+  const scopes = new WorkflowAccountScopes(storage(database));
+  const runs = new RunInvocations(() => scopes);
+  const legacy = run("legacy");
+  expect(scopes.runState(legacy)).toBe("absent");
+  runs.close(legacy);
+  expect(scopes.runState(legacy)).toBe("ended");
+  expect(message(runs.begin(legacy, undefined))).toBe("Workflow run has no active host binding.");
+  expect(message(runs.begin(legacy, { name: "wake" }))).toBe(
+    "Workflow run has no active host binding.",
+  );
+  expect(runs.background("wake", member("user-a"), legacy)).toBeNull();
+  expect(message(runs.bind(run("child"), null, legacy, {}))).toBe(
+    "Starting a workflow requires an active verified invocation.",
+  );
+  expect(scopes.get(run("child"))).toBeUndefined();
+  runs.close(run("never-bound"));
+  expect(scopes.runState(run("never-bound")), "a run the host never knew").toBe("absent");
+});
+
+it("only a lease of a bound open run lives on with use: a scheduled job's or a run's from before runs were recorded keeps its first deadline", () => {
+  const { scopes, runs, lease, advance } = host();
+  const job = lease(scheduled, { name: "wake" });
+  const earlier = run("earlier");
+  scopes.bind(earlier, scope);
+  const replayed = lease(earlier, { name: "wake" });
+  advance(RUN_INVOCATION_TTL_MS - 1);
+  expect(runs.use(job, member("user-a"), undefined)).toMatchObject({ hostCall: "wake" });
+  expect(runs.use(replayed, member("user-a"), earlier)).toMatchObject({ hostCall: "wake" });
+  advance(2);
+  expect(runs.use(job, member("user-a"), undefined), "a scheduled lease").toBeNull();
+  expect(runs.use(replayed, member("user-a"), earlier), "a lease of an unrecorded run").toBeNull();
+});
+
 it("a rerun supersedes the leases of the attempts before it, so none of them can end it", () => {
   const { scopes, runs, lease } = host();
   const target = run("target");

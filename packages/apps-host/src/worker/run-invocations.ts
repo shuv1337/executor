@@ -33,6 +33,7 @@ type Answer<A> = { readonly ok: true; readonly value: A } | { ok: false; error: 
 interface Lease {
   readonly run: RunRef;
   readonly hostCall: string;
+  readonly sliding: boolean;
   usedAt: number;
 }
 
@@ -135,9 +136,11 @@ export class RunInvocations {
     for (const [id, lease] of this.#leases)
       if (now - lease.usedAt > RUN_INVOCATION_TTL_MS) this.#leases.delete(id);
     let hostCall: string;
+    let sliding = false;
     if (run.kind === "workflow") {
       const state = this.scopes().runState(run);
       const background = hosted?.name === "wake" || hosted?.name === "rerun";
+      sliding = state === "open";
       if (state === "open") hostCall = background ? hosted.name : "workflow";
       else if (state === "absent" && background) hostCall = hosted.name;
       else return refused("Workflow run has no active host binding.");
@@ -151,7 +154,7 @@ export class RunInvocations {
       hostCall = hosted.name;
     }
     const id = crypto.randomUUID();
-    this.#leases.set(id, { run, hostCall, usedAt: now });
+    this.#leases.set(id, { run, hostCall, sliding, usedAt: now });
     return { ok: true, value: { invocation: id } };
   }
 
@@ -164,7 +167,8 @@ export class RunInvocations {
   }
 
   close(run: WorkflowRunRef): void {
-    this.scopes().markEnded(run);
+    const scopes = this.scopes();
+    if (scopes.runState(run) !== "absent" || scopes.get(run) !== undefined) scopes.closeRun(run);
     this.revoke(run);
   }
 
@@ -189,7 +193,7 @@ export class RunInvocations {
         : sameRun(lease.run, workflow)
           ? this.background(lease.hostCall, account, workflow)
           : null;
-    if (use !== null) lease.usedAt = now;
+    if (use !== null && lease.sliding) lease.usedAt = now;
     return use;
   }
 

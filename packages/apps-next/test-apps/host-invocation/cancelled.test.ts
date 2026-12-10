@@ -5,15 +5,31 @@ import { app } from "./cancelled.ts";
 
 const make = Testing.make(app);
 
+const client = Effect.map(make, (test) => ({
+  test,
+  text: (path: string, method: "GET" | "POST") =>
+    Effect.flatMap(test.fetch(path, { as: "u1", init: { method } }), (response) =>
+      Effect.promise(() => response.text()),
+    ),
+}));
+
+it.effect(
+  "cancelling a run that does not exist yet leaves the run started later with that id bound while it suspends",
+  () =>
+    Effect.gen(function* () {
+      const { test, text } = yield* client;
+      expect(yield* text("/cancel?name=ghost", "POST")).toBe("cancelled");
+      expect(yield* text("/start?name=ghost", "POST")).toBe("started");
+      yield* test.settle;
+      expect(yield* text("/lease?name=ghost", "GET")).toBe("ok");
+    }).pipe(Effect.scoped),
+);
+
 it.effect(
   "a workflow the app cancels ends its host binding at once, and one that only suspends keeps it",
   () =>
     Effect.gen(function* () {
-      const test = yield* make;
-      const text = (path: string, method: "GET" | "POST") =>
-        Effect.flatMap(test.fetch(path, { as: "u1", init: { method } }), (response) =>
-          Effect.promise(() => response.text()),
-        );
+      const { test, text } = yield* client;
       expect(yield* text("/start?name=waiter", "POST")).toBe("started");
       yield* test.settle;
       expect(yield* text("/lease?name=waiter", "GET"), "a suspended run stays bound").toBe("ok");
