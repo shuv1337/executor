@@ -401,7 +401,7 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
     );
 
     it.effect(
-      "a cancelled question ends the call with the handler's own result, as a declined one does",
+      "a cancelled question stops the call, which answers that the question was cancelled",
       () =>
         Effect.gen(function* () {
           const { origin } = yield* up(Notes);
@@ -414,7 +414,10 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
           });
           expect(cancelled.error).toBeUndefined();
           expect(cancelled.result.resultType).toBe("complete");
-          expect(cancelled.result.structuredContent).toBe("Kept your notes");
+          expect(cancelled.result.isError).toBe(true);
+          expect(cancelled.result.content).toEqual([
+            { type: "text", text: "The question was cancelled, so the call stopped." },
+          ]);
           expect(
             (yield* callTool(origin, "list_notes", {}, "u6")).result.structuredContent,
           ).toHaveLength(1);

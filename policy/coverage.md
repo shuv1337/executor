@@ -20,11 +20,11 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `tools`         | 28        | 1    | 25           | 0         | 2       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
-| `approvals`     | 14        | 0    | 11           | 0         | 3       |
+| `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 21        | 0    | 16           | 0         | 5       |
 | `activity`      | 7         | 0    | 6            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 361       | 8    | 239          | 0         | 114     |
+| all             | 362       | 8    | 239          | 0         | 115     |
 
 ## Entrypoints
 
@@ -619,6 +619,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `approvals.agent-approvals/client-confirms` (works; mcp): journey `agent-approvals.client-confirms (mcp)`
 - `approvals.agent-approvals/resume-unavailable` (refuses; cli, mcp): journey `agent-approvals.resume-refused-cli (cli)`, `agent-approvals.resume-refused-mcp (mcp)`
 - `approvals.agent-approvals/question-authorization` (fails; mcp): neither
+- `approvals.agent-approvals/question-cancelled` (works; mcp): neither
 - `approvals.agent-approvals/cannot-open` (refuses; local-web, cloud-web, self-host-web): journey `agent-approvals.cannot-open (local-web)`, `hosted-agent-approvals.unknown-cloud (cloud-web)`, `hosted-agent-approvals.unknown-self-host (self-host-web)`
 - `approvals.agent-approvals/api-resume` (works; local-api): journey `api-runtime.resume-local (local-api)`
 - `approvals.scheduled-run-approvals/waiting-list` (works; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.waiting-list-cloud (cloud-web)`, `scheduled-run-approvals.waiting-list (local-web)`

@@ -41,6 +41,11 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     surface: "mcp",
     seam: "The Lab MCP client cannot hold and reauthorize an active input request; the fork's self-host question reauthorization scenario uses an MCP model-mode client.",
   },
+  {
+    behavior: "approvals.agent-approvals/question-cancelled",
+    surface: "mcp",
+    seam: "The Lab does not run new-format apps, so no journey reaches a question one asks; packages/apps-next/test-apps/ask-cancel/index.test.ts, which the fork's check job runs with apps-next:test, cancels and declines a question on the app's own MCP server.",
+  },
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),
   ...at("local-web", webhookStaysListed, ["automation.webhook-setup/remove"]),
   ...at("local-web", lateLinkStatus, [

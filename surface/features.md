@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 75
-- behaviors: 361
+- behaviors: 362
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -519,6 +519,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `question-authorization` fails: When an agent answers a new-format app's question, a temporary tool lookup failure is reported as unavailable and a tool the connection cannot use is reported as forbidden.
 - behavior `question-authorization` proof: Resuming a paused call reports the matching reason and the answer is not delivered.
 - behavior `question-authorization` only on: `mcp`
+- behavior `question-cancelled` works: When a new-format app's question is cancelled instead of answered, the app's tool stops at the question and the call ends with an error result saying the question was cancelled.
+- behavior `question-cancelled` proof: The tool's handling of a declined question does not run, and the answer is a tool result, not a protocol error.
+- behavior `question-cancelled` only on: `mcp`
 - behavior `cannot-open` refuses: An approval link for someone else's request, or one that no longer exists, says it cannot open this request.
 - behavior `cannot-open` proof: No decision is recorded.
 - behavior `cannot-open` only on: `local-web`, `cloud-web`, `self-host-web`

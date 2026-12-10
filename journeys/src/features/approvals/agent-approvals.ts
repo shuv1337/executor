@@ -96,6 +96,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "question-cancelled",
+      outcome: "works",
+      observed:
+        "When a new-format app's question is cancelled instead of answered, the app's tool stops at the question and the call ends with an error result saying the question was cancelled.",
+      proof:
+        "The tool's handling of a declined question does not run, and the answer is a tool result, not a protocol error.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "cannot-open",
       outcome: "refuses",
       observed:

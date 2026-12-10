@@ -62,7 +62,23 @@ This Executor runs its own build of `apps` 2.0.0-next.4, which adds
 `Ask.human` (mcp.md) and `Session.current`'s `connection` (identity.md). The
 npm package of that version is the earlier build and does not declare them: a
 deployed app runs both, but a local `tsc` against the npm install reports them
-as missing.
+as missing. Until this Executor's build is published, declare them in a file
+beside `index.ts`, such as `apps-additions.d.ts`, and delete the file when
+`tsc` reports `human` as redeclared:
+
+```ts
+import type { Ask } from "apps";
+declare module "apps" {
+  namespace Ask {
+    const human: typeof Ask.ask;
+  }
+  namespace Session {
+    interface Session {
+      readonly connection?: { readonly id: string };
+    }
+  }
+}
+```
 
 The deploy installs and bundles the app and answers a build's errors, but it
 doesn't typecheck: a type error can deploy and misbehave. For example, an

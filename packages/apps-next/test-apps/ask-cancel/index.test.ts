@@ -1,7 +1,7 @@
 /**
- * A cancelled `Ask.ask` / `Ask.human` question reaches the handler as `ElicitationDeclined`, as a
- * decline does, so the call answers with the handler's own result instead of a JSON-RPC error; and
- * `Session.current` carries the connection a call arrived on.
+ * A cancelled `Ask.ask` / `Ask.human` question stops the handler, and the call answers with an
+ * error result saying so instead of a JSON-RPC error; a declined one reaches the handler's own
+ * decline branch. `Session.current` carries the connection a call arrived on.
  */
 import { describe, expect, it } from "@effect/vitest";
 import * as Testing from "apps/testing";
@@ -13,6 +13,7 @@ interface Reply {
     readonly resultType?: string;
     readonly requestState?: string;
     readonly isError?: boolean;
+    readonly content?: ReadonlyArray<unknown>;
     readonly structuredContent?: unknown;
   };
   readonly error?: { readonly code: number; readonly message: string };
@@ -56,10 +57,14 @@ const rawCall = (test: Testing.TestApp, name: string, resumed: Record<string, un
 
 describe("a cancelled Ask question", () => {
   it.effect.each(["clear", "clear_human"])(
-    "%s: a cancel completes the call with the handler's result, as a decline does",
+    "%s: a cancel stops the handler and answers that the question was cancelled, and a decline reaches the handler",
     (name) =>
       Effect.gen(function* () {
         const test = yield* Testing.make(app, { print: "none" });
+        const declinedTools = Effect.map(
+          test.callTool("declined", {}, { as: "u1" }),
+          (listed) => listed.structured,
+        );
         const asked = yield* rawCall(test, name);
         expect(asked.reply.result?.resultType).toBe("input_required");
         const requestState = asked.reply.result?.requestState;
@@ -75,11 +80,12 @@ describe("a cancelled Ask question", () => {
             id: 1,
             result: expect.objectContaining({
               resultType: "complete",
-              isError: false,
-              structuredContent: "kept: cancelled",
+              isError: true,
+              content: [{ type: "text", text: "The question was cancelled, so the call stopped." }],
             }),
           },
         });
+        expect(yield* declinedTools).toEqual([]);
 
         const declined = yield* rawCall(test, name, {
           requestState,
@@ -91,6 +97,7 @@ describe("a cancelled Ask question", () => {
           isError: false,
           structuredContent: "kept: declined",
         });
+        expect(yield* declinedTools).toEqual([name]);
 
         const accepted = yield* test.callTool(
           name,

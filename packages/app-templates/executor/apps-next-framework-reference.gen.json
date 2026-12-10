@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "662f19992b020c89d995fe2373020525d5a0600a4f89794a0dc98a550ab1f595",
+ "digest": "8faf8c432bb42565cbded4be640b47b1cdf3476775f7d374ed281ae3c41791b3",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -511,7 +511,7 @@
   {
    "symbol": "apps.Ask.ask",
    "kind": "function",
-   "summary": "Asks the person a question. Accepts flat MCP elicitation form schemas\n(including empty confirmation schemas such as `Schema.Struct({})` and\n`Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline, and\nwhen they cancel (close the question without answering): a cancel's error\nhas `cause: \"cancel\"`. Either way the handler decides what the call answers.\nAn answer counts only for the question it was given to: if the call asks\nsomething else in that place on a later round, it is asked again.",
+   "summary": "Asks the person a question. Accepts flat MCP elicitation form schemas\n(including empty confirmation schemas such as `Schema.Struct({})` and\n`Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline. A\ncancel (they close the question without answering) stops the call: the\nhandler is interrupted, and `Ask.layer` answers the call with an error\nresult saying the question was cancelled. An answer counts only for the\nquestion it was given to: if the call asks something else in that place on a\nlater round, it is asked again.",
    "signatures": [
     "<S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: { readonly message: string; readonly schema: S; readonly human?: boolean; }): Effect.Effect<S[\"Type\"], McpSchema.ElicitationDeclined, S[\"DecodingServices\"]>"
    ],
@@ -526,7 +526,7 @@
   {
    "symbol": "apps.Ask.human",
    "kind": "function",
-   "summary": "Ask for an answer from a person, even when the agent can answer ordinary forms. Fails as `ask`\ndoes when they decline or cancel.",
+   "summary": "Ask for an answer from a person, even when the agent can answer ordinary forms. A decline and a\ncancel end as they do for `ask`.",
    "signatures": [
     "<S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: { readonly message: string; readonly schema: S; }): Effect.Effect<S[\"Type\"], McpSchema.ElicitationDeclined, S[\"DecodingServices\"]>"
    ],
