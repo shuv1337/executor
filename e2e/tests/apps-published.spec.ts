@@ -529,12 +529,18 @@ layer(NodeServices.layer)("apps release check", (it) => {
             [`${version}.shuv.1`, "https://registry.yarnpkg.com", "need a private http(s)"],
             [`${version}.shuv.1`, "http://user:secret@127.0.0.1:4873", "need a private http(s)"],
             [`${version}.shuv.1`, "http://127.0.0.1:4873/?token=secret", "need a private http(s)"],
+            [
+              `${version}.shuv.1`,
+              "https://user:dummy@example.invalid:badport/",
+              "need a private http(s)",
+            ],
           ] as const
         ).entries()) {
           const result = yield* stage(`refused-${index}`, refused, registry);
           expect(result.exitCode, `${refused} ${registry}\n${result.log}`).toBe(1);
           expect(result.log).toContain(message);
-          expect(result.log).not.toContain("secret");
+          for (const credential of ["secret", "dummy", "user"])
+            expect(result.log).not.toContain(credential);
           expect(yield* fs.exists(path.join(directory, `refused-${index}`))).toBe(false);
         }
 
