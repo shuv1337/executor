@@ -58,6 +58,13 @@ const linkedAccount = Effect.gen(function* () {
   return { sql, broker, reported, replaceCredential };
 });
 
+const marksPresentCredentialRejected = (sql: SqlClient.SqlClient) =>
+  Effect.map(
+    sql`select c.status, (c.generation = a.credential_generation) as blocks_use
+      from apps_host_account_checks c join executor_accounts a on a.id = c.account`,
+    ([stored]) => stored?.["status"] === "rejected" && stored["blocks_use"] === true,
+  );
+
 it.effect("a refusal an earlier server writes over a recorded one is not reported current", () =>
   Effect.gen(function* () {
     const { sql, broker, reported, replaceCredential } = yield* linkedAccount;
@@ -88,11 +95,8 @@ it.effect(
       const ran = yield* broker.checkRun(app, account);
       yield* replaceCredential;
       yield* broker.recordProfile(app, account, refused, ran);
-      const [stored] = yield* sql`select c.status,
-          (c.generation = a.credential_generation) as blocks_use
-        from apps_host_account_checks c join executor_accounts a on a.id = c.account`;
       expect(
-        stored?.["status"] === "rejected" && stored["blocks_use"] === true,
+        yield* marksPresentCredentialRejected(sql),
         "the new credential is not marked rejected",
       ).toBe(false);
       expect(yield* reported, "the refusal is reported for the earlier credential only").toEqual({
@@ -100,6 +104,48 @@ it.effect(
         current: false,
       });
     }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("a refusal that does not say which credential it checked marks none rejected", () =>
+  Effect.gen(function* () {
+    const { sql, broker, reported, replaceCredential } = yield* linkedAccount;
+    yield* replaceCredential;
+    yield* broker.recordProfile(app, account, refused);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a hook's late refusal leaves the replaced credential usable",
+    ).toBe(false);
+    expect(yield* reported, "the refusal is still recorded as a check result").toEqual({
+      status: "credentials_rejected",
+      current: false,
+    });
+  }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("only a check of the refused credential clears its refusal", () =>
+  Effect.gen(function* () {
+    const { sql, broker, replaceCredential } = yield* linkedAccount;
+    const earlier = yield* broker.checkRun(app, account);
+    yield* replaceCredential;
+    const present = yield* broker.checkRun(app, account);
+    yield* broker.recordProfile(app, account, refused, present);
+    const passed = { status: "ok", info: {} } as const;
+    yield* broker.recordProfile(app, account, passed);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a hook's pass, which names no credential, does not clear the refusal",
+    ).toBe(true);
+    yield* broker.recordProfile(app, account, passed, earlier);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a late pass of the replaced credential does not clear it either",
+    ).toBe(true);
+    yield* broker.recordProfile(app, account, passed, present);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a pass of the refused credential clears it",
+    ).toBe(false);
+  }).pipe(Effect.provide(pgliteLayer())),
 );
 
 it("checkable comes only from the requirements the caller's links name", () => {

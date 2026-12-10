@@ -940,12 +940,13 @@ export const makeBroker = (options: {
           sql`update apps_host_account_links set external_id = ${externalId}
             where app = ${app} and account = ${account}`,
         );
-      if (health === "ok")
+      if (health === "ok" && ran !== undefined)
         yield* storage(
           sql`update apps_host_account_checks set status = 'ok', message = null, checked_at = now()
-            where app = ${app} and account = ${account} and status = 'rejected'`,
+            where app = ${app} and account = ${account} and status = 'rejected'
+              and generation = ${ran.generation}`,
         );
-      if (kind === "unauthorized")
+      if (kind === "unauthorized" && ran !== undefined)
         yield* markRejected(
           app,
           account as AccountId,
