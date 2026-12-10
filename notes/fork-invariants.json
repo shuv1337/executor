@@ -8,7 +8,8 @@
       "packages/apps-host/testing/workflow-run-invocations.test.ts",
       "packages/apps-next/src/{Accounts,contract,runtime,testing}.ts",
       "packages/apps-next/src/internal/{host,records,retention}.ts",
-      "packages/apps-next/test-apps/host-invocation/*.ts",
+      "packages/apps-next/test-apps/{host-invocation,prune-restart}/*.ts",
+      "apps/hosted/server/src/implementation/events.ts",
       "e2e/tests/{self-host-workflow-account-pins,apps-question-answered}.spec.ts"
     ],
     "specTitles": [

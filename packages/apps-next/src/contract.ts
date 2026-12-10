@@ -790,6 +790,14 @@ export interface HostAccounts {
       /**
        * In a background call, use this run's host-recorded member pins. The host only
        * brokers external credentials in background calls.
+       *
+       * The run is named by the app's isolate, so these pins are a cooperative guard: they keep
+       * an honest app's resumed steps on the member accounts the initiating caller pinned, and
+       * stop an agent or caller from escaping those pins through the app. They do not contain a
+       * hostile app, which can name another run it bound, or none. The host-enforced boundary
+       * against Executor-managed credentials is `externalOnly: true` on every background token.
+       * Binding member authority to run ids the host dispatches itself would be a stronger,
+       * future hardening; it is not implemented.
        */
       readonly workflow?: WorkflowRunRef | undefined;
     },

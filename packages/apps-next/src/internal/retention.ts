@@ -14,12 +14,18 @@
  * run are cleared its `apps_runs` row goes too, so "run again" is offered for
  * exactly as long as it can work. Pruning is a bounded step inside `wake()`,
  * never a timer.
+ *
+ * Removing a run awaits the host's `workflowPruned` between clearing its messages and deleting its
+ * row. A run restarted under the same key meanwhile would lose its new rows and account scope, so
+ * `execute` and `rerun` of every run a pass selected are refused until the pass ends; one pass runs
+ * at a time, and removing one run is not interrupted once begun, so the host's delete has answered
+ * before its run is released.
  */
 import { Clock, Duration, Effect } from "effect";
 import { EntityAddress, EntityId, EntityType, MessageStorage, ShardId } from "effect/cluster";
 import { SqlClient } from "effect/sql";
 import type { WorkflowRunRef } from "../contract.ts";
-import { RUNS_TABLE } from "./records.ts";
+import { type Recorder, RUNS_TABLE } from "./records.ts";
 
 /** How long a completed scheduled run is kept. */
 export const SCHEDULED_RUN_RETENTION = Duration.days(1);
@@ -40,10 +46,10 @@ export const defaultPeriods: Periods = {
   workflowMs: Duration.toMillis(WORKFLOW_RUN_RETENTION),
 };
 
-/** One bounded pruning step. Returns how many runs of each kind it removed, and which workflow runs. */
-export const prune = (
-  periods: Periods = defaultPeriods,
-  workflowPruned?: (run: WorkflowRunRef) => Promise<void>,
+const pass = (
+  periods: Periods,
+  workflowPruned: ((run: WorkflowRunRef) => Promise<void>) | undefined,
+  guard: Pick<Recorder, "pruning">,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -67,29 +73,48 @@ export const prune = (
         : yield* sql<{ workflow: string; execution_id: string }>`
       SELECT workflow, execution_id FROM ${sql(RUNS_TABLE)}
       WHERE ended_at IS NOT NULL AND ended_at < ${now - periods.workflowMs} LIMIT ${PRUNE_LIMIT}`;
-    for (const { workflow, execution_id } of ended) {
-      const entityId = EntityId.make(execution_id);
-      for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
-        const shards = yield* sql<{ shard_id: string }>`
+    const runs = ended.map(({ workflow, execution_id }): WorkflowRunRef => ({
+      kind: "workflow",
+      workflow,
+      executionId: execution_id,
+    }));
+    const remove = (workflow: string, execution_id: string) =>
+      Effect.gen(function* () {
+        const entityId = EntityId.make(execution_id);
+        for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
+          const shards = yield* sql<{ shard_id: string }>`
           SELECT DISTINCT shard_id FROM cluster_messages WHERE entity_type = ${type} AND entity_id = ${execution_id}`;
-        for (const { shard_id } of shards)
-          yield* storage.clearAddress(
-            EntityAddress.make({
-              entityType: EntityType.make(type),
-              entityId,
-              shardId: ShardId.fromString(shard_id),
-            }),
+          for (const { shard_id } of shards)
+            yield* storage.clearAddress(
+              EntityAddress.make({
+                entityType: EntityType.make(type),
+                entityId,
+                shardId: ShardId.fromString(shard_id),
+              }),
+            );
+        }
+        if (workflowPruned !== undefined)
+          yield* Effect.promise(() =>
+            workflowPruned({ kind: "workflow", workflow, executionId: execution_id }),
           );
-      }
-      if (workflowPruned !== undefined)
-        yield* Effect.promise(() =>
-          workflowPruned({ kind: "workflow", workflow, executionId: execution_id }),
-        );
-      yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${execution_id}`;
-    }
+        yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${execution_id}`;
+      });
+    yield* guard.pruning(
+      runs,
+      Effect.forEach(ended, ({ workflow, execution_id }) =>
+        Effect.uninterruptible(remove(workflow, execution_id)),
+      ),
+    );
     return {
       scheduled,
       workflows: ended.length,
       removed: ended.map(({ workflow, execution_id }) => ({ workflow, executionId: execution_id })),
     };
   });
+
+/** One bounded pruning step. Returns how many runs of each kind it removed, and which workflow runs. */
+export const prune = (
+  periods: Periods,
+  workflowPruned: ((run: WorkflowRunRef) => Promise<void>) | undefined,
+  guard: Pick<Recorder, "prunePass" | "pruning">,
+) => guard.prunePass(pass(periods, workflowPruned, guard));
