@@ -459,15 +459,43 @@ layer(NodeServices.layer)("apps release check", (it) => {
         const path = yield* Path.Path;
         const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
         const directory = yield* fs.makeTempDirectoryScoped();
+        const npmrc = (name: string, contents: string) =>
+          Effect.gen(function* () {
+            const file = path.join(directory, name);
+            yield* fs.writeFileString(file, contents);
+            return file;
+          });
+        const emptyUser = yield* npmrc("user.npmrc", "");
+        const emptyGlobal = yield* npmrc("global.npmrc", "");
+        const scopedRegistry = yield* npmrc(
+          "scoped-registry.npmrc",
+          "@other:registry=https://registry.npmjs.org/\n",
+        );
+        const scope = yield* npmrc("scope.npmrc", "scope=@other\n");
         const readVersion = (file: string) =>
           fs
             .readFileString(file)
             .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))));
         const { version } = yield* readVersion("packages/apps-next/package.json");
-        const run = (command: string, args: ReadonlyArray<string>, env: Record<string, string>) =>
+        const run = (
+          command: string,
+          args: ReadonlyArray<string>,
+          env: Record<string, string>,
+          userconfig = emptyUser,
+        ) =>
           Effect.gen(function* () {
             const child = yield* processes.spawn(
-              ChildProcess.make(command, args, { env, extendEnv: true }),
+              ChildProcess.make(command, args, {
+                env: {
+                  PATH: process.env.PATH ?? "",
+                  HOME: directory,
+                  NPM_CONFIG_USERCONFIG: userconfig,
+                  NPM_CONFIG_GLOBALCONFIG: emptyGlobal,
+                  npm_config_cache: path.join(directory, "npm-cache"),
+                  ...env,
+                },
+                extendEnv: false,
+              }),
             );
             const [log, exitCode] = yield* Effect.all(
               [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
@@ -475,23 +503,35 @@ layer(NodeServices.layer)("apps release check", (it) => {
             );
             return { log, exitCode: Number(exitCode) };
           }).pipe(Effect.scoped);
-        const stage = (name: string, fork: string) =>
+        const privateRegistry = "http://127.0.0.1:4873";
+        const stage = (name: string, fork: string, registry = privateRegistry) =>
           run("node", ["packages/apps-next/scripts/stage.mjs", path.join(directory, name)], {
             APPS_NEXT_FORK_VERSION: fork,
+            EXECUTOR_NPM_REGISTRY: registry,
           });
 
         const later = version.replace(/\d+$/u, (n) => String(Number(n) + 1));
-        for (const [index, refused] of [
-          `${version}.shuv`,
-          `${version}.shuv.x`,
-          `${version}.shuv.1.shuv.2`,
-          `1${version}.shuv.1`,
-          `${version}.other.1`,
-          `${later}.shuv.1`,
-        ].entries()) {
-          const result = yield* stage(`refused-${index}`, refused);
-          expect(result.exitCode, `${refused}\n${result.log}`).toBe(1);
-          expect(result.log).toContain(`APPS_NEXT_FORK_VERSION must be ${version}.shuv.M`);
+        for (const [index, [refused, registry, message]] of (
+          [
+            [
+              `${version}.shuv`,
+              privateRegistry,
+              `APPS_NEXT_FORK_VERSION must be ${version}.shuv.M`,
+            ],
+            [`${version}.shuv.x`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`${version}.shuv.01`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`${version}.shuv.1.shuv.2`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`1${version}.shuv.1`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`${version}.other.1`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`${later}.shuv.1`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
+            [`${version}.shuv.1`, "", "staged only for EXECUTOR_NPM_REGISTRY"],
+            [`${version}.shuv.1`, "https://registry.npmjs.org", "staged only for"],
+            [`${version}.shuv.1`, "https://registry.yarnpkg.com", "staged only for"],
+          ] as const
+        ).entries()) {
+          const result = yield* stage(`refused-${index}`, refused, registry);
+          expect(result.exitCode, `${refused} ${registry}\n${result.log}`).toBe(1);
+          expect(result.log).toContain(message);
           expect(yield* fs.exists(path.join(directory, `refused-${index}`))).toBe(false);
         }
 
@@ -507,24 +547,34 @@ layer(NodeServices.layer)("apps release check", (it) => {
           yield* fs.readFileString(path.join(directory, "upstream/package.json")),
         );
         expect(forkManifest.version).toBe(forkVersion);
+        expect(forkManifest.publishConfig).toEqual({
+          access: "public",
+          tag: "next",
+          registry: privateRegistry,
+        });
         expect(upstreamManifest.version).toBe(version);
-        expect({ ...forkManifest, version }).toEqual(upstreamManifest);
+        expect({
+          ...forkManifest,
+          version,
+          publishConfig: upstreamManifest.publishConfig,
+        }).toEqual(upstreamManifest);
         expect((yield* readVersion("packages/apps-next/package.json")).version).toBe(version);
 
-        const privateRegistry = "http://127.0.0.1:4873";
-        for (const [staged, registry, configured, tag, refusal] of [
-          ["fork", privateRegistry, `${privateRegistry}/`, "next", undefined],
-          ["fork", "https://registry.npmjs.org", "https://registry.npmjs.org", "next", "registry"],
-          ["fork", "https://registry.npmjs.org", privateRegistry, "next", "registry"],
-          ["fork", privateRegistry, "", "next", "registry"],
-          ["fork", privateRegistry, "http://127.0.0.1:4874", "next", "registry"],
-          ["fork", privateRegistry, privateRegistry, "latest", "tag"],
-          ["fork", privateRegistry, privateRegistry, "beta", "tag"],
-          ["fork", privateRegistry, privateRegistry, "", "tag"],
-          ["upstream", "https://registry.npmjs.org", "", "next", undefined],
-          ["upstream", "https://registry.npmjs.org", "", "latest", "tag"],
-          ["upstream", "https://registry.npmjs.org", "", "beta", "tag"],
-          ["upstream", "https://registry.npmjs.org", "", "", "tag"],
+        const publicRegistry = "https://registry.npmjs.org";
+        for (const [staged, registry, configured, flags, refusal] of [
+          ["fork", privateRegistry, `${privateRegistry}/`, ["--tag", "next"], undefined],
+          ["fork", publicRegistry, publicRegistry, ["--tag", "next"], "registry"],
+          ["fork", publicRegistry, privateRegistry, ["--tag", "next"], "registry"],
+          ["fork", privateRegistry, "", ["--tag", "next"], "registry"],
+          ["fork", privateRegistry, "http://127.0.0.1:4874", ["--tag", "next"], "registry"],
+          ["fork", privateRegistry, privateRegistry, ["--tag", "next", "--scope=@other"], "scope"],
+          ["fork", privateRegistry, privateRegistry, ["--tag", "latest"], "tag"],
+          ["fork", privateRegistry, privateRegistry, ["--tag", "beta"], "tag"],
+          ["fork", privateRegistry, privateRegistry, [], "tag"],
+          ["upstream", publicRegistry, "", ["--tag", "next"], undefined],
+          ["upstream", publicRegistry, "", ["--tag", "latest"], "tag"],
+          ["upstream", publicRegistry, "", ["--tag", "beta"], "tag"],
+          ["upstream", publicRegistry, "", [], "tag"],
         ] as const) {
           const result = yield* run(
             "npm",
@@ -535,15 +585,43 @@ layer(NodeServices.layer)("apps release check", (it) => {
               "--offline",
               "--registry",
               registry,
-              ...(tag === "" ? [] : ["--tag", tag]),
+              ...flags,
             ],
             { EXECUTOR_NPM_REGISTRY: configured },
           );
-          const label = `${staged} ${registry} [${configured}] ${tag}\n${result.log}`;
+          const label = `${staged} ${registry} [${configured}] ${flags.join(" ")}\n${result.log}`;
           expect(result.log, label).toContain("node check-publish.mjs");
           expect(result.exitCode, label).toBe(refusal === undefined ? 0 : 1);
+          if (refusal === undefined)
+            expect(result.log, label).toContain(`Publishing to ${registry}/ with tag next`);
+          else expect(result.log, label).not.toContain("Publishing to");
           if (refusal === "tag") expect(result.log, label).toContain("with --tag next only");
           if (refusal === "registry") expect(result.log, label).toContain("Fork apps 2 releases");
+          if (refusal === "scope") expect(result.log, label).toContain("refuse an npm scope");
+        }
+
+        for (const [staged, configured, userconfig, refusal] of [
+          ["fork", privateRegistry, emptyUser, undefined],
+          ["fork", privateRegistry, scopedRegistry, "refuses an npm scope"],
+          ["fork", privateRegistry, scope, "refuses an npm scope"],
+          ["fork", "", emptyUser, "publishes only to EXECUTOR_NPM_REGISTRY"],
+          ["fork", "http://127.0.0.1:4874", emptyUser, "the same private registry"],
+          ["upstream", "", emptyUser, undefined],
+        ] as const) {
+          const result = yield* run(
+            "node",
+            ["packages/apps-next/scripts/publish.mjs", "--check", path.join(directory, staged)],
+            { EXECUTOR_NPM_REGISTRY: configured },
+            userconfig,
+          );
+          const label = `${staged} [${configured}] ${userconfig}\n${result.log}`;
+          expect(result.exitCode, label).toBe(refusal === undefined ? 0 : 1);
+          if (refusal === undefined) {
+            const destination = staged === "fork" ? privateRegistry : publicRegistry;
+            expect(result.log, label).toMatch(
+              new RegExp(`Policy allows apps@[^ ]+ to ${destination}/? as next`, "u"),
+            );
+          } else expect(result.log, label).toContain(refusal);
         }
       }).pipe(Effect.scoped),
   );

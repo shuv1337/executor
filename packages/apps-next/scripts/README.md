@@ -23,21 +23,35 @@ registry, never to public npm. A fork build is this package's version plus
 package: the checkout's `package.json`, and the version every host reports,
 stay at the upstream version.
 
-`check-publish.mjs` (run by npm as `prepublishOnly`) refuses a fork version
-unless `EXECUTOR_NPM_REGISTRY` is set and npm's destination (`--registry`, or
-`publishConfig.registry`) names that same registry, which must not be
-npmjs.org. Every version, fork or upstream, needs exactly `--tag next`, so a
-publish never moves `beta` (today's format, such as `apps@0.0.1-beta.148.shuv.1`)
-or `latest`. `stage.mjs` refuses an `APPS_NEXT_FORK_VERSION` that is not the
-checkout's version plus `.shuv.M`.
+- `stage.mjs` refuses an `APPS_NEXT_FORK_VERSION` that is not the checkout's
+  version plus `.shuv.M` (no leading zeros), and refuses a fork build without a
+  private `EXECUTOR_NPM_REGISTRY`. It pins the staged `publishConfig.registry`
+  to that registry.
+- `check-publish.mjs` refuses a fork version unless `EXECUTOR_NPM_REGISTRY` is
+  set and npm's destination (`--registry` and `publishConfig.registry`) names
+  that same registry, which must not be npmjs.org or yarnpkg.com, and refuses
+  an npm `scope`. Every version, fork or upstream, needs exactly `--tag next`,
+  so a publish never moves `beta` (today's format, such as
+  `apps@0.0.1-beta.148.shuv.1`) or `latest`. Other public mirrors are not
+  recognized by name: the private publisher credentials are what keep a fork
+  build off them.
+- `publish.mjs` runs that policy itself against the staged directory, with
+  the destination and tag it then passes to `npm publish`, and refuses a fork
+  build when npm's resolved config has a `scope` or any `@scope:registry`
+  setting. It always publishes the staged directory.
+  `node scripts/publish.mjs --check <staged directory>` runs only this check.
+
+npm does not run `prepublishOnly` when publishing a tarball or with
+`--ignore-scripts`, and nothing in the package can stop that. Never publish or
+hand out the packed fork tarball; publish only through `publish.mjs`.
 
 Publish from a clean checkout of the commit to ship, with the registry
 reachable on loopback through an SSH tunnel to its container on the registry
 host (port 4873; the host and container address are in the private inventory,
 not this repository) and the existing publisher npmrc. That npmrc's auth line
-must name the URL npm publishes to; if it names the registry by its container
-host name, run the same steps from a container on the registry's Docker network
-with `EXECUTOR_NPM_REGISTRY=http://executor-registry:4873` instead.
+must name the URL npm publishes to; if it names the registry another way, run
+the same steps where that URL is reachable, with `EXECUTOR_NPM_REGISTRY` set to
+`<private-registry-url>`.
 
 ```sh
 ssh -N -L 127.0.0.1:14873:<registry container address>:4873 <registry host> &
@@ -53,13 +67,14 @@ npm view apps dist-tags --json --registry "$EXECUTOR_NPM_REGISTRY" > "$TMPDIR/ta
 cd packages/apps-next
 node scripts/publish.mjs --dry-run
 node scripts/publish.mjs --publish
+unset APPS_NEXT_FORK_VERSION # later stages are upstream builds again
 ```
 
-`publish.mjs` stages and packs the package, runs the fresh-project check on the
-tarball, then runs `npm publish --tag next --registry "$EXECUTOR_NPM_REGISTRY"`
-in the staged directory, where the packaged guard checks it again. A published
-version is never replaced: after a failed or interrupted publish, inspect the
-registry before retrying.
+`publish.mjs` stages and packs the package, checks the policy, runs the
+fresh-project check on the tarball, then runs `npm publish <staged> --tag next
+--registry "$EXECUTOR_NPM_REGISTRY"`, where npm's `prepublishOnly` runs the
+packaged guard again. A published version is never replaced: after a failed or
+interrupted publish, inspect the registry before retrying.
 
 Verify after publishing:
 

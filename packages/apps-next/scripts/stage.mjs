@@ -8,10 +8,17 @@ const out = target === undefined ? join(root, "dist") : resolve(target);
 const manifest = JSON.parse(await readFile(join(root, "package.json"), "utf8"));
 const fork = process.env.APPS_NEXT_FORK_VERSION;
 const prefix = `${manifest.version}.shuv.`;
-if (fork && !(fork.startsWith(prefix) && /^\d+$/u.test(fork.slice(prefix.length)))) {
+if (fork && !(fork.startsWith(prefix) && /^(0|[1-9]\d*)$/u.test(fork.slice(prefix.length)))) {
   throw new Error(
     `APPS_NEXT_FORK_VERSION must be ${manifest.version}.shuv.M, this checkout's version plus a fork suffix.`,
   );
+}
+const registry = process.env.EXECUTOR_NPM_REGISTRY;
+if (
+  fork &&
+  (!registry || /(^|\.)(npmjs\.(org|com)|yarnpkg\.com)\.?$/u.test(new URL(registry).hostname))
+) {
+  throw new Error("A fork build is staged only for EXECUTOR_NPM_REGISTRY, a private registry.");
 }
 const version = fork || manifest.version;
 
@@ -37,7 +44,7 @@ await writeFile(
       executor: manifest.executor,
       peerDependencies: manifest.peerDependencies,
       peerDependenciesMeta: manifest.peerDependenciesMeta,
-      publishConfig: { access: "public", tag: "next" },
+      publishConfig: { access: "public", tag: "next", ...(fork ? { registry } : {}) },
       scripts: { prepublishOnly: "node check-publish.mjs" },
     },
     null,
