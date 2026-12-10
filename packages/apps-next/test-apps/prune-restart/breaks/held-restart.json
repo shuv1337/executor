@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the hold in the recorder's execute, a run restarted under a key retention is pruning binds its account scope while the host's workflowPruned is still in flight, so the host's delete removes the scope it just bound. Both tests in index.test.ts fail where they expect no bind before the prune ends. Prove with: git apply packages/apps-next/test-apps/prune-restart/breaks/held-restart.patch, then bun run --cwd packages/apps-next test test-apps/prune-restart."
+}

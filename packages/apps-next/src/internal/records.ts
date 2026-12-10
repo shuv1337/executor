@@ -3,6 +3,7 @@ import {
   Cause,
   Context,
   DateTime,
+  Deferred,
   Duration,
   Effect,
   Exit,
@@ -194,6 +195,14 @@ export interface Recorder {
   readonly rerun: (run: RunRef) => Effect.Effect<Result<RunControlResult>>;
   readonly runJob: (name: string) => Effect.Effect<Result<RunControlResult>>;
   readonly reconcile: Effect.Effect<void>;
+  /**
+   * Hold `execute` and `rerun` of these workflow runs until `effect` ends, however it ends:
+   * retention is removing their state, and a run started meanwhile would lose its rows to it.
+   */
+  readonly pruning: <A, E, R>(
+    runs: ReadonlyArray<WorkflowRunRef>,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R>;
   readonly stateCleared: (
     removed: ReadonlyArray<{ readonly workflow: string; readonly executionId: string }>,
   ) => void;
@@ -248,6 +257,14 @@ export const makeRecorder = (
   let parkedScanned = false;
   const runKey = (ref: RunRef) =>
     ref.kind === "workflow" ? `${ref.workflow}:${ref.executionId}` : `${ref.job}@${ref.slot}`;
+  const pruningRuns = new Map<string, Deferred.Deferred<void>>();
+  const afterPruning = (key: string): Effect.Effect<void> =>
+    Effect.suspend(() => {
+      const held = pruningRuns.get(key);
+      return held === undefined
+        ? Effect.void
+        : Effect.andThen(Deferred.await(held), afterPruning(key));
+    });
   const workflows = new Map<string, AnyWorkflow>();
   const entities = new Map<string, AnyEntity>();
   let engine: WorkflowEngine.WorkflowEngine["Service"] | undefined;
@@ -642,6 +659,7 @@ export const makeRecorder = (
       execute: (workflow, executeOptions) =>
         Effect.gen(function* () {
           workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
+          yield* afterPruning(`${workflow._tag}:${executeOptions.executionId}`);
           const encoded = yield* encodePayload(workflow, executeOptions.payload);
           const named = namedMember(workflow, executeOptions.payload);
           const forUser = named === undefined ? yield* RunMember : named.member;
@@ -957,6 +975,7 @@ export const makeRecorder = (
   const rerun: Recorder["rerun"] = (ref) =>
     Effect.gen(function* () {
       if (ref.kind === "scheduled") return yield* runJob(ref.job);
+      yield* afterPruning(runKey(ref));
       if (engine === undefined || sharding === undefined) return notRunning("The engine");
       const workflow = workflows.get(ref.workflow);
       if (workflow === undefined)
@@ -1025,6 +1044,21 @@ export const makeRecorder = (
     rerun,
     runJob,
     reconcile,
+    pruning: (refs, effect) =>
+      Effect.acquireUseRelease(
+        Effect.sync(() => {
+          const held = Deferred.makeUnsafe<void>();
+          const keys = refs.map(runKey).filter((key) => !pruningRuns.has(key));
+          for (const key of keys) pruningRuns.set(key, held);
+          return { held, keys };
+        }),
+        () => effect,
+        ({ held, keys }) =>
+          Effect.suspend(() => {
+            for (const key of keys) pruningRuns.delete(key);
+            return Deferred.succeed(held, undefined);
+          }),
+      ),
     stateCleared: (removed) => {
       for (const { workflow, executionId } of removed)
         record({

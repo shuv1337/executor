@@ -1666,6 +1666,7 @@ export const makeApp = (
         this.env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true && call !== undefined
           ? (run) => this.env.EXECUTOR.accounts.workflowPruned!(run, call.invocation)
           : undefined,
+        this.#recorder.pruning,
       );
     }
 

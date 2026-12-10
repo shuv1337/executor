@@ -14,6 +14,10 @@
  * run are cleared its `apps_runs` row goes too, so "run again" is offered for
  * exactly as long as it can work. Pruning is a bounded step inside `wake()`,
  * never a timer.
+ *
+ * Removing a run awaits the host's `workflowPruned` between clearing its messages and deleting its
+ * row, so `hold` keeps `execute` and `rerun` of the selected runs waiting until that is done: a
+ * run restarted under the same key meanwhile would otherwise lose its new rows and account scope.
  */
 import { Clock, Duration, Effect } from "effect";
 import { EntityAddress, EntityId, EntityType, MessageStorage, ShardId } from "effect/cluster";
@@ -44,6 +48,10 @@ export const defaultPeriods: Periods = {
 export const prune = (
   periods: Periods = defaultPeriods,
   workflowPruned?: (run: WorkflowRunRef) => Promise<void>,
+  hold: <A, E, R>(
+    runs: ReadonlyArray<WorkflowRunRef>,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E, R> = (_runs, effect) => effect,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -67,26 +75,36 @@ export const prune = (
         : yield* sql<{ workflow: string; execution_id: string }>`
       SELECT workflow, execution_id FROM ${sql(RUNS_TABLE)}
       WHERE ended_at IS NOT NULL AND ended_at < ${now - periods.workflowMs} LIMIT ${PRUNE_LIMIT}`;
-    for (const { workflow, execution_id } of ended) {
-      const entityId = EntityId.make(execution_id);
-      for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
-        const shards = yield* sql<{ shard_id: string }>`
+    const runs = ended.map(({ workflow, execution_id }): WorkflowRunRef => ({
+      kind: "workflow",
+      workflow,
+      executionId: execution_id,
+    }));
+    yield* hold(
+      runs,
+      Effect.gen(function* () {
+        for (const { workflow, execution_id } of ended) {
+          const entityId = EntityId.make(execution_id);
+          for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
+            const shards = yield* sql<{ shard_id: string }>`
           SELECT DISTINCT shard_id FROM cluster_messages WHERE entity_type = ${type} AND entity_id = ${execution_id}`;
-        for (const { shard_id } of shards)
-          yield* storage.clearAddress(
-            EntityAddress.make({
-              entityType: EntityType.make(type),
-              entityId,
-              shardId: ShardId.fromString(shard_id),
-            }),
-          );
-      }
-      if (workflowPruned !== undefined)
-        yield* Effect.promise(() =>
-          workflowPruned({ kind: "workflow", workflow, executionId: execution_id }),
-        );
-      yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${execution_id}`;
-    }
+            for (const { shard_id } of shards)
+              yield* storage.clearAddress(
+                EntityAddress.make({
+                  entityType: EntityType.make(type),
+                  entityId,
+                  shardId: ShardId.fromString(shard_id),
+                }),
+              );
+          }
+          if (workflowPruned !== undefined)
+            yield* Effect.promise(() =>
+              workflowPruned({ kind: "workflow", workflow, executionId: execution_id }),
+            );
+          yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${execution_id}`;
+        }
+      }),
+    );
     return {
       scheduled,
       workflows: ended.length,

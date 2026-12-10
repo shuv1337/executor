@@ -1,0 +1,10 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -659,7 +659,6 @@
+       execute: (workflow, executeOptions) =>
+         Effect.gen(function* () {
+           workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
+-          yield* afterPruning(`${workflow._tag}:${executeOptions.executionId}`);
+           const encoded = yield* encodePayload(workflow, executeOptions.payload);
+           const named = namedMember(workflow, executeOptions.payload);
+           const forUser = named === undefined ? yield* RunMember : named.member;
