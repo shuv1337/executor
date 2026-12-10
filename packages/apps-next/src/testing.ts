@@ -516,7 +516,10 @@ const makeInvocations = () => {
       if (state !== "open" && !(state === undefined && hosted === "wake"))
         return fail("Unavailable", "Workflow run has no active host binding.");
     } else if (hosted !== "wake")
-      return fail("Unavailable", "Scheduled job requires an active wake or runJob invocation.");
+      return fail(
+        "Unavailable",
+        "Scheduled job requires an active wake, runJob or rerun invocation.",
+      );
     const id = crypto.randomUUID();
     runInvocations.set(id, run);
     return ok({ invocation: id });

@@ -4118,13 +4118,15 @@ export class AppHost extends DurableObject<Environment> {
       case "rerun": {
         const run = parseRunKey(request.run);
         if (run === undefined) return failure("RunNotFound", `${request.run} is not a run id.`);
-        return this.#intoApp(
+        const answer = await this.#intoApp(
           "run-control",
           request.op,
           (app, call) =>
             request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
           request.op === "rerun" ? run : undefined,
         );
+        if (request.op === "cancel" && answer.ok && run.kind === "workflow") this.#runs.close(run);
+        return answer;
       }
     }
   }

@@ -1,0 +1,11 @@
+--- a/packages/apps-next/src/internal/retention.ts
++++ b/packages/apps-next/src/internal/retention.ts
+@@ -102,7 +102,7 @@
+     yield* guard.pruning(
+       runs,
+       Effect.forEach(ended, ({ workflow, execution_id }) =>
+-        Effect.uninterruptible(remove(workflow, execution_id)),
++        remove(workflow, execution_id),
+       ),
+     );
+     return {

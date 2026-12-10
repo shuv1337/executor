@@ -10,6 +10,7 @@ import { HostedLive, withHostedCase } from "../support/case.ts";
 import { Evidence } from "../support/evidence.ts";
 import { McpOAuth } from "../support/mcp-oauth.ts";
 import { Target } from "../support/platform.ts";
+import { rawRequest, targetHosts } from "../support/role-hosts.ts";
 import { scenarios } from "../test-plan.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
@@ -690,20 +691,58 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
           }),
         );
 
-        yield* evidence.step(
+        const appsPath = `/api/organizations/${organization}/apps`;
+        const createdApp = yield* api.request(actors.owner, "POST", appsPath, {
+          name: `Bearer refusals ${randomBytes(4).toString("hex")}`,
+          files: [{ path: "index.ts", content: 'export default "bearer refusals";' }],
+        });
+        const createdId = (yield* body(Schema.Struct({ id: Schema.String }), createdApp)).id;
+        yield* Effect.addFinalizer(() =>
+          api.request(actors.owner, "DELETE", `${appsPath}/${createdId}`).pipe(
+            Effect.map((response) => expect(response.status).toBe(200)),
+            Effect.orDie,
+          ),
+        );
+        expect(createdApp.status).toBe(200);
+        const app = yield* body(
+          Schema.Struct({ id: Schema.String, slug: Schema.String }),
+          createdApp,
+        );
+
+        const namedConnection = yield* evidence.step(
           "MCP grants reach only the CLI's API routes, within their own authority",
           Effect.gen(function* () {
             const scoped = (path: string) => `/api/organizations/${organization}${path}`;
+            const git = `/git/${organization}/${app.slug}.git/info/refs?service=git-upload-pack`;
             const retired = Effect.suspend(() =>
               oauthCase(() => [], { resource: `/mcp/apps/${unique("retired-")}` }),
             );
+            const browserApprovalPolicy = JSON.stringify({
+              kind: "tools",
+              apps: [{ app: app.id, tools: { kind: "all" } }],
+              approval: "browser",
+            });
             const invalidApproval = oauthCase(
-              grantUpdate(
-                `policy = $2, mode = 'model'`,
-                JSON.stringify({ kind: "tools", apps: [], approval: "browser" }),
-              ),
+              grantUpdate(`policy = $2, mode = 'model'`, browserApprovalPolicy),
+            );
+            const browserApproval = oauthCase(
+              grantUpdate(`policy = $2, mode = 'browser'`, browserApprovalPolicy),
             );
             const connection = oauthCase(() => [], { connection: true });
+            const connectionNamingApp = oauthCase(
+              (ids) => [
+                {
+                  sql: `update "mcpConnection" set policy = $2 where id = $1`,
+                  params: [
+                    ids.connection,
+                    JSON.stringify({
+                      apps: [{ app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } }],
+                    }),
+                  ],
+                },
+              ],
+              { connection: true },
+            );
             const full = oauthCase(() => []);
             const cases: ReadonlyArray<
               readonly [
@@ -718,6 +757,8 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               ["retired app-server grant on apps", retired, unauthorized, scoped("/apps")],
               ["invalid approval grant on context", invalidApproval, unauthorized, "/api/context"],
               ["invalid approval grant on apps", invalidApproval, unauthorized, scoped("/apps")],
+              ["browser approval grant on context", browserApproval, accepted, "/api/context"],
+              ["browser approval grant on apps", browserApproval, accepted, scoped("/apps")],
               ["connection grant on context", connection, accepted, "/api/context"],
               ["connection grant on apps", connection, accepted, scoped("/apps")],
               [
@@ -747,6 +788,29 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               const created = yield* create.pipe(Effect.orDie);
               yield* expectStatus(name, yield* status(path, created.token, headers), expected);
             }
+            const named = yield* connectionNamingApp.pipe(Effect.orDie);
+            const bearer = { headers: { authorization: `Bearer ${named.token}` } };
+            const listed = yield* rawRequest(`${origin}${scoped("/apps")}`, bearer).pipe(
+              Effect.orDie,
+            );
+            yield* expectStatus("connection grant naming the app on apps", listed.status, accepted);
+            const refused = yield* rawRequest(`${targetHosts(target).edge}${git}`, bearer).pipe(
+              Effect.orDie,
+            );
+            yield* expectStatus(
+              "connection grant naming the app on App Git",
+              refused.status,
+              unauthorized,
+            );
+            return {
+              listed:
+                listed.status === 200
+                  ? (yield* Schema.decodeUnknownEffect(
+                      Schema.fromJsonString(Schema.Array(Schema.Struct({ id: Schema.String }))),
+                    )(listed.text).pipe(Effect.orDie)).map((item) => item.id)
+                  : [],
+              challenge: refused.challenge,
+            };
           }),
         );
 
@@ -997,12 +1061,20 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
             return stored;
           }),
         );
-        yield* evidence.json("bearer-refusals.json", { outcomes, expiredKeys });
+        yield* evidence.json("bearer-refusals.json", { outcomes, expiredKeys, namedConnection });
         expect(
           outcomes.filter(({ status, expected }) => !expected.includes(status)),
           "every case is accepted or refused as Better Auth decides",
         ).toEqual([]);
         expect(expiredKeys, "an expired PAT is deleted on use").toEqual([{ keys: 0 }]);
+        expect(
+          namedConnection.listed,
+          "a connection grant naming the app discovers it on the app list",
+        ).toContain(app.id);
+        expect(
+          namedConnection.challenge,
+          "App Git refuses the connection grant with a Basic challenge",
+        ).toBe('Basic realm="Executor Git"');
       }).pipe(Effect.provide(McpOAuth.layer)),
     ),
   );
