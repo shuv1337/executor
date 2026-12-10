@@ -58,6 +58,12 @@ deploy accepts `2.0.0-next.4`.
 `npm install --save-exact apps@2.0.0-next.4 effect@4.1.6`. Never
 `apps@latest`, an unrelated earlier package, nor `beta`, today's format.
 
+This Executor runs its own build of `apps` 2.0.0-next.4, which adds
+`Ask.human` (mcp.md) and `Session.current`'s `connection` (identity.md). The
+npm package of that version is the earlier build and does not declare them: a
+deployed app runs both, but a local `tsc` against the npm install reports them
+as missing.
+
 The deploy installs and bundles the app and answers a build's errors, but it
 doesn't typecheck: a type error can deploy and misbehave. For example, an
 imported name clashing with a local one silently used the local one. So run

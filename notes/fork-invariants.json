@@ -18,6 +18,18 @@
     ]
   },
   {
+    "id": "apps-2-ask-human-session-connection-and-ask-cancel (#138, #175)",
+    "security": true,
+    "paths": [
+      "packages/apps-next/src/{Ask,Session}.ts",
+      "packages/apps-next/test-apps/ask-cancel/*",
+      "packages/apps-next/skills/app-authoring/samples/{ask,session}.ts"
+    ],
+    "specTitles": [
+      "a cancelled question ends the call with the handler's own result, as a declined one does"
+    ]
+  },
+  {
     "id": "mcp-discovery-and-kept-orders (#88, #89, #106–#108, #111, #128)",
     "security": false,
     "paths": [

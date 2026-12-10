@@ -132,10 +132,11 @@ const resolveRequestedSchema = (
 /**
  * Asks the person a question. Accepts flat MCP elicitation form schemas
  * (including empty confirmation schemas such as `Schema.Struct({})` and
- * `Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline; a
- * cancel stops the call. An answer counts only for the question it was given
- * to: if the call asks something else in that place on a later round, it is
- * asked again.
+ * `Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline, and
+ * when they cancel (close the question without answering): a cancel's error
+ * has `cause: "cancel"`. Either way the handler decides what the call answers.
+ * An answer counts only for the question it was given to: if the call asks
+ * something else in that place on a later round, it is asked again.
  */
 export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: {
   readonly message: string;
@@ -170,13 +171,19 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
           Schema.decodeUnknownEffect(options.schema)(answered.answer["content"] ?? {}),
         );
       case "cancel":
-        return yield* Effect.interrupt;
+        return yield* new McpSchema.ElicitationDeclined({
+          request: request as never,
+          cause: "cancel",
+        });
       default:
         return yield* new McpSchema.ElicitationDeclined({ request: request as never });
     }
   });
 
-/** Ask for an answer from a person, even when the agent can answer ordinary forms. */
+/**
+ * Ask for an answer from a person, even when the agent can answer ordinary forms. Fails as `ask`
+ * does when they decline or cancel.
+ */
 export const human = <
   S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>,
 >(options: {

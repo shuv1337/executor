@@ -760,6 +760,50 @@ export const ClearTools = Toolkit.make(ClearItems).toLayer(
 
 <!-- /sample -->
 
+The person can also say no. `Ask.ask` fails with `ElicitationDeclined` when
+they decline and when they cancel (close the question without answering), so
+catch it and answer what the tool did instead: the call then ends with your
+result, not a failed call. A cancel's error has `cause: "cancel"`, for a tool
+that words the two differently.
+
+`Ask.human` takes the same options and asks a person: an agent that may answer
+ordinary questions cannot accept this one for them, though it can still decline
+or cancel it. Use it for a decision only a person should make.
+
+<!-- sample: samples/ask.ts#human -->
+
+```ts
+export const PurgeItems = Tool.make("purge_items", {
+  description: "Delete every member's items, after a person confirms",
+  success: Schema.String,
+});
+
+export const PurgeTools = Toolkit.make(PurgeItems).toLayer(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return {
+      purge_items: () =>
+        Effect.gen(function* () {
+          // Ask.human asks a person: an agent cannot accept this for them.
+          yield* Ask.human({ message: "Delete everyone's items?", schema: Schema.Struct({}) });
+          yield* sql`DELETE FROM items`.pipe(Effect.orDie);
+          return "Deleted everyone's items";
+        }).pipe(
+          // A decline and a cancel both arrive here. A cancel's error has cause "cancel".
+          Effect.catchTag("ElicitationDeclined", (error) =>
+            Effect.succeed(error.cause === "cancel" ? "Nothing was decided" : "Kept the items"),
+          ),
+        ),
+    };
+  }),
+);
+```
+
+<!-- /sample -->
+
+`Ask.human` and `Session.current`'s `connection` are this Executor's additions
+to `apps` 2.0.0-next.4; SKILL.md says what that means for a local `tsc`.
+
 ## Skills
 
 A `skills/<name>/SKILL.md` in the app is served by its MCP server with

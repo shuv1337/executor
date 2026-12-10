@@ -13,6 +13,8 @@ export const Me = HttpRouter.add(
         id: session.user.id,
         organization: session.organization.id,
         role: session.role ?? null,
+        // The scoped MCP connection the call arrived on, when it arrived on one.
+        connection: session.connection?.id ?? null,
       }),
     ),
     Effect.catchTag("NoSession", (error) =>

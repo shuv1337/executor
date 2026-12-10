@@ -31,3 +31,30 @@ export const ClearTools = Toolkit.make(ClearItems).toLayer(
 );
 // Mount Ask.layer beside McpServer.toolkit(...) on the same MCP server.
 // #endregion ask
+
+// #region human
+export const PurgeItems = Tool.make("purge_items", {
+  description: "Delete every member's items, after a person confirms",
+  success: Schema.String,
+});
+
+export const PurgeTools = Toolkit.make(PurgeItems).toLayer(
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    return {
+      purge_items: () =>
+        Effect.gen(function* () {
+          // Ask.human asks a person: an agent cannot accept this for them.
+          yield* Ask.human({ message: "Delete everyone's items?", schema: Schema.Struct({}) });
+          yield* sql`DELETE FROM items`.pipe(Effect.orDie);
+          return "Deleted everyone's items";
+        }).pipe(
+          // A decline and a cancel both arrive here. A cancel's error has cause "cancel".
+          Effect.catchTag("ElicitationDeclined", (error) =>
+            Effect.succeed(error.cause === "cancel" ? "Nothing was decided" : "Kept the items"),
+          ),
+        ),
+    };
+  }),
+);
+// #endregion human
