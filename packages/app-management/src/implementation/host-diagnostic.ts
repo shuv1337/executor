@@ -144,7 +144,7 @@ const probe = (text: string) =>
         const named = name?.toLowerCase() ?? "";
         if (code === undefined)
           return Object.hasOwn(entities, named) ? (entities[named] ?? "") : "";
-        return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+        return code <= 0x10ffff ? String.fromCodePoint(code) : "";
       },
     )
     .replace(/[\s\p{Cc}\p{Cf}\p{Z}\p{Mn}]/gu, "");

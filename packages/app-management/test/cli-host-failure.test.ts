@@ -196,6 +196,7 @@ tests(declarations, {
         "&nbsp;",
         "&constructor;",
         "&toString;",
+        "&#99999999;",
       ]) {
         const { result, failure } = yield* failingHost(
           fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}${separator}${apiKey.slice(12)}`, {

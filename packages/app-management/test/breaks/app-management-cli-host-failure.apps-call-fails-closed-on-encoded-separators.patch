@@ -1,5 +1,5 @@
 diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
-index 4c240810f..9870b170f 100644
+index c9b39c365..4f12c4d53 100644
 --- a/packages/app-management/src/implementation/host-diagnostic.ts
 +++ b/packages/app-management/src/implementation/host-diagnostic.ts
 @@ -130,7 +130,6 @@ const decodePercent = (encoded: string) => {
@@ -16,6 +16,6 @@ index 4c240810f..9870b170f 100644
          if (code === undefined)
 -          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : "";
 +          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : whole;
-         return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+         return code <= 0x10ffff ? String.fromCodePoint(code) : "";
        },
      )
