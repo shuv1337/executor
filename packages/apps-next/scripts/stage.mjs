@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { normalizePrivateRegistry } from "./private-registry.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const target = process.argv[2];
@@ -13,13 +14,10 @@ if (fork && !(fork.startsWith(prefix) && /^(0|[1-9]\d*)$/u.test(fork.slice(prefi
     `APPS_NEXT_FORK_VERSION must be ${manifest.version}.shuv.M, this checkout's version plus a fork suffix.`,
   );
 }
-const registry = process.env.EXECUTOR_NPM_REGISTRY;
-if (
-  fork &&
-  (!registry || /(^|\.)(npmjs\.(org|com)|yarnpkg\.com)\.?$/u.test(new URL(registry).hostname))
-) {
+if (fork && !process.env.EXECUTOR_NPM_REGISTRY) {
   throw new Error("A fork build is staged only for EXECUTOR_NPM_REGISTRY, a private registry.");
 }
+const registry = fork ? normalizePrivateRegistry(process.env.EXECUTOR_NPM_REGISTRY) : undefined;
 const version = fork || manifest.version;
 
 if (target === undefined) await rm(out, { recursive: true, force: true });
@@ -39,7 +37,7 @@ await writeFile(
       license: "MIT",
       type: "module",
       exports: { ...manifest.exports, "./package.json": "./package.json" },
-      files: ["src", "check-publish.mjs", "README.md"],
+      files: ["src", "check-publish.mjs", "private-registry.mjs", "README.md"],
       dependencies: manifest.dependencies,
       executor: manifest.executor,
       peerDependencies: manifest.peerDependencies,
@@ -51,6 +49,7 @@ await writeFile(
     2,
   ) + "\n",
 );
-await cp(join(root, "scripts/check-publish.mjs"), join(out, "check-publish.mjs"));
+for (const script of ["check-publish.mjs", "private-registry.mjs"])
+  await cp(join(root, "scripts", script), join(out, script));
 await cp(join(root, "scripts/README.md"), join(out, "README.md"));
 console.log(`Staged ${manifest.name}@${version} in ${out}`);

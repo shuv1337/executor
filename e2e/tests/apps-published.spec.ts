@@ -525,13 +525,16 @@ layer(NodeServices.layer)("apps release check", (it) => {
             [`${version}.other.1`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
             [`${later}.shuv.1`, privateRegistry, `APPS_NEXT_FORK_VERSION must be`],
             [`${version}.shuv.1`, "", "staged only for EXECUTOR_NPM_REGISTRY"],
-            [`${version}.shuv.1`, "https://registry.npmjs.org", "staged only for"],
-            [`${version}.shuv.1`, "https://registry.yarnpkg.com", "staged only for"],
+            [`${version}.shuv.1`, "https://registry.npmjs.org", "need a private http(s) registry"],
+            [`${version}.shuv.1`, "https://registry.yarnpkg.com", "need a private http(s)"],
+            [`${version}.shuv.1`, "http://user:secret@127.0.0.1:4873", "need a private http(s)"],
+            [`${version}.shuv.1`, "http://127.0.0.1:4873/?token=secret", "need a private http(s)"],
           ] as const
         ).entries()) {
           const result = yield* stage(`refused-${index}`, refused, registry);
           expect(result.exitCode, `${refused} ${registry}\n${result.log}`).toBe(1);
           expect(result.log).toContain(message);
+          expect(result.log).not.toContain("secret");
           expect(yield* fs.exists(path.join(directory, `refused-${index}`))).toBe(false);
         }
 
@@ -598,6 +601,20 @@ layer(NodeServices.layer)("apps release check", (it) => {
           if (refusal === "tag") expect(result.log, label).toContain("with --tag next only");
           if (refusal === "registry") expect(result.log, label).toContain("Fork apps 2 releases");
           if (refusal === "scope") expect(result.log, label).toContain("refuse an npm scope");
+        }
+
+        for (const [scopedKey, refused] of [
+          [undefined, false],
+          ["npm_config_@other:registry", true],
+        ] as const) {
+          const result = yield* run("node", [path.join(directory, "fork/check-publish.mjs")], {
+            EXECUTOR_NPM_REGISTRY: privateRegistry,
+            npm_config_registry: privateRegistry,
+            npm_config_tag: "next",
+            ...(scopedKey === undefined ? {} : { [scopedKey]: publicRegistry }),
+          });
+          expect(result.exitCode, `${scopedKey}\n${result.log}`).toBe(refused ? 1 : 0);
+          if (refused) expect(result.log).toContain("refuse an npm scope");
         }
 
         for (const [staged, configured, userconfig, refusal] of [

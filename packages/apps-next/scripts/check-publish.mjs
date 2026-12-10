@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { normalizePrivateRegistry as normalize } from "./private-registry.mjs";
 
 const manifest = JSON.parse(await readFile(new URL("./package.json", import.meta.url), "utf8"));
 // external: npm leaves npm_config_tag unset both with no --tag and with --tag latest, and then publishes as latest whatever publishConfig says, so only an explicit --tag next passes.
@@ -11,19 +12,6 @@ if ((!/^2\.\d+\.\d+-next\.\d+$/u.test(manifest.version) && !fork) || tag !== "ne
 }
 
 if (fork) {
-  const normalize = (value) => {
-    const url = new URL(value);
-    if (
-      !["http:", "https:"].includes(url.protocol) ||
-      url.username ||
-      url.password ||
-      url.search ||
-      url.hash ||
-      /(^|\.)(npmjs\.(org|com)|yarnpkg\.com)\.?$/u.test(url.hostname)
-    )
-      throw new Error("Fork apps 2 releases must never be published to public npm.");
-    return url.href.replace(/\/+$/u, "");
-  };
   if (
     process.env.npm_config_scope ||
     Object.keys(process.env).some((key) => /^npm_config_@[^:]+:registry$/iu.test(key))

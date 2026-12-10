@@ -24,9 +24,10 @@ package: the checkout's `package.json`, and the version every host reports,
 stay at the upstream version.
 
 - `stage.mjs` refuses an `APPS_NEXT_FORK_VERSION` that is not the checkout's
-  version plus `.shuv.M` (no leading zeros), and refuses a fork build without a
-  private `EXECUTOR_NPM_REGISTRY`. It pins the staged `publishConfig.registry`
-  to that registry.
+  version plus `.shuv.M` (no leading zeros). For a fork build it checks
+  `EXECUTOR_NPM_REGISTRY` with the guard's own rule (`private-registry.mjs`:
+  http or https, no credentials, query or hash, not public npm) before writing
+  anything, and pins the staged `publishConfig.registry` to it.
 - `check-publish.mjs` refuses a fork version unless `EXECUTOR_NPM_REGISTRY` is
   set and npm's destination (`--registry` and `publishConfig.registry`) names
   that same registry, which must not be npmjs.org or yarnpkg.com, and refuses
