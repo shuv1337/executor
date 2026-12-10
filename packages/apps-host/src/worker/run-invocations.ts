@@ -33,7 +33,8 @@ type Answer<A> = { readonly ok: true; readonly value: A } | { ok: false; error: 
 interface Lease {
   readonly run: RunRef;
   readonly hostCall: string;
-  readonly startedAt: number;
+  readonly sliding: boolean;
+  usedAt: number;
 }
 
 const refused = (message: string): { ok: false; error: ContractError } => ({
@@ -64,7 +65,7 @@ export class RunInvocations {
 
   #live(invocation: string): Lease | undefined {
     const lease = this.#leases.get(invocation);
-    return lease !== undefined && this.now() - lease.startedAt <= RUN_INVOCATION_TTL_MS
+    return lease !== undefined && this.now() - lease.usedAt <= RUN_INVOCATION_TTL_MS
       ? lease
       : undefined;
   }
@@ -77,9 +78,10 @@ export class RunInvocations {
   ): Answer<null> {
     const scopes = this.scopes();
     if (invocation === null) {
+      const state = parent === undefined ? undefined : scopes.runState(parent);
       const known =
         parent !== undefined &&
-        (scopes.runState(parent) === "open" || scopes.get(parent) !== undefined);
+        (state === "open" || (state === "absent" && scopes.get(parent) !== undefined));
       if (!known) return refused("Starting a workflow requires an active verified invocation.");
       return this.#pin(run, scopes.get(parent), false);
     }
@@ -98,6 +100,7 @@ export class RunInvocations {
       sameRun(hosted.rerun, run)
     ) {
       scopes.reopenRun(run);
+      this.revoke(run);
       return { ok: true, value: null };
     }
     if (call !== undefined) return this.#pin(run, call.scope, true);
@@ -131,11 +134,13 @@ export class RunInvocations {
   begin(run: RunRef, hosted: HostedCall | undefined): Answer<{ readonly invocation: string }> {
     const now = this.now();
     for (const [id, lease] of this.#leases)
-      if (now - lease.startedAt > RUN_INVOCATION_TTL_MS) this.#leases.delete(id);
+      if (now - lease.usedAt > RUN_INVOCATION_TTL_MS) this.#leases.delete(id);
     let hostCall: string;
+    let sliding = false;
     if (run.kind === "workflow") {
       const state = this.scopes().runState(run);
       const background = hosted?.name === "wake" || hosted?.name === "rerun";
+      sliding = state === "open";
       if (state === "open") hostCall = background ? hosted.name : "workflow";
       else if (state === "absent" && background) hostCall = hosted.name;
       else return refused("Workflow run has no active host binding.");
@@ -145,11 +150,11 @@ export class RunInvocations {
         hosted?.name !== "runJob" &&
         !(hosted?.name === "rerun" && hosted.rerun?.kind === "scheduled")
       )
-        return refused("Scheduled job requires an active wake or runJob invocation.");
+        return refused("Scheduled job requires an active wake, runJob or rerun invocation.");
       hostCall = hosted.name;
     }
     const id = crypto.randomUUID();
-    this.#leases.set(id, { run, hostCall, startedAt: now });
+    this.#leases.set(id, { run, hostCall, sliding, usedAt: now });
     return { ok: true, value: { invocation: id } };
   }
 
@@ -158,8 +163,13 @@ export class RunInvocations {
     if (lease === undefined) return;
     this.#leases.delete(invocation);
     if (!terminal || lease.run.kind !== "workflow") return;
-    this.scopes().markEnded(lease.run);
-    this.revoke(lease.run);
+    this.close(lease.run);
+  }
+
+  close(run: WorkflowRunRef): void {
+    const scopes = this.scopes();
+    if (scopes.runState(run) !== "absent" || scopes.get(run) !== undefined) scopes.closeRun(run);
+    this.revoke(run);
   }
 
   revoke(run: WorkflowRunRef): void {
@@ -173,11 +183,18 @@ export class RunInvocations {
   ): RunAccountUse | null | undefined {
     const lease = this.#leases.get(invocation);
     if (lease === undefined) return undefined;
-    if (this.now() - lease.startedAt > RUN_INVOCATION_TTL_MS) return null;
-    if (lease.run.kind === "scheduled")
-      return workflow === undefined ? this.background(lease.hostCall, account, undefined) : null;
-    if (!sameRun(lease.run, workflow)) return null;
-    return this.background(lease.hostCall, account, workflow);
+    const now = this.now();
+    if (now - lease.usedAt > RUN_INVOCATION_TTL_MS) return null;
+    const use =
+      lease.run.kind === "scheduled"
+        ? workflow === undefined
+          ? this.background(lease.hostCall, account, undefined)
+          : null
+        : sameRun(lease.run, workflow)
+          ? this.background(lease.hostCall, account, workflow)
+          : null;
+    if (use !== null && lease.sliding) lease.usedAt = now;
+    return use;
   }
 
   background(
