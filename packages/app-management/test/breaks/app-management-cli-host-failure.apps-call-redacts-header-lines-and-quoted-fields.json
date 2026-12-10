@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If a header line whose value already starts with a replacement is skipped, the rest of the cookie after it is quoted."
+}

@@ -40,6 +40,19 @@ const shapes: ReadonlyArray<(body: unknown) => Option.Option<string>> = [
   (body) => Option.map(Schema.decodeUnknownOption(MessageOnly)(body), ({ message }) => message),
 ];
 
+const withoutComments = (body: string) => {
+  const [head = "", ...rest] = body.split("<!--");
+  return (
+    head +
+    rest
+      .map((part) => {
+        const end = part.indexOf("-->");
+        return end < 0 ? "" : part.slice(end + 3);
+      })
+      .join("")
+  );
+};
+
 const htmlTitle = (body: string) => {
   const open = /<title\b/giu;
   if (open.exec(body) === null) return undefined;
@@ -52,16 +65,15 @@ const htmlTitle = (body: string) => {
 };
 
 const statedIn = (body: string, contentType: string) => {
-  if (/json/iu.test(contentType) || /^\s*[[{]/u.test(body)) {
-    const json = decodeJson(body);
-    if (Option.isNone(json)) return undefined;
+  const json = decodeJson(body);
+  if (Option.isSome(json)) {
     for (const shape of shapes) {
       const found = shape(json.value);
       if (Option.isSome(found)) return found.value;
     }
     return undefined;
   }
-  if (/html/iu.test(contentType) || /^\s*</u.test(body)) return htmlTitle(body);
+  if (/html/iu.test(contentType) || /^\s*</u.test(body)) return htmlTitle(withoutComments(body));
   return body;
 };
 
@@ -70,9 +82,14 @@ const terminalEscapes =
   /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|[@-Z\\-_])/gu;
 const unprintable = /[\p{Cc}\p{Cf}]/gu;
 const headerLines =
-  /\b(Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-Api-Key)([ \t]*:)(?![ \t]*<redacted>)[^\r\n]*/giu;
-const tokenFields =
-  /\b(access_token|refresh_token|id_token|client_secret|api[_-]?key|password)("?[ \t]*[:=][ \t]*"?)[^\s"&,;}]+/giu;
+  /\b(Set-Cookie|Cookie|Proxy-Authorization|Authorization|X-Api-Key)[^\S\r\n]*:[^\r\n]*/giu;
+const quoted = String.raw`"(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*'`;
+const tokenFields = new RegExp(
+  String.raw`\b(access_token|refresh_token|id_token|client_secret|api[_-]?key|password)("?[^\S\r\n]*[:=][^\S\r\n]*)(${quoted}|[^\r\n]*)`,
+  "giu",
+);
+const wholeQuote = new RegExp(`^(?:${quoted})$`, "u");
+const unredactable = "<unredactable>";
 const credentials = /\b(Bearer|Basic)\s+[\w.~+/=-]+/giu;
 const jwt = /\beyJ[\w-]*\.[\w-]*\.[\w-]*/gu;
 
@@ -83,10 +100,47 @@ const withoutSecrets = (text: string, secrets: ReadonlyArray<string>) =>
 
 const redact = (text: string, secrets: ReadonlyArray<string>) =>
   withoutSecrets(text, secrets)
-    .replace(headerLines, "$1$2 <redacted>")
-    .replace(tokenFields, "$1$2<redacted>")
+    .replace(headerLines, "$1: <redacted>")
+    .replace(tokenFields, (_, name: string, separator: string, value: string) =>
+      /^["']/u.test(value) && !wholeQuote.test(value)
+        ? unredactable
+        : `${name}${separator}<redacted>`,
+    )
     .replace(credentials, "$1 <redacted>")
     .replace(jwt, "<redacted>");
+
+const entities: Readonly<Record<string, string>> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+};
+
+const probe = (text: string) =>
+  text
+    .replace(/%([0-9a-f]{2})/giu, (_, hex: string) => String.fromCharCode(Number.parseInt(hex, 16)))
+    .replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/giu, (whole: string, ...found: Array<string>) => {
+      const [decimal, hex, name] = found;
+      const code =
+        decimal !== undefined
+          ? Number.parseInt(decimal, 10)
+          : hex !== undefined
+            ? Number.parseInt(hex, 16)
+            : undefined;
+      if (code === undefined) return entities[name?.toLowerCase() ?? ""] ?? whole;
+      return code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+    })
+    .replace(/[\s\p{Cc}\p{Cf}\p{Z}]/gu, "");
+
+const recoverable = (text: string, secrets: ReadonlyArray<string>) => {
+  const probed = probe(text);
+  return secrets.some((secret) => {
+    const form = probe(secret);
+    return form !== "" && probed.includes(form);
+  });
+};
 
 export const cleanHostText = (
   text: string,
@@ -100,7 +154,8 @@ export const cleanHostText = (
     .replace(/ {2,}/gu, " ")
     .trim();
   const redacted = redact(printable, secrets);
-  if (redacted === "") return undefined;
+  if (redacted === "" || redacted.includes(unredactable) || recoverable(redacted, secrets))
+    return undefined;
   const characters = Array.from(redacted);
   return characters.length <= limit ? redacted : `${characters.slice(0, limit - 1).join("")}…`;
 };

@@ -203,9 +203,13 @@ const HostAnswer = Schema.fromJsonString(
 );
 const answerBody = (response: HttpClientResponse.HttpClientResponse) =>
   Effect.gen(function* () {
-    if (Number(response.headers["content-length"] ?? 0) > answerLimit) return undefined;
     const web = HttpClientResponse.toWeb(response);
     if (Option.isNone(web)) return undefined;
+    if (Number(response.headers["content-length"] ?? 0) > answerLimit) {
+      const unread = web.value.bodyUsed ? null : web.value.body;
+      if (unread !== null) yield* Effect.promise(() => unread.cancel().catch(() => undefined));
+      return undefined;
+    }
     if (!web.value.bodyUsed) return yield* Effect.promise(() => readAnswer(web.value.body));
     const read = yield* response.arrayBuffer.pipe(Effect.option);
     return Option.isSome(read) && read.value.byteLength <= answerLimit

@@ -1,8 +1,8 @@
 diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
-index 4a78a8267..e391ba6c2 100644
+index af84993e6..357053956 100644
 --- a/packages/app-management/src/implementation/host-diagnostic.ts
 +++ b/packages/app-management/src/implementation/host-diagnostic.ts
-@@ -99,10 +99,12 @@ export const cleanHostText = (
+@@ -153,11 +153,13 @@ export const cleanHostText = (
      .replace(unprintable, "")
      .replace(/ {2,}/gu, " ")
      .trim();
@@ -11,7 +11,8 @@ index 4a78a8267..e391ba6c2 100644
 +  const cut =
 +    characters.length <= limit ? printable : `${characters.slice(0, limit - 1).join("")}…`;
 +  const redacted = redact(cut, secrets);
-   if (redacted === "") return undefined;
+   if (redacted === "" || redacted.includes(unredactable) || recoverable(redacted, secrets))
+     return undefined;
 -  const characters = Array.from(redacted);
 -  return characters.length <= limit ? redacted : `${characters.slice(0, limit - 1).join("")}…`;
 +  return redacted;

@@ -79,6 +79,13 @@ tests(declarations, {
       expect(diagnostic).not.toMatch(/[\p{Cc}\p{Cf}]/u);
       expect(result.rawStdout).not.toContain(apiKey);
       expect(result.stderr).not.toContain(apiKey);
+      const gateway = yield* failingHost(
+        fixedAnswer(502, "[GATEWAY] upstream connect error", { contentType: "text/plain" }),
+        appsCall,
+      );
+      expect(gateway.failure).toEqual(
+        unexpected("/v1/tools/call", "[GATEWAY] upstream connect error"),
+      );
     }),
   "apps-call-cleans-tagged-error": () =>
     Effect.gen(function* () {
@@ -145,14 +152,65 @@ tests(declarations, {
       );
       expect(result.exitCode).toBe(1);
       expect(failure).toEqual(
-        unexpected(
-          "/v1/tools/call",
-          "denied for <redacted>; Cookie: <redacted> Set-Cookie: <redacted> refresh_token=<redacted>&client_secret=<redacted> access_token: <redacted> Proxy-Authorization: <redacted> x-api-key: <redacted>",
-        ),
+        unexpected("/v1/tools/call", "denied for <redacted>; Cookie: <redacted>"),
       );
       for (const value of synthetic) {
         expect(result.rawStdout).not.toContain(value);
         expect(result.stderr).not.toContain(value);
+      }
+    }),
+  "apps-call-fails-closed-on-recoverable-credential": () =>
+    Effect.gen(function* () {
+      const answers = [
+        fixedAnswer(502, {
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32603, message: `echoed ${apiKey.slice(0, 12)}\n${apiKey.slice(12)}` },
+        }),
+        fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}\t${apiKey.slice(12)}`, {
+          contentType: "text/plain",
+        }),
+        fixedAnswer(502, `echoed ${apiKey.replaceAll("-", "%2D")}`, { contentType: "text/plain" }),
+        fixedAnswer(502, `echoed ${apiKey.replace("-", "&#45;").replace("-", "&#x2D;")}`, {
+          contentType: "text/plain",
+        }),
+      ];
+      for (const answer of answers) {
+        const { result, failure } = yield* failingHost(answer, appsCall);
+        expect(failure).toEqual({
+          code: "UnexpectedStatus",
+          status: 502,
+          message:
+            "The host answered POST /v1/tools/call with HTTP 502, which this command does not expect.",
+        });
+        expect(result.stderr).not.toContain(apiKey.slice(12));
+      }
+    }),
+  "apps-call-redacts-header-lines-and-quoted-fields": () =>
+    Effect.gen(function* () {
+      const cookie = yield* failingHost(
+        fixedAnswer(502, "upstream said Cookie: <redacted>session=s3cr3t-x\nstill failing", {
+          contentType: "text/plain",
+        }),
+        appsCall,
+      );
+      expect(cookie.failure).toEqual(
+        unexpected("/v1/tools/call", "upstream said Cookie: <redacted>"),
+      );
+      expect(cookie.result.stderr).not.toContain("s3cr3t-x");
+      const password = yield* failingHost(
+        fixedAnswer(502, {
+          message:
+            'login failed for {"user": "lab", "password": "correct horse battery staple"} retry',
+        }),
+        appsCall,
+      );
+      expect(password.failure).toEqual(
+        unexpected("/v1/tools/call", 'login failed for {"user": "lab", "password": <redacted>'),
+      );
+      for (const word of ["correct", "horse", "battery", "staple"]) {
+        expect(password.result.rawStdout).not.toContain(word);
+        expect(password.result.stderr).not.toContain(word);
       }
     }),
   "call-states-problem-details": () =>
@@ -174,5 +232,11 @@ tests(declarations, {
       expect(failure).toEqual(
         unexpected("/mcp", "Bad Gateway: The app's MCP server did not answer."),
       );
+      const notModified = yield* failingHost(fixedAnswer(304, ""), ["call", "tools.lab.ping"]);
+      expect(notModified.failure).toEqual({
+        code: "UnexpectedStatus",
+        status: 304,
+        message: "The host answered POST /mcp with HTTP 304, which this command does not expect.",
+      });
     }),
 });

@@ -30,9 +30,19 @@ export default {
         "a short CLI key, cookies, OAuth tokens, client secrets and other credentials in the host's answer are replaced, whatever their line or field",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
+    "apps-call-fails-closed-on-recoverable-credential": {
+      title:
+        "when a sent credential can still be read in the host's answer after whitespace, control characters, percent-encoding or HTML character references are undone, nothing of the answer is shown",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
+    "apps-call-redacts-header-lines-and-quoted-fields": {
+      title:
+        "a credential header line is replaced to its end even after an earlier replacement, and a quoted password is replaced through its closing quote",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
     "call-states-problem-details": {
       title:
-        "executor call whose MCP request is answered HTTP 502 with problem details reports the status with their title and detail",
+        "executor call whose MCP request is answered HTTP 502 with problem details reports the status with their title and detail, and an answer without a body keeps its status",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor call"],
     },
   },

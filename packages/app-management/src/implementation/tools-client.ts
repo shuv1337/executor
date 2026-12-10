@@ -41,7 +41,7 @@ const clientInfo = {
 };
 
 const boundedFailure = async (response: Response) => {
-  if (response.ok) return response;
+  if (response.ok || response.body === null) return response;
   const body = await readAnswer(response.body);
   return new Response(body === undefined ? null : new Blob([body]), {
     status: response.status,
