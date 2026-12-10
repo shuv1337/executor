@@ -1,3 +1,4 @@
+import { homedir } from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { inCopy, patchedCopy, patchedFiles, runCommand } from "@executor-js/lab/patched-copy";
@@ -38,7 +39,11 @@ const classify = (message: string): BreakFailure | "error" | "hang" =>
         ? "assertion"
         : "error";
 
-const prove = (root: string, test: { readonly id: string; readonly path: string }) =>
+const prove = (
+  root: string,
+  scratchRoot: string,
+  test: { readonly id: string; readonly path: string },
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -51,7 +56,7 @@ const prove = (root: string, test: { readonly id: string; readonly path: string 
       ) as BreakNote;
       const touched = patchedFiles(yield* fs.readFileString(patchFile));
       const started = yield* Clock.currentTimeMillis;
-      const copy = yield* patchedCopy({ root, patchFile, label: test.id });
+      const copy = yield* patchedCopy({ root, patchFile, label: test.id, scratchRoot });
       const copied = yield* Clock.currentTimeMillis;
       if (touched.some((file) => file.startsWith("packages/apps/")))
         yield* inCopy(copy.directory, "apps build", "bun", ["run", "apps:build"]);
@@ -113,6 +118,7 @@ const prove = (root: string, test: { readonly id: string; readonly path: string 
 
 NodeRuntime.runMain(
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = path.join(import.meta.dirname, "..", "..");
     const { tests } = yield* loadPolicy(root);
@@ -127,12 +133,16 @@ NodeRuntime.runMain(
       return;
     }
     const chosen = all ? tests : tests.filter((test) => wanted.includes(test.id));
+    const scratchRoot = path.resolve(
+      process.env.TMPDIR || path.join(homedir(), ".cache", "executor-test-breaks"),
+    );
+    yield* fs.makeDirectory(scratchRoot, { recursive: true });
     const status = yield* runCommand("git", ["status", "--porcelain"], { cwd: root });
     if (status.output.trim() !== "")
       yield* Console.log("The checkout has uncommitted changes; the copies include them.");
     let failures = 0;
     for (const test of chosen) {
-      const result = yield* prove(root, test).pipe(
+      const result = yield* prove(root, scratchRoot, test).pipe(
         Effect.catchTag("PatchedCopyFailed", (error) =>
           Effect.succeed({
             id: test.id,

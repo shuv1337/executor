@@ -4,11 +4,12 @@ import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
 
 const project = fileURLToPath(new URL("./tsconfig.author.json", import.meta.url));
+const tsc = fileURLToPath(new URL("../../node_modules/typescript/bin/tsc", import.meta.url));
 
 it.effect(
   "an author's app importing apps/openapi typechecks without skipLibCheck",
   () =>
-    Effect.sync(() => spawnSync("npx", ["tsc", "-p", project], { encoding: "utf8" })).pipe(
+    Effect.sync(() => spawnSync(process.execPath, [tsc, "-p", project], { encoding: "utf8" })).pipe(
       Effect.map((ran) => {
         expect(ran.stdout + ran.stderr).toBe("");
         expect(ran.status).toBe(0);

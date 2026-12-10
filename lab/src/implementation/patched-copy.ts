@@ -156,11 +156,15 @@ export const patchedCopy = (options: {
   readonly root: string;
   readonly patchFile: string;
   readonly label: string;
+  readonly scratchRoot: string;
 }) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const directory = yield* fs.makeTempDirectoryScoped({ prefix: `break-${options.label}-` });
+    const directory = yield* fs.makeTempDirectoryScoped({
+      directory: options.scratchRoot,
+      prefix: `break-${options.label}-`,
+    });
     const listed = yield* inCopy(options.root, "listing the checkout's files", "git", [
       "ls-files",
       "-co",
