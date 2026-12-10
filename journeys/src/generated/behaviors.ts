@@ -52,6 +52,7 @@ export const behaviorIds = [
   "approvals.agent-approvals/client-confirms",
   "approvals.agent-approvals/decline",
   "approvals.agent-approvals/question-authorization",
+  "approvals.agent-approvals/question-cancelled",
   "approvals.agent-approvals/remember-approval",
   "approvals.agent-approvals/resume-unavailable",
   "approvals.scheduled-run-approvals/already-answered",

@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "40675140067cfbfef51c4ce013103caa16dd3dc52cd39354e7b1a44528cc3b91",
+ "digest": "8faf8c432bb42565cbded4be640b47b1cdf3476775f7d374ed281ae3c41791b3",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -511,7 +511,7 @@
   {
    "symbol": "apps.Ask.ask",
    "kind": "function",
-   "summary": "Asks the person a question. Accepts flat MCP elicitation form schemas\n(including empty confirmation schemas such as `Schema.Struct({})` and\n`Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline; a\ncancel stops the call. An answer counts only for the question it was given\nto: if the call asks something else in that place on a later round, it is\nasked again.",
+   "summary": "Asks the person a question. Accepts flat MCP elicitation form schemas\n(including empty confirmation schemas such as `Schema.Struct({})` and\n`Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline. A\ncancel (they close the question without answering) stops the call: the\nhandler is interrupted, and `Ask.layer` answers the call with an error\nresult saying the question was cancelled. An answer counts only for the\nquestion it was given to: if the call asks something else in that place on a\nlater round, it is asked again.",
    "signatures": [
     "<S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: { readonly message: string; readonly schema: S; readonly human?: boolean; }): Effect.Effect<S[\"Type\"], McpSchema.ElicitationDeclined, S[\"DecodingServices\"]>"
    ],
@@ -526,7 +526,7 @@
   {
    "symbol": "apps.Ask.human",
    "kind": "function",
-   "summary": "Ask for an answer from a person, even when the agent can answer ordinary forms.",
+   "summary": "Ask for an answer from a person, even when the agent can answer ordinary forms. A decline and a\ncancel end as they do for `ask`.",
    "signatures": [
     "<S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: { readonly message: string; readonly schema: S; }): Effect.Effect<S[\"Type\"], McpSchema.ElicitationDeclined, S[\"DecodingServices\"]>"
    ],
@@ -2491,7 +2491,7 @@
    "kind": "class",
    "summary": "The signed-in caller of the current request.",
    "signatures": [],
-   "definition": "export class Session extends Schema.Class<Session>(\"apps/Session\")({\n  user: User,\n  organization: Organization,\n  connection: Schema.optionalKey(Schema.Struct({ id: Schema.String })),\n  /** The caller's role in the organization, where the host knows one. */\n  role: Schema.optionalKey(Schema.Literals([\"owner\", \"admin\", \"member\"])),\n}) {}",
+   "definition": "export class Session extends Schema.Class<Session>(\"apps/Session\")({\n  user: User,\n  organization: Organization,\n  /** The scoped MCP connection the call arrived on, when it arrived on one. */\n  connection: Schema.optionalKey(Schema.Struct({ id: Schema.String })),\n  /** The caller's role in the organization, where the host knows one. */\n  role: Schema.optionalKey(Schema.Literals([\"owner\", \"admin\", \"member\"])),\n}) {}",
    "tags": [],
    "docs": "identity.md",
    "source": "packages/apps-next/src/Session.ts",
@@ -3767,7 +3767,7 @@
    "kind": "class",
    "summary": "The signed-in caller of the current request.",
    "signatures": [],
-   "definition": "export class Session extends Schema.Class<Session>(\"apps/Session\")({\n  user: User,\n  organization: Organization,\n  connection: Schema.optionalKey(Schema.Struct({ id: Schema.String })),\n  /** The caller's role in the organization, where the host knows one. */\n  role: Schema.optionalKey(Schema.Literals([\"owner\", \"admin\", \"member\"])),\n}) {}",
+   "definition": "export class Session extends Schema.Class<Session>(\"apps/Session\")({\n  user: User,\n  organization: Organization,\n  /** The scoped MCP connection the call arrived on, when it arrived on one. */\n  connection: Schema.optionalKey(Schema.Struct({ id: Schema.String })),\n  /** The caller's role in the organization, where the host knows one. */\n  role: Schema.optionalKey(Schema.Literals([\"owner\", \"admin\", \"member\"])),\n}) {}",
    "tags": [],
    "docs": "page.md",
    "source": "packages/apps-next/src/Session.ts",

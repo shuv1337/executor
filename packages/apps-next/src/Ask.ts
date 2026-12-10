@@ -29,7 +29,7 @@
  * McpServer.toolkit(Tools).pipe(Layer.provide(Ask.layer), ...)
  * ```
  */
-import { Context, Effect, Option, Result, Schema, SchemaAST } from "effect";
+import { Cause, Context, Effect, Option, Result, Schema, SchemaAST } from "effect";
 import { McpSchema } from "effect/ai";
 import * as McpServer from "./McpServer.ts";
 import { Base64Url } from "effect/encoding";
@@ -51,6 +51,8 @@ interface Round {
   readonly asked: Record<string, McpSchema.McpInputRequest>;
   readonly questions: Record<string, string>;
   count: number;
+  /** The person cancelled a question of this round, which stopped the handler. */
+  cancelled: boolean;
 }
 
 interface Sealed {
@@ -71,6 +73,9 @@ const KEY_NAME = "apps/ask/state-key";
  * any other way here (`RemoteMcp.proxy`'s is `<base64url>.<signature>`) starts with it.
  */
 const STATE_TAG = "ask.";
+
+/** What a call answers when the person cancelled its question. */
+const CANCELLED = "The question was cancelled, so the call stopped.";
 
 const hmac = (key: string, text: string) =>
   Effect.promise(async () => {
@@ -132,10 +137,12 @@ const resolveRequestedSchema = (
 /**
  * Asks the person a question. Accepts flat MCP elicitation form schemas
  * (including empty confirmation schemas such as `Schema.Struct({})` and
- * `Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline; a
- * cancel stops the call. An answer counts only for the question it was given
- * to: if the call asks something else in that place on a later round, it is
- * asked again.
+ * `Tool.EmptyParams`). Fails with `ElicitationDeclined` when they decline. A
+ * cancel (they close the question without answering) stops the call: the
+ * handler is interrupted, and `Ask.layer` answers the call with an error
+ * result saying the question was cancelled. An answer counts only for the
+ * question it was given to: if the call asks something else in that place on a
+ * later round, it is asked again.
  */
 export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>>(options: {
   readonly message: string;
@@ -170,13 +177,17 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
           Schema.decodeUnknownEffect(options.schema)(answered.answer["content"] ?? {}),
         );
       case "cancel":
+        round.cancelled = true;
         return yield* Effect.interrupt;
       default:
         return yield* new McpSchema.ElicitationDeclined({ request: request as never });
     }
   });
 
-/** Ask for an answer from a person, even when the agent can answer ordinary forms. */
+/**
+ * Ask for an answer from a person, even when the agent can answer ordinary forms. A decline and a
+ * cancel end as they do for `ask`.
+ */
 export const human = <
   S extends Schema.ConstraintEncoder<Record<string, unknown>, unknown>,
 >(options: {
@@ -248,12 +259,20 @@ export const layer = McpServer.middleware(
           const answer = responses[question];
           if (answer !== undefined) answers[question] = { question: asked, answer };
         }
-        const round: Round = { answers, asked: {}, questions: {}, count: 0 };
+        const round: Round = { answers, asked: {}, questions: {}, count: 0, cancelled: false };
         return yield* effect.pipe(
           Effect.provideService(CurrentRound, round),
           Effect.catchCause((cause) =>
             Object.keys(round.asked).length === 0
-              ? Effect.failCause(cause)
+              ? round.cancelled && Cause.hasInterruptsOnly(cause)
+                ? Effect.succeed(
+                    // external: as for InputRequired below, McpServer passes a CallToolResult through to the protocol.
+                    new McpSchema.CallToolResult({
+                      isError: true,
+                      content: [{ type: "text", text: CANCELLED }],
+                    }) as never,
+                  )
+                : Effect.failCause(cause)
               : Effect.map(
                   seal({ scope, answers: round.answers, asked: round.questions }),
                   // external: McpServer.middleware's result type is opaque; McpServer passes an InputRequired result through to the protocol.

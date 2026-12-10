@@ -401,6 +401,30 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
     );
 
     it.effect(
+      "a cancelled question stops the call, which answers that the question was cancelled",
+      () =>
+        Effect.gen(function* () {
+          const { origin } = yield* up(Notes);
+          yield* callTool(origin, "add_note", { text: "to keep" }, "u6");
+          const asked = yield* callTool(origin, "clear_notes", {}, "u6");
+          expect(asked.result.resultType).toBe("input_required");
+          const cancelled = yield* callTool(origin, "clear_notes", {}, "u6", {
+            requestState: asked.result.requestState as string,
+            inputResponses: { q0: { action: "cancel" } },
+          });
+          expect(cancelled.error).toBeUndefined();
+          expect(cancelled.result.resultType).toBe("complete");
+          expect(cancelled.result.isError).toBe(true);
+          expect(cancelled.result.content).toEqual([
+            { type: "text", text: "The question was cancelled, so the call stopped." },
+          ]);
+          expect(
+            (yield* callTool(origin, "list_notes", {}, "u6")).result.structuredContent,
+          ).toHaveLength(1);
+        }),
+    );
+
+    it.effect(
       "a question's state answers only the member it was asked of, and an answer counts only for a question the state says was asked",
       () =>
         Effect.gen(function* () {
