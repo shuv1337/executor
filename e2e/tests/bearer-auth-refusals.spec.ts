@@ -77,20 +77,21 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
         const status = (path: string, bearer: string, headers: Record<string, string> = {}) =>
           Effect.scoped(
             Effect.gen(function* () {
-              const request = path.startsWith("/api/")
-                ? HttpClientRequest.get(`${origin}${path}`)
-                : HttpClientRequest.post(`${origin}${path}`).pipe(
-                    HttpClientRequest.bodyJsonUnsafe({
-                      jsonrpc: "2.0",
-                      id: 1,
-                      method: "initialize",
-                      params: {
-                        protocolVersion: "2025-06-18",
-                        capabilities: {},
-                        clientInfo: { name: "Bearer refusals", version: "1.0.0" },
-                      },
-                    }),
-                  );
+              const request =
+                path.startsWith("/api/") || path.startsWith("/git/")
+                  ? HttpClientRequest.get(`${origin}${path}`)
+                  : HttpClientRequest.post(`${origin}${path}`).pipe(
+                      HttpClientRequest.bodyJsonUnsafe({
+                        jsonrpc: "2.0",
+                        id: 1,
+                        method: "initialize",
+                        params: {
+                          protocolVersion: "2025-06-18",
+                          capabilities: {},
+                          clientInfo: { name: "Bearer refusals", version: "1.0.0" },
+                        },
+                      }),
+                    );
               const response = yield* http.execute(
                 request.pipe(
                   HttpClientRequest.setHeaders({
@@ -690,20 +691,54 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
           }),
         );
 
+        const appsPath = `/api/organizations/${organization}/apps`;
+        const createdApp = yield* api.request(actors.owner, "POST", appsPath, {
+          name: `Bearer refusals ${randomBytes(4).toString("hex")}`,
+          files: [{ path: "index.ts", content: 'export default "bearer refusals";' }],
+        });
+        expect(createdApp.status).toBe(200);
+        const app = yield* body(
+          Schema.Struct({ id: Schema.String, slug: Schema.String }),
+          createdApp,
+        );
+        yield* Effect.addFinalizer(() =>
+          api.request(actors.owner, "DELETE", `${appsPath}/${app.id}`).pipe(Effect.orDie),
+        );
+
         yield* evidence.step(
           "MCP grants reach only the CLI's API routes, within their own authority",
           Effect.gen(function* () {
             const scoped = (path: string) => `/api/organizations/${organization}${path}`;
+            const git = `/git/${organization}/${app.slug}.git/info/refs?service=git-upload-pack`;
             const retired = Effect.suspend(() =>
               oauthCase(() => [], { resource: `/mcp/apps/${unique("retired-")}` }),
             );
+            const browserApprovalPolicy = JSON.stringify({
+              kind: "tools",
+              apps: [{ app: app.id, tools: { kind: "all" } }],
+              approval: "browser",
+            });
             const invalidApproval = oauthCase(
-              grantUpdate(
-                `policy = $2, mode = 'model'`,
-                JSON.stringify({ kind: "tools", apps: [], approval: "browser" }),
-              ),
+              grantUpdate(`policy = $2, mode = 'model'`, browserApprovalPolicy),
+            );
+            const browserApproval = oauthCase(
+              grantUpdate(`policy = $2, mode = 'browser'`, browserApprovalPolicy),
             );
             const connection = oauthCase(() => [], { connection: true });
+            const connectionNamingApp = oauthCase(
+              (ids) => [
+                {
+                  sql: `update "mcpConnection" set policy = $2 where id = $1`,
+                  params: [
+                    ids.connection,
+                    JSON.stringify({
+                      apps: [{ app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } }],
+                    }),
+                  ],
+                },
+              ],
+              { connection: true },
+            );
             const full = oauthCase(() => []);
             const cases: ReadonlyArray<
               readonly [
@@ -718,6 +753,21 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               ["retired app-server grant on apps", retired, unauthorized, scoped("/apps")],
               ["invalid approval grant on context", invalidApproval, unauthorized, "/api/context"],
               ["invalid approval grant on apps", invalidApproval, unauthorized, scoped("/apps")],
+              ["browser approval grant on context", browserApproval, accepted, "/api/context"],
+              ["browser approval grant on apps", browserApproval, accepted, scoped("/apps")],
+              ["MCP grant on App Git", full, accepted, git],
+              [
+                "connection grant naming the app on apps",
+                connectionNamingApp,
+                accepted,
+                scoped("/apps"),
+              ],
+              [
+                "connection grant naming the app on App Git",
+                connectionNamingApp,
+                unauthorized,
+                git,
+              ],
               ["connection grant on context", connection, accepted, "/api/context"],
               ["connection grant on apps", connection, accepted, scoped("/apps")],
               [
