@@ -467,8 +467,12 @@ export const dispatchHostedMcp = <E, R>(
     const firstUse = yield* Ref.make<McpBackend<RequestError> | undefined>(
       speculation === undefined ? backend : undefined,
     );
-    const current = Effect.flatMap(Ref.getAndSet(firstUse, undefined), (fresh) =>
-      fresh === undefined ? authenticate : Effect.succeed(fresh),
+    const current = Effect.annotateCurrentSpan(caller).pipe(
+      Effect.andThen(
+        Effect.flatMap(Ref.getAndSet(firstUse, undefined), (fresh) =>
+          fresh === undefined ? authenticate : Effect.succeed(fresh),
+        ),
+      ),
     );
     const gate =
       speculation === undefined
