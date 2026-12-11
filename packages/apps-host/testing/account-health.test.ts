@@ -1,9 +1,12 @@
 import { expect, it } from "@effect/vitest";
 import { Effect, Redacted } from "effect";
+import { Digest, SecureRandom } from "effect/crypto";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import {
   StorageError,
   OAuthReconnectRequired,
+  makeExecutorStorage,
   type AccountHealth,
   type AccountId,
   type App,
@@ -13,9 +16,14 @@ import {
   type OwnerId,
   type ProviderDefinition,
   type ProviderId,
+  type ResourceLifecycle,
 } from "@executor-js/sdk/core";
 import { brokerCredentialKey } from "@executor-js/sdk/workerd/broker-credentials";
+import { defaultUrlPolicy } from "@executor-js/utils/url-policy";
 import { pgliteLayer } from "../../fumadb-effect/src/implementation/pglite.ts";
+import { aesGcmCredentials } from "../../sdk/src/implementation/credentials.ts";
+import { hostCrypto } from "../../sdk/src/implementation/host-crypto.ts";
+import { makeOAuth } from "../../sdk/src/implementation/oauth.ts";
 import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-health.ts";
 import { makeBroker, onePersonHost } from "../src/node/accounts.ts";
 import { migrateAppsHost } from "../src/node/storage.ts";
@@ -24,7 +32,7 @@ import { sha256Hex } from "../src/node/settings-cipher.ts";
 const app = "app_1" as AppId;
 const account = "acc_1" as AccountId;
 const owner = "organization:one" as OwnerId;
-const providerId = "provider_1" as ProviderId;
+const providerId = "prv_1" as ProviderId;
 const definition = (scopes: ReadonlyArray<string>): ProviderDefinition => ({
   name: "Mailbox",
   auth: { oauth: { type: "oauth2", discover: "https://mail.test", scopes, response: {} } },
@@ -51,64 +59,200 @@ const unchecked: AccountHealth = {
 const refused = { status: "failed", kind: "unauthorized", message: "refused" } as const;
 
 const noCredential = () => Effect.fail(new StorageError());
+const retireDeployment = (sql: SqlClient.SqlClient) =>
+  sql`update apps_host_active set deployment = 'dep_2' where app = ${app}`;
 
-const linkedAccount = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  yield* sql`create table executor_apps (id text primary key, owner text, active_deployment text)`;
-  yield* sql`create table executor_accounts (
-    id text primary key, label text, provider text, credential_generation integer not null default 0)`;
-  yield* sql`create table executor_providers (id text primary key, definition jsonb)`;
-  yield* migrateAppsHost;
-  yield* sql`insert into executor_apps (id, owner) values (${app}, ${owner})`;
-  yield* sql`insert into executor_providers values (${providerId}, ${JSON.stringify(provider)}::jsonb)`;
-  yield* sql`insert into executor_accounts (id, label, provider) values (${account}, 'Key', ${providerId})`;
-  const description = (declared: ProviderDefinition) =>
-    JSON.stringify({ accounts: [{ name: ref.name, owner: "user", provider: declared }] });
-  yield* sql`insert into apps_host_deployments (id, app, owner, build, description, tools, skills)
-    values ('dep_1', ${app}, ${owner}, 'build', ${description(definition(["read", "write"]))}::jsonb, '[]'::jsonb, '[]'::jsonb),
-           ('dep_2', ${app}, ${owner}, 'build', ${description(provider)}::jsonb, '[]'::jsonb, '[]'::jsonb)`;
-  yield* sql`insert into apps_host_active (app, deployment) values (${app}, 'dep_1')`;
-  yield* sql`insert into apps_host_account_links (app, name, owner_kind, user_id, account)
+const setupLinkedAccount = (oauth?: {
+  readonly client: HttpClient.HttpClient;
+  readonly raw: boolean;
+}) =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const declared = oauth?.raw ? { name: provider.name, auth: provider.auth } : provider;
+    let brokered: BrokeredAccounts | undefined;
+    if (oauth === undefined) {
+      yield* sql`create table executor_apps (id text primary key, owner text, active_deployment text)`;
+      yield* sql`create table executor_accounts (
+      id text primary key, label text, provider text, credential_generation integer not null default 0)`;
+      yield* sql`create table executor_providers (id text primary key, definition jsonb)`;
+      yield* sql`insert into executor_apps (id, owner) values (${app}, ${owner})`;
+      yield* sql`insert into executor_accounts (id, label, provider) values (${account}, 'Key', ${providerId})`;
+      yield* sql`insert into executor_providers values (${providerId}, ${JSON.stringify(declared)}::jsonb)`;
+    } else {
+      const storage = yield* makeExecutorStorage({ provider: "postgresql" });
+      yield* storage.migrate;
+      const crypto = yield* hostCrypto;
+      const credentials = yield* aesGcmCredentials(
+        Redacted.make("0".repeat(64)),
+        globalThis.crypto,
+      );
+      const fields = credential(0).fields;
+      const encrypted = yield* credentials.encrypt(account, fields);
+      const grant = yield* credentials.encrypt(
+        account,
+        Redacted.make({
+          server: {
+            issuer: "https://mail.test",
+            authorization_endpoint: "https://mail.test/authorize",
+            token_endpoint: "https://mail.test/token",
+          },
+          client: { client_id: "fixture", token_endpoint_auth_method: "none" },
+          response: {},
+          fields: Redacted.value(fields),
+          generation: 0,
+          refreshToken: "synthetic-refresh",
+        }),
+      );
+      yield* sql`insert into executor_apps (id, owner, code, name, slug, created_at)
+      values (${app}, ${owner}, 'code_fixture', 'Fixture', 'fixture', now())`;
+      yield* sql`insert into executor_providers values (${providerId}, ${JSON.stringify(declared)}::jsonb)`;
+      yield* sql`insert into executor_accounts (id, owner, label, provider, method, encrypted_credentials, created_at)
+      values (${account}, ${owner}, 'Key', ${providerId}, 'oauth', ${encrypted}, now())`;
+      yield* sql`insert into executor_oauth_grants (id, encrypted, status, updated_at)
+      values (${account}, ${grant}, 'ready_fixture', now())`;
+      const required = {
+        provider: providerId,
+        definition: declared,
+        scope: "user",
+        cardinality: "one",
+      } as const;
+      brokered = makeOAuth(
+        storage.orm("4.0.17"),
+        credentials,
+        crypto,
+        { httpClient: oauth.client, urlPolicy: defaultUrlPolicy, clientName: "fixture" },
+        {
+          newFormatAccounts: {
+            linked: () => Effect.succeed(true),
+            requirement: () => Effect.succeed(required),
+          },
+        } as unknown as ResourceLifecycle,
+      ).brokeredAccounts;
+    }
+    yield* migrateAppsHost;
+    const description = (declared: ProviderDefinition) =>
+      JSON.stringify({ accounts: [{ name: ref.name, owner: "user", provider: declared }] });
+    yield* sql`insert into apps_host_deployments (id, app, owner, build, description, tools, skills)
+    values ('dep_1', ${app}, ${owner}, 'build', ${description(oauth === undefined ? definition(["read", "write"]) : declared)}::jsonb, '[]'::jsonb, '[]'::jsonb),
+           ('dep_2', ${app}, ${owner}, 'build', ${description(declared)}::jsonb, '[]'::jsonb, '[]'::jsonb)`;
+    yield* sql`insert into apps_host_active (app, deployment) values (${app}, 'dep_1')`;
+    yield* sql`insert into apps_host_account_links (app, name, owner_kind, user_id, account)
     values (${app}, 'key', 'user', 'user_1', ${account})`;
-  const make = (overrides: Partial<BrokeredAccounts> = {}) =>
-    makeBroker({
-      key: brokerCredentialKey("synthetic-account-health-test"),
-      sql,
-      executor: {
-        brokeredAccounts: {
-          resolve: noCredential,
-          resolveForLink: noCredential,
-          renewRejected: noCredential,
-          ...overrides,
+    const make = (overrides: Partial<BrokeredAccounts> = {}) =>
+      makeBroker({
+        key: brokerCredentialKey("synthetic-account-health-test"),
+        sql,
+        executor: {
+          brokeredAccounts: {
+            resolve: noCredential,
+            resolveForLink: noCredential,
+            renewRejected: noCredential,
+            ...brokered,
+            ...overrides,
+          },
         },
+        accountsUrl: () => Effect.succeed("http://accounts.invalid"),
+        members: onePersonHost,
+      });
+    const health = makeHostAccountHealth({
+      sql,
+      accounts: {
+        health: () => Effect.succeed(unchecked),
+        listHealth: () => Effect.succeed([unchecked]),
+        check: () => Effect.succeed(unchecked),
       },
-      accountsUrl: () => Effect.succeed("http://accounts.invalid"),
-      members: onePersonHost,
     });
-  const health = makeHostAccountHealth({
-    sql,
-    accounts: {
-      health: () => Effect.succeed(unchecked),
-      listHealth: () => Effect.succeed([unchecked]),
-      check: () => Effect.succeed(unchecked),
-    },
-  });
-  const reported = Effect.map(health.health({ account, apps: [app] }), (read) => {
-    const check = read.apps[0]?.check;
-    return check === null || check === undefined
-      ? null
-      : { status: check.status, current: check.current };
-  });
-  const replaceCredential = sql`update executor_accounts
+    const reported = Effect.map(health.health({ account, apps: [app] }), (read) => {
+      const check = read.apps[0]?.check;
+      return check === null || check === undefined
+        ? null
+        : { status: check.status, current: check.current };
+    });
+    const replaceCredential = sql`update executor_accounts
     set credential_generation = credential_generation + 1 where id = ${account}`;
-  const redeploy = sql`update apps_host_active set deployment = 'dep_2' where app = ${app}`;
-  return { sql, broker: make(), make, reported, replaceCredential, redeploy };
-});
+    const redeploy = retireDeployment(sql);
+    return { sql, broker: make(), make, reported, replaceCredential, redeploy };
+  }).pipe(Effect.provide([Digest.layerWebCrypto, SecureRandom.layerWebCrypto]));
+
+const linkedAccount = setupLinkedAccount();
 
 const issuedToken = (broker: ReturnType<typeof makeBroker>) =>
   Effect.flatMap(broker.token(app, ref, use), (result) =>
     result.ok ? Effect.succeed(result.value.token) : Effect.die(result.error),
   );
+
+it.effect(
+  "external-only callers cannot report a managed credential rejected even with a raw token",
+  () =>
+    Effect.gen(function* () {
+      const { make, redeploy } = yield* linkedAccount;
+      const broker = make({
+        resolve: () =>
+          Effect.succeed({
+            ...credential(0),
+            confinement: { provider, managed: true },
+          }),
+        renewRejected: () =>
+          Effect.die("an external-only invocation cannot renew a managed credential"),
+      });
+      const oldHandle = yield* issuedToken(broker);
+      yield* redeploy;
+      for (const token of ["unsealed-fixture", oldHandle])
+        expect(
+          yield* broker.rejected(app, ref, token, { ...use, externalOnly: true }),
+        ).toMatchObject({
+          ok: false,
+          error: { reason: "NotLinked" },
+        });
+    }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("a raw token refusal still renews its current OAuth grant", () =>
+  Effect.gen(function* () {
+    const client = HttpClient.make((request) =>
+      Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          Response.json({
+            access_token: "synthetic-renewed",
+            scope: "read",
+          }),
+        ),
+      ),
+    );
+    const { broker } = yield* setupLinkedAccount({ client, raw: true });
+    const token = yield* issuedToken(broker);
+    expect(token).toBe("synthetic-access");
+    expect(yield* broker.rejected(app, ref, token, use)).toEqual({
+      ok: true,
+      value: { renewed: true },
+    });
+    expect(yield* issuedToken(broker)).toBe("synthetic-renewed");
+  }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("a provider refusal during redeploy does not mark the OAuth grant reconnect", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    let refreshes = 0;
+    const client = HttpClient.make((request) =>
+      Effect.gen(function* () {
+        refreshes++;
+        yield* retireDeployment(sql).pipe(Effect.orDie);
+        return HttpClientResponse.fromWeb(
+          request,
+          Response.json({ error: "invalid_grant" }, { status: 400 }),
+        );
+      }),
+    );
+    const { broker } = yield* setupLinkedAccount({ client, raw: false });
+    const token = yield* issuedToken(broker);
+    const refusal = yield* broker.rejected(app, ref, token, use);
+    expect(refreshes).toBe(1);
+    expect((yield* broker.token(app, ref, use)).ok).toBe(true);
+    expect(refusal).toEqual({ ok: true, value: { renewed: true } });
+  }).pipe(Effect.provide(pgliteLayer())),
+);
 
 it.effect("a retired deployment's token does not trigger renewal on the active deployment", () =>
   Effect.gen(function* () {

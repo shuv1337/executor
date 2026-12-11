@@ -6,13 +6,14 @@ import { Actors } from "../support/actors.ts";
 import { Api, SessionClients, body, type Session } from "../support/api.ts";
 import { HostedLive, withCase, withHostedCase } from "../support/case.ts";
 import { Organization } from "../support/contracts.ts";
+import { fakeOAuthService } from "../support/fake-oauth-service.ts";
 import { heldCheckService } from "../support/held-check-service.ts";
 import { startDevelopmentServer } from "../support/managed-server.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import { Target } from "../support/platform.ts";
 import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
 
-const files = (service: string, marker: string) => [
+const files = (service: string, marker: string, scopes?: readonly string[]) => [
   {
     path: "package.json",
     content: JSON.stringify({
@@ -45,7 +46,16 @@ const Checked = Provider.apiKey({
 })
 const Unchecked = Provider.apiKey({ name: "Account health unchecked service", label: "API key" })
 
-export const accounts = Accounts.declare({ user: { key: Checked }, app: { shared: Unchecked } })
+${
+  scopes === undefined
+    ? ""
+    : `const Mail = Provider.oauth2({
+  name: "Scope retry mailbox",
+  discover: ${JSON.stringify(service)},
+  scopes: ${JSON.stringify(scopes)},
+})`
+}
+export const accounts = Accounts.declare({ user: { key: Checked${scopes === undefined ? "" : ", mail: Mail"} }, app: { shared: Unchecked } })
 
 const Noop = Tool.make("noop", { success: Schema.String }).annotate(Tool.Readonly, true)
 const UseKey = Tool.make("use_key", { success: Schema.String }).annotate(Tool.Readonly, true)
@@ -224,31 +234,104 @@ const useTimeRefusal = Effect.gen(function* () {
   );
 });
 
-const withStatementHold = Effect.gen(function* () {
-  const api = yield* Api;
-  const owner = yield* api.session();
-  expect((yield* api.request(owner, "POST", "/api/devtools/operator", {})).status).toBe(200);
-  const directory = yield* body(
-    Users,
-    yield* api.request(owner, "GET", "/api/auth/admin/list-users"),
+const retryOutgrown = Effect.gen(function* () {
+  const {
+    api,
+    actors: { owner },
+    prefix,
+    deploy,
+    startConnection,
+  } = yield* selfHostAppsHostSetup;
+  const provider = yield* fakeOAuthService;
+  yield* provider.grants("read");
+  yield* provider.renewals("keeps", 3600);
+  const app = yield* deploy(
+    owner,
+    "Retry a scope change",
+    files(provider.origin, "scope", ["read"]),
   );
-  const developer = directory.users.find((user) => user.email === "agent-agent@example.test");
-  if (developer === undefined) return yield* Effect.die("Development owner is missing");
+  const { connection } = yield* startConnection(owner, app.id, "mail");
+  const oauth = `${prefix}/connections/${connection}/oauth`;
+  const started = yield* api.request(owner, "POST", `${oauth}/start`, { method: "oauth" });
+  expect(started.status, JSON.stringify(started.body)).toBe(200);
+  const { authorizationUrl } = yield* body(
+    Schema.Struct({ authorizationUrl: Schema.String }),
+    started,
+  );
+  const completed = yield* api.request(owner, "POST", `${oauth}/complete`, {
+    callbackUrl: yield* provider.approve(authorizationUrl),
+  });
+  expect(completed.status, JSON.stringify(completed.body)).toBe(200);
+  const links = Effect.map(
+    Effect.flatMap(
+      api.request(owner, "GET", `/dashboard/api/apps-host/apps/${app.id}/accounts`),
+      (reply) => body(AccountsPage, reply),
+    ),
+    (page) => page.accounts.find((entry) => entry.name === "mail")?.links,
+  );
+  const [link] = (yield* links) ?? [];
+  if (link === undefined) return yield* Effect.die("Expected a linked OAuth account");
+  expect(link.needsReconnection).toBe(false);
+
+  const fault = "/api/devtools/storage-fault";
   expect(
-    (yield* api.request(owner, "POST", "/api/auth/admin/impersonate-user", {
-      userId: developer.id,
+    (yield* api.request(owner, "POST", fault, {
+      binds: link.account,
+      within: ["apps-host.accounts.outgrown", "oauth.brokered"],
     })).status,
   ).toBe(200);
-  const [organization] = yield* body(
-    Schema.Array(Organization),
-    yield* api.request(owner, "GET", "/api/auth/organization/list"),
-  );
-  if (organization === undefined) return yield* Effect.die("Development organization is missing");
-  return yield* useTimeRefusal.pipe(
-    Effect.provideService(Actors, { owner, admin: owner, member: owner, organization }),
-    Effect.provide(McpClient.layer),
-  );
+  const redeploy = api.request(owner, "POST", `${prefix}/apps/${app.id}/deploy`, {
+    files: files(provider.origin, "scope", ["read", "write"]),
+  });
+  expect((yield* redeploy).status).toBe(500);
+  expect(
+    yield* body(Schema.Struct({ failed: Schema.Boolean }), yield* api.request(owner, "GET", fault)),
+  ).toEqual({ failed: true });
+  const retried = yield* redeploy;
+  expect(retried.status, JSON.stringify(retried.body)).toBe(200);
+  expect(yield* links).toMatchObject([{ account: link.account, needsReconnection: true }]);
 });
+
+const inDevelopment = <A, E>(
+  scenario: Effect.Effect<A, E, Effect.Services<typeof selfHostAppsHostSetup>>,
+) =>
+  Effect.gen(function* () {
+    const api = yield* Api;
+    const owner = yield* api.session();
+    expect((yield* api.request(owner, "POST", "/api/devtools/operator", {})).status).toBe(200);
+    const directory = yield* body(
+      Users,
+      yield* api.request(owner, "GET", "/api/auth/admin/list-users"),
+    );
+    const developer = directory.users.find((user) => user.email === "agent-agent@example.test");
+    if (developer === undefined) return yield* Effect.die("Development owner is missing");
+    expect(
+      (yield* api.request(owner, "POST", "/api/auth/admin/impersonate-user", {
+        userId: developer.id,
+      })).status,
+    ).toBe(200);
+    const [organization] = yield* body(
+      Schema.Array(Organization),
+      yield* api.request(owner, "GET", "/api/auth/organization/list"),
+    );
+    if (organization === undefined) return yield* Effect.die("Development organization is missing");
+    return yield* scenario.pipe(
+      Effect.provideService(Actors, { owner, admin: owner, member: owner, organization }),
+      Effect.provide(McpClient.layer),
+    );
+  });
+
+const withDevelopmentHost = <A, E>(
+  scenario: Effect.Effect<A, E, Effect.Services<typeof selfHostAppsHostSetup>>,
+) =>
+  Effect.gen(function* () {
+    const target = yield* Target;
+    const origin = yield* startDevelopmentServer(target, { EXECUTOR_APPS_PLATFORM: "true" });
+    return yield* inDevelopment(scenario).pipe(
+      Effect.provide(Layer.fresh(Api.layer.pipe(Layer.provide(SessionClients.layer)))),
+      Effect.provideService(Target, { ...target, metadata: { ...target.metadata, origin } }),
+    );
+  });
 
 layer(HostedLive, { excludeTestServices: true })(
   "Self-host account health of new-format apps",
@@ -503,17 +586,10 @@ layer(HostedLive, { excludeTestServices: true })(
       ),
     );
     it.effect(scenarios.selfHostAppsUseTimeRefusal.title, (context) =>
-      withCase(
-        context,
-        Effect.gen(function* () {
-          const target = yield* Target;
-          const origin = yield* startDevelopmentServer(target, { EXECUTOR_APPS_PLATFORM: "true" });
-          yield* withStatementHold.pipe(
-            Effect.provide(Layer.fresh(Api.layer.pipe(Layer.provide(SessionClients.layer)))),
-            Effect.provideService(Target, { ...target, metadata: { ...target.metadata, origin } }),
-          );
-        }),
-      ),
+      withCase(context, withDevelopmentHost(useTimeRefusal)),
+    );
+    it.effect(scenarios.selfHostAppsRetryOutgrown.title, (context) =>
+      withCase(context, withDevelopmentHost(retryOutgrown)),
     );
   },
 );

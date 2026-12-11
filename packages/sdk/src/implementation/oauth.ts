@@ -303,6 +303,7 @@ interface Rejection {
   readonly app?: { readonly id: AppId; readonly owner: OwnerId } | undefined;
   readonly windowed?: true;
   readonly generation?: number;
+  readonly current?: Effect.Effect<boolean, StorageError>;
 }
 const credentialAccess = (
   purpose: CredentialPurpose,
@@ -2494,6 +2495,7 @@ export const makeOAuth = (
     provider: ProviderDefinition,
     resolution: Resolution,
     rejection?: Rejection,
+    readOnly?: true,
   ) =>
     Effect.gen(function* () {
       const rejected = rejection?.fields;
@@ -2558,6 +2560,7 @@ export const makeOAuth = (
         const now = yield* Clock.currentTimeMillis;
         const claimed = !row.status.startsWith("ready_");
         if (
+          !readOnly &&
           claimed &&
           (heldClaims.has(row.status) || now - row.updatedAt.getTime() <= renewalLease)
         ) {
@@ -2575,6 +2578,7 @@ export const makeOAuth = (
           generation: grant.generation ?? account.credentialGeneration,
           ...(expiresAt === undefined ? {} : { expiresAt }),
         });
+        if (readOnly) return held(grant.fields, grant.expiresAt);
         if (
           rejection?.generation !== undefined &&
           (grant.generation ?? account.credentialGeneration) !== rejection.generation
@@ -2658,29 +2662,37 @@ export const makeOAuth = (
                 const current = yield* query(() =>
                   tx.findFirst("oauthGrants", { where: (b) => b("id", "=", account.id) }),
                 );
-                if (current?.status !== claim) return false;
+                if (current?.status !== claim) return "lost";
+                const stale =
+                  outcome === "reconnect" &&
+                  rejection?.current !== undefined &&
+                  !(yield* rejection.current);
                 yield* query(() =>
                   tx.updateMany("oauthGrants", {
                     where: (b) => b.and(b("id", "=", account.id), b("status", "=", claim)),
                     set:
-                      outcome === "reconnect"
+                      outcome === "reconnect" && !stale
                         ? { status: "reconnect" }
                         : { status: released, updatedAt: row.updatedAt },
                   }),
                 );
-                return true;
+                return stale ? "stale" : "settled";
               }),
             );
             if (exceeded !== undefined && isFirstPartyGrant(grant)) {
               yield* revokeRefused(
                 grant.firstParty,
-                settled
+                settled === "settled"
                   ? { ...exceeded, refreshToken: exceeded.refreshToken ?? grant.refreshToken }
                   : exceeded,
               );
-              if (settled) return yield* reconnect("scope_exceeded", cause);
+              if (settled === "settled") return yield* reconnect("scope_exceeded", cause);
             }
-            if (!settled) {
+            if (settled === "stale") {
+              resolution.renewal = "newer";
+              return held(grant.fields, grant.expiresAt);
+            }
+            if (settled === "lost") {
               recorded.lost = exceeded === undefined ? cause : "tokens";
               return undefined;
             }
@@ -2780,9 +2792,9 @@ export const makeOAuth = (
         });
         resolution.contested = true;
         readAhead?.clear();
-        const renewed = yield* Effect.uninterruptible(
+        const claimRenewal = (claimedAt: Date) =>
           Effect.gen(function* () {
-            const claimedAt = new Date(yield* Clock.currentTimeMillis);
+            if (rejection?.current !== undefined && !(yield* rejection.current)) return "stale";
             const attempted = windowed
               ? yield* encrypt(account.id, { ...grant, rejectionRenewalAt: claimedAt.getTime() })
               : undefined;
@@ -2805,7 +2817,19 @@ export const makeOAuth = (
             const current = yield* query(() =>
               db.findFirst("oauthGrants", { where: (b) => b("id", "=", account.id) }),
             );
-            if (current?.status !== claim) return undefined;
+            return current?.status === claim ? "claimed" : "lost";
+          });
+        const renewed = yield* Effect.uninterruptible(
+          Effect.gen(function* () {
+            const claimedAt = new Date(yield* Clock.currentTimeMillis);
+            const acquired = yield* rejection?.current === undefined
+              ? claimRenewal(claimedAt)
+              : transaction(db, () => claimRenewal(claimedAt));
+            if (acquired === "stale") {
+              resolution.renewal = "newer";
+              return held(grant.fields, grant.expiresAt);
+            }
+            if (acquired === "lost") return undefined;
             heldClaims.add(claim);
             recorded.claimedAt = claimedAt;
             if (abandoned)
@@ -3149,7 +3173,7 @@ export const makeOAuth = (
   };
   const brokered = (
     input: Parameters<BrokeredAccounts["resolve"]>[0],
-    rejected?: { readonly fields: Redacted.Redacted<JsonObject>; readonly generation: number },
+    rejected?: Pick<Rejection, "fields" | "generation" | "current">,
     forLink?: { readonly requirement: string },
   ) =>
     Effect.gen(function* () {
@@ -3189,13 +3213,8 @@ export const makeOAuth = (
         account,
         provider.definition,
         resolution,
-        rejected === undefined
-          ? undefined
-          : {
-              fields: Redacted.value(rejected.fields),
-              generation: rejected.generation,
-              windowed: true,
-            },
+        rejected === undefined ? undefined : { ...rejected, windowed: true },
+        input.readOnly,
       );
       if (resolution.contested) yield* linked;
       const bound = invocationAccount(
@@ -3222,9 +3241,13 @@ export const makeOAuth = (
     resolve: (input) => Effect.map(brokered(input), ({ credential }) => credential),
     resolveForLink: ({ requirement, ...input }) =>
       Effect.map(brokered(input, undefined, { requirement }), ({ credential }) => credential),
-    renewRejected: ({ rejected, generation, ...input }) =>
+    renewRejected: ({ rejected, generation, deployment, isCurrent, ...input }) =>
       Effect.map(
-        brokered(input, { fields: rejected, generation }),
+        brokered(input, {
+          fields: Redacted.value(rejected),
+          generation,
+          current: isCurrent(deployment),
+        }),
         ({ credential, resolution }): BrokeredRenewal =>
           resolution.renewal === "deferred"
             ? {

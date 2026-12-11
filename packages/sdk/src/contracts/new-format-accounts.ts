@@ -142,11 +142,12 @@ export interface BrokeredCredential {
  * same `AccountNotLinkedToApp`. Nothing here consults the old format's links.
  */
 export interface BrokeredAccounts {
-  /** A fresh credential: renewed first when an OAuth token expires within 30 seconds. */
+  /** A fresh credential, unless readOnly requests the held token without renewing it. */
   readonly resolve: (input: {
     readonly app: { readonly id: AppId; readonly owner: OwnerId };
     readonly account: AccountId;
     readonly requirement?: string;
+    readonly readOnly?: true;
   }) => Effect.Effect<BrokeredCredential, BrokeredCredentialError>;
   /**
    * The credential of an account about to be linked, so the app's check can run on it before the
@@ -183,6 +184,9 @@ export interface BrokeredAccounts {
     readonly account: AccountId;
     readonly rejected: Redacted.Redacted<JsonObject>;
     readonly generation: number;
+    readonly deployment: string;
+    /** Lock and verify the issuing generation and deployment in the SDK's transaction. */
+    readonly isCurrent: (deployment: string) => Effect.Effect<boolean, StorageError>;
   }) => Effect.Effect<BrokeredRenewal, BrokeredCredentialError>;
 }
 

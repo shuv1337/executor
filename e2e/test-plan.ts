@@ -14485,6 +14485,16 @@ export const scenarios = plan({
       cloud: na("Uses the self-host development statement fixture."),
     },
   },
+  selfHostAppsRetryOutgrown: {
+    file: "self-host-apps-account-health.spec.ts",
+    newFormat: true,
+    title: "retrying the same Apps v2 deployment after a scope lookup fails still requires relink",
+    targets: {
+      "self-host": fromSourceOnly("Uses the self-host development storage fault fixture."),
+      local: na("Uses the self-host development storage fault fixture."),
+      cloud: na("Uses the self-host development storage fault fixture."),
+    },
+  },
   localAppsAccountsUses: {
     file: "local-apps-accounts-uses.spec.ts",
     newFormat: true,
