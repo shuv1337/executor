@@ -25,6 +25,11 @@ NodeRuntime.runMain(
     const savedIndex = yield* fs.readFile(index);
     process.env.GIT_INDEX_FILE = index;
     process.env.GIT_WORK_TREE = enclosing;
+    const ignores = path.join(fixture, "global-ignores");
+    yield* fs.writeFileString(ignores, "ignored.txt\n");
+    const config = path.join(fixture, "global.gitconfig");
+    yield* fs.writeFileString(config, `[core]\n\texcludesFile = ${JSON.stringify(ignores)}\n`);
+    process.env.GIT_CONFIG_GLOBAL = config;
 
     yield* scratchGit(root, "creating the source fixture", ["init", "-q"]);
     const sourceFiles = {
@@ -36,6 +41,10 @@ NodeRuntime.runMain(
     };
     for (const [name, text] of Object.entries(sourceFiles))
       yield* fs.writeFileString(path.join(root, name), text);
+    yield* fs.writeFileString(
+      path.join(root, "ignored.txt"),
+      "ignored by the caller's Git config\n",
+    );
     yield* scratchGit(root, "tracking the source fixture", [
       "add",
       "-f",
@@ -56,6 +65,7 @@ NodeRuntime.runMain(
         "diff --git a/delete.txt b/delete.txt\ndeleted file mode 100644\n--- a/delete.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-delete me\n" +
         "diff --git a/create.txt b/create.txt\nnew file mode 100644\n--- /dev/null\n+++ b/create.txt\n@@ -0,0 +1 @@\n+created\n",
     );
+    assert.equal(yield* fs.exists(path.join(copy.directory, "ignored.txt")), false);
     assert.deepEqual(
       [...(yield* fs.readFile(path.join(copy.directory, "target.txt")))],
       [0xe9, 0x0a],

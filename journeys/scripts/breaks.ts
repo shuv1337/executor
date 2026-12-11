@@ -133,6 +133,7 @@ for (const journey of selected) {
   const testFile = join(root, "journeys", "test", `${journey.id.split(".")[0]}.journey.ts`);
   if (!existsSync(testFile)) fail(`${journey.id} has no ${testFile}`);
   const targets = touched(patch.toString("utf8"));
+  rmSync(marker, { force: true });
   await apply(patch, patchFile);
   let detail = "";
   try {
@@ -193,6 +194,7 @@ for (const journey of selected) {
   } finally {
     await apply(patch, `the reverse of ${patchFile}`, true);
     build(targets);
+    writeFileSync(marker, source);
   }
   if (detail !== "") outcomes.push({ journey: journey.id, verdict: "not proved", detail });
 }

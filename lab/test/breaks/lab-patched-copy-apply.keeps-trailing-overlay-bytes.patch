@@ -1,0 +1,11 @@
+diff --git a/journeys/scripts/base.ts b/journeys/scripts/base.ts
+--- a/journeys/scripts/base.ts
++++ b/journeys/scripts/base.ts
+@@ -70,6 +70,6 @@ const overlays = values.overlay.map(revision);
+ await timed("overlay", async () => {
+   for (const commit of overlays) {
+     const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit]);
+-    await apply(patch, `overlay ${commit} to ${base}`);
++    await apply(Buffer.from(`${patch.toString("latin1").trim()}\n`, "latin1"), `overlay ${commit} to ${base}`);
+   }
+ });

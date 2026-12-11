@@ -47,6 +47,8 @@ export const checkIds = [
   "feature-map",
   "format",
   "host-protocols",
+  "journey-break-cache",
+  "journey-overlay-bytes",
   "lint",
   "lint-rule-fixtures",
   "lockfile",

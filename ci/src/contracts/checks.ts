@@ -168,6 +168,18 @@ export const checkSteps: ReadonlyArray<CheckStep> = [
     needsAppsBuild: false,
   },
   {
+    id: "journey-break-cache",
+    name: "journey break cache recovery",
+    command: "node lab/test/fixtures/check-journey-patches.ts cache",
+    needsAppsBuild: false,
+  },
+  {
+    id: "journey-overlay-bytes",
+    name: "journey overlay patch bytes",
+    command: "node lab/test/fixtures/check-journey-patches.ts overlay",
+    needsAppsBuild: false,
+  },
+  {
     id: "proof-contract",
     name: "proof contract",
     command: "node ci/scripts/check-proof-contract.ts",

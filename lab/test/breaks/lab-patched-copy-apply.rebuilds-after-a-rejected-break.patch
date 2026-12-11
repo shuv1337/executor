@@ -1,0 +1,11 @@
+diff --git a/journeys/scripts/breaks.ts b/journeys/scripts/breaks.ts
+--- a/journeys/scripts/breaks.ts
++++ b/journeys/scripts/breaks.ts
+@@ -133,7 +133,6 @@ for (const journey of selected) {
+   const testFile = join(root, "journeys", "test", `${journey.id.split(".")[0]}.journey.ts`);
+   if (!existsSync(testFile)) fail(`${journey.id} has no ${testFile}`);
+   const targets = touched(patch.toString("utf8"));
+-  rmSync(marker, { force: true });
+   await apply(patch, patchFile);
+   let detail = "";
+   try {

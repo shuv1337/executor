@@ -23,7 +23,7 @@ export const runCommand = (
   args: ReadonlyArray<string>,
   options: {
     readonly cwd: string;
-    readonly env?: Readonly<Record<string, string>>;
+    readonly env?: Readonly<Record<string, string | undefined>>;
     readonly extendEnv?: boolean;
     readonly input?: Uint8Array;
   },
@@ -272,12 +272,16 @@ export const patchedCopy = (options: {
       directory: options.scratchRoot,
       prefix: `break-${options.label}-`,
     });
-    const listed = yield* scratchGit(options.root, "listing the checkout's files", [
-      "ls-files",
-      "-co",
-      "--exclude-standard",
-      "-z",
-    ]);
+    const listed = yield* runCommand("git", ["ls-files", "-co", "--exclude-standard", "-z"], {
+      cwd: options.root,
+      env: {
+        GIT_DIR: undefined,
+        GIT_WORK_TREE: undefined,
+        GIT_INDEX_FILE: undefined,
+        GIT_COMMON_DIR: undefined,
+        GIT_OBJECT_DIRECTORY: undefined,
+      },
+    }).pipe(Effect.flatMap((result) => must("listing the checkout's files", result)));
     const files = listed.stdout.split("\0").filter((file) => file !== "");
     yield* Effect.forEach(
       files,

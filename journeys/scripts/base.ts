@@ -26,23 +26,20 @@ const fail = (message: string): never => {
 };
 
 const run = (command: string, args: ReadonlyArray<string>, options: SpawnSyncOptions = {}) => {
-  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  const result = spawnSync(command, args, { ...options, encoding: "buffer" });
   if (result.status !== 0)
     fail(
       `${command} ${args.join(" ")} exited ${result.status}:\n${String(result.stderr).slice(-2000)}`,
     );
-  return String(result.stdout ?? "").trim();
+  return result.stdout;
 };
 
 const out = resolve(
   values.out ?? fail("--out <directory> is required: a scratch directory outside the checkout."),
 );
-const base = run("git", [
-  "-C",
-  root,
-  "rev-parse",
-  values.base ?? fail("--base <commit> is required."),
-]);
+const revision = (commit: string) =>
+  run("git", ["-C", root, "rev-parse", commit]).toString().trim();
+const base = revision(values.base ?? fail("--base <commit> is required."));
 const checkout = join(out, "checkout");
 if (existsSync(out)) rmSync(out, { recursive: true, force: true });
 mkdirSync(checkout, { recursive: true });
@@ -72,13 +69,11 @@ await timed("extract", () => {
   if (unpacked.status !== 0) fail("tar could not unpack the base");
 });
 
-const overlays = values.overlay.map((commit) => run("git", ["-C", root, "rev-parse", commit]));
+const overlays = values.overlay.map(revision);
 await timed("overlay", async () => {
   for (const commit of overlays) {
-    const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit], {
-      encoding: "latin1",
-    });
-    await apply(Buffer.from(`${patch}\n`, "latin1"), `overlay ${commit} to ${base}`);
+    const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit]);
+    await apply(patch, `overlay ${commit} to ${base}`);
   }
 });
 

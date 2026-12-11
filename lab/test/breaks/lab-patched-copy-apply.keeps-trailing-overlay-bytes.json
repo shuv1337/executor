@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Trimming the format-patch output drops bytes 0xA0 and 0x20 from the overlay's final added line."
+}
