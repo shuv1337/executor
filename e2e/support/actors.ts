@@ -4,7 +4,14 @@ import { secret } from "./failure-text.ts";
 import { RequestFailed, SessionClients, body, type Session } from "./api.ts";
 import { Target } from "./platform.ts";
 import { Organization, Resource } from "./contracts.ts";
-import { FixtureActors, FixtureActor, FixtureFailed, fixtureRequest } from "../sdk/fixtures.ts";
+import {
+  FixtureActors,
+  FixtureActor,
+  FixtureFailed,
+  FixtureUser,
+  fixtureRequest,
+  type FixtureControl,
+} from "../sdk/fixtures.ts";
 
 export const password = "Synthetic-e2e-password-2026";
 export class Actors extends Context.Service<
@@ -16,15 +23,20 @@ export class Actors extends Context.Service<
     readonly organization: typeof Organization.Type;
   }
 >()("e2e/Actors") {
-  static readonly layer = Layer.effect(
-    Actors,
-    Effect.gen(function* () {
-      const target = yield* Target;
-      return yield* target.metadata.target === "cloud"
-        ? createCloudScenarioActors
-        : provisionSelfHostActors;
-    }),
-  );
+  static readonly layerFor = (team: "fixture" | "onboarding") =>
+    Layer.effect(
+      Actors,
+      Effect.gen(function* () {
+        const target = yield* Target;
+        if (target.metadata.target === "cloud") return yield* createCloudScenarioActors(team);
+        if (team === "onboarding")
+          return yield* new ActorsUnavailable({
+            message: "Only Cloud creates a scenario's team through onboarding",
+          });
+        return yield* provisionSelfHostActors;
+      }),
+    );
+  static readonly layer = Actors.layerFor("fixture");
 }
 export const freshOwnerSession = Effect.gen(function* () {
   const target = yield* Target;
@@ -111,50 +123,105 @@ export const provisionSelfHostActors = Effect.gen(function* () {
     });
   return { owner, admin: yield* join("admin"), member: yield* join("member"), organization };
 });
-export const createCloudScenarioActors = Effect.gen(function* () {
-  const target = yield* Target,
-    clients = yield* SessionClients;
-  if (target.fixtures === undefined || target.scenarioId === undefined)
-    return yield* new FixtureFailed({
-      operation: "Cloud scenarios require a runner-owned fixture capability",
-    });
-  const control = target.fixtures,
-    id = target.scenarioId;
-  yield* Effect.addFinalizer(() => fixtureRequest(control, "/remove", { id }).pipe(Effect.orDie));
-  const value = yield* fixtureRequest(target.fixtures, "/actors", {
-    id: target.scenarioId,
-    label: target.scenarioLabel ?? "Interactive scenario",
-  }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(FixtureActors)));
-  if (value.origin !== target.metadata.origin || value.id !== target.scenarioId)
-    return yield* new FixtureFailed({ operation: "Fixture origin or identity differs" });
-  const client = (role: "owner" | "admin" | "member") =>
-    Effect.gen(function* () {
-      const actor = value.actors[role];
-      if (Date.parse(actor.expiresAt) <= (yield* Clock.currentTimeMillis) + 60000)
-        return yield* new FixtureFailed({ operation: "Fixture session expired" });
-      return yield* clients.session(secret(actor.cookies));
-    });
-  const actors = {
-    organization: value.organization,
-    owner: yield* client("owner"),
-    admin: yield* client("admin"),
-    member: yield* client("member"),
-  };
-  yield* Effect.forEach(
-    [actors.owner, actors.admin, actors.member],
-    (actor) =>
-      clients.request(actor, "POST", "/api/onboarding/prepare").pipe(
-        Effect.retry({
-          while: (error) => Schema.is(RequestFailed)(error) && error.reason === "deployment",
-          schedule: Schedule.spaced("500 millis"),
-          times: 20,
-        }),
-        Effect.flatMap((response) => ready(response.status)),
-      ),
-    { concurrency: 3 },
-  );
-  return actors;
+const OnboardingTeam = Schema.Struct({
+  status: Schema.Literal("ready"),
+  organizations: Schema.Array(Schema.Struct({ id: Schema.String, slug: Schema.String })),
 });
+const createTeamThroughOnboarding = (
+  control: typeof FixtureControl.Type,
+  id: string,
+  label: string,
+) =>
+  Effect.gen(function* () {
+    const clients = yield* SessionClients;
+    const user = (role: "owner" | "admin" | "member") =>
+      fixtureRequest(control, "/user", { id, label, role }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(FixtureUser)),
+        Effect.flatMap((value) =>
+          clients
+            .session(secret(value.user.cookies))
+            .pipe(
+              Effect.map((session) => ({ session, slug: value.slug, email: value.user.email })),
+            ),
+        ),
+      );
+    const owner = yield* user("owner");
+    const created = yield* clients.request(owner.session, "POST", "/api/onboarding/create", {
+      name: owner.slug,
+      logo: null,
+    });
+    yield* ready(created.status);
+    const { organizations } = yield* body(OnboardingTeam, created);
+    const team = organizations[0];
+    if (organizations.length !== 1 || team?.slug !== owner.slug)
+      return yield* new ActorsUnavailable({
+        message: "Onboarding did not create the scenario's team under its slug",
+      });
+    for (const role of ["admin", "member"] as const) {
+      const joining = yield* user(role);
+      const invited = yield* clients.request(
+        owner.session,
+        "POST",
+        "/api/auth/organization/invite-member",
+        { organizationId: team.id, email: joining.email, role, resend: true },
+      );
+      yield* ready(invited.status);
+      const invitation = yield* body(Resource, invited);
+      const accepted = yield* clients.request(
+        joining.session,
+        "POST",
+        "/api/auth/organization/accept-invitation",
+        { invitationId: invitation.id },
+      );
+      yield* ready(accepted.status);
+    }
+  });
+export const createCloudScenarioActors = (team: "fixture" | "onboarding") =>
+  Effect.gen(function* () {
+    const target = yield* Target,
+      clients = yield* SessionClients;
+    if (target.fixtures === undefined || target.scenarioId === undefined)
+      return yield* new FixtureFailed({
+        operation: "Cloud scenarios require a runner-owned fixture capability",
+      });
+    const control = target.fixtures,
+      id = target.scenarioId,
+      label = target.scenarioLabel ?? "Interactive scenario";
+    yield* Effect.addFinalizer(() => fixtureRequest(control, "/remove", { id }).pipe(Effect.orDie));
+    if (team === "onboarding") yield* createTeamThroughOnboarding(control, id, label);
+    const value = yield* fixtureRequest(control, "/actors", { id, label }).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(FixtureActors)),
+    );
+    if (value.origin !== target.metadata.origin || value.id !== target.scenarioId)
+      return yield* new FixtureFailed({ operation: "Fixture origin or identity differs" });
+    const client = (role: "owner" | "admin" | "member") =>
+      Effect.gen(function* () {
+        const actor = value.actors[role];
+        if (Date.parse(actor.expiresAt) <= (yield* Clock.currentTimeMillis) + 60000)
+          return yield* new FixtureFailed({ operation: "Fixture session expired" });
+        return yield* clients.session(secret(actor.cookies));
+      });
+    const actors = {
+      organization: value.organization,
+      owner: yield* client("owner"),
+      admin: yield* client("admin"),
+      member: yield* client("member"),
+    };
+    yield* Effect.forEach(
+      [actors.owner, actors.admin, actors.member],
+      (actor) =>
+        clients.request(actor, "POST", "/api/onboarding/prepare").pipe(
+          Effect.retry({
+            while: (error) => Schema.is(RequestFailed)(error) && error.reason === "deployment",
+            schedule: Schedule.spaced("500 millis"),
+            times: 20,
+          }),
+          Effect.flatMap((response) => ready(response.status)),
+        ),
+      { concurrency: 3 },
+    );
+    return actors;
+  });
 
 const ready = (status: number) =>
   status === 200

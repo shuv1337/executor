@@ -28,7 +28,12 @@ import {
   HttpServerRequest,
   HttpServerResponse,
 } from "effect/http";
-import { provisionTestAccount, testAccountAuth, TestAccountFailed } from "./accounts.ts";
+import {
+  provisionTestAccount,
+  provisionTestUser,
+  testAccountAuth,
+  TestAccountFailed,
+} from "./accounts.ts";
 import { cloudSessionCookiePrefix } from "../cloud/src/contracts/browser.ts";
 
 const organizationRemovalTries = 3;
@@ -60,6 +65,7 @@ const SessionRequest = Schema.Struct({
   role: Schema.Literals(["owner", "admin", "member"]),
 });
 const Role = ["owner", "admin", "member"] as const;
+const UserRequest = Schema.Struct({ ...Request.fields, role: Schema.Literals(Role) });
 const Removal = Schema.Array(
   Schema.Struct({
     instance_id: Schema.String,
@@ -242,20 +248,45 @@ const main = Effect.gen(function* () {
       scenario.organization = value.organizationId;
       return value;
     });
+  const own = (input: typeof Request.Type) =>
+    Effect.gen(function* () {
+      let scenario = owned.get(input.id);
+      if (scenario === undefined) {
+        scenario = {
+          label: input.label,
+          gate: yield* Semaphore.make(1),
+          users: new Set<string>(),
+          organization: undefined,
+        };
+        owned.set(input.id, scenario);
+      }
+      if (scenario.label !== input.label) return yield* new TestAccountFailed({ stage: "fixture" });
+      return scenario;
+    });
+  const user = Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+    const input = yield* request.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(UserRequest)));
+    const scenario = yield* own(input);
+    return yield* scenario.gate.withPermits(1)(
+      Effect.gen(function* () {
+        const current = auth;
+        if (current === undefined) return yield* new TestAccountFailed({ stage: "configuration" });
+        const session = Redacted.value(
+          yield* provisionTestUser(current, {
+            name: `${input.id}-${input.role}`,
+            displayName: `${scenario.label} ${input.role}`,
+            origin,
+          }),
+        );
+        scenario.users.add(session.userId);
+        return { id: input.id, origin, slug: organizationSlug(input.id), user: session };
+      }),
+    );
+  });
   const provision = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const input = yield* request.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(Request)));
-    let scenario = owned.get(input.id);
-    if (scenario === undefined) {
-      scenario = {
-        label: input.label,
-        gate: yield* Semaphore.make(1),
-        users: new Set<string>(),
-        organization: undefined,
-      };
-      owned.set(input.id, scenario);
-    }
-    if (scenario.label !== input.label) return yield* new TestAccountFailed({ stage: "fixture" });
+    const scenario = yield* own(input);
     return yield* scenario.gate.withPermits(1)(
       Effect.gen(function* () {
         const owner = yield* actor(input.id, "owner");
@@ -808,6 +839,7 @@ const main = Effect.gen(function* () {
   const routes = Layer.mergeAll(
     HttpRouter.add("POST", "/configure", endpoint(configure)),
     HttpRouter.add("POST", "/actors", endpoint(provision)),
+    HttpRouter.add("POST", "/user", endpoint(user)),
     HttpRouter.add("POST", "/session", endpoint(session)),
     HttpRouter.add("POST", "/operator", endpoint(operator)),
     HttpRouter.add("POST", "/remove", endpoint(remove)),
