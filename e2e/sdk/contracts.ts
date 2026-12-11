@@ -65,6 +65,12 @@ export const FixtureActor = Schema.Struct({
   expiresAt: Schema.String,
   cookies: BrowserCookies,
 });
+export const FixtureUser = Schema.Struct({
+  id: Schema.String,
+  origin: Schema.String,
+  slug: Schema.NonEmptyString,
+  user: FixtureActor,
+});
 export const FixtureActors = Schema.Struct({
   id: Schema.String,
   origin: Schema.String,

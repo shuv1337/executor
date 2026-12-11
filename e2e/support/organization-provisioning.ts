@@ -1,5 +1,5 @@
 import { Clock, Effect, Schema } from "effect";
-import { HttpClient } from "effect/http";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { Api, SessionClients, body, type RequestFailed, type Session } from "./api.ts";
 import { Inventory } from "./contracts.ts";
 import type { Response, Target } from "./platform.ts";
@@ -84,6 +84,7 @@ export const startOrganizationProvisioning = (target: typeof Target.Service) =>
           Effect.flatMap((response) =>
             response.text.pipe(Effect.map((text) => ({ status: response.status, text }))),
           ),
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
         ),
     );
     if (answer.status !== 200)

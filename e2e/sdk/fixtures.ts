@@ -17,7 +17,7 @@ import { randomBytes } from "node:crypto";
 import { FixtureControl } from "./contracts.ts";
 import { roleHost } from "../support/role-hosts.ts";
 import { mask, reveal, safeText, secret } from "../support/failure-text.ts";
-export { FixtureControl, FixtureActor, FixtureActors } from "./contracts.ts";
+export { FixtureControl, FixtureActor, FixtureActors, FixtureUser } from "./contracts.ts";
 
 export class FixtureFailed extends Schema.TaggedError<FixtureFailed>()("FixtureFailed", {
   operation: Schema.String,
