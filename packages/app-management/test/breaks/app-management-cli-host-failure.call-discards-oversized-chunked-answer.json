@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the streaming byte limit, the oversized response is still quoted."
+}

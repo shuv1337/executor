@@ -21,17 +21,18 @@ export interface FixedAnswer {
   readonly status: number;
   readonly body: unknown;
   readonly contentType?: string;
+  readonly raw?: boolean;
 }
 
 export const fixedAnswer = (
   status: number,
   body: unknown,
-  options: { readonly contentType?: string } = {},
+  options: { readonly contentType?: string; readonly raw?: boolean } = {},
 ): FixedAnswer => ({
   [fixedAnswerTag]: true,
   status,
   body,
-  ...(options.contentType === undefined ? {} : { contentType: options.contentType }),
+  ...options,
 });
 
 const isFixedAnswer = (value: unknown): value is FixedAnswer =>
@@ -74,11 +75,14 @@ export const startFixedServer = (
               },
             ]),
           );
-          const raw = answer.contentType !== undefined && typeof answer.body === "string";
+          const body =
+            answer.raw === true && typeof answer.body === "string"
+              ? answer.body
+              : JSON.stringify(answer.body);
           response.writeHead(answer.status, {
             "content-type": answer.contentType ?? "application/json",
           });
-          response.end(raw ? answer.body : JSON.stringify(answer.body));
+          response.end(body);
         });
         opened.once("error", (error) =>
           resume(

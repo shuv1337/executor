@@ -230,7 +230,8 @@
       "e2e/tests/self-host-apps-account-health.spec.ts"
     ],
     "specTitles": [
-      "on self-host, an account linked only to new-format apps lists those apps with their declared check and the checks they recorded, and never an app its owner can no longer see"
+      "on self-host, an account linked only to new-format apps lists those apps with their declared check and the checks they recorded, and never an app its owner can no longer see",
+      "an Apps v2 tool can use a replacement key after a refusal of the old key is saved"
     ]
   },
   {

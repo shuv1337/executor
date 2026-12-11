@@ -11,8 +11,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 29        | 19             | 5       | 5       |
 | `self-host-api` | 29        | 17             | 7       | 5       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 72        | 59             | 12      | 1       |
-| `mcp`           | 28        | 23             | 5       | 0       |
+| `cli`           | 73        | 59             | 12      | 2       |
+| `mcp`           | 29        | 23             | 6       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -723,6 +723,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `apps.source/push-does-not-deploy` (works): blocked: product defect: on Local, executor apps credential (the helper the Clone dialog and executor apps git tell you to configure) answers NotSignedIn, because it only knows hosted sign-ins; cloning works only with the API key as the password
 - `apps.source/stale-commit-refused` (refuses): journey `source.stale-commit`
 - `apps.source/write-source-to-directory` (works): journey `source.out`
+- `connections.stdio/host-error-detail` (fails): none
 - `connections.stdio/host-unreachable` (fails): journey `stdio.host-unreachable`
 - `connections.stdio/local-by-default` (works): blocked: product defect: when the background Executor is slow to start, executor mcp prints Starting background Executor..., never answers the client's initialize and exits 0 with no message, 69-121 s in (gate admission, milder starved cell of 2 CPUs and 4 busy loops at time scale 4: cell 1 failed 8 of 10 and then 6 of 10 runs, cell 3 passed 10 of 10); the journey comes back when executor mcp answers with an error and a non-zero exit whenever the background start does not finish in time, as the feature map says it does
 - `connections.stdio/serve-host` (works): journey `stdio.serve-host`
@@ -800,6 +801,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
+- `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.
 - `tools.find-and-call/resumed-workflow-pins` (works): blocked: The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`

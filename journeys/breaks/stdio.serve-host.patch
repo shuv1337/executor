@@ -1,13 +1,12 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
-index 4113bf6cd3..3e7003b41c 100644
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -250,9 +250,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
-     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
-     const failures: Array<unknown> = [];
+@@ -324,9 +324,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
+         })(error),
+       );
      const open = () =>
 -      new RelayUpstreamTransport(new URL(target.url), {
--        fetch: authorizedFetch(target, failures),
+-        fetch: authorizedFetch(target, failures, recordSent),
 -      });
 +      new RelayUpstreamTransport(new URL(target.url));
      let upstream = open();

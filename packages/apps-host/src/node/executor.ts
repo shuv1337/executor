@@ -66,7 +66,7 @@ import {
   releaseFormat,
   type AppFormat,
 } from "./storage.ts";
-import { activeDescription, type Membership } from "./accounts.ts";
+import { activeDeclaration, activeDescription, type Membership } from "./accounts.ts";
 import { activeForRequest } from "./request-deployments.ts";
 import { accountCapabilityParts } from "./account-capabilities.ts";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -764,9 +764,10 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
       result: R,
     ) =>
       Effect.gen(function* () {
-        const description = yield* activeDescription(options.sql, result.app.id).pipe(
+        const active = yield* activeDeclaration(options.sql, result.app.id).pipe(
           Effect.mapError(() => new StorageError()),
         );
+        const description = active?.description;
         const after = (yield* accountsOf(description)) ?? {};
         const changed = Object.entries(after).flatMap(([name, requirement]) => {
           const was = before?.[name];
@@ -777,9 +778,14 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
             : [];
         });
         const outgrown =
-          accounts === undefined || changed.length === 0
+          accounts === undefined || active === undefined || changed.length === 0
             ? new Set<string>()
-            : yield* accounts.broker.outgrown(result.app.id, result.app.owner, changed);
+            : yield* accounts.broker.outgrown(
+                result.app.id,
+                result.app.owner,
+                active.deployment,
+                changed,
+              );
         return {
           ...result,
           app: {

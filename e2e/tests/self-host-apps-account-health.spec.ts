@@ -1,11 +1,15 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Fiber, Schedule, Schema } from "effect";
+import { Effect, Fiber, Layer, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
-import { body, type Session } from "../support/api.ts";
-import { HostedLive, withHostedCase } from "../support/case.ts";
+import { Actors } from "../support/actors.ts";
+import { Api, SessionClients, body, type Session } from "../support/api.ts";
+import { HostedLive, withCase, withHostedCase } from "../support/case.ts";
+import { Organization } from "../support/contracts.ts";
 import { heldCheckService } from "../support/held-check-service.ts";
+import { startDevelopmentServer } from "../support/managed-server.ts";
 import { McpClient } from "../support/mcp-client.ts";
+import { Target } from "../support/platform.ts";
 import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
 
 const files = (service: string, marker: string) => [
@@ -44,10 +48,18 @@ const Unchecked = Provider.apiKey({ name: "Account health unchecked service", la
 export const accounts = Accounts.declare({ user: { key: Checked }, app: { shared: Unchecked } })
 
 const Noop = Tool.make("noop", { success: Schema.String }).annotate(Tool.Readonly, true)
-const Tools = Toolkit.make(Noop)
+const UseKey = Tool.make("use_key", { success: Schema.String }).annotate(Tool.Readonly, true)
+const Tools = Toolkit.make(Noop, UseKey)
 
 export const app = McpServer.toolkit(Tools).pipe(
-  Layer.provide(Tools.toLayer({ noop: () => Effect.succeed("ok") })),
+  Layer.provide(Tools.toLayer({
+    noop: () => Effect.succeed("ok"),
+    use_key: () => Effect.gen(function* () {
+      const account = yield* accounts.user.key.mine
+      yield* account.http.get(${JSON.stringify(service)} + "/use")
+      return "used"
+    }).pipe(Effect.catch((error) => Effect.succeed(error._tag))),
+  })),
   Layer.provide(McpServer.layerHttpRequestScoped({
     name: "account-health",
     version: "1.0.0",
@@ -107,6 +119,114 @@ const AccountsPage = Schema.Struct({
   ),
 });
 const Connection = Schema.Struct({ id: Schema.String });
+const UseResult = Schema.Struct({
+  execution: Schema.Struct({ value: Schema.Struct({ value: Schema.String }) }),
+});
+const Held = Schema.Struct({ held: Schema.Boolean });
+const holdPath = "/api/devtools/statement-hold";
+const Users = Schema.Struct({
+  users: Schema.Array(Schema.Struct({ id: Schema.String, email: Schema.String })),
+});
+
+const replaceKey = (
+  setup: Effect.Success<typeof selfHostAppsHostSetup>,
+  member: Session,
+  app: string,
+  account: string,
+) =>
+  Effect.gen(function* () {
+    const reconnecting = yield* setup.api.request(
+      member,
+      "POST",
+      `${setup.prefix}/apps/${app}/accounts/user/key/connections`,
+      { account },
+    );
+    expect(reconnecting.status, JSON.stringify(reconnecting.body)).toBe(200);
+    const replaced = yield* setup.submitKey(
+      member,
+      (yield* body(Connection, reconnecting)).id,
+      `health-${randomUUID()}`,
+    );
+    expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
+  });
+
+const useTimeRefusal = Effect.gen(function* () {
+  const setup = yield* selfHostAppsHostSetup;
+  const { api, actors, deploy, linkKey, agent } = setup;
+  const service = yield* heldCheckService;
+  const { owner } = actors;
+  const open = yield* deploy(owner, "Use-time account health", files(service.origin, "use"));
+  const account = yield* linkKey(owner, open.id, "key", "synthetic-original-key");
+  const client = yield* agent(owner, "use-time-health");
+  const useKey = (step: string) =>
+    client
+      .tool(
+        step,
+        "call",
+        { calls: { path: `tools[${JSON.stringify(open.slug)}].use_key`, input: {} } },
+        UseResult,
+      )
+      .pipe(Effect.map(({ execution }) => execution.value.value));
+  expect(yield* useKey("Use the connected key")).toBe("used");
+  const release = api.request(owner, "DELETE", holdPath);
+  yield* Effect.addFinalizer(() => release.pipe(Effect.ignore));
+  const armed = yield* api.request(owner, "POST", holdPath, { accountRejection: account });
+  expect(armed.status).toBe(200);
+  yield* service.answers(401);
+  const refusedUse = yield* Effect.forkChild(useKey("Use the refused key"));
+  const hold = yield* api
+    .request(owner, "GET", `${holdPath}/wait`)
+    .pipe(
+      Effect.raceFirst(
+        Fiber.join(refusedUse).pipe(
+          Effect.flatMap((result) =>
+            Effect.die(`The call finished before the write was held: ${result}`),
+          ),
+        ),
+      ),
+    );
+  expect(yield* body(Held, hold)).toEqual({ held: true });
+  yield* service.answers(200);
+  yield* replaceKey(setup, owner, open.id, account);
+  expect((yield* release).status).toBe(200);
+  yield* Fiber.join(refusedUse);
+  expect(yield* useKey("Use the replacement after the old refusal is saved")).toBe("used");
+
+  yield* service.answers(401);
+  expect(yield* useKey("Use the replacement when the service refuses it")).toBe(
+    "NeedsReconnection",
+  );
+  yield* service.answers(200);
+  expect(yield* useKey("The refusal still applies until the key is replaced")).toBe(
+    "NeedsReconnection",
+  );
+});
+
+const withStatementHold = Effect.gen(function* () {
+  const api = yield* Api;
+  const owner = yield* api.session();
+  expect((yield* api.request(owner, "POST", "/api/devtools/operator", {})).status).toBe(200);
+  const directory = yield* body(
+    Users,
+    yield* api.request(owner, "GET", "/api/auth/admin/list-users"),
+  );
+  const developer = directory.users.find((user) => user.email === "agent-agent@example.test");
+  if (developer === undefined) return yield* Effect.die("Development owner is missing");
+  expect(
+    (yield* api.request(owner, "POST", "/api/auth/admin/impersonate-user", {
+      userId: developer.id,
+    })).status,
+  ).toBe(200);
+  const [organization] = yield* body(
+    Schema.Array(Organization),
+    yield* api.request(owner, "GET", "/api/auth/organization/list"),
+  );
+  if (organization === undefined) return yield* Effect.die("Development organization is missing");
+  return yield* useTimeRefusal.pipe(
+    Effect.provideService(Actors, { owner, admin: owner, member: owner, organization }),
+    Effect.provide(McpClient.layer),
+  );
+});
 
 layer(HostedLive, { excludeTestServices: true })(
   "Self-host account health of new-format apps",
@@ -115,8 +235,8 @@ layer(HostedLive, { excludeTestServices: true })(
       withHostedCase(
         context,
         Effect.gen(function* () {
-          const { api, actors, prefix, deploy, redeploy, linkKey, submitKey, setAudience } =
-            yield* selfHostAppsHostSetup;
+          const setup = yield* selfHostAppsHostSetup;
+          const { api, actors, prefix, deploy, redeploy, linkKey, setAudience } = setup;
           const service = yield* heldCheckService;
           const { owner, member } = actors;
           const run = randomUUID().slice(0, 8);
@@ -315,19 +435,7 @@ layer(HostedLive, { excludeTestServices: true })(
             ),
             Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 100 }),
           );
-          const reconnecting = yield* api.request(
-            member,
-            "POST",
-            `${prefix}/apps/${open.id}/accounts/user/key/connections`,
-            { account },
-          );
-          expect(reconnecting.status, JSON.stringify(reconnecting.body)).toBe(200);
-          const replaced = yield* submitKey(
-            member,
-            (yield* body(Connection, reconnecting)).id,
-            `health-${randomUUID()}`,
-          );
-          expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
+          yield* replaceKey(setup, member, open.id, account);
           yield* service.release;
           expect(
             yield* Fiber.join(pending),
@@ -370,6 +478,19 @@ layer(HostedLive, { excludeTestServices: true })(
           ]);
           yield* service.release;
         }).pipe(Effect.provide(McpClient.layer)),
+      ),
+    );
+    it.effect(scenarios.selfHostAppsUseTimeRefusal.title, (context) =>
+      withCase(
+        context,
+        Effect.gen(function* () {
+          const target = yield* Target;
+          const origin = yield* startDevelopmentServer(target, { EXECUTOR_APPS_PLATFORM: "true" });
+          yield* withStatementHold.pipe(
+            Effect.provide(Layer.fresh(Api.layer.pipe(Layer.provide(SessionClients.layer)))),
+            Effect.provideService(Target, { ...target, metadata: { ...target.metadata, origin } }),
+          );
+        }),
       ),
     );
   },

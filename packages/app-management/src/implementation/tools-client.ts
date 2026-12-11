@@ -54,7 +54,7 @@ const authorizedFetch =
   <E>(
     target: ToolsTarget<E>,
     failures: Array<unknown>,
-    call?: { readonly sent: Set<string> },
+    recordSent: (token: string) => void,
   ): FetchLike =>
   async (input, init) => {
     const token = await Effect.runPromiseExit(target.token);
@@ -63,9 +63,9 @@ const authorizedFetch =
       throw new Error("The credential for this request could not be resolved.");
     }
     const headers = new Headers(init?.headers);
-    headers.set("authorization", `Bearer ${Redacted.value(token.value)}`);
-    if (call === undefined) return fetch(input, { ...init, headers, redirect: "error" });
-    call.sent.add(Redacted.value(token.value));
+    const sent = Redacted.value(token.value);
+    headers.set("authorization", `Bearer ${sent}`);
+    recordSent(sent);
     return boundedFailure(await fetch(input, { ...init, headers, redirect: "error" }));
   };
 
@@ -78,11 +78,7 @@ const httpStatus = (error: unknown) => {
 
 const postFailed = "Error POSTing to endpoint: ";
 
-const answerText = (error: unknown) => {
-  if (error instanceof SdkHttpError) {
-    const text = error.data["text"];
-    return typeof text === "string" ? text : undefined;
-  }
+const callAnswer = (error: unknown) => {
   if (error instanceof StreamableHTTPError && error.message.includes(postFailed))
     return error.message.slice(error.message.indexOf(postFailed) + postFailed.length);
   return undefined;
@@ -93,7 +89,7 @@ const toolFailure =
     target: ToolsTarget<E>,
     tool: string,
     failures: ReadonlyArray<unknown>,
-    sent: ReadonlySet<string> = new Set(),
+    diagnosticOf: (error: unknown) => string | undefined,
   ) =>
   (error: unknown) => {
     const credential = failures.find((failure) => failure !== undefined);
@@ -103,9 +99,7 @@ const toolFailure =
     if (status !== undefined && status > 0) {
       if (status === 401) return new ToolsSignInRequired({ host: target.host });
       if (status === 403) return new AppClientError({ reason: "forbidden" });
-      const text = answerText(error);
-      const diagnostic =
-        text === undefined ? undefined : hostDiagnostic(text, { secrets: [...sent] });
+      const diagnostic = diagnosticOf(error);
       return new HostRequestFailed({
         reason: "status",
         method: "POST",
@@ -142,9 +136,12 @@ export const callTool = <E>(
   Effect.gen(function* () {
     const failures: Array<unknown> = [];
     const sent = new Set<string>();
-    const failed = toolFailure(target, tool, failures, sent);
+    const failed = toolFailure(target, tool, failures, (error) => {
+      const text = callAnswer(error);
+      return text === undefined ? undefined : hostDiagnostic(text, { secrets: [...sent] });
+    });
     const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-      fetch: authorizedFetch(target, failures, { sent }),
+      fetch: authorizedFetch(target, failures, (token) => sent.add(token)),
       ...(session === undefined ? {} : { sessionId: session.id }),
     });
     if (session !== undefined) transport.setProtocolVersion(session.protocolVersion);
@@ -260,11 +257,16 @@ const Cancellation = Schema.Struct({
 });
 const decodeJsonBody = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
+const relayAnswer = (error: unknown) => {
+  const text = error instanceof SdkHttpError ? error.data["text"] : undefined;
+  return typeof text === "string" ? text : undefined;
+};
+
 const hostAnswer = (error: unknown, id: string | number) => {
   if (!(error instanceof SdkHttpError) || error.status === 401 || error.status === 403)
     return Option.none();
-  const text = error.data["text"];
-  return (typeof text === "string" ? decodeJsonBody(text) : Option.none()).pipe(
+  const text = relayAnswer(error);
+  return (text === undefined ? Option.none() : decodeJsonBody(text)).pipe(
     Option.filter(
       (body): body is JSONRPCErrorResponse => isJSONRPCErrorResponse(body) && body.id === id,
     ),
@@ -278,7 +280,7 @@ const relayRefusal = (failure: unknown) => {
   if (Schema.is(HostRequestFailed)(failure))
     return failure.status === undefined
       ? "Executor did not answer. Check that it is running and reachable, then retry."
-      : `Executor answered HTTP ${failure.status}.`;
+      : `Executor answered HTTP ${failure.status}.${failure.diagnostic === undefined ? "" : ` The host said: ${failure.diagnostic}`}`;
   return "Executor did not answer this request.";
 };
 
@@ -293,9 +295,29 @@ export const relay = <E>(target: ToolsTarget<E>) =>
     const services = yield* Effect.context<never>();
     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
     const failures: Array<unknown> = [];
+    let diagnosticToken: string | undefined;
+    let sentDifferentToken = false;
+    const recordSent = (token: string) => {
+      if (sentDifferentToken) return;
+      if (diagnosticToken !== undefined && diagnosticToken !== token) {
+        diagnosticToken = undefined;
+        sentDifferentToken = true;
+        return;
+      }
+      diagnosticToken = token;
+    };
+    const refusalOf = (failures: ReadonlyArray<unknown>, error: unknown) =>
+      relayRefusal(
+        toolFailure(target, "relay", failures, (error) => {
+          const text = relayAnswer(error);
+          return text === undefined || diagnosticToken === undefined
+            ? undefined
+            : hostDiagnostic(text, { secrets: [diagnosticToken] });
+        })(error),
+      );
     const open = () =>
       new RelayUpstreamTransport(new URL(target.url), {
-        fetch: authorizedFetch(target, failures),
+        fetch: authorizedFetch(target, failures, recordSent),
       });
     let upstream = open();
     yield* Effect.addFinalizer(() => Effect.promise(() => upstream.close()));
@@ -357,9 +379,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
         };
         transport.onerror = (error) => {
           if (transport !== upstream || sessionForgotten(error)) return;
-          report(
-            `executor mcp: ${relayRefusal(toolFailure(target, "relay", failures.slice())(error))}`,
-          );
+          report(`executor mcp: ${refusalOf(failures, error)}`);
         };
       };
 
@@ -450,7 +470,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
           const refusal =
             error instanceof ReinitializeFailed
               ? `Executor no longer knows this MCP session, and opening a new one failed: ${error.message}`
-              : relayRefusal(toolFailure(target, "relay", failures.splice(0))(error));
+              : refusalOf(failures.splice(0), error);
           if (!isJSONRPCRequest(message)) {
             report(`executor mcp: ${refusal}`);
             return;

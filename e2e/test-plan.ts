@@ -14473,6 +14473,16 @@ export const scenarios = plan({
       cloud: na("Cloud reads account links through the same hosted server; self-host pins it."),
     },
   },
+  selfHostAppsUseTimeRefusal: {
+    file: "self-host-apps-account-health.spec.ts",
+    newFormat: true,
+    title: "an Apps v2 tool can use a replacement key after a refusal of the old key is saved",
+    targets: {
+      "self-host": scheduled,
+      local: na("Uses the self-host development statement fixture."),
+      cloud: na("Uses the self-host development statement fixture."),
+    },
+  },
   localAppsAccountsUses: {
     file: "local-apps-accounts-uses.spec.ts",
     newFormat: true,

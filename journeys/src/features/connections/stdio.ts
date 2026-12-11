@@ -30,6 +30,14 @@ export const feature: Feature = {
       proof: "The client finds the local apps' tools.",
     },
     {
+      id: "host-error-detail",
+      outcome: "fails",
+      observed:
+        "When the host answers a request with an unexpected HTTP error, the MCP client sees the status and a short, cleaned excerpt when it can be shown safely.",
+      proof:
+        "The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered.",
+    },
+    {
       id: "host-unreachable",
       outcome: "fails",
       observed:

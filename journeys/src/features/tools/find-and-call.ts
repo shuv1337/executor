@@ -82,6 +82,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "late-account-refusal",
+      outcome: "works",
+      observed:
+        "An Apps v2 tool can use a replacement credential even if the service refused the previous credential just before the replacement.",
+      proof:
+        "After releasing the old refusal, the next tool call uses the replacement without asking the account owner to reconnect.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "call-host-error-detail",
       outcome: "fails",
       observed:

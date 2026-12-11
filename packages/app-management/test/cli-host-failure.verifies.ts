@@ -55,5 +55,19 @@ export default {
         "executor call whose MCP request is answered HTTP 502 with problem details reports the status with their title and detail, and an answer without a body keeps its status",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor call"],
     },
+    "call-discards-oversized-chunked-answer": {
+      title:
+        "a chunked host error at 64 KiB can be quoted, but even one extra byte leaves only the status",
+      verifies: [
+        "tools.find-and-call/call-host-error-detail",
+        "cli executor call",
+        "cli executor apps call",
+      ],
+    },
+    "mcp-states-host-error-detail": {
+      title:
+        "the stdio MCP client sees the HTTP status and a cleaned host excerpt, or just the status if the credential can still be recovered",
+      verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
+    },
   },
 } as const satisfies TestFile;

@@ -25,9 +25,17 @@ export const heldCheckService = Effect.gen(function* () {
     }),
   );
   const services = yield* Layer.build(
-    HttpRouter.serve(check, { disableLogger: true, disableListenLog: true }).pipe(
-      Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 })),
-    ),
+    HttpRouter.serve(
+      Layer.merge(
+        check,
+        HttpRouter.add(
+          "GET",
+          "/use",
+          Effect.sync(() => HttpServerResponse.empty({ status: state.status })),
+        ),
+      ),
+      { disableLogger: true, disableListenLog: true },
+    ).pipe(Layer.provideMerge(NodeHttpServer.layer(createServer, { host: "127.0.0.1", port: 0 }))),
   );
   const server = yield* HttpServer.HttpServer.pipe(Effect.provideContext(services));
   if (!("port" in server.address))

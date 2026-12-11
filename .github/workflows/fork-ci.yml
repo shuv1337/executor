@@ -145,7 +145,7 @@ jobs:
         run: bun run e2e:self-host --test-name '^a reused hosted app account (stops serving|refuses a call)' --workers 1
       # An account's page lists its new-format apps and their checks, never an app its owner cannot see (#170).
       - name: New-format account health scenario
-        run: bun run e2e:self-host --test-name '^on self-host, an account linked only to new-format apps lists those apps' --workers 1
+        run: bun run e2e:self-host --test-name '^on self-host, an account linked only to new-format apps lists those apps|^an Apps v2 tool can use a replacement key' --workers 1
       - name: Operator feedback scenarios
         run: bun run e2e:self-host --test-name 'self-host feedback webhook|self-host feedback files|self-host with DO_NOT_TRACK|self-host analytics pseudonymize|Hosted feedback enforces'
       # Restores #127's DNS case: an unresolvable .invalid host must fail as Executor's own egress error.
