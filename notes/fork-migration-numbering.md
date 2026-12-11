@@ -15,3 +15,18 @@ The mapping lives in `apps/hosted/cloud/src/implementation/migrations.ts` (`priv
 The separate `apps_host_migrations` journal reserves `28_approval_human` for the `human` columns on saved approvals and questions. Both default to false for existing rows. Preserve that ID and name on future syncs.
 
 It also reserves `29_account_check_runs` (#170) for the nullable `health_recorded_at`, `health_generation`, `health_deployment`, `rejected_deployment` and `rejected_recorded_at` columns on `apps_host_account_checks`. Existing rows keep null there and are reported as not current. Preserve that ID and name on future syncs.
+
+The sync to upstream `cea3f86c3` retains Cloud 14–17 as issued and maps
+upstream's new Cloud migrations as follows (#194):
+
+| Upstream ID | Fork ID | Name                                   | Status   |
+| ----------- | ------- | -------------------------------------- | -------- |
+| 17          | 18      | `package_registry`                     | Included |
+| 18          | 19      | `package_blob_mime_type`               | Included |
+| 19          | 20      | `drop_legacy_public_listings`          | Deferred |
+| 20          | 21      | `drop_dead_v1_import_and_setup_tables` | Deferred |
+
+`private_hosted_migrations` retains 1–12 and includes `13_oauth_token_indexes`;
+`14_drop_account_groups` is deferred. Neither journal records deferred steps.
+`apps_host_migrations` moves to the extracted module with fork IDs 28 and 29
+and their SQL unchanged.

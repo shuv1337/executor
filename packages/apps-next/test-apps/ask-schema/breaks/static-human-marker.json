@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the transport's global collector, the MCP encoder drops the person-only marker from statically registered tools. Both ask-schema and remote-alongside fail where their public MCP responses must report human: true."
+}

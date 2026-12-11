@@ -1,7 +1,9 @@
 import * as Cloudflare from "alchemy/Cloudflare";
 import { Effect, Layer } from "effect";
 import { Api } from "./infrastructure/api-worker.ts";
-import { cloudAuthDatabase } from "./infrastructure/auth-database.ts";
+import { coloBindings } from "./infrastructure/colo.ts";
+import { doLocationHintBinding } from "./infrastructure/location-hint.ts";
+import { cloudInvocationDatabase } from "./infrastructure/invocation-database.ts";
 import { McpSession } from "./infrastructure/mcp.ts";
 import { namedOrganizationsLive } from "./infrastructure/named-organizations.ts";
 import { postHogBindings } from "./infrastructure/posthog.ts";
@@ -45,13 +47,15 @@ export default McpServerApps.make(
         ...(yield* telemetryBindings("McpServerApps")),
         ...(yield* sentryBindings("McpServerApps")).env,
         ...(yield* identityBindings("McpServerApps")),
+        ...(yield* coloBindings),
+        ...(yield* doLocationHintBinding),
       },
     };
   }),
   Effect.succeed({}).pipe(
     Effect.provide(
       Layer.mergeAll(McpSession.make(mcpSession), cloudTelemetry).pipe(
-        Layer.provide(cloudAuthDatabase),
+        Layer.provide(cloudInvocationDatabase),
         Layer.provide(namedOrganizationsLive),
       ),
     ),

@@ -148,6 +148,13 @@ const LinkRow = Schema.Struct({
   state: Schema.Literals(["linked", "unlinking"]),
 });
 
+const PreparedLinkRow = Schema.Struct({
+  ...LinkRow.fields,
+  check_status: Schema.NullOr(Schema.String),
+});
+
+type PreparedLink = typeof PreparedLinkRow.Type;
+
 export const credentialOf = (
   declaration: AccountDeclaration,
   method: string,
@@ -470,6 +477,47 @@ export const makeBroker = (options: {
           : storage(Schema.decodeUnknownEffect(LinkRow)(rows[0])),
     );
 
+  const preparedLinks = (
+    app: string,
+    ref: AccountRef,
+    accounts: ReadonlyArray<string> | undefined,
+  ) => {
+    const scope =
+      accounts === undefined
+        ? ref.accountId === undefined
+          ? sql`apps_host_account_links.state = 'linked'`
+          : sql`apps_host_account_links.account = ${ref.accountId} and ${usable(sql)}`
+        : sql`apps_host_account_links.account in ${sql.in([...accounts])} and ${usable(sql)}`;
+    return Effect.flatMap(
+      storage(
+        sql`select apps_host_account_links.account, apps_host_account_links.owner_kind,
+            apps_host_account_links.user_id, apps_host_account_links.state, a.label,
+            c.status as check_status
+          from apps_host_account_links
+          join executor_accounts a on a.id = apps_host_account_links.account
+          left join apps_host_account_checks c on c.app = apps_host_account_links.app
+            and c.account = apps_host_account_links.account
+            and c.generation = a.credential_generation
+          where apps_host_account_links.app = ${app} and apps_host_account_links.name = ${ref.name}
+          and apps_host_account_links.owner_kind = ${ref.owner.kind}
+          and coalesce(apps_host_account_links.user_id, '') = ${ownerKey(ref.owner) ?? ""}
+          and ${scope}`,
+      ),
+      (rows) => storage(Schema.decodeUnknownEffect(Schema.Array(PreparedLinkRow))(rows)),
+    );
+  };
+
+  const firstInPinnedOrder = (rows: ReadonlyArray<PreparedLink>, pinned: ReadonlyArray<string>) => {
+    const rank = new Map(pinned.map((account, index) => [account, index]));
+    let picked: PreparedLink | undefined;
+    for (const row of rows) {
+      const index = rank.get(row.account);
+      if (index === undefined) continue;
+      if (picked === undefined || index < (rank.get(picked.account) ?? Infinity)) picked = row;
+    }
+    return picked;
+  };
+
   const ownerText = (ref: AccountRef) =>
     ref.owner.kind === "app" ? "the app" : `user ${ref.owner.userId}`;
 
@@ -529,13 +577,13 @@ export const makeBroker = (options: {
           "NotDeclared",
           `The app declares no ${ref.owner.kind} account "${ref.name}"`,
         );
-      let link = pinned === undefined ? yield* linkOf(app, ref) : undefined;
-      if (pinned !== undefined)
-        for (const account of pinned) {
-          if (ref.accountId !== undefined && ref.accountId !== account) continue;
-          link = yield* linkOf(app, { ...ref, accountId: account });
-          if (link !== undefined) break;
-        }
+      const candidates =
+        pinned === undefined
+          ? undefined
+          : pinned.filter((account) => ref.accountId === undefined || ref.accountId === account);
+      if (candidates !== undefined && candidates.length === 0) return yield* notLinked(app, ref);
+      const rows = yield* preparedLinks(app, ref, candidates);
+      const link = pinned === undefined ? rows[0] : firstInPinnedOrder(rows, candidates ?? []);
       if (link === undefined) return yield* notLinked(app, ref);
       if (members !== undefined && link.owner_kind === "user" && link.user_id !== null) {
         const present = yield* members(owner, [link.user_id]);
@@ -651,22 +699,28 @@ export const makeBroker = (options: {
       );
       if (credential === undefined)
         return failure("Unavailable", `${ref.name}'s credential holds no token`);
+      const caller = (use.caller ?? "").slice(0, 200);
+      const hostCaller = (use.hostCaller ?? "").slice(0, 200);
+      const hostCall = (use.hostCall ?? "outside any call").slice(0, 200);
+      const pinnedBy = (pinned?.by ?? "").slice(0, 200);
       yield* storage(
-        sql`insert into apps_host_account_uses
-            (app, account, claimed_caller, host_caller, host_call, pinned_by, uses, last_at)
-          values (${app}, ${prepared.account}, ${(use.caller ?? "").slice(0, 200)},
-            ${(use.hostCaller ?? "").slice(0, 200)}, ${(use.hostCall ?? "outside any call").slice(0, 200)},
-            ${(pinned?.by ?? "").slice(0, 200)}, 1, now())
-          on conflict (app, account, claimed_caller, host_caller, host_call, pinned_by) do update
-          set uses = apps_host_account_uses.uses + 1, last_at = now()`,
-      );
-      yield* storage(
-        sql`delete from apps_host_account_uses
+        sql`with use_recorded as (
+            insert into apps_host_account_uses
+              (app, account, claimed_caller, host_caller, host_call, pinned_by, uses, last_at)
+            values (${app}, ${prepared.account}, ${caller}, ${hostCaller}, ${hostCall}, ${pinnedBy}, 1, now())
+            on conflict (app, account, claimed_caller, host_caller, host_call, pinned_by) do update
+            set uses = apps_host_account_uses.uses + 1, last_at = now()
+          )
+          delete from apps_host_account_uses
           where app = ${app} and account = ${prepared.account}
+          and (select count(*) from apps_host_account_uses
+            where app = ${app} and account = ${prepared.account}) >= 50
           and (claimed_caller, host_caller, host_call, pinned_by) not in (
             select claimed_caller, host_caller, host_call, pinned_by from apps_host_account_uses
             where app = ${app} and account = ${prepared.account}
-            order by last_at desc limit 50)`,
+            order by ((claimed_caller, host_caller, host_call, pinned_by)
+              = (${caller}, ${hostCaller}, ${hostCall}, ${pinnedBy})) desc, last_at desc
+            limit 50)`,
       );
       return yield* appCredential(
         {

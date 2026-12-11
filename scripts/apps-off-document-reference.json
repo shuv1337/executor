@@ -11,14 +11,20 @@
         "VersionBuildFailedEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
         "AppProviderFailedEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
         "AppLinkCreatorNotAuthorizedEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
-        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync."
+        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
+        "PackageRegistryErrorEncoded": "the 400 PackageRegistryError the signed package version operations answer"
       },
       "operations": [
+        "delete /api/app-packages/publisher/domain",
         "delete /dashboard/api/apps/{app}/accounts/app/{requirement}/{account}",
         "delete /dashboard/api/apps/{app}/accounts/user/{requirement}/{account}",
         "delete /v1/apps/{app}",
         "delete /v1/apps/{app}/webhook-sources/{account}",
         "delete /v1/apps/{app}/webhooks/{subscription}",
+        "get /api/app-packages",
+        "get /api/app-packages/bundle",
+        "get /api/app-packages/publisher",
+        "get /api/app-packages/resolve",
         "get /api/app-publications",
         "get /api/app-publications/published",
         "get /api/app-publications/source",
@@ -59,11 +65,14 @@
         "patch /v1/apps/{app}/webhook-sources/{account}",
         "post /account-connect/api/apps/{app}/accounts/app/{requirement}/connections",
         "post /account-connect/api/apps/{app}/accounts/user/{requirement}/connections",
+        "post /api/app-packages/labels",
+        "post /api/app-packages/publisher/domain",
         "post /api/app-publications/unpublish",
         "post /api/apps",
         "post /api/apps/copies",
         "post /api/apps/{app}/commits",
         "post /api/apps/{app}/deploy",
+        "post /api/apps/{app}/package-versions",
         "post /api/apps/{app}/publication",
         "post /dashboard/api/apps/{app}/schedules/{name}/run",
         "post /v1/account-connections/{connection}/cancel",
@@ -79,30 +88,7 @@
         "put /dashboard/api/apps/{app}/accounts/app/{requirement}/{account}",
         "put /dashboard/api/apps/{app}/accounts/user/{requirement}/{account}",
         "put /v1/apps/{app}/webhook-sources/{account}"
-      ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
-      "fields": [
-        {
-          "name": "check on a completed connection's state",
-          "in": [
-            "get /v1/account-connections/{connection}",
-            "post /v1/account-connections/{connection}/cancel"
-          ],
-          "why": "filled only at packages/apps-host/src/node/accounts.ts:185 (checkOnce) by the check before saving for a new-format target; a today's connection never carries it"
-        },
-        {
-          "name": "check on a listed or linked app account (AppAccountLink)",
-          "in": [
-            "get /dashboard/api/apps/{app}/accounts/app",
-            "get /dashboard/api/apps/{app}/accounts/user",
-            "put /dashboard/api/apps/{app}/accounts/app/{requirement}/{account}",
-            "put /dashboard/api/apps/{app}/accounts/user/{requirement}/{account}"
-          ],
-          "why": "on a listed link filled only by makeAgentAccounts(...).links in packages/apps-host/src/node/agent-accounts.ts from apps_host_account_checks; on a link answer only by checkSaved in packages/apps-host/src/node/check-saved.ts; both run only for a new-format app, so a today's app's link never carries it"
-        }
-      ],
-      "deleteWhileOff": "the 409 NewFormatAppsOff answer to deleting an app deployed while new-format apps were on: only an installation that had the setting on can reach it, so today's product never sees it; with them off, local and self-host keep such an app (refusingNewFormat's held check, packages/sdk/src/contracts/apps-platform.ts) and refuse its removal until they are on again. Cloud's off executor has no such check, so its document lists no such answer",
-      "accountRoutes": "the account routes listed above no longer name NewFormatAppAccounts among their errors: a new-format app is served through the app host instead of refused, which narrows these operations toward the base; local's NewFormatAppAccountsEncoded schema is gone with it, since no local operation in the document names it now"
+      ]
     },
     "self-host": {
       "schemas": {
@@ -127,10 +113,12 @@
         "ConnectionAccountUnlinkedEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
         "AppLinkCreatorNotAuthorizedWithReference": "Present in the fork off document at 5eb5758cf before this sync.",
         "ConnectionAccountUnlinkedWithReference": "Present in the fork off document at 5eb5758cf before this sync.",
-        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync."
+        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
+        "PackageRegistryErrorEncoded": "the 400 PackageRegistryError the signed package version operations answer"
       },
       "operations": [
         "delete /api/organizations/{organization}/accounts/{account}",
+        "delete /api/organizations/{organization}/app-packages/publisher/domain",
         "delete /api/organizations/{organization}/apps/{app}",
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{account}",
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{requirement}/{account}",
@@ -143,6 +131,10 @@
         "get /api/context",
         "get /api/organizations/{organization}/access",
         "get /api/organizations/{organization}/accounts/{account}",
+        "get /api/organizations/{organization}/app-packages",
+        "get /api/organizations/{organization}/app-packages/bundle",
+        "get /api/organizations/{organization}/app-packages/publisher",
+        "get /api/organizations/{organization}/app-packages/resolve",
         "get /api/organizations/{organization}/app-publications",
         "get /api/organizations/{organization}/app-publications/published",
         "get /api/organizations/{organization}/app-publications/source",
@@ -213,6 +205,8 @@
         "patch /api/organizations/{organization}/groups/{group}",
         "patch /api/organizations/{organization}/oauth-clients/{client}",
         "post /api/organizations/{organization}/accounts/{account}/health",
+        "post /api/organizations/{organization}/app-packages/labels",
+        "post /api/organizations/{organization}/app-packages/publisher/domain",
         "post /api/organizations/{organization}/app-publications/unpublish",
         "post /api/organizations/{organization}/apps",
         "post /api/organizations/{organization}/apps/copies",
@@ -228,6 +222,7 @@
         "post /api/organizations/{organization}/apps/{app}/data/query",
         "post /api/organizations/{organization}/apps/{app}/data/subscribe",
         "post /api/organizations/{organization}/apps/{app}/deploy",
+        "post /api/organizations/{organization}/apps/{app}/package-versions",
         "post /api/organizations/{organization}/apps/{app}/publication",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}/run",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/run",
@@ -258,39 +253,7 @@
         "put /api/organizations/{organization}/apps/{app}/accounts/user/{requirement}/{account}",
         "put /api/organizations/{organization}/apps/{app}/webhook-sources/{account}/config",
         "put /api/organizations/{organization}/mcp-connections/{connection}"
-      ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
-      "fields": [
-        {
-          "name": "check on a completed connection's state",
-          "in": [
-            "get /api/organizations/{organization}/connections/{connection}",
-            "post /api/organizations/{organization}/connections/{connection}/submit",
-            "post /api/organizations/{organization}/connections/{connection}/oauth/complete"
-          ],
-          "why": "filled only at packages/apps-host/src/node/accounts.ts:185 (checkOnce) by the check before saving for a new-format target; a today's connection never carries it"
-        },
-        {
-          "name": "human and approvalUrl on an input-required approval view",
-          "in": [
-            "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}",
-            "get /api/organizations/{organization}/scheduled-runs/{run}/approval"
-          ],
-          "why": "Person-only forms can include human: true and an approvalUrl so the requester can send the form to the signed-in person."
-        },
-        {
-          "name": "check on a listed or linked app account (AppAccountLink)",
-          "in": [
-            "get /api/organizations/{organization}/apps/{app}/accounts/app",
-            "get /api/organizations/{organization}/apps/{app}/accounts/user",
-            "put /api/organizations/{organization}/apps/{app}/accounts/app/{requirement}/{account}",
-            "put /api/organizations/{organization}/apps/{app}/accounts/user/{requirement}/{account}"
-          ],
-          "why": "on a listed link filled only by makeAgentAccounts(...).links in packages/apps-host/src/node/agent-accounts.ts from apps_host_account_checks; on a link answer only by checkSaved in packages/apps-host/src/node/check-saved.ts; both run only for a new-format app, so a today's app's link never carries it"
-        }
-      ],
-      "deleteWhileOff": "the 409 NewFormatAppsOff answer to deleting an app deployed while new-format apps were on: only an installation that had the setting on can reach it, so today's product never sees it; with them off, local and self-host keep such an app (refusingNewFormat's held check, packages/sdk/src/contracts/apps-platform.ts) and refuse its removal until they are on again. Cloud's off executor has no such check, so its document lists no such answer",
-      "accountRoutes": "the account routes listed above no longer name NewFormatAppAccounts among their errors: a new-format app is served through the app host instead of refused, which narrows these operations toward the base; the schema stays for the MCP connection refusal"
+      ]
     },
     "cloud": {
       "schemas": {
@@ -314,11 +277,13 @@
         "ConnectionAccountUnlinkedEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
         "AppLinkCreatorNotAuthorizedWithReference": "Present in the fork off document at 5eb5758cf before this sync.",
         "ConnectionAccountUnlinkedWithReference": "Present in the fork off document at 5eb5758cf before this sync.",
-        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync."
+        "ScheduleScopeRequiredEncoded": "Present in the fork off document at 5eb5758cf before this sync.",
+        "PackageRegistryErrorEncoded": "the 400 PackageRegistryError the signed package version operations answer"
       },
       "operations": [
         "delete /api/organizations/{organization}",
         "delete /api/organizations/{organization}/accounts/{account}",
+        "delete /api/organizations/{organization}/app-packages/publisher/domain",
         "delete /api/organizations/{organization}/apps/{app}",
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{account}",
         "delete /api/organizations/{organization}/apps/{app}/accounts/app/{requirement}/{account}",
@@ -332,6 +297,10 @@
         "get /api/context",
         "get /api/organizations/{organization}/access",
         "get /api/organizations/{organization}/accounts/{account}",
+        "get /api/organizations/{organization}/app-packages",
+        "get /api/organizations/{organization}/app-packages/bundle",
+        "get /api/organizations/{organization}/app-packages/publisher",
+        "get /api/organizations/{organization}/app-packages/resolve",
         "get /api/organizations/{organization}/app-publications",
         "get /api/organizations/{organization}/app-publications/published",
         "get /api/organizations/{organization}/app-publications/source",
@@ -406,7 +375,10 @@
         "patch /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}",
         "patch /api/organizations/{organization}/groups/{group}",
         "patch /api/organizations/{organization}/oauth-clients/{client}",
+        "post /api/onboarding/create",
         "post /api/organizations/{organization}/accounts/{account}/health",
+        "post /api/organizations/{organization}/app-packages/labels",
+        "post /api/organizations/{organization}/app-packages/publisher/domain",
         "post /api/organizations/{organization}/app-publications/unpublish",
         "post /api/organizations/{organization}/apps",
         "post /api/organizations/{organization}/apps/copies",
@@ -422,6 +394,7 @@
         "post /api/organizations/{organization}/apps/{app}/data/query",
         "post /api/organizations/{organization}/apps/{app}/data/subscribe",
         "post /api/organizations/{organization}/apps/{app}/deploy",
+        "post /api/organizations/{organization}/apps/{app}/package-versions",
         "post /api/organizations/{organization}/apps/{app}/publication",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/copies/{copy}/run",
         "post /api/organizations/{organization}/apps/{app}/schedules/{name}/run",
@@ -454,38 +427,7 @@
         "put /api/organizations/{organization}/apps/{app}/accounts/user/{requirement}/{account}",
         "put /api/organizations/{organization}/apps/{app}/webhook-sources/{account}/config",
         "put /api/organizations/{organization}/mcp-connections/{connection}"
-      ],
-      "operationsWhy": "each names one of the schemas above in its responses, or the optional hostDeployment field (part 1); no description differs from the base This fork also retains operation fields already present in its pre-sync v2 contract, either unchanged or alongside upstream fields verified against the upstream spec. Lead also approved the merged refusal unions for publication source, hosted activation, and app icons where they apply.",
-      "fields": [
-        {
-          "name": "check on a completed connection's state",
-          "in": [
-            "get /api/organizations/{organization}/connections/{connection}",
-            "post /api/organizations/{organization}/connections/{connection}/submit",
-            "post /api/organizations/{organization}/connections/{connection}/oauth/complete"
-          ],
-          "why": "filled only at packages/apps-host/src/node/accounts.ts:185 (checkOnce) by the check before saving for a new-format target; a today's connection never carries it"
-        },
-        {
-          "name": "human and approvalUrl on an input-required approval view",
-          "in": [
-            "get /api/organizations/{organization}/apps/{app}/tools/approvals/{requestId}",
-            "get /api/organizations/{organization}/scheduled-runs/{run}/approval"
-          ],
-          "why": "Person-only forms can include human: true and an approvalUrl so the requester can send the form to the signed-in person."
-        },
-        {
-          "name": "check on a listed or linked app account (AppAccountLink)",
-          "in": [
-            "get /api/organizations/{organization}/apps/{app}/accounts/app",
-            "get /api/organizations/{organization}/apps/{app}/accounts/user",
-            "put /api/organizations/{organization}/apps/{app}/accounts/app/{requirement}/{account}",
-            "put /api/organizations/{organization}/apps/{app}/accounts/user/{requirement}/{account}"
-          ],
-          "why": "on a listed link filled only by makeAgentAccounts(...).links in packages/apps-host/src/node/agent-accounts.ts from apps_host_account_checks; on a link answer only by checkSaved in packages/apps-host/src/node/check-saved.ts; both run only for a new-format app, so a today's app's link never carries it"
-        }
-      ],
-      "accountRoutes": "the account routes listed above no longer name NewFormatAppAccounts among their errors: a new-format app is served through the app host instead of refused, which narrows these operations toward the base; the schema stays for the MCP connection refusal"
+      ]
     }
   },
   "base": {
@@ -1264,6 +1206,14 @@
         "post /api/apps/copies": "84f2ca8025a6c75a5396c4e2ca1c079e3ee2c498729cd9ef4ca5d886a490d301",
         "get /api/apps/{app}/git": "a638c3763adfa89b861f0da898e750d12493a9e8872d37682667b6c9e5838aa7",
         "post /api/apps/{app}/publication": "43c14d3e4cded71d76f355e52ac1057dea1df42604a8ab47426bdd29ac9ddb18",
+        "post /api/apps/{app}/package-versions": "682e834b346830c4836ba044d8add363aec22baacb80504157b560fb75a1b25f",
+        "post /api/app-packages/labels": "295dc238c1543fb41446a61d72ea459d8b4c2a2ffb3b93bfa50e7d696eed042d",
+        "get /api/app-packages/publisher": "4f47df76c0522b3c3870fcd71192fcb051bc2c7d8879ac2f8141c03da2d65a72",
+        "post /api/app-packages/publisher/domain": "488369285cb62b1792bba1e776456cfa613c49614260136e1ffad4b161ee35cb",
+        "delete /api/app-packages/publisher/domain": "f792985d740a9ee8374253e3c2e153d80c773a6977d2dc1c1dadd43cfb7a5168",
+        "get /api/app-packages": "fd27004ac24602fcc2d15df32e99812a0d1fa511bb9d2fcc9c020ec9edf805eb",
+        "get /api/app-packages/resolve": "28983bb40457abaae754e80177d0629097404db0d76deabd2356e5e9c4e0d9bb",
+        "get /api/app-packages/bundle": "634f2e53539ab58188eae96bf1807b7540b5f3c7a2445c7d68b25ca4ca36d4bb",
         "get /api/apps/{app}/history": "7008c52cce3583610ad467b695cd8226d3e9871fbeca384187f90c7e5103de0c",
         "get /api/app-publications": "c74bfe71b80ee11b43a492ff05baf7a0363d9ae0e69b86d5dd385d4c0ee44596",
         "get /api/app-publications/published": "831b5f0fffe31c657ee704160565008c1b33816b734d2f9b58eb0844ca384479",
@@ -1306,6 +1256,7 @@
         "AppNotDeployedEncoded": "8c5997e638571039ad935611281c636d869f7f7f7a609f8c427dd6944e97056a",
         "SourceConflictEncoded": "e9c32dc7964b276ccf75dae85f005db8372b89659cb6dda95d552204c5eca251",
         "StorageErrorEncoded": "334e3b39f7e1bb1aecc52060fd2dad2c8fe769d23ef9409abf5ac974982715cf",
+        "PackageRegistryErrorEncoded": "b9b8d2317048a65d073899b7067e0266075e6d3d14946bbb0e197375278e233e",
         "DeclaredAccounts": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "DeclaredAccounts_1": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "PublicationIssueEncoded": "80243588d27ed99dc809deedfba9cbf9f1dc7f9f386571a5f7c540ef41d533e4",
@@ -1448,14 +1399,14 @@
         "post /api/organizations/{organization}/apps/{app}/data/query": "ea32c049d218a8b5387578412b39d5835819fbd14da5a6c42e7582f898e865b4",
         "post /api/organizations/{organization}/apps/{app}/data/mutate": "c3a8eb0d7ae635ae8ddadea20a0ebb0f4986bf6047e168565112d319d75df727",
         "post /api/organizations/{organization}/apps/{app}/data/subscribe": "bd0ce11094682dc939f87b3da9a2ba3cdc6ae7d26f30e624eafe0b0fde23a126",
-        "get /api/organizations/{organization}/mcp-connections": "630728cf55f9d336a9386b7b8f2dca75a1b7d7ff3ed57bbd526b7c0b85d70b0b",
-        "post /api/organizations/{organization}/mcp-connections": "cda4c04afb7c7bbcc175788e1d05e7a71031f7f7822fa717d16f495203216f63",
-        "put /api/organizations/{organization}/mcp-connections/{connection}": "6ea3a87939bba4aebee7c7dc1d09e07830b501e2036b72f8ce6a852cbd949949",
+        "get /api/organizations/{organization}/mcp-connections": "713c235bc7deb722d4c75870c69dd43f55dfca2233b74f6e649669137e6870f7",
+        "post /api/organizations/{organization}/mcp-connections": "ce4f22d1124128016ca9ccd4c50c2b271ada314d959c6cb038009a6b17e4bce1",
+        "put /api/organizations/{organization}/mcp-connections/{connection}": "18fc7f444bf5566606d127df00435af7979ea8d9466a151e806337eaaf22edcf",
         "post /api/organizations/{organization}/mcp-connections/{connection}/revoke": "ba76f51a0af7b81bd35540b4cdb86dc636d878972e23fdee87c307a2cdecaaba",
         "get /api/organizations/{organization}/mcp-connections/{connection}/keys": "67aeb05722a50ff3c2b51d654a96c4da6e520e8b26dbe047aebcf7e8c5eb6433",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys": "de4db85f410f2553db5163f67044fd4980207a536f2072dab9c763e6d833d5e9",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec",
-        "get /api/organizations/{organization}/mcp-agents": "ee0fbd52c15e89aec0241a13d9157890f315421701335b2b51f17f4e2bf30034",
+        "get /api/organizations/{organization}/mcp-agents": "aad2d7d922c43671dcbfc94febd129d3a4a7de53461c0bbc24783efccfc162e8",
         "post /api/organizations/{organization}/mcp-agents/{agent}/revoke": "e7e21179adde4e8ece8b559d69ec5e91f42647860bca9cbf98c0a9c44be82ac1",
         "post /api/organizations/{organization}/feedback": "612b8cdec926243a6b9219a8cb758be5b02b1c25aaea5872fcf7571b20ed4516",
         "get /api/organizations/{organization}/tool-calls": "17d41fa39f7a8474631d9558ecf4606fb6daa178966913928262ed43fc40f694",
@@ -1475,6 +1426,14 @@
         "post /api/organizations/{organization}/apps/copies": "fe2a21fb97be010ee8fcd6e87863c3ca0bb45cc86f0f7d7ae86a3b095820c180",
         "get /api/organizations/{organization}/apps/{app}/git": "2bc7995979247d2f2df6763fa905dea09b80811f35bdf1597be836b2e5fca32e",
         "post /api/organizations/{organization}/apps/{app}/publication": "d15337476cf282b0c4de95c4cb4d2d78b283ba31fa713a2bb701522e0e187204",
+        "post /api/organizations/{organization}/apps/{app}/package-versions": "219a0759566eb0bec4e98312afcae9d42c344acd6d006a398282fa6027884d9c",
+        "post /api/organizations/{organization}/app-packages/labels": "1311168289e8f95e312c35b0f8344b08e5be3f26e2edafcc5e8d3bfdf773afd2",
+        "get /api/organizations/{organization}/app-packages/publisher": "c8fadd5341f5d5e13b3a65b4b1d9535b71b82c19ce139f5e1d6cf4e4da02feb3",
+        "post /api/organizations/{organization}/app-packages/publisher/domain": "6a8a251955a61de9b7fda648afb66932a0834fa5912cdc41874db032ab79ad83",
+        "delete /api/organizations/{organization}/app-packages/publisher/domain": "f30991bbd6c03390c633b106824a124c367c24d387f98f72126106f27364a55b",
+        "get /api/organizations/{organization}/app-packages": "9f6174570adad864022c5558b83de90455ae638d2718b3a0b469ec35269f845b",
+        "get /api/organizations/{organization}/app-packages/resolve": "51925d5701d6e6f3b2e52fddde0f88d953b63208f4bd99ea06accbfaadaee619",
+        "get /api/organizations/{organization}/app-packages/bundle": "1067df411c602e638d6d9d8549a6648327baa5454ac6a06f43305c4a49a0bdb6",
         "get /api/organizations/{organization}/apps/{app}/history": "471279accce3a730f405eb92591f3660e9bce69972be54e941baae87a02b289f",
         "get /api/organizations/{organization}/app-publications": "44e584ecc0975f27fc8c9847e9d83afbb11fd75ae5353e0276cbe133d2fc37e1",
         "get /api/organizations/{organization}/app-publications/published": "dba4009e6742546b2f84e3831008c0f09ea8870e2351c651fa6c2b22129f0304",
@@ -1520,6 +1479,7 @@
         "AppSlugTakenEncoded": "9fee6471452b55b6d8a6510e52b51cb6b642e7725cc9dcfbfc68728479403298",
         "AppNameTakenEncoded": "7578a5eeb40431b43b020e9482ce5db76f1192f0ebaf16b0159869ab17f46410",
         "SourceConflictEncoded": "e9c32dc7964b276ccf75dae85f005db8372b89659cb6dda95d552204c5eca251",
+        "PackageRegistryErrorEncoded": "b9b8d2317048a65d073899b7067e0266075e6d3d14946bbb0e197375278e233e",
         "DeclaredAccounts": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "DeclaredAccounts_1": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "PublicationIssueEncoded": "80243588d27ed99dc809deedfba9cbf9f1dc7f9f386571a5f7c540ef41d533e4",
@@ -1566,7 +1526,7 @@
         "ToolPolicyFailedEncoded": "dab55c83fb2990893168aebbe5be5a7640bb3d9b2ccbca2351055feedc3be16e",
         "ToolApprovalRequiredEncoded": "4ba68a2bba03c9273ac0e35ca2d3164f3fe26b0a1dbe367ad53906a142ddc3de",
         "ToolBlockedEncoded": "1871d5c60369b530f801051ed7acd2dc3c3108e77f5b3f109f636578362c7079",
-        "ToolCallFailedEncoded": "12eb2ae9e6e020135e39eab15029971f0b955361701d6d221e7c23769972a109",
+        "ToolCallFailedEncoded": "d1b5cc511b090f2d9f469d123e966a5584dd2506f0f0f18b7faf6ac7b5dfc9c4",
         "InputInvalidEncoded": "1a1a866a0ef6809c1ced4e30d0f480a89be429d5c3d138e08fb7f4fcc54fdf29",
         "ToolKindMismatchEncoded": "5c740e756253bdead84877afd4d038826b4a40a67f22a48b9791bb5d194d958a",
         "ToolElicitationFailedWithReference": "b4afb8aa7fd46155f69c4db767005c3036eb5d28f19f7fe1869c102341549833",
@@ -1575,7 +1535,7 @@
         "RequestInvalidWithReference": "181925eb7f3cf53d6186390abb0fc02abd3026b33f2ad1eda62a09de389ea81f",
         "AccountChoiceUnsupportedWithReference": "34aeb566fc329ea34b3162c9361e7b79809c677d0edcea74bd99066b82c3cdbe",
         "ToolListingTimedOutWithReference": "179f94b27ce67f9f916bc487ed45cfe134386404394dc06e42c29e8f45bb2882",
-        "ToolCallFailedWithReference": "c3f50ca2c1729a18f4e20215bb753402329e46cac455b593a8fda01f5a6701e8",
+        "ToolCallFailedWithReference": "9d729b7228a2f9b6b64e2976b266cac6cc642e37a56cbfb05149d44db2e9dc40",
         "OAuthRenewalFailedWithReference": "5c51f3181a57a53d0ca25e4412b24c4fd8ee2fda83078efb6eb1f3709ffbb12f",
         "AppProviderFailedWithReference": "78916b2589498b1542bef17bcea6b0b4a1693ee2a6dc6c6b5b83ebc4dbed2528",
         "AppEvaluationFailedWithReference": "f06de3940fd5c0a8905270b86fba308bc031784c608c56edcb14bc88f667f87c",
@@ -1725,14 +1685,14 @@
         "post /api/organizations/{organization}/apps/{app}/data/query": "ea32c049d218a8b5387578412b39d5835819fbd14da5a6c42e7582f898e865b4",
         "post /api/organizations/{organization}/apps/{app}/data/mutate": "c3a8eb0d7ae635ae8ddadea20a0ebb0f4986bf6047e168565112d319d75df727",
         "post /api/organizations/{organization}/apps/{app}/data/subscribe": "bd0ce11094682dc939f87b3da9a2ba3cdc6ae7d26f30e624eafe0b0fde23a126",
-        "get /api/organizations/{organization}/mcp-connections": "630728cf55f9d336a9386b7b8f2dca75a1b7d7ff3ed57bbd526b7c0b85d70b0b",
-        "post /api/organizations/{organization}/mcp-connections": "cda4c04afb7c7bbcc175788e1d05e7a71031f7f7822fa717d16f495203216f63",
-        "put /api/organizations/{organization}/mcp-connections/{connection}": "6ea3a87939bba4aebee7c7dc1d09e07830b501e2036b72f8ce6a852cbd949949",
+        "get /api/organizations/{organization}/mcp-connections": "713c235bc7deb722d4c75870c69dd43f55dfca2233b74f6e649669137e6870f7",
+        "post /api/organizations/{organization}/mcp-connections": "ce4f22d1124128016ca9ccd4c50c2b271ada314d959c6cb038009a6b17e4bce1",
+        "put /api/organizations/{organization}/mcp-connections/{connection}": "18fc7f444bf5566606d127df00435af7979ea8d9466a151e806337eaaf22edcf",
         "post /api/organizations/{organization}/mcp-connections/{connection}/revoke": "ba76f51a0af7b81bd35540b4cdb86dc636d878972e23fdee87c307a2cdecaaba",
         "get /api/organizations/{organization}/mcp-connections/{connection}/keys": "67aeb05722a50ff3c2b51d654a96c4da6e520e8b26dbe047aebcf7e8c5eb6433",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys": "de4db85f410f2553db5163f67044fd4980207a536f2072dab9c763e6d833d5e9",
         "post /api/organizations/{organization}/mcp-connections/{connection}/keys/{key}/revoke": "725e58a2708c3a67a344db4b9fd4ca15a0dfbab7a19d8a2ebd98c2ab40f890ec",
-        "get /api/organizations/{organization}/mcp-agents": "ee0fbd52c15e89aec0241a13d9157890f315421701335b2b51f17f4e2bf30034",
+        "get /api/organizations/{organization}/mcp-agents": "aad2d7d922c43671dcbfc94febd129d3a4a7de53461c0bbc24783efccfc162e8",
         "post /api/organizations/{organization}/mcp-agents/{agent}/revoke": "e7e21179adde4e8ece8b559d69ec5e91f42647860bca9cbf98c0a9c44be82ac1",
         "post /api/organizations/{organization}/feedback": "612b8cdec926243a6b9219a8cb758be5b02b1c25aaea5872fcf7571b20ed4516",
         "get /api/organizations/{organization}/tool-calls": "17d41fa39f7a8474631d9558ecf4606fb6daa178966913928262ed43fc40f694",
@@ -1752,6 +1712,14 @@
         "post /api/organizations/{organization}/apps/copies": "fe2a21fb97be010ee8fcd6e87863c3ca0bb45cc86f0f7d7ae86a3b095820c180",
         "get /api/organizations/{organization}/apps/{app}/git": "2bc7995979247d2f2df6763fa905dea09b80811f35bdf1597be836b2e5fca32e",
         "post /api/organizations/{organization}/apps/{app}/publication": "d15337476cf282b0c4de95c4cb4d2d78b283ba31fa713a2bb701522e0e187204",
+        "post /api/organizations/{organization}/apps/{app}/package-versions": "219a0759566eb0bec4e98312afcae9d42c344acd6d006a398282fa6027884d9c",
+        "post /api/organizations/{organization}/app-packages/labels": "1311168289e8f95e312c35b0f8344b08e5be3f26e2edafcc5e8d3bfdf773afd2",
+        "get /api/organizations/{organization}/app-packages/publisher": "c8fadd5341f5d5e13b3a65b4b1d9535b71b82c19ce139f5e1d6cf4e4da02feb3",
+        "post /api/organizations/{organization}/app-packages/publisher/domain": "6a8a251955a61de9b7fda648afb66932a0834fa5912cdc41874db032ab79ad83",
+        "delete /api/organizations/{organization}/app-packages/publisher/domain": "f30991bbd6c03390c633b106824a124c367c24d387f98f72126106f27364a55b",
+        "get /api/organizations/{organization}/app-packages": "9f6174570adad864022c5558b83de90455ae638d2718b3a0b469ec35269f845b",
+        "get /api/organizations/{organization}/app-packages/resolve": "51925d5701d6e6f3b2e52fddde0f88d953b63208f4bd99ea06accbfaadaee619",
+        "get /api/organizations/{organization}/app-packages/bundle": "1067df411c602e638d6d9d8549a6648327baa5454ac6a06f43305c4a49a0bdb6",
         "get /api/organizations/{organization}/apps/{app}/history": "471279accce3a730f405eb92591f3660e9bce69972be54e941baae87a02b289f",
         "get /api/organizations/{organization}/app-publications": "44e584ecc0975f27fc8c9847e9d83afbb11fd75ae5353e0276cbe133d2fc37e1",
         "get /api/organizations/{organization}/app-publications/published": "dba4009e6742546b2f84e3831008c0f09ea8870e2351c651fa6c2b22129f0304",
@@ -1767,10 +1735,9 @@
         "post /api/organizations/{organization}/billing/checkout": "b2de7a1b44a2c44c9ba0f4a46b0c4df0261cb837e4506ec3c8d5ecc4648b2950",
         "post /api/organizations/{organization}/billing/portal": "b0870c8bad87d0aa8fe41ef58f3cc18f19265a7107606a46f0ed302155548b4d",
         "post /api/onboarding/prepare": "737d39dcb1a4952c208049680d640c8b946f800dfdc345a9f4468129bb886ae1",
-        "post /api/onboarding/create": "9dbf4681f34db9b1381d3575108ca714103e99de4f98f5acb07d11fa089a8461",
+        "post /api/onboarding/create": "f216795b68d0c894d8b44dc45df964e0e77b722130ff22590c025a9d05c9d9ee",
         "get /api/onboarding/icons/{owner}/{key}": "fb2037f3baa9c68d4f79c746d4ca086e9ed4cbd3c1cbccb419056f9a4ea14789",
-        "get /api/organizations/{organization}/setup": "0b6ba8902c07b87bcda8de9790ade7a92af5d58045f51c6885be645c045a2da1",
-        "get /api/organizations/{organization}/setup/gate": "90d44eb1196d2b8188f0224046a9f8fd3437fbd90c5ab75abc24ac4b9b8e7b60",
+        "get /api/organizations/{organization}/setup": "b6ad8ffc9242c4512157174fd200f9da5700bbb12b4bdffed5acc54b84ae2d6d",
         "get /api/organizations/{organization}/removal": "de6a35d6b029e18e22758659d873433151e2e5a667ba99c773e0f24b63bd0691",
         "delete /api/organizations/{organization}": "4838cf303e0e2450561802a3f5264e7540870c129714079dbe979295d7aa1838",
         "get /api/user/removal": "27c507a1a3baa6fe74f2f2f8897b086d7924e941d8d013b81ce4dd1f2b453322",
@@ -1821,6 +1788,7 @@
         "AppSlugTakenEncoded": "9fee6471452b55b6d8a6510e52b51cb6b642e7725cc9dcfbfc68728479403298",
         "AppNameTakenEncoded": "7578a5eeb40431b43b020e9482ce5db76f1192f0ebaf16b0159869ab17f46410",
         "SourceConflictEncoded": "e9c32dc7964b276ccf75dae85f005db8372b89659cb6dda95d552204c5eca251",
+        "PackageRegistryErrorEncoded": "b9b8d2317048a65d073899b7067e0266075e6d3d14946bbb0e197375278e233e",
         "DeclaredAccounts": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "DeclaredAccounts_1": "13aff1ed677a125713a02655cec55e8f8325e93720ea58955ecd2318ee969acc",
         "PublicationIssueEncoded": "80243588d27ed99dc809deedfba9cbf9f1dc7f9f386571a5f7c540ef41d533e4",
@@ -1867,7 +1835,7 @@
         "ToolPolicyFailedEncoded": "dab55c83fb2990893168aebbe5be5a7640bb3d9b2ccbca2351055feedc3be16e",
         "ToolApprovalRequiredEncoded": "4ba68a2bba03c9273ac0e35ca2d3164f3fe26b0a1dbe367ad53906a142ddc3de",
         "ToolBlockedEncoded": "1871d5c60369b530f801051ed7acd2dc3c3108e77f5b3f109f636578362c7079",
-        "ToolCallFailedEncoded": "12eb2ae9e6e020135e39eab15029971f0b955361701d6d221e7c23769972a109",
+        "ToolCallFailedEncoded": "d1b5cc511b090f2d9f469d123e966a5584dd2506f0f0f18b7faf6ac7b5dfc9c4",
         "InputInvalidEncoded": "1a1a866a0ef6809c1ced4e30d0f480a89be429d5c3d138e08fb7f4fcc54fdf29",
         "ToolKindMismatchEncoded": "5c740e756253bdead84877afd4d038826b4a40a67f22a48b9791bb5d194d958a",
         "ToolElicitationFailedWithReference": "b4afb8aa7fd46155f69c4db767005c3036eb5d28f19f7fe1869c102341549833",
@@ -1876,7 +1844,7 @@
         "RequestInvalidWithReference": "181925eb7f3cf53d6186390abb0fc02abd3026b33f2ad1eda62a09de389ea81f",
         "AccountChoiceUnsupportedWithReference": "34aeb566fc329ea34b3162c9361e7b79809c677d0edcea74bd99066b82c3cdbe",
         "ToolListingTimedOutWithReference": "179f94b27ce67f9f916bc487ed45cfe134386404394dc06e42c29e8f45bb2882",
-        "ToolCallFailedWithReference": "c3f50ca2c1729a18f4e20215bb753402329e46cac455b593a8fda01f5a6701e8",
+        "ToolCallFailedWithReference": "9d729b7228a2f9b6b64e2976b266cac6cc642e37a56cbfb05149d44db2e9dc40",
         "OAuthRenewalFailedWithReference": "5c51f3181a57a53d0ca25e4412b24c4fd8ee2fda83078efb6eb1f3709ffbb12f",
         "AppProviderFailedWithReference": "78916b2589498b1542bef17bcea6b0b4a1693ee2a6dc6c6b5b83ebc4dbed2528",
         "AppEvaluationFailedWithReference": "f06de3940fd5c0a8905270b86fba308bc031784c608c56edcb14bc88f667f87c",

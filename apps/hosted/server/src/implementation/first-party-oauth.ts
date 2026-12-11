@@ -193,7 +193,7 @@ export const firstPartyOAuthCredentialSettings = (id: string) => {
   return { clientId: `${prefix}_CLIENT_ID`, clientSecret: `${prefix}_CLIENT_SECRET` };
 };
 
-export const testDefinitionsSetting = "EXECUTOR_TEST_OAUTH_CLIENT_DEFINITIONS";
+const testDefinitionsSetting = "EXECUTOR_TEST_OAUTH_CLIENT_DEFINITIONS";
 
 const invalid = (problems: ReadonlyArray<string>) =>
   new FirstPartyOAuthClientsInvalid({
@@ -244,8 +244,8 @@ const forRegistrations = (
 };
 
 export const firstPartyOAuthClients = (options: {
-  readonly testDefinitions: boolean;
   readonly registrations: FirstPartyRegistrations;
+  readonly testDefinitions?: boolean;
 }) =>
   Effect.gen(function* () {
     const reviewed = yield* Schema.decodeUnknownEffect(Definitions)(
@@ -253,7 +253,10 @@ export const firstPartyOAuthClients = (options: {
         forRegistrations(definition, options.registrations),
       ),
     ).pipe(Effect.orDie);
-    const definitions = [...reviewed, ...(yield* testDefinitions(options.testDefinitions))];
+    const definitions =
+      options.testDefinitions === undefined
+        ? reviewed
+        : [...reviewed, ...(yield* testDefinitions(options.testDefinitions))];
     const seen = new Set<string>();
     const problems: string[] = [];
     const clients: FirstPartyOAuthClient[] = [];

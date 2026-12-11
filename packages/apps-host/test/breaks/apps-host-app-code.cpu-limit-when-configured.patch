@@ -1,0 +1,12 @@
+diff --git a/packages/apps-host/src/worker/app-code.ts b/packages/apps-host/src/worker/app-code.ts
+index a8c054f51e..da137bf4ff 100644
+--- a/packages/apps-host/src/worker/app-code.ts
++++ b/packages/apps-host/src/worker/app-code.ts
+@@ -29,7 +29,6 @@ export const appCode = (options: {
+     ? {}
+     : {
+         limits: {
+-          ...(options.cpuMs === undefined ? {} : { cpuMs: options.cpuMs }),
+           ...(options.subRequests === undefined ? {} : { subRequests: options.subRequests }),
+         },
+       }),

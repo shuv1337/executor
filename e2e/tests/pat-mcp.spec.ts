@@ -78,7 +78,15 @@ import { always } from "apps/operations/approval";
 export default defineApp({}, async () => ({  tools: router({
     echo: mutation({ description: "Echo receipt", input: object({}) }, async () => ({ receipt: ${JSON.stringify(receipt)} })),
   approved: mutation({ description: "Requires approval", input: object({}), approval: always() }, async () => ({ receipt: ${JSON.stringify(receipt)} })),
+  record: mutation({ description: "Record one receipt", input: object({}) }, async ({ sql }) => {
+    sql.exec("INSERT INTO writes (receipt) VALUES (?)", ${JSON.stringify(receipt)});
+    return sql.exec("SELECT count(*) AS count FROM writes").one().count;
+  }),
   }) }));`,
+      },
+      {
+        path: "migrations/0001_writes.sql",
+        content: "CREATE TABLE writes (receipt TEXT NOT NULL);\n",
       },
       appsManifest,
     ],
@@ -258,16 +266,26 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const { api, actors, mcp, evidence, organization, create, app } = yield* patFixture;
+        const { api, actors, mcp, evidence, organization, create, app, code } = yield* patFixture;
         yield* evidence.step(
           "An existing MCP client uses the user's current role",
           Effect.gen(function* () {
             const admin = yield* create(actors.admin);
             const adminClient = yield* mcp.connect(admin.key, "pat-role-change", { organization });
             yield* managementApp(actors.admin);
-            const inspect = `return await tools.executor.appManagement.source(${JSON.stringify({ path: { organization, app: app.id } })})`;
+            const accessPath = `/api/organizations/${organization}/apps/${app.id}/access`;
+            const access = yield* body(
+              Schema.Struct({ revision: Schema.String }),
+              yield* api.request(actors.owner, "GET", accessPath),
+            );
+            const shared = yield* api.request(actors.owner, "PATCH", accessPath, {
+              revision: access.revision,
+              audience: { kind: "everyone" },
+            });
+            expect(shared.status).toBe(200);
+            const inspect = `return await tools.executor.apps.versions(${JSON.stringify({ path: { organization, app: app.id } })})`;
             const before = yield* adminClient.use(
-              "An admin PAT can inspect app source",
+              "An admin PAT can inspect app versions",
               (client, signal) =>
                 client.callTool({ name: "execute", arguments: { code: inspect } }, undefined, {
                   signal,
@@ -294,8 +312,22 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
                 memberId: member.id,
                 role: "member",
               }),
-              () =>
+              (changed) =>
                 Effect.gen(function* () {
+                  expect(changed.status).toBe(200);
+                  const recorded = yield* adminClient.use(
+                    "The first write after the role changes records exactly one receipt",
+                    (client, signal) =>
+                      client.callTool(
+                        { name: "execute", arguments: { code: code("record") } },
+                        undefined,
+                        { signal },
+                      ),
+                  );
+                  expect(
+                    (yield* Schema.decodeUnknownEffect(Completed)(recorded.structuredContent))
+                      .execution,
+                  ).toEqual({ ok: true, value: 1 });
                   const after = yield* adminClient.use(
                     "Downgrade takes effect without reconnecting",
                     (client, signal) =>

@@ -84,8 +84,8 @@ const edits = [
     `import { isolateDeclarations } from "./isolate-memory.ts";\nimport { CloudExecutorAccounts } from "./cloud-executor-accounts.ts";\n`,
   ],
   [
-    `  const secrets = yield* cloudSecrets.pipe(Effect.orDie);\n`,
-    `  const secrets = yield* cloudSecrets.pipe(Effect.orDie);\n  const newFormatAccountsFor = yield* CloudExecutorAccounts;\n`,
+    `  const encryptionKey = yield* cloudEncryptionKey.pipe(Effect.orDie);\n`,
+    `  const encryptionKey = yield* cloudEncryptionKey.pipe(Effect.orDie);\n  const newFormatAccountsFor = yield* CloudExecutorAccounts;\n`,
   ],
   [
     `        hooks: lifecycle.hooks,\n`,
@@ -113,6 +113,7 @@ const contractEdits = [
 ] as const;
 
 const mainEdits = [
+  [`    yield* jobs.scheduleCrons("front");\n`, `    yield* jobs.scheduleCrons("twin");\n`],
   [
     `import { frameworkDocumentation, registryRoutes, gitRoutes } from "@executor-js/app-management";\n`,
     `import {\n  frameworkDocumentation,\n  newFormatFrameworkDocumentation,\n  registryRoutes,\n  gitRoutes,\n} from "@executor-js/app-management";\n`,
@@ -131,8 +132,8 @@ const mainEdits = [
   ],
   [`      appDomains.status,\n`, `      appDomains.status,\n      cloudAppsHostUi,\n`],
   [
-    `    return {\n      fetch: handle.pipe(\n`,
-    `    return {\n      ...appsHostAccountsRpc(executor, memoMap),\n      fetch: handle.pipe(\n`,
+    `    return {\n      ...mcpBrowserGrantRpc(auth.mcpBrowserGrant),\n`,
+    `    return {\n      ...appsHostAccountsRpc(executor, memoMap),\n      ...mcpBrowserGrantRpc(auth.mcpBrowserGrant),\n`,
   ],
   [
     `          ? HttpRouter.add(\n              "GET",\n              route,\n              forwardWhenNamed(appAuthDecision)(appUi.signIn(dashboard(null))),\n            ).pipe(\n`,
@@ -152,7 +153,7 @@ const mainEdits = [
   ],
   [
     `      HttpRouter.route("POST", dashboardBatchPath, apiRequest),\n      HttpRouter.route(\n        "*",\n        "/dashboard/api/apps-host/*",\n        forwardWhenNamed((named) =>\n          appsHostDashboardDecision(withSql)(named).pipe(Effect.provide(auth.identity)),\n        )(notFoundHere),\n      ),\n      HttpRouter.route(\n        "*",\n        "/api/organizations/:organization/:first/*",\n        forwardWhenNamed((named) =>\n          organizationPathDecision(withSql)(named).pipe(\n            Effect.provide(auth.identity),\n            Effect.provide(auth.apiIdentity),\n          ),\n        )(notFoundHere),\n      ),\n`,
-    `      HttpRouter.route("POST", dashboardBatchPath, apiRequest),\n      HttpRouter.route("*", "/dashboard/api/apps-host/*", dispatchAfterWrites(apiRequest)),\n      ...Object.values(HostedRecordsApi.groups).flatMap((group) =>\n        Object.values(group.endpoints).map((endpoint) =>\n          HttpRouter.route(endpoint.method, endpoint.path, dispatchAfterWrites(apiRequest)),\n        ),\n      ),\n      ...Object.values(HostedAppsHostApi.groups).flatMap((group) =>\n        Object.values(group.endpoints).map((endpoint) =>\n          HttpRouter.route(endpoint.method, endpoint.path, dispatchAfterWrites(apiRequest)),\n        ),\n      ),\n`,
+    `      HttpRouter.route("POST", dashboardBatchPath, apiRequest),\n      HttpRouter.route("*", "/dashboard/api/apps-host/*", apiRequest),\n      ...Object.values(HostedRecordsApi.groups).flatMap((group) =>\n        Object.values(group.endpoints).map((endpoint) =>\n          HttpRouter.route(endpoint.method, endpoint.path, apiRequest),\n        ),\n      ),\n      ...Object.values(HostedAppsHostApi.groups).flatMap((group) =>\n        Object.values(group.endpoints).map((endpoint) =>\n          HttpRouter.route(endpoint.method, endpoint.path, apiRequest),\n        ),\n      ),\n`,
   ],
   [
     `import { ExecutorCloudApi, executorCloudApiDocument } from "./contracts/api.ts";\n`,
@@ -299,8 +300,7 @@ const gitEdits = [
               !built ||
               !formatOf(
                 today.manifest ??
-                  (yield* tokens.blobs(id, [manifest.object], "bytes", sourceLimits.bytes))[0]
-                    ?.bytes,
+                  (yield* read([manifest.object], "bytes", sourceLimits.bytes))[0]?.bytes,
               )
             ? today
             : yield* gather(true);

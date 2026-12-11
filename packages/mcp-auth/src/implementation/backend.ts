@@ -12,7 +12,8 @@ import {
   type ToolListOptions,
   type ToolPage,
 } from "@executor-js/sdk/core";
-import { Effect, Result } from "effect";
+import { Effect, Option, Result } from "effect";
+import { HttpServerRequest } from "effect/http";
 import {
   appEntryPolicies,
   allowsAllToolsForApp,
@@ -243,6 +244,8 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
     );
   const acceptsUnlistedTools = backend.acceptsUnlistedTools;
   const hostPicksAccounts = backend.hostPicksAccounts;
+  const resolvesCallAccounts = backend.resolvesCallAccounts;
+  const hintAppBySlug = backend.hintAppBySlug;
   const describeTool = backend.describeTool;
   const eventDefinitions = backend.eventDefinitions;
   const resumeLostQuestion = backend.resumeLostQuestion;
@@ -262,6 +265,18 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
     });
   const permitsNativeApp = (policy: AuthorizationPolicy, app: AppId) =>
     permitsApp(policy, app) && allowsAllToolsForApp(policy, app);
+  const declaredPerRequest = new WeakMap<object, ReadonlyArray<NativeApp>>();
+  const declaredOncePerRequest: Effect.Effect<ReadonlyArray<NativeApp>, E> = Effect.gen(
+    function* () {
+      if (native === undefined) return [];
+      const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+      const kept = Option.isSome(request) ? declaredPerRequest.get(request.value) : undefined;
+      if (kept !== undefined) return kept;
+      const apps = yield* native.declared;
+      if (Option.isSome(request)) declaredPerRequest.set(request.value, apps);
+      return apps;
+    },
+  );
   const permittedListing = <L extends { readonly app: string }, Err>(
     listing: Effect.Effect<ReadonlyArray<L>, Err>,
   ) =>
@@ -290,17 +305,18 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
             visible: Effect.gen(function* () {
               const policy = yield* authority;
               const permitted = new Set(
-                permittedNative(policy, yield* native.declared).flatMap((app) =>
+                permittedNative(policy, yield* declaredOncePerRequest).flatMap((app) =>
                   app.tools.map((tool) => `${app.slug}.${tool.name}`),
                 ),
               );
+              if (permitted.size === 0) return new Set<string>();
               const visible = yield* native.visible;
               return new Set([...visible].filter((name) => permitted.has(name)));
             }),
             readPage: (input: { readonly slug: string; readonly uri: string }) =>
               Effect.gen(function* () {
                 const policy = yield* authority;
-                const permitted = permittedNative(policy, yield* native.declared).some(
+                const permitted = permittedNative(policy, yield* declaredOncePerRequest).some(
                   (app) =>
                     app.slug === input.slug &&
                     app.tools.some((tool) => tool.ui.resourceUri === input.uri),
@@ -374,6 +390,42 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
             }),
         }),
     ...(hostPicksAccounts === undefined ? {} : { hostPicksAccounts }),
+    ...(resolvesCallAccounts === undefined
+      ? {}
+      : {
+          resolvesCallAccounts: (app: AppId) =>
+            authority.pipe(
+              Effect.flatMap((policy) => {
+                if (!permitsApp(policy, app) || requiresToolMetadata(policy.tools, app))
+                  return Effect.succeed(false);
+                const targets = permittedTargets(policy.tools, app);
+                if (targets !== undefined && targets.accounts.size > 0)
+                  return Effect.succeed(false);
+                return resolvesCallAccounts(app);
+              }),
+              Effect.orElseSucceed(() => false),
+            ),
+        }),
+    ...(hintAppBySlug === undefined
+      ? {}
+      : {
+          hintAppBySlug: (slug: string) =>
+            authority.pipe(
+              Effect.flatMap((policy) =>
+                hintAppBySlug(slug).pipe(
+                  Effect.map((app) => {
+                    if (app === undefined) return undefined;
+                    if (!permitsApp(policy, app.id) || requiresToolMetadata(policy.tools, app.id))
+                      return undefined;
+                    const targets = permittedTargets(policy.tools, app.id);
+                    if (targets !== undefined && targets.accounts.size > 0) return undefined;
+                    return app;
+                  }),
+                ),
+              ),
+              Effect.orElseSucceed(() => undefined),
+            ),
+        }),
     findEventSubscription: (key) => backend.findEventSubscription(key),
     subscribeEvent: (input) =>
       (input.target.app === null

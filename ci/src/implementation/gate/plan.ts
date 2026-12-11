@@ -47,12 +47,15 @@ import {
   unmeasuredStartMs,
   admissionFileSeparator,
   harnessCheckRuns,
+  harnessExcludedPeers,
+  harnessPackages,
   admissionUnitsLater,
   admissionUnitsNow,
   hostedHarnessPaths,
   hostedProductRoots,
   hostedSessionEstimateMs,
   hostedTestPattern,
+  baseOverlaysFor,
   journeyBaseOverlays,
   journeyDeclarationOf,
   journeyEstimateMs,
@@ -608,9 +611,7 @@ const runnerInputs = [
   "lab/src",
   "lab/vendor",
   "lab/package.json",
-  "bun.lock",
   "bunfig.toml",
-  "patches",
   "tsconfig.json",
 ];
 
@@ -661,12 +662,236 @@ const scriptsReached = (
   return [...reached].toSorted(([left], [right]) => left.localeCompare(right));
 };
 
+const stripJsoncComments = (text: string): string => {
+  const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  let lineComment = false;
+  let blockComment = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i]!;
+    const next = source[i + 1];
+    if (lineComment) {
+      if (ch === "\n" || ch === "\r") {
+        lineComment = false;
+        out += ch;
+      }
+      continue;
+    }
+    if (blockComment) {
+      if (ch === "*" && next === "/") {
+        blockComment = false;
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      lineComment = true;
+      out += " ";
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      blockComment = true;
+      i += 1;
+      continue;
+    }
+    out += ch;
+  }
+  if (blockComment) throw new SyntaxError("Unterminated block comment in JSONC");
+  return out;
+};
+
+const parseJsonc = (text: string): unknown => {
+  const withoutComments = stripJsoncComments(text);
+  let out = "";
+  let inString = false;
+  let escaped = false;
+  let lastSignificant = "";
+  for (let i = 0; i < withoutComments.length; i += 1) {
+    const ch = withoutComments[i]!;
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === "\\") escaped = true;
+      else if (ch === '"') {
+        inString = false;
+        lastSignificant = '"';
+      }
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ",") {
+      let j = i + 1;
+      while (j < withoutComments.length && /\s/u.test(withoutComments[j]!)) j += 1;
+      if (
+        (withoutComments[j] === "}" || withoutComments[j] === "]") &&
+        lastSignificant !== "" &&
+        lastSignificant !== "{" &&
+        lastSignificant !== "[" &&
+        lastSignificant !== ","
+      )
+        continue;
+    }
+    if (!/\s/u.test(ch)) lastSignificant = ch;
+    out += ch;
+  }
+  return JSON.parse(out);
+};
+
+const lockPathSegments = (key: string): Array<string> => {
+  const parts = key.split("/");
+  const segments: Array<string> = [];
+  for (let i = 0; i < parts.length; i += 1) {
+    if (parts[i]!.startsWith("@") && i + 1 < parts.length) {
+      segments.push(`${parts[i]}/${parts[i + 1]}`);
+      i += 1;
+    } else segments.push(parts[i]!);
+  }
+  return segments;
+};
+
+const resolveLockPackage = (
+  packages: Readonly<Record<string, unknown>>,
+  parentKey: string,
+  dep: string,
+): string | undefined => {
+  const segments = lockPathSegments(parentKey);
+  for (let len = segments.length; len > 0; len -= 1) {
+    const candidate = `${segments.slice(0, len).join("/")}/${dep}`;
+    if (Object.hasOwn(packages, candidate)) return candidate;
+  }
+  return Object.hasOwn(packages, dep) ? dep : undefined;
+};
+
+const patchHashesOf = (root: string, tree: string): ReadonlyMap<string, string> => {
+  const listing = gitText(root, [
+    "-c",
+    "core.quotePath=false",
+    "ls-tree",
+    "-r",
+    "--full-tree",
+    tree,
+    "--",
+    "patches",
+  ]);
+  const hashes = new Map<string, string>();
+  for (const line of listing.split("\n")) {
+    const match = /^\d+ blob ([0-9a-f]+)\t(.+)$/u.exec(line);
+    if (match !== null) hashes.set(match[2]!, match[1]!);
+  }
+  return hashes;
+};
+
+const readTreeFileIfPresent = (root: string, tree: string, path: string): string | undefined => {
+  const listed = gitText(root, ["ls-tree", tree, "--", path]).trim();
+  if (listed === "") return undefined;
+  return gitText(root, ["show", `${tree}:${path}`]);
+};
+
+type LockPackageMeta = {
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly optionalDependencies?: Readonly<Record<string, string>>;
+  readonly peerDependencies?: Readonly<Record<string, string>>;
+  readonly optionalPeers?: ReadonlyArray<string>;
+};
+
+const isPlainRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+export const harnessLockfileDigest = (input: {
+  readonly lockfile: string | undefined;
+  readonly kind: AdmissionKind;
+  readonly patchHashes: ReadonlyMap<string, string>;
+}): string | undefined => {
+  if (input.lockfile === undefined) return undefined;
+  const parsed = parseJsonc(input.lockfile);
+  if (!isPlainRecord(parsed)) throw new Error("bun.lock root must be a JSON object");
+  if (parsed.packages !== undefined && !isPlainRecord(parsed.packages))
+    throw new Error("bun.lock packages must be a JSON object");
+  if (parsed.patchedDependencies !== undefined && !isPlainRecord(parsed.patchedDependencies))
+    throw new Error("bun.lock patchedDependencies must be a JSON object");
+  if (parsed.trustedDependencies !== undefined && !Array.isArray(parsed.trustedDependencies))
+    throw new Error("bun.lock trustedDependencies must be a JSON array");
+  const packages = (parsed.packages ?? {}) as Readonly<Record<string, unknown>>;
+  const patchedDependencies = (parsed.patchedDependencies ?? {}) as Readonly<
+    Record<string, string>
+  >;
+  const trustedDependencies = (parsed.trustedDependencies ?? []) as ReadonlyArray<string>;
+  const visited = new Set<string>();
+  const reachedIds = new Set<string>();
+  const reachedNames = new Set<string>();
+  const queue: Array<string> = [];
+  for (const seed of harnessPackages[input.kind]) {
+    if (Object.hasOwn(packages, seed) && !visited.has(seed)) {
+      visited.add(seed);
+      queue.push(seed);
+    }
+  }
+  while (queue.length > 0) {
+    const key = queue.shift()!;
+    const segments = lockPathSegments(key);
+    const pkgName = segments[segments.length - 1];
+    if (pkgName !== undefined) reachedNames.add(pkgName);
+    const entry = packages[key];
+    if (!Array.isArray(entry))
+      throw new Error(`bun.lock package entry for ${key} must be an array`);
+    if (typeof entry[0] === "string") reachedIds.add(entry[0]);
+    const meta = entry[2] as LockPackageMeta | undefined;
+    if (meta === undefined || typeof meta !== "object") continue;
+    const optionalPeers = new Set(meta.optionalPeers ?? []);
+    const requiredPeers = Object.keys(meta.peerDependencies ?? {}).filter(
+      (dep) => !optionalPeers.has(dep) && !harnessExcludedPeers.has(dep),
+    );
+    const deps = [
+      ...Object.keys(meta.dependencies ?? {}),
+      ...Object.keys(meta.optionalDependencies ?? {}),
+      ...requiredPeers,
+    ];
+    for (const dep of deps) {
+      const resolved = resolveLockPackage(packages, key, dep);
+      if (resolved !== undefined && !visited.has(resolved)) {
+        visited.add(resolved);
+        queue.push(resolved);
+      }
+    }
+  }
+  const resolvedPackages = [...visited].toSorted().map((key) => [key, packages[key]] as const);
+  const patches = Object.entries(patchedDependencies)
+    .filter(([selector]) => reachedIds.has(selector) || reachedNames.has(selector))
+    .toSorted(([left], [right]) => left.localeCompare(right))
+    .map(([selector, patchPath]) => {
+      const normalized = patchPath.replace(/^\.\//u, "");
+      return [selector, normalized, input.patchHashes.get(normalized) ?? null] as const;
+    });
+  const trusted = trustedDependencies.filter((name) => reachedNames.has(name)).toSorted();
+  return sha256(JSON.stringify({ packages: resolvedPackages, patches, trusted }));
+};
+
 export const rootManifestDigest = (manifest: string, kind: AdmissionKind) => {
   const parsed = JSON.parse(manifest) as Record<string, unknown>;
-  const { scripts, ...rest } = parsed;
+  const { workspaces, type, packageManager, scripts } = parsed;
   return sha256(
     JSON.stringify({
-      manifest: rest,
+      manifest: { workspaces, type, packageManager },
       scripts: scriptsReached(
         (scripts ?? {}) as Readonly<Record<string, string>>,
         admissionScripts[kind],
@@ -683,7 +908,7 @@ export const harnessKeyOf = (input: {
 }) =>
   sha256(
     `${JSON.stringify({
-      schema: "executor-gate/v2",
+      schema: "executor-gate/v3",
       admission: input.kind,
       os: input.platform.os,
       arch: input.platform.arch,
@@ -692,6 +917,11 @@ export const harnessKeyOf = (input: {
         gitText(input.root, ["show", `${input.tree}:package.json`]),
         input.kind,
       ),
+      lockfile: harnessLockfileDigest({
+        lockfile: readTreeFileIfPresent(input.root, input.tree, "bun.lock"),
+        kind: input.kind,
+        patchHashes: patchHashesOf(input.root, input.tree),
+      }),
     })}\n${gitText(input.root, ["ls-tree", "-r", "--full-tree", input.tree, "--", ...admissionInputs[input.kind]])}`,
   );
 
@@ -948,10 +1178,48 @@ const harnessFileCredits = (finished: FinishedUnits, checkKey: string) => {
     };
 };
 
-export const harnessRunsPerFile = (kind: AdmissionKind, files: number) => {
-  const matrix =
-    kind === "journeys" ? journeyAdmissionMatrix : admissionMatrix(admissionMachineCpus);
-  return Math.max(1, Math.ceil(harnessCheckRuns[kind] / (files * matrix.length)));
+export type HarnessAssignment = {
+  readonly total: number;
+  readonly cells: number;
+  readonly runsIn: (member: string, cell: number) => number;
+};
+
+const harnessSpotOf = (kind: AdmissionKind, member: string) =>
+  sha256(`harness spot\n${kind}\n${member}`);
+
+export const harnessAssignment = (
+  kind: AdmissionKind,
+  members: ReadonlyArray<string>,
+): HarnessAssignment => {
+  const cells = (
+    kind === "journeys" ? journeyAdmissionMatrix : admissionMatrix(admissionMachineCpus)
+  ).length;
+  const spotted = [...new Set(members)]
+    .map((member) => ({ member, spot: harnessSpotOf(kind, member) }))
+    .toSorted((left, right) =>
+      left.spot === right.spot
+        ? left.member < right.member
+          ? -1
+          : 1
+        : left.spot < right.spot
+          ? -1
+          : 1,
+    );
+  const total = spotted.length === 0 ? 0 : Math.max(harnessCheckRuns[kind], spotted.length);
+  const runs = new Map<string, ReadonlyArray<number>>();
+  for (const [rank, { member, spot }] of spotted.entries()) {
+    const count = Math.floor(total / spotted.length) + (rank < total % spotted.length ? 1 : 0);
+    const start = Number.parseInt(spot.slice(0, 12), 16) % cells;
+    runs.set(
+      member,
+      Array.from(
+        { length: cells },
+        (_, cell) =>
+          Math.floor(count / cells) + ((cell - start + cells) % cells < count % cells ? 1 : 0),
+      ),
+    );
+  }
+  return { total, cells, runsIn: (member, cell) => runs.get(member)?.[cell] ?? 0 };
 };
 
 export const fileHarnessPlan = (input: {
@@ -961,20 +1229,24 @@ export const fileHarnessPlan = (input: {
   readonly finished: FinishedUnits;
   readonly units: ReadonlyArray<AdmissionUnit>;
 }): AdmissionFilePlan => {
-  const matrix = admissionMatrix(admissionMachineCpus);
   const credit = harnessFileCredits(input.finished, input.key);
-  const runsPerFile = harnessRunsPerFile(input.kind, input.files.length);
-  const cells = matrix.flatMap((_, cell) =>
-    input.files.map((file) => ({ file, cell, ...credit(file, cell) })),
+  const assigned = harnessAssignment(input.kind, input.files);
+  const cells = Array.from({ length: assigned.cells }, (_, cell) => cell).flatMap((cell) =>
+    input.files.flatMap((file) => {
+      const required = assigned.runsIn(file, cell);
+      return required === 0 ? [] : [{ file, cell, required, ...credit(file, cell) }];
+    }),
   );
   const failed = cells.filter((entry) => entry.failed);
   const unfinishable = input.units.flatMap((unit) => {
     const record = input.finished.get(unit.cacheKey);
-    return record?.outcome === "unfinishable" && record.runningMs >= unitBudgetOf(unit)
-      ? [{ cell: unit.cell, runningMs: record.runningMs }]
+    return record?.outcome === "unfinishable" &&
+      record.runningMs >= unitBudgetOf(unit) &&
+      !unit.file.includes(admissionFileSeparator)
+      ? [{ cell: unit.cell, runningMs: record.runningMs, member: unit.file }]
       : [];
   });
-  const done = cells.filter((entry) => !entry.failed && entry.passed >= runsPerFile).length;
+  const done = cells.filter((entry) => !entry.failed && entry.passed >= entry.required).length;
   return {
     kind: input.kind,
     file: harnessCheckLabel(input.kind),
@@ -982,9 +1254,14 @@ export const fileHarnessPlan = (input: {
     units: cells.length,
     done,
     passes: {
-      earned: cells.reduce((sum, entry) => sum + Math.min(runsPerFile, entry.passed), 0),
-      required: runsPerFile * cells.length,
+      earned: cells.reduce((sum, entry) => sum + Math.min(entry.required, entry.passed), 0),
+      required: assigned.total,
     },
+    owed: cells.flatMap((entry) =>
+      entry.failed || entry.passed >= entry.required
+        ? []
+        : [{ cell: entry.cell, passes: entry.required - entry.passed, member: entry.file }],
+    ),
     failed: failed.map((entry) => `${entry.file} cell ${entry.cell}`),
     unfinishable,
     state:
@@ -1008,13 +1285,22 @@ export const harnessCheckUnits = (input: {
   const matrix =
     input.kind === "journeys" ? journeyAdmissionMatrix : admissionMatrix(admissionMachineCpus);
   if (input.files.length === 0) return [];
-  const runsPerFile = harnessRunsPerFile(input.kind, input.files.length);
+  const files = input.files.toSorted((left, right) =>
+    left.file < right.file ? -1 : left.file > right.file ? 1 : 0,
+  );
+  const assigned = harnessAssignment(
+    input.kind,
+    files.map((entry) => entry.file),
+  );
   const credit = harnessFileCredits(input.finished ?? new Map(), input.key);
   const budget = admissionUnitBudgetMs[input.kind];
   const sessionMs = input.kind === "hosted" ? hostedSessionEstimateMs : 0;
   return matrix.flatMap((cell, index) => {
     const parallel = parallelismOf(input.kind, cell, admissionMachineCpus);
-    const waves = Math.ceil(runsPerFile / parallel);
+    const owedOf = (entry: (typeof input.files)[number]) =>
+      assigned.runsIn(entry.file, index) - credit(entry.file, index).passed;
+    const wavesOf = (batch: ReadonlyArray<(typeof input.files)[number]>) =>
+      Math.ceil(owedOf(batch[0]!) / parallel);
     const fixedMs = runCostMs(input.kind, cell, { totalMs: 0, longestMs: 0 });
     const aloneMs = (entry: (typeof input.files)[number]) =>
       input.measured?.get(runCostKey(input.kind, entry.file, index)) ??
@@ -1022,18 +1308,16 @@ export const harnessCheckUnits = (input: {
     const costOf = (batch: ReadonlyArray<(typeof input.files)[number]>) =>
       fixedMs + batch.reduce((sum, entry) => sum + Math.max(0, aloneMs(entry) - fixedMs), 0);
     const batches: Array<Array<(typeof input.files)[number]>> = [];
-    const open = input.files.filter((entry) => {
-      const earned = credit(entry.file, index);
-      return !earned.failed && earned.passed < runsPerFile;
-    });
-    const remainingOf = (batch: ReadonlyArray<(typeof input.files)[number]>) =>
-      Math.max(...batch.map((entry) => runsPerFile - credit(entry.file, index).passed));
+    const open = files
+      .filter((entry) => !credit(entry.file, index).failed && owedOf(entry) > 0)
+      .toSorted((left, right) => owedOf(right) - owedOf(left));
     for (const entry of open) {
       const last = batches.at(-1);
       if (
         last !== undefined &&
-        waves * costOf(last) <= budget &&
-        waves * costOf([...last, entry]) <= budget
+        owedOf(last[0]!) === owedOf(entry) &&
+        wavesOf(last) * costOf(last) <= budget &&
+        wavesOf(last) * costOf([...last, entry]) <= budget
       )
         last.push(entry);
       else batches.push([entry]);
@@ -1041,24 +1325,38 @@ export const harnessCheckUnits = (input: {
     let part = 0;
     return batches.flatMap((batch) => {
       const costMs = costOf(batch);
-      const longer = longerBudget(budget, waves * costMs);
+      const longer = longerBudget(budget, wavesOf(batch) * costMs);
       const unitBudget = longer.budgetMs ?? budget;
-      const remaining = remainingOf(batch);
+      const remaining = owedOf(batch[0]!);
       const perUnit = Math.min(remaining, Math.max(1, Math.floor(unitBudget / costMs)) * parallel);
-      const files = batch.map((entry) => entry.file);
-      const batchKey = sha256(JSON.stringify({ check: input.key, cell: index, files, remaining }));
-      return Array.from({ length: Math.ceil(remaining / perUnit) }, (_, slice) => {
+      const members = batch.map((entry) => entry.file);
+      const credited = batch.map((entry) => credit(entry.file, index).passed);
+      const slices = Math.ceil(remaining / perUnit);
+      return Array.from({ length: slices }, (_, slice) => {
         const runs = Math.min(perUnit, remaining - slice * perUnit);
+        const sliceKey = sha256(
+          JSON.stringify({
+            check: input.key,
+            cell: index,
+            files: members,
+            credited,
+            remaining,
+            slice,
+            slices,
+            from: slice * perUnit,
+            runs,
+          }),
+        );
         const unit = {
           kind: input.kind,
-          file: files.join(admissionFileSeparator),
+          file: members.join(admissionFileSeparator),
           key: input.key,
           cell: index,
           part,
           runs,
           estimatedMs: sessionMs + Math.ceil(runs / parallel) * costMs,
           ...longer,
-          cacheKey: `${admissionCachePrefix}${input.kind}h-${batchKey.slice(0, 40)}-c${index}-p${slice}`,
+          cacheKey: `${admissionCachePrefix}${input.kind}h-${sliceKey.slice(0, 40)}-c${index}-p${slice}`,
         };
         part += 1;
         return unit;
@@ -1084,22 +1382,54 @@ export const finishedUnitCount = (
 export const finishedUnitKey = (
   cacheKey: string,
   unit: Pick<AdmissionUnitResult, "outcome" | "runs" | "runningMs">,
-) => `${cacheKey}--${unit.outcome}--${finishedUnitCount(unit)}`;
+  commit?: string,
+) =>
+  `${cacheKey}--${unit.outcome}--${finishedUnitCount(unit)}${
+    unit.outcome === "failed" && commit !== undefined && commit !== "" ? `--${commit}` : ""
+  }`;
 
 const outcomeRank = { passed: 0, unfinishable: 1, failed: 2 } as const;
 
-export const finishedUnitsOf = (cacheKeys: ReadonlyArray<string>): FinishedUnits => {
+export const parseFinishedUnitKey = (
+  cacheKey: string,
+):
+  | {
+      readonly cacheKey: string;
+      readonly outcome: FinishedUnit["outcome"];
+      readonly count: number;
+      readonly commit: string | undefined;
+    }
+  | undefined => {
+  const match = /^(.+)--(passed|failed|unfinishable)--([rt])(\d+)(?:--([0-9a-zA-Z_.-]+))?$/u.exec(
+    cacheKey,
+  );
+  if (match === null) return undefined;
+  return {
+    cacheKey: match[1]!,
+    outcome: match[2] as FinishedUnit["outcome"],
+    count: Number(match[4]),
+    commit: match[5],
+  };
+};
+
+export const finishedUnitsOf = (
+  cacheKeys: ReadonlyArray<string>,
+  commit?: string,
+): FinishedUnits => {
   const finished = new Map<string, FinishedUnit>();
-  for (const cacheKey of cacheKeys) {
-    const match = /^(.+)--(passed|failed|unfinishable)--([rt])(\d+)$/u.exec(cacheKey);
-    if (match === null) continue;
-    const outcome = match[2] as FinishedUnit["outcome"];
-    const count = Number(match[4]);
+  const scopedCommit = commit !== undefined && commit !== "" ? commit : undefined;
+  for (const entry of cacheKeys) {
+    const parsed = parseFinishedUnitKey(entry);
+    if (parsed === undefined) continue;
+    if (parsed.outcome === "failed" && scopedCommit !== undefined && parsed.commit !== scopedCommit)
+      continue;
     const record: FinishedUnit =
-      outcome === "unfinishable" ? { outcome, runningMs: count } : { outcome, runs: count };
-    const existing = finished.get(match[1]!);
-    if (existing === undefined || outcomeRank[outcome] > outcomeRank[existing.outcome])
-      finished.set(match[1]!, record);
+      parsed.outcome === "unfinishable"
+        ? { outcome: parsed.outcome, runningMs: parsed.count }
+        : { outcome: parsed.outcome, runs: parsed.count };
+    const existing = finished.get(parsed.cacheKey);
+    if (existing === undefined || outcomeRank[parsed.outcome] > outcomeRank[existing.outcome])
+      finished.set(parsed.cacheKey, record);
   }
   return finished;
 };
@@ -1143,11 +1473,11 @@ export const admissionBudgetOf = (
   return { units, variable, set: true };
 };
 
-export const readFinishedUnits = (known: string | undefined): FinishedUnits => {
+export const readFinishedUnits = (known: string | undefined, commit?: string): FinishedUnits => {
   if (known === undefined) return new Map();
   const file = join(known, finishedUnitsFile);
   if (!existsSync(file)) return new Map();
-  return finishedUnitsOf(JSON.parse(readFileSync(file, "utf8")) as ReadonlyArray<string>);
+  return finishedUnitsOf(JSON.parse(readFileSync(file, "utf8")) as ReadonlyArray<string>, commit);
 };
 
 export type FileShape = { readonly totalMs: number; readonly longestMs: number };
@@ -1356,6 +1686,7 @@ export const journeySliceKeys = (input: {
   readonly tree: string;
   readonly files: ReadonlyArray<string>;
   readonly side: "head" | "base";
+  readonly journeysNamed?: ReturnType<typeof journeysNamedBy>;
 }): ReadonlyMap<string, string> => {
   const paths = new Set(
     gitText(input.root, ["ls-tree", "-r", "--name-only", "--full-tree", input.tree])
@@ -1371,19 +1702,7 @@ export const journeySliceKeys = (input: {
     texts.set(path, text);
     return text;
   };
-  const recordings = new Map<string, Array<string>>();
-  for (const line of gitText(input.root, [
-    "ls-tree",
-    "-r",
-    "--full-tree",
-    input.tree,
-    "--",
-    "journeys/test/__journeys__",
-  ]).split("\n")) {
-    const match = /\tjourneys\/test\/__journeys__\/([^/]+)\//u.exec(line);
-    if (match !== null) recordings.set(match[1]!, [...(recordings.get(match[1]!) ?? []), line]);
-  }
-  const journeysNamed = journeysNamedAt(input.root);
+  const journeysNamed = input.journeysNamed ?? journeysNamedAt(input.root);
   const keys = new Map<string, string>();
   for (const file of input.files) {
     if (!paths.has(file)) continue;
@@ -1405,10 +1724,9 @@ export const journeySliceKeys = (input: {
         journey,
         sha256(
           JSON.stringify({
-            schema: "executor-gate/journey-v1",
+            schema: "executor-gate/journey-v2",
             journey,
             sources,
-            recordings: recordings.get(journey) ?? [],
           }),
         ),
       );
@@ -1561,7 +1879,7 @@ export const journeyBatchUnits = (input: {
   for (const item of input.items.toSorted((left, right) =>
     left.journey.localeCompare(right.journey),
   )) {
-    const group = journeyPoolOf(journeyOf.get(item.journey)!);
+    const group = `${journeyPoolOf(journeyOf.get(item.journey)!)} ${String(item.runs).padStart(6, "0")}`;
     groups.set(group, [...(groups.get(group) ?? []), item]);
   }
   const batches: Array<ReadonlyArray<JourneyBatchItem>> = [];
@@ -1597,7 +1915,7 @@ export const journeyBatchUnits = (input: {
   }
   return batches.flatMap((members) => {
     const shape = shapeOf(members);
-    const runs = Math.max(...members.map((member) => member.runs));
+    const runs = members[0]!.runs;
     const runMs = runMsOf(members);
     const parallel = unitParallelism(shape, cell, admissionMachineCpus);
     const timing = {
@@ -1607,9 +1925,13 @@ export const journeyBatchUnits = (input: {
       oneAtATime: startsOneAtATime(shape, cell),
     };
     const perUnit = runsThatFit({ ...timing, most: runs, budgetMs: unitBudgetOf(shape) });
-    const unitKey = input.unitKeyOf(members, runs);
-    return Array.from({ length: Math.ceil(runs / perUnit) }, (_, part) => {
+    const batchKey = input.unitKeyOf(members, runs);
+    const parts = Math.ceil(runs / perUnit);
+    return Array.from({ length: parts }, (_, part) => {
       const partRuns = Math.min(perUnit, runs - part * perUnit);
+      const unitKey = sha256(
+        JSON.stringify({ batch: batchKey, part, parts, from: part * perUnit, runs: partRuns }),
+      );
       return {
         ...shape,
         key: unitKey,
@@ -1633,26 +1955,33 @@ export const journeyAdmission = (input: {
   readonly timings: ReadonlyMap<string, number>;
   readonly starts?: ProductStarts;
   readonly runsPerCell?: number;
+  readonly requiredIn?: (subject: JourneySubject, cell: number) => number;
 }) => {
   const records = journeyRecordsOf(input.finished);
-  const required = input.runsPerCell ?? journeyRunsPerCell;
+  const requiredIn = input.requiredIn ?? (() => input.runsPerCell ?? journeyRunsPerCell);
   const states = input.subjects.map((subject) => {
-    const cells = journeyAdmissionMatrix.map((_, cell) => {
+    const cells = journeyAdmissionMatrix.flatMap((_, cell) => {
+      const required = requiredIn(subject, cell);
+      if (required === 0) return [];
       const budget = journeyBudgetOf(
         { file: subject.file, journeys: [{ journey: subject.journey, key: subject.key }] },
         cell,
       );
       const record = records.get(`${subject.key.slice(0, 40)}-c${cell}`);
-      return {
-        cell,
-        remaining: Math.max(0, required - (record?.passed ?? 0)),
-        failed: record?.failed ?? false,
-        unfinishableMs:
-          record?.unfinishableAloneMs !== undefined && record.unfinishableAloneMs >= budget
-            ? record.unfinishableAloneMs
-            : undefined,
-        alone: (record?.unfinishableInBatch ?? false) || record?.unfinishableAloneMs !== undefined,
-      };
+      return [
+        {
+          cell,
+          required,
+          remaining: Math.max(0, required - (record?.passed ?? 0)),
+          failed: record?.failed ?? false,
+          unfinishableMs:
+            record?.unfinishableAloneMs !== undefined && record.unfinishableAloneMs >= budget
+              ? record.unfinishableAloneMs
+              : undefined,
+          alone:
+            (record?.unfinishableInBatch ?? false) || record?.unfinishableAloneMs !== undefined,
+        },
+      ];
     });
     const failed = cells.filter((cell) => cell.failed).map((cell) => `cell ${cell.cell}`);
     const unfinishable = cells.flatMap((cell) =>
@@ -1694,7 +2023,16 @@ export const journeyAdmission = (input: {
       ...(input.starts === undefined ? {} : { starts: input.starts }),
       unitKeyOf: (members, runs) =>
         sha256(
-          JSON.stringify({ cell, runs, members: members.map((member) => member.key).toSorted() }),
+          JSON.stringify({
+            cell,
+            runs,
+            members: members
+              .map(
+                (member) =>
+                  `${member.key} ${records.get(`${member.key.slice(0, 40)}-c${cell}`)?.passed ?? 0}`,
+              )
+              .toSorted(),
+          }),
         ),
     }),
   );
@@ -1713,8 +2051,8 @@ export const journeyAdmission = (input: {
       units: done + (state.state === "pending" ? mine : 0),
       done,
       passes: {
-        earned: state.cells.reduce((sum, cell) => sum + (required - cell.remaining), 0),
-        required: required * state.cells.length,
+        earned: state.cells.reduce((sum, cell) => sum + (cell.required - cell.remaining), 0),
+        required: state.cells.reduce((sum, cell) => sum + cell.required, 0),
       },
       failed: state.failed,
       unfinishable: state.unfinishable,
@@ -1723,6 +2061,14 @@ export const journeyAdmission = (input: {
   });
   return {
     plans,
+    cells: states.flatMap((state) =>
+      state.cells.map((cell) => ({
+        journey: state.subject.journey,
+        cell: cell.cell,
+        remaining: cell.remaining,
+        settled: cell.failed || cell.unfinishableMs !== undefined,
+      })),
+    ),
     groups:
       units.length === 0
         ? []
@@ -1740,11 +2086,6 @@ export const journeyAdmission = (input: {
 export const harnessMemberKey = (checkKey: string, journey: string) =>
   sha256(`harness member\n${checkKey}\n${journey}`);
 
-export const harnessJourneyRunsPerCell = Math.max(
-  1,
-  Math.ceil(harnessCheckRuns.journeys / (declaredJourneys.length * journeyAdmissionMatrix.length)),
-);
-
 export const journeyHarnessCheck = (input: {
   readonly key: string;
   readonly finished: FinishedUnits;
@@ -1752,6 +2093,10 @@ export const journeyHarnessCheck = (input: {
   readonly timings: ReadonlyMap<string, number>;
   readonly starts?: ProductStarts;
 }) => {
+  const assigned = harnessAssignment(
+    "journeys",
+    declaredJourneys.map((journey) => journey.id),
+  );
   const admitted = journeyAdmission({
     subjects: declaredJourneys.map((journey) => ({
       journey: journey.id,
@@ -1762,21 +2107,28 @@ export const journeyHarnessCheck = (input: {
     costs: input.costs,
     timings: input.timings,
     ...(input.starts === undefined ? {} : { starts: input.starts }),
-    runsPerCell: harnessJourneyRunsPerCell,
+    requiredIn: (subject, cell) => assigned.runsIn(subject.journey, cell),
   });
   const plans = admitted.plans;
   const plan: AdmissionFilePlan = {
     kind: "journeys",
     file: harnessCheckLabel("journeys"),
     key: input.key,
-    units: plans.reduce((sum, entry) => sum + entry.units, 0),
-    done: plans.reduce((sum, entry) => sum + entry.done, 0),
+    units: admitted.cells.length,
+    done: admitted.cells.filter((cell) => !cell.settled && cell.remaining === 0).length,
     passes: {
       earned: plans.reduce((sum, entry) => sum + (entry.passes?.earned ?? 0), 0),
       required: plans.reduce((sum, entry) => sum + (entry.passes?.required ?? 0), 0),
     },
+    owed: admitted.cells.flatMap((cell) =>
+      cell.settled || cell.remaining === 0
+        ? []
+        : [{ cell: cell.cell, passes: cell.remaining, member: cell.journey }],
+    ),
     failed: plans.flatMap((entry) => entry.failed.map((cell) => `${entry.journey} ${cell}`)),
-    unfinishable: plans.flatMap((entry) => entry.unfinishable),
+    unfinishable: plans.flatMap((entry) =>
+      entry.unfinishable.map((cell) => ({ ...cell, member: entry.journey! })),
+    ),
     state: plans.some((entry) => entry.state === "failed")
       ? "failed"
       : plans.some((entry) => entry.state === "unfinishable")
@@ -1850,7 +2202,12 @@ export const scheduleAdmission = (
     };
   });
   const pending = remainders
-    .filter((_, index) => plans[index]!.state === "pending")
+    .filter(
+      (_, index) =>
+        plans[index]!.state === "pending" ||
+        (plans[index]!.state === "unfinishable" &&
+          files[index]!.file.startsWith(harnessCheckPrefix)),
+    )
     .map((mine) =>
       mine.flatMap((entry) =>
         !entry.left.failed && entry.left.unit !== undefined ? [entry.left.unit] : [],
@@ -1860,15 +2217,17 @@ export const scheduleAdmission = (
     .flat();
   const awaitable = (unit: AdmissionUnit) =>
     isAwaitable(unit) && unit.budgetMs === undefined && unit.estimatedMs <= unitBudgetOf(unit);
+  const harnessKeys = new Set(
+    files
+      .filter((entry) => entry.file.startsWith(harnessCheckPrefix))
+      .flatMap((entry) => entry.units.map((unit) => unit.cacheKey)),
+  );
+  const ofHarnessCheck = (unit: AdmissionUnit) =>
+    harnessKeys.has(unit.cacheKey.replace(/-k\d+$/u, ""));
   if (sample) {
-    const harnessKeys = new Set(
-      files
-        .filter((entry) => entry.file.startsWith(harnessCheckPrefix))
-        .flatMap((entry) => entry.units.map((unit) => unit.cacheKey)),
-    );
     const chosen = new Map<string, AdmissionUnit>();
     for (const unit of pending) {
-      const slot = `${sampleClassOf(unit, harnessKeys.has(unit.cacheKey.replace(/-k\d+$/u, "")))} ${sampleLoadOf(unit)}`;
+      const slot = `${sampleClassOf(unit, ofHarnessCheck(unit))} ${sampleLoadOf(unit)}`;
       if (!chosen.has(slot)) chosen.set(slot, unit);
     }
     const plannedMemoryOf = (unit: AdmissionUnit) => {
@@ -1884,28 +2243,33 @@ export const scheduleAdmission = (
       .toSorted((left, right) => plannedMemoryOf(right) - plannedMemoryOf(left))[0];
     if (heaviest !== undefined) chosen.set("journeys most memory at once", heaviest);
     const picked = [...new Set(chosen.values())];
+    const now = awaited ? picked.filter(awaitable).slice(0, admissionUnitsNow) : [];
+    const later = picked.filter((unit) => !now.includes(unit)).slice(0, admissionUnitsLater);
     return {
       plans,
-      units: {
-        now: awaited ? picked.filter(awaitable) : [],
-        later: awaited ? picked.filter((unit) => !awaitable(unit)) : picked,
-        deferred: pending.length - picked.length,
-      },
+      units: { now, later, deferred: pending.length - now.length - later.length },
     };
   }
   const fits = pending.filter(awaitable);
   const nowCount = awaited ? Math.min(admissionUnitsNow, Math.max(0, budget)) : 0;
   const now = fits.slice(0, nowCount);
   const rest = pending.filter((unit) => !now.includes(unit));
-  const laterCount = awaited
-    ? Math.min(admissionUnitsLater, Math.max(0, budget - now.length))
-    : Math.max(0, budget);
+  const laterCount = Math.min(
+    admissionUnitsLater,
+    Math.max(0, awaited ? budget - now.length : budget),
+  );
+  const budgeted = rest.slice(0, laterCount);
+  const harness = rest
+    .slice(laterCount)
+    .filter(ofHarnessCheck)
+    .slice(0, Math.max(0, admissionUnitsLater - budgeted.length));
+  const later = [...budgeted, ...harness];
   return {
     plans,
     units: {
       now,
-      later: rest.slice(0, laterCount),
-      deferred: Math.max(0, rest.length - laterCount),
+      later,
+      deferred: rest.length - later.length,
     },
   };
 };
@@ -1930,13 +2294,10 @@ const isAncestor = (root: string, ancestor: string, descendant: string) => {
   }
 };
 
-export const runScopeOf = (kind: RunKind | "local") =>
-  kind === "mainline"
-    ? {
-        admission: false,
-        sides: ["after"] as ReadonlyArray<JourneySide>,
-      }
-    : { admission: true, sides: ["after", "before"] as ReadonlyArray<JourneySide> };
+export const runScopeOf = (_kind: RunKind | "local") => ({
+  admission: false,
+  sides: ["after"] as ReadonlyArray<JourneySide>,
+});
 
 export const journeyStepsOf = (journeys: {
   readonly shards: ReadonlyArray<{ readonly index: number }>;
@@ -2182,9 +2543,11 @@ export const makePlan = (input: {
       sides: scope.sides,
       harnessKey: journeyHarnessKey,
       unattributedContract: attribution.unattributed,
-      overlays: journeyBaseOverlays.filter(
-        (overlay) => planned.length > 0 && !isAncestor(root, overlay, commits.base),
-      ),
+      overlays: baseOverlaysFor({
+        overlays: journeyBaseOverlays,
+        journeysPlanned: planned.length > 0,
+        baseHas: (commit) => isAncestor(root, commit, commits.base),
+      }),
     },
     admission: admissionPlans,
     admissionUnits: scheduled.units,

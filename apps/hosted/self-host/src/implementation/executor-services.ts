@@ -183,10 +183,6 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
           sender: httpEventSender(egress),
           authorize: hostedEventAuthority(Effect.succeed(productSql), singleResourceOrigin(origin)),
           allowInsecureCallbacks: egress.policy.allowLoopbackHttp,
-          ...Option.match(
-            yield* Config.Int("EXECUTOR_TEST_EVENT_RETENTION_MS").pipe(Config.option),
-            { onNone: () => ({}), onSome: (retentionMs) => ({ limits: { retentionMs } }) },
-          ),
           ...(extension === undefined
             ? {}
             : { newFormatDeclared: newFormatDeclared(yield* SqlClient.SqlClient) }),

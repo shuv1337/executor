@@ -61,6 +61,12 @@ http cloud * /api/auth/callback  connections.legacy-urls
 http cloud * /api/auth/login  connections.legacy-urls
 http cloud * /api/auth/logout  connections.legacy-urls
 http cloud * /api/auth/me  connections.legacy-urls
+http cloud * /api/auth/oauth2/authorize  connections.authorize-client
+http cloud * /api/auth/oauth2/device-authorization  connections.authorize-client
+http cloud * /api/auth/oauth2/introspect  connections.authorize-client
+http cloud * /api/auth/oauth2/register  connections.authorize-client
+http cloud * /api/auth/oauth2/revoke  connections.authorize-client
+http cloud * /api/auth/oauth2/token  connections.authorize-client
 http cloud * /api/email/unsubscribe  profile.email-preferences
 http cloud * /api/organizations/:organization/:first/*  not a feature, internal: Hands a request for a path today's API does not serve to the new-format twin when the caller acts for an organisation named in EXECUTOR_APPS_PLATFORM_ORGANIZATIONS; every other request is answered not found, as before.
 http cloud * /api/webhooks/:appId/:subscriptionId  automation.webhooks
@@ -70,6 +76,7 @@ http cloud * /mcp/toolkits/:toolkit  connections.legacy-urls
 http cloud * /org/:organization/mcp  connections.authorize-client
 http cloud DELETE /api/organizations/:organization  organizations.delete-organization
 http cloud DELETE /api/organizations/:organization/accounts/:account  accounts.manage-account
+http cloud DELETE /api/organizations/:organization/app-packages/publisher/domain  publishing.signed-packages
 http cloud DELETE /api/organizations/:organization/apps/:app  apps.delete-app
 http cloud DELETE /api/organizations/:organization/apps/:app/accounts/app/:account  accounts.app-accounts
 http cloud DELETE /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  accounts.app-accounts
@@ -113,6 +120,10 @@ http cloud GET /api/oauth/client-id-metadata/*  connections.legacy-urls
 http cloud GET /api/onboarding/icons/:owner/:key  organizations.create-organization
 http cloud GET /api/organizations/:organization/access  organizations.switch-organization
 http cloud GET /api/organizations/:organization/accounts/:account  accounts.browse-accounts
+http cloud GET /api/organizations/:organization/app-packages  publishing.signed-packages
+http cloud GET /api/organizations/:organization/app-packages/bundle  publishing.signed-packages
+http cloud GET /api/organizations/:organization/app-packages/publisher  publishing.signed-packages
+http cloud GET /api/organizations/:organization/app-packages/resolve  publishing.signed-packages
 http cloud GET /api/organizations/:organization/app-publications  publishing.publish
 http cloud GET /api/organizations/:organization/app-publications/published  publishing.publish
 http cloud GET /api/organizations/:organization/app-publications/source  publishing.publish
@@ -175,7 +186,6 @@ http cloud GET /api/organizations/:organization/resources  apps.app-access
 http cloud GET /api/organizations/:organization/scheduled-runs  approvals.scheduled-run-approvals
 http cloud GET /api/organizations/:organization/scheduled-runs/:run/approval  approvals.scheduled-run-approvals
 http cloud GET /api/organizations/:organization/setup  organizations.setup
-http cloud GET /api/organizations/:organization/setup/gate  organizations.setup
 http cloud GET /api/organizations/:organization/tool-calls  activity.tool-calls
 http cloud GET /api/organizations/:organization/tool-calls/filters  activity.tool-calls
 http cloud GET /api/organizations/:organization/webhook-setup/:app/:subscription  automation.webhook-setup
@@ -232,6 +242,7 @@ http cloud PATCH /api/organizations/:organization/groups/:group  organizations.g
 http cloud PATCH /api/organizations/:organization/oauth-clients/:client  accounts.oauth-clients
 http cloud POST /api/:channel/submit  not a feature, telemetry: The analytics proxy and the browser error tunnel of the website and dashboard.
 http cloud POST /api/dashboard/batch  not a feature, internal: The dashboard batches its reads into one request here.
+http cloud POST /api/events/relay/:subscriptionId  automation.webhooks
 http cloud POST /api/internal/app-domains/drain  not a feature, internal: Controls the Worker's scheduled jobs and app-domain stack call with a shared secret.
 http cloud POST /api/internal/app-domains/resume  not a feature, internal: Controls the Worker's scheduled jobs and app-domain stack call with a shared secret.
 http cloud POST /api/internal/jobs/:job  not a feature, internal: Controls the Worker's scheduled jobs and app-domain stack call with a shared secret.
@@ -240,6 +251,8 @@ http cloud POST /api/oauth/callback/resolve  accounts.connect-oauth
 http cloud POST /api/onboarding/create  organizations.create-organization
 http cloud POST /api/onboarding/prepare  organizations.create-organization
 http cloud POST /api/organizations/:organization/accounts/:account/health  accounts.manage-account
+http cloud POST /api/organizations/:organization/app-packages/labels  publishing.signed-packages
+http cloud POST /api/organizations/:organization/app-packages/publisher/domain  publishing.signed-packages
 http cloud POST /api/organizations/:organization/app-publications/unpublish  publishing.publish
 http cloud POST /api/organizations/:organization/apps  apps.create-app
 http cloud POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  accounts.connect-account
@@ -251,6 +264,7 @@ http cloud POST /api/organizations/:organization/apps/:app/data/mutate  apps.app
 http cloud POST /api/organizations/:organization/apps/:app/data/query  apps.app-ui
 http cloud POST /api/organizations/:organization/apps/:app/data/subscribe  apps.app-ui
 http cloud POST /api/organizations/:organization/apps/:app/deploy  apps.deploy, skills.edit-skills
+http cloud POST /api/organizations/:organization/apps/:app/package-versions  publishing.signed-packages
 http cloud POST /api/organizations/:organization/apps/:app/publication  publishing.publish
 http cloud POST /api/organizations/:organization/apps/:app/schedules/:name/copies/:copy/run  automation.schedules
 http cloud POST /api/organizations/:organization/apps/:app/schedules/:name/run  automation.schedules
@@ -294,6 +308,7 @@ http cloud PUT /api/organizations/:organization/mcp-connections/:connection  con
 http local * /api/auth/*  connections.authorize-client
 http local * /api/webhooks/:appId/:subscriptionId  automation.webhooks
 http local * /mcp  connections.authorize-client
+http local DELETE /api/app-packages/publisher/domain  publishing.signed-packages
 http local DELETE /auth/session  local.open-dashboard
 http local DELETE /dashboard/api/accounts/:account  accounts.manage-account
 http local DELETE /dashboard/api/apps/:app  apps.delete-app
@@ -325,6 +340,11 @@ http local GET /account-connect/:connection  not a feature, document: The server
 http local GET /accounts  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
 http local GET /accounts/:account  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
 http local GET /accounts/:account/disconnect  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
+http local GET /activity  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
+http local GET /api/app-packages  publishing.signed-packages
+http local GET /api/app-packages/bundle  publishing.signed-packages
+http local GET /api/app-packages/publisher  publishing.signed-packages
+http local GET /api/app-packages/resolve  publishing.signed-packages
 http local GET /api/app-publications  publishing.publish
 http local GET /api/app-publications/published  publishing.publish
 http local GET /api/app-publications/source  publishing.publish
@@ -387,6 +407,8 @@ http local GET /dashboard/api/overview  accounts.browse-accounts, apps.browse-ap
 http local GET /dashboard/api/owner-migration  local.owner-migration
 http local GET /dashboard/api/scheduled-runs  approvals.scheduled-run-approvals
 http local GET /dashboard/api/scheduled-runs/:run/approval  approvals.scheduled-run-approvals
+http local GET /dashboard/api/tool-calls  activity.tool-calls
+http local GET /dashboard/api/tool-calls/filters  activity.tool-calls
 http local GET /favicon.png  not a feature, asset: Static files of the dashboard and of app pages.
 http local GET /git/:owner/:repo/info/refs  apps.source
 http local GET /mcp/*  not a feature, internal: An app's own host refuses Executor's paths so an app page cannot reach the product's API.
@@ -471,10 +493,13 @@ http local POST /account-connect/api/oauth/start  accounts.connect-from-link
 http local POST /account-connect/api/read  accounts.connect-from-link
 http local POST /account-connect/api/requests  accounts.connect-from-link
 http local POST /account-connect/api/submit  accounts.connect-from-link
+http local POST /api/app-packages/labels  publishing.signed-packages
+http local POST /api/app-packages/publisher/domain  publishing.signed-packages
 http local POST /api/app-publications/unpublish  publishing.publish
 http local POST /api/apps  apps.create-app
 http local POST /api/apps/:app/commits  skills.edit-skills
 http local POST /api/apps/:app/deploy  apps.deploy, skills.edit-skills
+http local POST /api/apps/:app/package-versions  publishing.signed-packages
 http local POST /api/apps/:app/publication  publishing.publish
 http local POST /api/apps/copies  apps.copy-app
 http local POST /api/desktop/oauth-returns  accounts.connect-oauth
@@ -551,6 +576,7 @@ http self-host * /api/webhooks/:appId/:subscriptionId  automation.webhooks
 http self-host * /mcp  connections.authorize-client
 http self-host * /org/:organization/mcp  connections.authorize-client
 http self-host DELETE /api/organizations/:organization/accounts/:account  accounts.manage-account
+http self-host DELETE /api/organizations/:organization/app-packages/publisher/domain  publishing.signed-packages
 http self-host DELETE /api/organizations/:organization/apps/:app  apps.delete-app
 http self-host DELETE /api/organizations/:organization/apps/:app/accounts/app/:account  accounts.app-accounts
 http self-host DELETE /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  accounts.app-accounts
@@ -584,6 +610,10 @@ http self-host GET /api/mcp/approvals/:requestId  approvals.agent-approvals
 http self-host GET /api/oauth/callback  accounts.connect-oauth
 http self-host GET /api/organizations/:organization/access  organizations.switch-organization
 http self-host GET /api/organizations/:organization/accounts/:account  accounts.browse-accounts
+http self-host GET /api/organizations/:organization/app-packages  publishing.signed-packages
+http self-host GET /api/organizations/:organization/app-packages/bundle  publishing.signed-packages
+http self-host GET /api/organizations/:organization/app-packages/publisher  publishing.signed-packages
+http self-host GET /api/organizations/:organization/app-packages/resolve  publishing.signed-packages
 http self-host GET /api/organizations/:organization/app-publications  publishing.publish
 http self-host GET /api/organizations/:organization/app-publications/published  publishing.publish
 http self-host GET /api/organizations/:organization/app-publications/source  publishing.publish
@@ -668,9 +698,12 @@ http self-host POST /_executor/api/subscribe  apps.app-ui
 http self-host POST /_executor/api/telemetry/logs  not a feature, telemetry: Browser telemetry an app's page sends.
 http self-host POST /_executor/api/telemetry/traces  not a feature, telemetry: Browser telemetry an app's page sends.
 http self-host POST /api/dashboard/batch  not a feature, internal: The dashboard batches its reads into one request here.
+http self-host POST /api/events/relay/:subscriptionId  automation.webhooks
 http self-host POST /api/mcp/approvals/:requestId  approvals.agent-approvals
 http self-host POST /api/oauth/callback/resolve  accounts.connect-oauth
 http self-host POST /api/organizations/:organization/accounts/:account/health  accounts.manage-account
+http self-host POST /api/organizations/:organization/app-packages/labels  publishing.signed-packages
+http self-host POST /api/organizations/:organization/app-packages/publisher/domain  publishing.signed-packages
 http self-host POST /api/organizations/:organization/app-publications/unpublish  publishing.publish
 http self-host POST /api/organizations/:organization/apps  apps.create-app
 http self-host POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  accounts.connect-account
@@ -682,6 +715,7 @@ http self-host POST /api/organizations/:organization/apps/:app/data/mutate  apps
 http self-host POST /api/organizations/:organization/apps/:app/data/query  apps.app-ui
 http self-host POST /api/organizations/:organization/apps/:app/data/subscribe  apps.app-ui
 http self-host POST /api/organizations/:organization/apps/:app/deploy  apps.deploy, skills.edit-skills
+http self-host POST /api/organizations/:organization/apps/:app/package-versions  publishing.signed-packages
 http self-host POST /api/organizations/:organization/apps/:app/publication  publishing.publish
 http self-host POST /api/organizations/:organization/apps/:app/schedules/:name/copies/:copy/run  automation.schedules
 http self-host POST /api/organizations/:organization/apps/:app/schedules/:name/run  automation.schedules
@@ -882,6 +916,7 @@ web local /  apps.browse-apps, desktop.updates, local.open-dashboard, local.owne
 web local /$  not a feature, content: The page shown for an address that matches nothing.
 web local /account-connect/$connectionId  accounts.connect-from-link
 web local /accounts  accounts.browse-accounts, accounts.manage-account
+web local /activity  activity.tool-calls
 web local /api/oauth/callback  accounts.connect-oauth
 web local /app-auth  apps.app-ui
 web local /approvals  approvals.scheduled-run-approvals

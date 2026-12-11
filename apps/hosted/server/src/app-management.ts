@@ -16,7 +16,7 @@ import { AppIdentity, AppGitAccess, AppAccessDenied } from "@executor-js/app-man
 import { Effect, Layer, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { BearerAuthentication, SessionAuthentication } from "./contracts/auth.ts";
-import { McpAuthentication } from "./contracts/mcp.ts";
+import { McpOAuthServer } from "./contracts/mcp.ts";
 
 import { OrganizationTombstones } from "./contracts/organization-removal.ts";
 import {
@@ -65,14 +65,18 @@ export const hostedAppAccess = Layer.effect(
     const api = yield* BearerAuthentication;
     const auth = yield* SessionAuthentication;
     const tombstones = yield* OrganizationTombstones;
-    const mcp = yield* McpAuthentication;
+    const mcp = yield* McpOAuthServer;
     return (response, { endpoint }) =>
       withOrganizationRequest(
         (namespace) =>
           Effect.gen(function* () {
-            const access = yield* ["publish", "published", "unpublish"].includes(
-              endpoint.identifier,
-            )
+            const access = yield* [
+              "publish",
+              "published",
+              "unpublish",
+              "claimPublisherDomain",
+              "removePublisherDomain",
+            ].includes(endpoint.identifier)
               ? requireOrganizationAdmin
               : CurrentOrganization;
             const policy = yield* CurrentPolicy;
@@ -102,7 +106,8 @@ export const hostedAppAccess = Layer.effect(
               endpoint.identifier === "sourceDisplayFile" ||
               endpoint.identifier === "history" ||
               endpoint.identifier === "published" ||
-              endpoint.identifier === "publicationSource"
+              endpoint.identifier === "publicationSource" ||
+              endpoint.identifier === "publisher"
             ? "read"
             : "manage",
         { tools: true },
@@ -110,7 +115,7 @@ export const hostedAppAccess = Layer.effect(
         Effect.provideService(SessionAuthentication, auth),
         Effect.provideService(BearerAuthentication, api),
         Effect.provideService(OrganizationTombstones, tombstones),
-        Effect.provideService(McpAuthentication, mcp),
+        Effect.provideService(McpOAuthServer, mcp),
       );
   }),
 );

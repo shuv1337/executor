@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Answering a storage failure instead of unsupported hides that this host has no signed package registry."
+}

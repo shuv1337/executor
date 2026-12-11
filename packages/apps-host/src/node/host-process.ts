@@ -8,15 +8,26 @@ import {
 import * as AlchemyPlugin from "@alchemy.run/cloudflare-runtime/core/Plugin";
 import { Internet, InternetLive } from "@alchemy.run/cloudflare-runtime/core/globals/Internet";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ConfigProvider, Effect, FileSystem, Layer, Path, Redacted, Schema } from "effect";
+import {
+  ConfigProvider,
+  Duration,
+  Effect,
+  FileSystem,
+  Layer,
+  Path,
+  Redacted,
+  Schema,
+} from "effect";
 import { credentialHandleSecret } from "@executor-js/sdk/workerd/broker-credentials";
 import { selfOriginBinding, selfOriginService } from "@executor-js/sdk/node/self-origin";
 import { FetchHttpClient } from "effect/http";
 import type { BuildFailure } from "../contracts/host-api.ts";
 import {
+  appLoadLimit,
   defaultFileLimits,
   defaultHostLimits,
   type FileLimits,
+  type CopySubrequestLimits,
   type HostLimits,
 } from "../contracts/limits.ts";
 import {
@@ -24,6 +35,7 @@ import {
   fileSystemStores,
   makeAppsHost,
   type AppEgress,
+  type AppsHost,
   type CapabilitiesHandler,
   type HostSocket,
   type HostStart,
@@ -85,6 +97,15 @@ export const startAppsHost = (options: {
   readonly loader?: "named" | "unnamed" | undefined;
   readonly fileLimits?: FileLimits | undefined;
   readonly hostLimits?: HostLimits | undefined;
+  readonly copySubrequests?: CopySubrequestLimits | undefined;
+  readonly readsLeaveCopyForTest?: boolean | undefined;
+  readonly platformSubrequestsForTest?: number | undefined;
+  readonly probeCopyForTest?: "forged" | "unanswered" | undefined;
+  readonly setWakePauseForTest?:
+    | { readonly beyondMs: number; readonly pauseMs: number }
+    | undefined;
+  readonly setWakeLateForTest?: { readonly beyondMs: number; readonly lateMs: number } | undefined;
+  readonly alarmPauseAfterSettleForTestMs?: number | undefined;
   readonly capabilities?: CapabilitiesHandler | undefined;
   readonly egress?: AppEgress | undefined;
   readonly encryptionKey?: Redacted.Redacted<string> | undefined;
@@ -177,6 +198,8 @@ export const startAppsHost = (options: {
           Effect.logInfo(line).pipe(Effect.annotateLogs("source", "app host")),
         );
     };
+    let workerd: { readonly stop: () => void } | undefined;
+    let replaced: (() => void) | undefined;
     const runtime = yield* Layer.build(
       layerLocalRuntime({ directory: options.directory }).pipe(
         Layer.provide(publicEgress),
@@ -240,6 +263,19 @@ export const startAppsHost = (options: {
           JsonBinding.local("RECORDS_BYTES_LIMIT", limits.recordsBytes),
           JsonBinding.local("IDLE_GAP_MS", limits.idleGapMs),
           JsonBinding.local("IDLE_HOLD_MS", limits.idleHoldMs),
+          JsonBinding.local("APP_COPY_SUBREQUESTS", options.copySubrequests ?? null),
+          JsonBinding.local("READS_LEAVE_COPY_FOR_TEST", options.readsLeaveCopyForTest === true),
+          JsonBinding.local(
+            "PLATFORM_SUBREQUESTS_FOR_TEST",
+            options.platformSubrequestsForTest ?? null,
+          ),
+          JsonBinding.local("PROBE_COPY_FOR_TEST", options.probeCopyForTest ?? null),
+          JsonBinding.local("SET_WAKE_PAUSE_FOR_TEST", options.setWakePauseForTest ?? null),
+          JsonBinding.local("SET_WAKE_LATE_FOR_TEST", options.setWakeLateForTest ?? null),
+          JsonBinding.local(
+            "ALARM_PAUSE_AFTER_SETTLE_FOR_TEST_MS",
+            options.alarmPauseAfterSettleForTestMs ?? 0,
+          ),
           JsonBinding.local("FAILED_TOUCHES_FOR_TEST", options.failedTouchesForTest ?? 0),
           JsonBinding.local("ANSWERS_LOST_FOR_TEST", options.answersLostForTest ?? 0),
           JsonBinding.local("ANSWERS_EMPTIED_FOR_TEST", options.answersEmptiedForTest ?? 0),
@@ -296,11 +332,18 @@ export const startAppsHost = (options: {
           }),
         ],
         logging: { onOutput: options.onOutput ?? output },
-        onRestart: (exit: { exitCode: number | null; signal: string | null; stderr: string }) =>
-          options.onRestart?.(
+        onProcess: (process: { readonly stop: () => void }) => {
+          workerd = process;
+        },
+        onRestart: (exit: { exitCode: number | null; signal: string | null; stderr: string }) => {
+          const waiting = replaced;
+          replaced = undefined;
+          waiting?.();
+          return options.onRestart?.(
             { at: Date.now(), exitCode: exit.exitCode, signal: exit.signal },
             exit.stderr,
-          ),
+          );
+        },
       })
       .pipe(Effect.provideContext(runtime));
     yield* Effect.logInfo("The app host's workerd answers", { origin: origin.toString() }).pipe(
@@ -317,7 +360,21 @@ export const startAppsHost = (options: {
       },
       stores,
     );
-    return host;
+    return {
+      ...host,
+      restartHost: Effect.gen(function* () {
+        yield* Effect.logWarning(
+          "Restarting the app host's workerd: a step outlived its bound",
+        ).pipe(Effect.annotateLogs("source", "app host"));
+        yield* Effect.callback<void>((resume) => {
+          replaced = () => resume(Effect.void);
+          workerd?.stop();
+        }).pipe(Effect.timeout(Duration.millis(appLoadLimit.ms)), Effect.ignore);
+        yield* Effect.logInfo("The app host's workerd was replaced and answers again").pipe(
+          Effect.annotateLogs("source", "app host"),
+        );
+      }),
+    } satisfies AppsHost;
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, FetchHttpClient.layer)));
 
 export type { BuildFailure };

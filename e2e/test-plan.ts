@@ -10942,7 +10942,7 @@ export const scenarios = plan({
     title: "PAT MCP clients recheck current organization roles without reconnecting",
     targets: {
       "self-host": scheduled,
-      cloud: sourceStorageCloud,
+      cloud: scheduled,
       local: na("Local has no personal access tokens."),
     },
   },

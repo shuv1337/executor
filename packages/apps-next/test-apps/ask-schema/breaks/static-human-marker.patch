@@ -1,0 +1,12 @@
+diff --git a/packages/apps-next/src/McpServer.ts b/packages/apps-next/src/McpServer.ts
+--- a/packages/apps-next/src/McpServer.ts
++++ b/packages/apps-next/src/McpServer.ts
+@@ -1245,7 +1245,7 @@ export const layerHttpRequestScoped = <
+       ) =>
+         Effect.gen(function* () {
+           const built = yield* Layer.buildWithMemoMap(
+-            Layer.effectDiscard(Effect.andThen(served, Layer.build(collectHumanForms))).pipe(
++            Layer.effectDiscard(served).pipe(
+               Layer.provideMerge(Base.layerHttpRequestScoped(servedOptions)),
+               Layer.provideMerge(HttpRouter.layer),
+             ) as unknown as Layer.Layer<HttpRouter.HttpRouter>,

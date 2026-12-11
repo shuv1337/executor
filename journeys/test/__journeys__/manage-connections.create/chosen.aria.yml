@@ -13,6 +13,8 @@
       - /url: /accounts
     - link "Approvals":
       - /url: /approvals
+    - link "Activity":
+      - /url: /activity
   - link "Docs":
     - /url: https://executor.sh/docs/
   - link "Feedback":
@@ -31,6 +33,9 @@
   - textbox "Name":
     - /placeholder: Notebook
     - text: Notes agent
+  - text: Tools
+  - combobox "Tools": Optimized
+  - paragraph: Adapts tool layout to your agent for automatic discovery and low context use.
   - img
   - searchbox "Search apps"
   - region "Apps":

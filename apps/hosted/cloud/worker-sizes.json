@@ -1,8 +1,13 @@
 {
   "api": {
-    "bytes": 5460615,
-    "staticBytes": 3920221,
-    "why": "Keep the fork HTTP contracts for organization-owned publications, caller identity and scoped connection keys."
+    "bytes": 5475170,
+    "staticBytes": 3934049,
+    "why": "Signed packages: redirect-checked DID fetches, organization liveness and purge, owner-serialized package writes, app-bound publishing and private bundle URLs"
+  },
+  "api-apps": {
+    "bytes": 5866822,
+    "staticBytes": 4324683,
+    "why": "Preserve the fork’s publication and scoped-connection contracts in the Apps v2 API worker."
   },
   "app-cards": {
     "bytes": 713080,
@@ -15,14 +20,19 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "app-pages": {
-    "bytes": 2579405,
-    "staticBytes": 2383763,
-    "why": "Keep app-page approval status and the fork account and caller authorization paths in the served page worker."
+    "bytes": 2465777,
+    "staticBytes": 2272124,
+    "why": "Keep app-page approvals and the fork’s verified caller and account authorization when serving warm app pages."
+  },
+  "app-pages-apps": {
+    "bytes": 2467773,
+    "staticBytes": 2273965,
+    "why": "Keep app-page approvals and the fork’s verified caller and account authorization when serving warm app pages."
   },
   "authoring": {
-    "bytes": 688863,
-    "staticBytes": 688863,
-    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+    "bytes": 888562,
+    "staticBytes": 888562,
+    "why": "Serves authoring reference including the new-format framework reference (executor-authoring-apps.json), measured as production deploys it"
   },
   "compiler": {
     "bytes": 1578832,
@@ -30,9 +40,9 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "dashboard": {
-    "bytes": 3861264,
-    "staticBytes": 395123,
-    "why": "Apps V2's dashboard pages (accounts, settings, runs and calls of a new-format app), shipped off by default behind EXECUTOR_APPS_PLATFORM"
+    "bytes": 3911991,
+    "staticBytes": 396132,
+    "why": "Keep fork approval and account checks alongside the synced dashboard routes and credentials flow."
   },
   "edge": {
     "bytes": 257893,
@@ -50,8 +60,13 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "mcp-server": {
-    "bytes": 3554056,
-    "staticBytes": 3420980,
-    "why": "Preserve connection-scoped discovery, MCP skills, parked program state and person-only approval delivery."
+    "bytes": 2630760,
+    "staticBytes": 2511010,
+    "why": "Keep signed Cloud v1 forwarding and replay checks, connection-scoped discovery and person-only approvals alongside browser-grant RPC."
+  },
+  "mcp-server-apps": {
+    "bytes": 2905947,
+    "staticBytes": 2767604,
+    "why": "Keep signed Cloud v1 forwarding and replay checks, connection-scoped discovery and person-only approvals alongside browser-grant RPC."
   }
 }

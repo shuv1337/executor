@@ -1,5 +1,6 @@
 import { hostedAppCapabilities } from "@executor-js/hosted-server/app-management";
 import { AppGitOrigins, AppManagementHost } from "@executor-js/app-management";
+import { makeRegistryStorage } from "@executor-js/app-registry";
 import {
   ScheduledAuthority,
   makeScheduledAuthority,
@@ -19,6 +20,7 @@ import { makeExecutionMemo } from "alchemy/Runtime/ExecutionMemo";
 import { RuntimeContext } from "alchemy";
 import type * as Cloudflare from "alchemy/Cloudflare";
 import { Effect, Layer } from "effect";
+import { organizationPublishers } from "../implementation/publishers.ts";
 import { AppDomainDatabase } from "../implementation/app-domain-records.ts";
 import { RemovedOrganizations } from "../implementation/organization-removal.ts";
 import { UiFailed } from "apps/ui/contracts";
@@ -37,6 +39,11 @@ export const cloudProduct = Effect.fn(function* (
     databases,
     yield* cloudAppSources(tokens),
     yield* cloudMarkdownReader,
+    ({ services }) =>
+      Effect.flatMap(organizationPublishers, makeRegistryStorage).pipe(
+        Effect.provideContext(services),
+        Effect.map((storage) => ({ storage })),
+      ),
   );
   const hosts = yield* cloudHosts.pipe(Effect.orDie);
   const apiOrigin = hosts.resourceOrigins.api[0];

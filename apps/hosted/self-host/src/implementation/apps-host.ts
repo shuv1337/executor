@@ -10,8 +10,8 @@ import {
   appsHostUiPages,
   appsHostMembers,
   appsHostPages,
-  makeDoorbell,
   losingUnlinkRingsForTest,
+  makeDoorbell,
   makeNewFormatAccounts,
   withAppsHost,
   type AppsHost,
@@ -25,10 +25,12 @@ import {
   withAccountConnectToken,
   viewAsExecutor,
 } from "@executor-js/apps-host/portable";
+import { migrateAppsHost } from "@executor-js/apps-host/storage-migrations";
 import {
   AppId,
   CurrentActor,
   OwnerId,
+  eventRelayUrl,
   requestRejections,
   type App,
   type Executor,
@@ -79,6 +81,11 @@ export interface SelfHostAppsPlatform {
 
 type SelfHostAccounts = (executor: Executor) => NonNullable<AppsHostOptions["accounts"]>;
 
+const testOptions = Effect.gen(function* () {
+  const environment = yield* Config.option(Config.String("EXECUTOR_ENVIRONMENT"));
+  return Option.getOrUndefined(environment) === "e2e";
+});
+
 export const withSelfHostAppsHost =
   (
     sql: SqlClient.SqlClient,
@@ -98,50 +105,15 @@ export const withSelfHostAppsHost =
           const slug = yield* Schema.decodeUnknownEffect(OrganizationSlug)(rows[0]?.slug);
           return yield* addresses.origin(app, slug);
         }).pipe(Effect.orElseSucceed(() => addresses.dashboardOrigin));
-      const deploysPerHour =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.Int("EXECUTOR_TEST_APPS_HOST_DEPLOYS_PER_HOUR").pipe(Config.option),
-            )
-          : undefined;
-      const storeGraceMs =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.Int("EXECUTOR_TEST_APPS_HOST_STORE_GRACE_MS").pipe(Config.option),
-            )
-          : undefined;
-      const memberListLimits =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.schema(
-                MemberListLimitsJson,
-                "EXECUTOR_TEST_APPS_HOST_MEMBER_LIST_LIMITS",
-              ).pipe(Config.option),
-            )
-          : undefined;
-      const memberRefreshPauseForTest =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.Duration("EXECUTOR_TEST_APPS_HOST_MEMBER_REFRESH_PAUSE").pipe(
-                Config.option,
-              ),
-            )
-          : undefined;
-      const memberRefreshEveryMs =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.Int("EXECUTOR_TEST_APPS_HOST_MEMBER_REFRESH_MS").pipe(Config.option),
-            )
-          : undefined;
-      const memberPointerPauseForTest =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e"
-          ? Option.getOrUndefined(
-              yield* Config.Duration("EXECUTOR_TEST_APPS_HOST_MEMBER_POINTER_PAUSE").pipe(
-                Config.option,
-              ),
-            )
-          : undefined;
+      const e2e = yield* testOptions;
+      const read = <A>(setting: Config.Config<A>) =>
+        e2e
+          ? Config.option(setting).pipe(Effect.map(Option.getOrUndefined))
+          : Effect.succeed(undefined);
+      const deploysPerHour = yield* read(Config.Int("EXECUTOR_TEST_APPS_HOST_DEPLOYS_PER_HOUR"));
+      const storeGraceMs = yield* read(Config.Int("EXECUTOR_TEST_APPS_HOST_STORE_GRACE_MS"));
       return yield* withAppsHost({
+        migrate: migrateAppsHost,
         markdown: markdownRefusals,
         start: platform.start,
         sql,
@@ -158,10 +130,16 @@ export const withSelfHostAppsHost =
         ...(deploysPerHour === undefined
           ? {}
           : { deployLimits: { perOrganizationPerHour: deploysPerHour } }),
-        memberListLimits,
-        memberPointerPauseForTest,
-        memberRefreshPauseForTest,
-        memberRefreshEveryMs,
+        memberListLimits: yield* read(
+          Config.schema(MemberListLimitsJson, "EXECUTOR_TEST_APPS_HOST_MEMBER_LIST_LIMITS"),
+        ),
+        memberPointerPauseForTest: yield* read(
+          Config.Duration("EXECUTOR_TEST_APPS_HOST_MEMBER_POINTER_PAUSE"),
+        ),
+        memberRefreshPauseForTest: yield* read(
+          Config.Duration("EXECUTOR_TEST_APPS_HOST_MEMBER_REFRESH_PAUSE"),
+        ),
+        memberRefreshEveryMs: yield* read(Config.Int("EXECUTOR_TEST_APPS_HOST_MEMBER_REFRESH_MS")),
       })(executor);
     });
 
@@ -176,38 +154,20 @@ export const selfHostAppsHost =
         defaultOrganization: Option.getOrUndefined(yield* appUiDefaultOrganization),
       });
       const rules = hostedAppsHostAccountRules(sql);
-      const e2e =
-        (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e";
-      const dropUnlinkRings = e2e
-        ? Option.getOrUndefined(
-            yield* Config.Int("EXECUTOR_TEST_APPS_HOST_DROP_UNLINK_RINGS").pipe(Config.option),
-          )
-        : undefined;
+      const e2e = yield* testOptions;
+      const limit = (name: string) =>
+        e2e
+          ? Config.option(Config.Int(name)).pipe(Effect.map(Option.getOrUndefined))
+          : Effect.succeed(undefined);
+      const dropUnlinkRings = yield* limit("EXECUTOR_TEST_APPS_HOST_DROP_UNLINK_RINGS");
       const doorbell =
         dropUnlinkRings === undefined
           ? makeDoorbell()
           : losingUnlinkRingsForTest(makeDoorbell(), sql, dropUnlinkRings);
-      const failDepartures = e2e
-        ? Option.getOrElse(
-            yield* Config.Int("EXECUTOR_TEST_APPS_HOST_FAIL_MEMBER_DEPARTURES").pipe(Config.option),
-            () => 0,
-          )
-        : 0;
-      const departedCredentialMs = e2e
-        ? Option.getOrUndefined(
-            yield* Config.Int("EXECUTOR_TEST_APPS_HOST_DEPARTED_CREDENTIAL_MS").pipe(Config.option),
-          )
-        : undefined;
-      const overdueMs = e2e
-        ? Option.getOrUndefined(
-            yield* Config.Int("EXECUTOR_TEST_APPS_HOST_OVERDUE_MS").pipe(Config.option),
-          )
-        : undefined;
-      const recheckAfterMs = e2e
-        ? Option.getOrUndefined(
-            yield* Config.Int("EXECUTOR_TEST_APPS_HOST_RECHECK_AFTER_MS").pipe(Config.option),
-          )
-        : undefined;
+      const failDepartures = (yield* limit("EXECUTOR_TEST_APPS_HOST_FAIL_MEMBER_DEPARTURES")) ?? 0;
+      const departedCredentialMs = yield* limit("EXECUTOR_TEST_APPS_HOST_DEPARTED_CREDENTIAL_MS");
+      const overdueMs = yield* limit("EXECUTOR_TEST_APPS_HOST_OVERDUE_MS");
+      const recheckAfterMs = yield* limit("EXECUTOR_TEST_APPS_HOST_RECHECK_AFTER_MS");
       let departuresFailed = 0;
       const links = yield* makeNewFormatAccounts({
         sql,
@@ -315,19 +275,27 @@ const newFormatMethods = [
   "resumeInvocation",
   "resumeLostQuestion",
   "authorizeElicitation",
+  "subscribeEvent",
+  "unsubscribeEvent",
 ] as const;
 
 type Method = (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown, unknown>;
 
 export const selfHostMcpExtension =
-  (sql: SqlClient.SqlClient): McpBackendExtender =>
+  (sql: SqlClient.SqlClient, origin: string): McpBackendExtender =>
   (backend, request) => {
     let built: Record<string, Method | undefined> | undefined;
     const gateway = Effect.suspend(() =>
       built !== undefined
         ? Effect.succeed(built)
-        : Effect.map(request.executor, (executor) => {
-            built = appsHostBackend(executor, backend, {
+        : Effect.gen(function* () {
+            const executor = yield* request.executor;
+            // external: one backend per request, so the caller's name and email are
+            // read once rather than on each app operation.
+            const caller = yield* Effect.cached(
+              Effect.flatMap(request.caller, (caller) => withAccount(sql, caller)),
+            );
+            const extended = appsHostBackend(executor, backend, {
               restrict: (backend) => backend,
               admit: (app) => request.admit(AppId.make(app)),
               unversioned: (app) => request.unversioned(AppId.make(app)),
@@ -336,9 +304,15 @@ export const selfHostMcpExtension =
               recordResume: request.recordResume,
               pins: (app) => request.pins(AppId.make(app)),
               listing: "backend",
-              caller: Effect.flatMap(request.caller, (caller) => withAccount(sql, caller)),
+              eventRelay: {
+                url: (subscription) => eventRelayUrl(origin, subscription),
+                admit: request.admit,
+                permitsEvent: request.permitsEvent,
+              },
+              caller,
             }) as unknown as Record<string, Method | undefined>;
-            return built;
+            built = extended;
+            return extended;
           }),
     );
     const through =

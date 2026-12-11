@@ -15,7 +15,7 @@ A pull request has one required result: the `gate` check. For the pushed commit 
   it merges into (the **base** side), in a pinned browser image. A head-side failure fails the gate;
   a base-side failure only leaves that comparison without a "before";
 - **admission**: new or changed test files and journeys, run many times across the conditions in
-  `ci/src/contracts/admission.ts` (see [proving a change](../AGENTS.md#tests)).
+  `ci/src/contracts/admission.ts`.
 
 **The plan.** `bun run ci gate-plan --base-ref <branch>` prints what the gate would run for your
 commits and why each journey was chosen. A journey is planned when its own files, its feature's map
@@ -24,6 +24,30 @@ feature claims, or when the journey harness changed (the paths are `journeyHarne
 `ci/src/contracts/gate-paths.ts`). On the default branch every journey runs. A checkpoint is
 expected to change exactly when its recording changed in the same commit; one that changes when
 the plan expected no change fails the gate.
+
+**Admission.** A new or changed test file or journey runs `admissionRunsPerFile` times, spread
+over every condition. A change to what a whole kind reads (its harness, `admissionInputs` in
+`ci/src/implementation/gate/plan.ts`, such as `lab/`) is checked instead by a pooled sample, one
+check per kind: `harnessCheckRuns` runs in all, or one run per file or journey when there are
+more, every file or journey at least once. A file's or journey's runs start at a condition picked
+by a hash of its name and go round the conditions, so adding or removing one moves no other and the
+passes they earned still count; the conditions are even only on average. A file or journey that
+cannot finish one run alone inside the largest budget is a finding for its owner and excuses only
+itself: the check is admitted once every other one has its passes, and fails the verdict until
+then. A unit's key names its whole slice (members, cell, credit, runs owed, slice index and size),
+so a result restored under it always belongs to that slice. The numbers are in
+`ci/src/contracts/admission-schedule.ts`.
+
+Each push runs up to `GATE_ADMISSION_UNITS` units (the repository variable), at most
+`admissionUnitsNow` before the verdict and the rest, at most `admissionUnitsLater`, in the backlog
+after it; a harness check's units then fill the backlog up to `admissionUnitsLater` whatever that
+budget, 0 included: with 0, no new or changed file or journey runs on that push, but the harness
+checks still fill the backlog. A verdict counts only what ran before it, so a backlog's results
+are first counted by the next run's verdict (the next push, or "re-run all jobs"): a check whose
+units take two backlogs is admitted at the third run's verdict at the earliest. A lab change with no timing history takes
+that long: with a budget of 48, the harness checks planned for #5919 were 462 units, 264 in the
+first push (hosted and tests whole, 53 of the 251 journeys units) and the other 198 in the
+second, all but at most 48 of them in its backlog.
 
 **Reuse.** The gate keeps each step's result under a key made from the step's command, the machine's
 platform and the step's inputs, and reuses it when a later run has the same key

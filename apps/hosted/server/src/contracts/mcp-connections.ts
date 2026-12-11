@@ -104,6 +104,7 @@ export const HostedMcpConnections = HttpApiGroup.make("mcpConnections")
       payload: Schema.Struct({
         name: ConnectionName,
         apps: ConnectionInput.fields.apps,
+        toolMode: ConnectionInput.fields.toolMode,
       }),
       success: ConnectionView,
       error: [...saveErrors, ConnectionNotFound],

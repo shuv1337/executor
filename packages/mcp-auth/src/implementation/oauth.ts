@@ -27,7 +27,12 @@ import {
   GrantPolicy,
   GrantSettings,
   GrantTarget,
+  ToolMode,
+  chosenToolMode,
   defaultResource,
+  defaultToolMode,
+  grantToolMode,
+  withConnectionToolMode,
   grantScope,
   grantSettingsHeader,
   grantTarget,
@@ -61,6 +66,7 @@ const Record = Schema.Struct({
   revoked: Schema.Boolean,
   connection: Schema.optionalKey(Schema.NullOr(ConnectionId)),
   mode: Schema.optionalKey(Schema.NullOr(ApprovalMode)),
+  toolMode: Schema.optionalKey(Schema.NullOr(ToolMode)),
 });
 const ConnectionRecord = Schema.Struct({
   id: ConnectionId,
@@ -69,6 +75,7 @@ const ConnectionRecord = Schema.Struct({
   name: ConnectionName,
   policy: Schema.String,
   revoked: Schema.Boolean,
+  toolMode: Schema.optionalKey(Schema.NullOr(ToolMode)),
   createdAt: Schema.Date,
   updatedAt: Schema.Date,
 });
@@ -366,33 +373,40 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           id: row.id,
           name: row.name,
           policy,
+          toolMode: row.toolMode ?? defaultToolMode,
           createdAt: row.createdAt.toISOString(),
           updatedAt: row.updatedAt.toISOString(),
         }),
       ),
     );
-  const currentPolicy = (context: GenericEndpointContext, row: typeof Record.Type) =>
+  const currentAccess = (context: GenericEndpointContext, row: typeof Record.Type) =>
     Effect.gen(function* () {
       const connection = row.connection ?? undefined;
       if (connection === undefined)
-        return yield* parse(Schema.fromJsonString(GrantPolicy), row.policy);
+        return {
+          policy: yield* parse(Schema.fromJsonString(GrantPolicy), row.policy),
+          toolMode: undefined,
+        };
       const current = yield* ownedConnection(
         context,
         { userId: row.userId, resource: row.resource },
         connection,
       );
-      return connectionGrantPolicy(yield* connectionPolicy(current));
+      return {
+        policy: connectionGrantPolicy(yield* connectionPolicy(current)),
+        toolMode: current.toolMode,
+      };
     }).pipe(
       Effect.mapError((error) => (error.statusCode === 503 ? error : new APIError("UNAUTHORIZED"))),
     );
   const project = (context: GenericEndpointContext, row: typeof Record.Type, target: GrantTarget) =>
-    currentPolicy(context, row).pipe(
-      Effect.map((policy) =>
+    currentAccess(context, row).pipe(
+      Effect.map(({ policy, toolMode }) =>
         GrantAccess.make({
           userId: row.userId,
           clientId: row.clientId,
           resource: row.resource,
-          grant: { id: row.id, policy, target },
+          grant: { id: row.id, policy, target: withConnectionToolMode(target, toolMode) },
         }),
       ),
     );
@@ -1102,7 +1116,12 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                 connectedAt: consent.createdAt.toISOString(),
                 lastActiveAt: latest[0]?.createdAt.toISOString() ?? null,
                 access,
-                ...(target.kind === "mcp" ? { mode: target.mode } : {}),
+                ...(target.kind === "mcp"
+                  ? {
+                      mode: target.mode,
+                      toolMode: grantToolMode(withConnectionToolMode(target, connection?.toolMode)),
+                    }
+                  : {}),
               }),
             ];
           }),
@@ -1214,12 +1233,14 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
             );
       if (connection !== undefined && policyHeader !== undefined)
         return yield* Effect.fail(new APIError("BAD_REQUEST"));
+      const toolMode = chosenToolMode(chosen.toolMode, connection);
+      const tools = toolMode === undefined ? {} : { toolMode };
       const target: GrantTarget =
         named.kind !== "mcp"
           ? named
           : connection === undefined
-            ? { kind: "mcp", mode: chosen.mode ?? named.mode }
-            : { kind: "mcp", mode: chosen.mode ?? named.mode, connection: connection.id };
+            ? { kind: "mcp", mode: chosen.mode ?? named.mode, ...tools }
+            : { kind: "mcp", mode: chosen.mode ?? named.mode, connection: connection.id, ...tools };
       const policy =
         connection !== undefined
           ? connectionGrantPlaceholder
@@ -1242,6 +1263,9 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
             policy: JSON.stringify(policy),
             revoked: false,
             ...(target.kind === "mcp" ? { mode: target.mode } : {}),
+            ...(target.kind === "mcp" && target.toolMode !== undefined
+              ? { toolMode: target.toolMode }
+              : {}),
             ...(connection === undefined ? {} : { connection: connection.id }),
           },
         }),
@@ -1357,6 +1381,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           revoked: { type: "boolean", required: true, defaultValue: false },
           connection: { type: "string", required: false },
           mode: { type: "string", required: false },
+          toolMode: { type: "string", required: false },
         },
       },
       mcpConnection: {
@@ -1370,6 +1395,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           name: { type: "string", required: true },
           policy: { type: "string", required: true },
           revoked: { type: "boolean", required: true, defaultValue: false },
+          toolMode: { type: "string", required: false },
           createdAt: { type: "date", required: true },
           updatedAt: { type: "date", required: true },
         },
@@ -1443,6 +1469,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
               id: ConnectionId,
               name: ConnectionName,
               policy: ConnectionPolicy,
+              toolMode: Schema.optionalKey(ToolMode),
             }),
           ),
         },
@@ -1478,6 +1505,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                     name: input.name,
                     policy: JSON.stringify(input.policy),
                     revoked: false,
+                    ...(input.toolMode === undefined ? {} : { toolMode: input.toolMode }),
                     createdAt: now,
                     updatedAt: now,
                   },
@@ -1497,6 +1525,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
               id: ConnectionId,
               name: ConnectionName,
               policy: ConnectionPolicy,
+              toolMode: Schema.optionalKey(ToolMode),
             }),
           ),
         },
@@ -1519,6 +1548,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                   update: {
                     name: input.name,
                     policy: JSON.stringify(input.policy),
+                    ...(input.toolMode === undefined ? {} : { toolMode: input.toolMode }),
                     updatedAt,
                   },
                 }),

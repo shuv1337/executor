@@ -13,6 +13,8 @@
       - /url: /accounts
     - link "Approvals":
       - /url: /approvals
+    - link "Activity":
+      - /url: /activity
   - link "Docs":
     - /url: https://executor.sh/docs/
   - link "Feedback":
@@ -78,5 +80,5 @@
           - button "package.json" [pressed]
     - text: package.json 8 lines
     - button "Copy source": Copy
-    - code: "{ \"name\": \"greeter\", \"private\": true, \"type\": \"module\", \"dependencies\": { \"apps\": \"0.0.1-beta.148\" } }"
+    - code: "{ \"name\": \"greeter\", \"private\": true, \"type\": \"module\", \"dependencies\": { \"apps\": \"0.0.1-beta.151\" } }"
   - status

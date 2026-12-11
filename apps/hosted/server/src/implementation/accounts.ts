@@ -1,4 +1,4 @@
-import { accountOAuthRedirectUri } from "./auth.ts";
+import { accountOAuthRedirectUri } from "./account-oauth-redirect.ts";
 import { audited, withCommittedAudits } from "./security-audit.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
@@ -21,12 +21,12 @@ import {
 } from "./resource-policy.ts";
 import {
   accountNeeds,
+  AppId,
   type AccountConnectionId,
   type AccountScope,
   type AccountHealth,
   type AccountId,
   type App,
-  type AppId,
   type Executor,
   type OwnerId,
   type OAuthClientSelection,

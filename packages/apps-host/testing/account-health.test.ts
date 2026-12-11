@@ -26,7 +26,7 @@ import { hostCrypto } from "../../sdk/src/implementation/host-crypto.ts";
 import { makeOAuth } from "../../sdk/src/implementation/oauth.ts";
 import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-health.ts";
 import { makeBroker, onePersonHost } from "../src/node/accounts.ts";
-import { migrateAppsHost } from "../src/node/storage.ts";
+import { migrateAppsHost } from "../src/node/storage-migrations.ts";
 import { sha256Hex } from "../src/node/settings-cipher.ts";
 
 const app = "app_1" as AppId;

@@ -4,7 +4,7 @@
 export const executorSkillDigests: Readonly<Record<string, string>> = {
   "app-authoring/SKILL.md": "460e14bb77686cde90c21558281739df5d52fb8f5f683a218c481ce714ca0942",
   "app-authoring/accounts.md": "7e06e78d4c8d1918a0c5bf5c224930a0eaefb60cad6833675c5feafffea4f230",
-  "app-authoring/deploy.md": "94ccba6f3470c63361f20cb173845df86c0235ad4316f0635bb5529ce97759c2",
+  "app-authoring/deploy.md": "5fb3388b662cba0d520966577a27f51a208dcbffb2b5faff4f71add70a54190a",
   "app-authoring/events.md": "421c322f147a6da7a0bdc5513367e25b96667cf34f74b71918c84fdbe91727d1",
   "app-authoring/integrations.md": "1788ddee892c69a9d895a2d8c7bec63f1d41963ed5b00ed3e6f0b5c4a671d867",
   "app-authoring/starter.md": "382bd769d7b10e9c09eaa2367755f23153a31a484aaca9c449ab4aac7d61e224",

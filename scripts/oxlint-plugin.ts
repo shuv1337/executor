@@ -1581,6 +1581,274 @@ const labBrowserAsPerson = defineRule({
   }),
 });
 
+const productBranchFlags = new Set(["isCloud", "isSelfHost", "isLocal"]);
+
+const noProductBranchFlag = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep product branch flags (isCloud, isSelfHost, isLocal) out of shared packages and views.",
+    },
+    messages: {
+      flag: "Shared packages and views must not branch on {{name}}. Pass product-specific slots, callbacks, or components from the host instead.",
+    },
+  },
+  create: (context) => ({
+    Identifier(node) {
+      if (!productBranchFlags.has(node.name)) return;
+      if (node.parent?.type === "Property" && node.parent.shorthand && node.parent.value === node)
+        return;
+      context.report({ node, messageId: "flag", data: { name: node.name } });
+    },
+    JSXIdentifier(node) {
+      if (productBranchFlags.has(node.name))
+        context.report({ node, messageId: "flag", data: { name: node.name } });
+    },
+  }),
+});
+
+const sdkPromiseConstructors = new Set([
+  "createExecutor",
+  "createRemoteExecutor",
+  "createAppRuntime",
+]);
+
+const noSdkPromiseImport = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Import Effect-native SDK constructors from @executor-js/sdk/core inside product code instead of the Promise facade.",
+    },
+    messages: {
+      promiseFacade:
+        "{{name}} from @executor-js/sdk is the external Promise facade. Internal Effect code must import {{name}} from @executor-js/sdk/core.",
+    },
+  },
+  create: (context) => ({
+    ImportDeclaration(node) {
+      if (node.importKind === "type" || node.source.value !== "@executor-js/sdk") return;
+      for (const specifier of node.specifiers) {
+        if (specifier.type !== "ImportSpecifier" || specifier.importKind === "type") continue;
+        const imported =
+          specifier.imported.type === "Identifier"
+            ? specifier.imported.name
+            : String(specifier.imported.value);
+        if (sdkPromiseConstructors.has(imported))
+          context.report({ node: specifier, messageId: "promiseFacade", data: { name: imported } });
+      }
+    },
+  }),
+});
+
+const fetchLayerConstructors = new Set(["Layer.succeed", "Layer.sync", "Layer.effect"]);
+const layerMerges = new Set(["Layer.merge", "Layer.mergeAll"]);
+
+const isFunctionNode = (node: ESTree.Node) =>
+  node.type === "ArrowFunctionExpression" ||
+  node.type === "FunctionDeclaration" ||
+  node.type === "FunctionExpression";
+
+const statementsOf = (node: ESTree.Node) =>
+  node.type === "Program" || node.type === "BlockStatement" || node.type === "StaticBlock"
+    ? node.body
+    : undefined;
+
+const declaredIn = (statement: ESTree.Node) =>
+  statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration"
+    ? statement.declaration
+    : statement;
+
+const bindingOf = (name: string, from: ESTree.Node) => {
+  for (let scope = from.parent; scope !== null; scope = scope.parent) {
+    if (
+      isFunctionNode(scope) &&
+      (scope as ESTree.Function).params.some(
+        (param) => param.type === "Identifier" && param.name === name,
+      )
+    )
+      return undefined;
+    const body = statementsOf(scope);
+    if (body === undefined) continue;
+    for (const statement of body) {
+      const declaration = declaredIn(statement);
+      if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") continue;
+      for (const declarator of declaration.declarations)
+        if (
+          declarator.id.type === "Identifier" &&
+          declarator.id.name === name &&
+          declarator.init !== null &&
+          declarator.init !== undefined
+        )
+          return declarator.init;
+    }
+  }
+  return undefined;
+};
+
+const typeWrappers = new Set([
+  "ParenthesizedExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+  "TSTypeAssertion",
+]);
+
+const unwrapped = (node: ESTree.Node): ESTree.Node => {
+  let current = node;
+  while (typeWrappers.has(current.type))
+    current = (current as ESTree.Node & { readonly expression: ESTree.Node }).expression;
+  return current;
+};
+
+const resolved = (node: ESTree.Node): ESTree.Node => {
+  let current = unwrapped(node);
+  for (let step = 0; step < 8 && current.type === "Identifier"; step++) {
+    const bound = bindingOf(current.name, current);
+    if (bound === undefined) break;
+    current = unwrapped(bound);
+  }
+  return current;
+};
+
+const isCustomFetchLayer = (node: ESTree.CallExpression) =>
+  fetchLayerConstructors.has(memberPath(node.callee) ?? "") &&
+  node.arguments[0] !== undefined &&
+  memberPath(unwrapped(node.arguments[0])) === "FetchHttpClient.Fetch";
+
+const carriesCustomFetch = (node: ESTree.Node | null | undefined, depth = 0): boolean => {
+  if (node === null || node === undefined || depth > 8) return false;
+  const value = resolved(node);
+  if (value.type === "ArrayExpression")
+    return value.elements.some((element) => carriesCustomFetch(element, depth + 1));
+  if (value.type !== "CallExpression") return false;
+  if (isCustomFetchLayer(value)) return true;
+  if (layerMerges.has(memberPath(value.callee) ?? ""))
+    return value.arguments.some((argument) => carriesCustomFetch(argument, depth + 1));
+  return value.callee.type === "CallExpression" && carriesCustomFetch(value.callee, depth + 1);
+};
+
+const isFreshLayer = (node: ESTree.Node | undefined, depth = 0): boolean => {
+  if (node === undefined || depth > 8) return false;
+  const value = resolved(node);
+  return (
+    value.type === "CallExpression" &&
+    (memberPath(value.callee) === "Layer.fresh" ||
+      (memberPath(value.callee) === "Layer.provide" &&
+        value.arguments.length === 1 &&
+        isFreshLayer(value.arguments[0], depth + 1)))
+  );
+};
+
+type DeclaredVariables = (node: ESTree.Node) => ReadonlyArray<{
+  readonly name: string;
+  readonly references: ReadonlyArray<{ readonly identifier: ESTree.Node; isRead(): boolean }>;
+}>;
+
+const withinFreshLayer = (node: ESTree.Node, declared: DeclaredVariables, depth = 0): boolean => {
+  let child = node;
+  for (let parent = node.parent; parent !== null; child = parent, parent = parent.parent) {
+    if (parent.type === "VariableDeclarator" && parent.init === child)
+      return depth < 8 && onlyBuiltFresh(parent, declared, depth + 1);
+    if (isFunctionNode(parent) || parent.type.endsWith("Statement") || parent.type === "Program")
+      return false;
+    if (
+      parent.type === "CallExpression" &&
+      memberPath(parent.callee) === "Layer.fresh" &&
+      parent.arguments.includes(child as ESTree.Expression)
+    )
+      return true;
+  }
+  return false;
+};
+
+const onlyBuiltFresh = (
+  declarator: ESTree.VariableDeclarator,
+  declared: DeclaredVariables,
+  depth: number,
+) => {
+  const declaration = declarator.parent;
+  if (
+    declarator.id.type !== "Identifier" ||
+    declaration?.type !== "VariableDeclaration" ||
+    declaration.kind !== "const" ||
+    declaration.parent?.type === "ExportNamedDeclaration"
+  )
+    return false;
+  const name = declarator.id.name;
+  const reads = (declared(declarator).find((variable) => variable.name === name)?.references ?? [])
+    .filter((reference) => reference.identifier !== declarator.id && reference.isRead())
+    .map((reference) => reference.identifier);
+  return reads.length > 0 && reads.every((read) => withinFreshLayer(read, declared, depth));
+};
+
+const providedInto = (provide: ESTree.CallExpression, provider: ESTree.Node) => {
+  if (provide.arguments.length >= 2)
+    return provide.arguments[1] === provider ? provide.arguments[0] : undefined;
+  const parent = provide.parent;
+  if (parent?.type !== "CallExpression") return undefined;
+  if (parent.callee === provide) return parent.arguments[0];
+  if (
+    parent.callee.type === "MemberExpression" &&
+    !parent.callee.computed &&
+    parent.callee.property.type === "Identifier" &&
+    parent.callee.property.name === "pipe"
+  ) {
+    const step = parent.arguments.indexOf(provide);
+    if (step === 0) return parent.callee.object;
+    if (step > 0) return parent.arguments[step - 1];
+  }
+  return undefined;
+};
+
+const customFetchBuildsAFreshClient = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "A FetchHttpClient.Fetch given to a layer reaches the fetch client only when that client is built with Layer.fresh.",
+    },
+    messages: {
+      memoized:
+        "This fetch reaches only the layers built here, and FetchHttpClient.layer is built once per memo map: in a runtime that already built it, requests ignore this fetch and go through the one it was built with. Provide it into Layer.fresh(FetchHttpClient.layer), or give the client its fetch explicitly per request.",
+    },
+  },
+  create: (context) => ({
+    CallExpression(node) {
+      if (node.callee.type !== "MemberExpression" || memberPath(node.callee) !== "Layer.provide")
+        return;
+      const provider = node.arguments.length >= 2 ? node.arguments[1] : node.arguments[0];
+      if (provider === undefined || !carriesCustomFetch(provider)) return;
+      const declared: DeclaredVariables = (declarator) =>
+        context.sourceCode.getDeclaredVariables(declarator);
+      if (isFreshLayer(providedInto(node, provider)) || withinFreshLayer(node, declared)) return;
+      context.report({ node: provider, messageId: "memoized" });
+    },
+  }),
+});
+
+const noEffectInAuthorApps = defineRule({
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Keep authored example apps on apps constructors without importing Effect directly.",
+    },
+    messages: {
+      effectImport:
+        "Author example apps declare schemas, providers, and tools with apps constructors instead of importing {{source}}.",
+    },
+  },
+  create: (context) => ({
+    ImportDeclaration(node) {
+      const source = String(node.source.value);
+      if (source === "effect" || source.startsWith("effect/") || source.startsWith("@effect/"))
+        context.report({ node, messageId: "effectImport", data: { source } });
+    },
+  }),
+});
+
 export default definePlugin({
   meta: { name: "executor" },
   rules: {
@@ -1605,5 +1873,9 @@ export default definePlugin({
     "harness-requests-on-fresh-connections": harnessRequestsOnFreshConnections,
     "lab-browser-as-person": labBrowserAsPerson,
     "no-file-url-pathname": noFileUrlPathname,
+    "no-product-branch-flag": noProductBranchFlag,
+    "no-sdk-promise-import": noSdkPromiseImport,
+    "no-effect-in-author-apps": noEffectInAuthorApps,
+    "custom-fetch-builds-a-fresh-client": customFetchBuildsAFreshClient,
   },
 });

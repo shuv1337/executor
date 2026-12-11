@@ -67,6 +67,7 @@ import {
   workflowFailureDetail,
   workflowFailureMessage,
 } from "../contracts/workflow-errors.ts";
+import { nativeEngineFailure } from "./native-engine-failure.ts";
 import {
   engineFaultCall,
   engineFaultError,
@@ -74,7 +75,6 @@ import {
   engineLateFor,
   type EngineFaultList,
 } from "../contracts/engine-faults.ts";
-import { nativeEngineFailure } from "./native-engine-failure.ts";
 
 declare const WebSocketPair: { new (): { 0: NativeWebSocket; 1: NativeWebSocket } };
 
@@ -120,6 +120,12 @@ interface HttpService {
   fetch(request: Request): Promise<Response>;
 }
 interface Environment {
+  readonly WORKFLOW_ENGINE_FAULTS?: EngineFaultList | null;
+  readonly SUPERVISOR_FAULTS?: {
+    readonly resetDelayMs?: number;
+    readonly resetHoldMs?: number;
+    readonly replyDelayMs?: number;
+  } | null;
   readonly AUTH: string;
   readonly CREDENTIAL_SECRET: string;
   readonly APPS_PRIVATE_FETCH: boolean;
@@ -137,15 +143,9 @@ interface Environment {
   };
   readonly RUNS: Workflow<{ run: string }>;
   readonly HOST: Fetcher;
-  readonly SUPERVISOR_FAULTS?: {
-    readonly resetDelayMs?: number;
-    readonly resetHoldMs?: number;
-    readonly replyDelayMs?: number;
-  } | null;
-  readonly WORKFLOW_ENGINE_FAULTS?: EngineFaultList | null;
 }
 
-const sleep = (ms: number | undefined) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 // oxlint-disable-next-line executor/no-module-level-mutable-state -- one token per isolate; it carries no request data
 let resetToken: string | undefined;
@@ -335,12 +335,19 @@ class AppApi extends RpcTarget {
       return Promise.reject(new Error("This app session already has an invocation"));
     const active = Effect.runPromise(work, { signal: this.#lifetime.signal });
     this.#active = active;
-    this.#context.waitUntil(
-      active.then(
-        () => undefined,
-        () => undefined,
-      ),
+    const settled = active.then(
+      () => {
+        if (this.#active === active) this.#active = undefined;
+      },
+      () => {
+        if (this.#active === active) this.#active = undefined;
+      },
     );
+    try {
+      this.#context.waitUntil(settled);
+    } catch {
+      // external: a finished workerd execution context may refuse more waitUntil work
+    }
     return active;
   }
   async cancel(): Promise<void> {
@@ -462,8 +469,8 @@ export class AppDataSupervisor extends DurableObject<Environment> {
       if (faults?.resetDelayMs !== undefined) await sleep(faults.resetDelayMs);
       if (this.#received !== seen) return;
       if (this.ctx.getWebSockets().length > 0) return;
-      if (faults?.resetHoldMs !== undefined)
-        await this.ctx.blockConcurrencyWhile(() => sleep(faults.resetHoldMs));
+      const hold = faults?.resetHoldMs;
+      if (hold !== undefined) await this.ctx.blockConcurrencyWhile(() => sleep(hold));
       try {
         this.ctx.abort(supervisorReset());
       } catch {}

@@ -77,6 +77,7 @@ const errorMessage = Match.type<DashboardError>().pipe(
         "Both the app schedule and your own copy have this name. Choose which one to change.",
       ),
     RegistryError: (error) => message("Public app unavailable", registryErrorMessage(error)),
+    PackageRegistryError: (error) => message("Package unavailable", error.message),
     AppAccessDenied: () =>
       message("Action unavailable", "You do not have permission to change this app."),
     FullListingNameRequired: (error) =>

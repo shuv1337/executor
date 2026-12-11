@@ -1,4 +1,3 @@
-import { ApiKeyId } from "../contracts/api-keys.ts";
 import {
   apiKeys,
   browserPersonalTokenAccess,
@@ -11,6 +10,7 @@ import {
   type ConnectionId,
   GrantId,
   type GrantPolicy,
+  ToolMode,
   desktopResource,
   mcpOAuthResources,
 } from "@executor-js/mcp-auth";
@@ -20,6 +20,8 @@ import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
 import { symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
 import { desktopSessions } from "./desktop-sessions.ts";
 import { mcpConnectionRevision } from "./connection-revision.ts";
+import { PatGrant, patGrantId, patGrantPrefix } from "./pat-grants.ts";
+export { patGrantId, patGrantOf } from "./pat-grants.ts";
 import { Effect, Option, Schema } from "effect";
 import {
   grantOAuthPlugins,
@@ -152,30 +154,6 @@ const hostedGrantOAuth = ({
       ),
   });
 
-export const PatGrant = Schema.Struct({
-  token: ApiKeyId,
-  organization: OrganizationId,
-  mode: ApprovalMode,
-
-  connection: Schema.optionalKey(ConnectionIdSchema),
-
-  generation: Schema.optionalKey(Schema.Number),
-});
-const patGrantPrefix = "pat:";
-export const patGrantOf = (id: string) =>
-  id.startsWith(patGrantPrefix)
-    ? Schema.decodeUnknownOption(Schema.fromJsonString(PatGrant))(
-        (() => {
-          try {
-            return decodeURIComponent(id.slice(patGrantPrefix.length));
-          } catch {
-            return "";
-          }
-        })(),
-      )
-    : Option.none();
-export const patGrantId = (value: typeof PatGrant.Type) =>
-  GrantId.make(patGrantPrefix + encodeURIComponent(JSON.stringify(value)));
 const parsePatGrant = (id: GrantId) =>
   Effect.try({
     try: () => decodeURIComponent(id.slice(patGrantPrefix.length)),
@@ -308,6 +286,7 @@ const projectPatAccess = (
   mode: ApprovalMode,
   connection?: ConnectionId,
   generation?: number,
+  toolMode?: ToolMode,
 ) =>
   Effect.gen(function* () {
     yield* requirePinnedOrganization(identity, organization);
@@ -363,9 +342,15 @@ const projectPatAccess = (
           mode,
           ...(connection === undefined ? {} : { connection }),
           ...(generation === undefined ? {} : { generation }),
+          ...(toolMode === undefined ? {} : { toolMode }),
         }),
         policy,
-        target: { kind: "mcp", mode, ...(connection === undefined ? {} : { connection }) },
+        target: {
+          kind: "mcp",
+          mode,
+          ...(connection === undefined ? {} : { connection }),
+          ...(toolMode === undefined ? {} : { toolMode }),
+        },
       },
       access: { organization, owner: organizationOwner(organization), role: member.role },
     });
@@ -606,6 +591,7 @@ export const mcpOAuthPlugins = (options: HostedOAuthOptions) => {
                 target.mode,
                 target.connection,
                 target.generation,
+                target.toolMode,
               );
             }),
           ),
@@ -644,6 +630,7 @@ type ConnectionBody = {
   id: string;
   name: string;
   policy: typeof ConnectionPolicy.Encoded;
+  toolMode?: ToolMode;
 };
 export interface McpConnectionApi {
   readonly listMcpConnections: (input: {

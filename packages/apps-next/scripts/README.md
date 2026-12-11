@@ -40,7 +40,7 @@ stay at the upstream version.
   the destination and tag it then passes to `npm publish`, and refuses a fork
   build when npm's resolved config has a `scope` or any `@scope:registry`
   setting. It always publishes the staged directory.
-  `node scripts/publish.mjs --check <staged directory>` runs only this check.
+  From this directory, `node publish.mjs --check <staged directory>` runs only this check.
 
 npm does not run `prepublishOnly` when publishing a tarball or with
 `--ignore-scripts`, and nothing in the package can stop that. Never publish or

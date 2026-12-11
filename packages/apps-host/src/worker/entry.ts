@@ -1,6 +1,11 @@
 import type { PageVendorSet } from "./page-built-in.ts";
 import { APPROVAL_LIFETIME_MS } from "../contracts/approval-lifetime.ts";
-import { defaultHostLimits } from "../contracts/limits.ts";
+import {
+  copySubrequests,
+  type CopySubrequestLimits,
+  defaultHostLimits,
+  subrequestBudgetReason,
+} from "../contracts/limits.ts";
 import { fileCallUrl } from "../stores/file-paths.ts";
 import { filesLedger } from "../stores/files-ledger.ts";
 import { filesLock } from "../stores/files-lock.ts";
@@ -19,7 +24,6 @@ import type {
   FixedLengthStream as FixedLengthStreamType,
   WebSocketPair as WebSocketPairType,
   WorkerLoader,
-  WorkerLoaderModule,
   WorkerStub,
 } from "@cloudflare/workers-types";
 import {
@@ -60,6 +64,7 @@ import {
 import { WorkflowAccountScopes } from "./workflow-account-scopes.ts";
 import { RunInvocations } from "./run-invocations.ts";
 import { CapabilityPaths } from "../contracts/capability-paths.ts";
+import { appCode } from "./app-code.ts";
 import { checkIcon, dataBytes, ICON_BYTES } from "./icon-check.ts";
 import {
   BODY_FRAMES_HEADER,
@@ -108,7 +113,11 @@ import {
 } from "@executor-js/sdk/named-organizations";
 import { Effect, Schedule, Semaphore } from "effect";
 import { memoryPublicRateLimit, type Admission } from "../node/rate-limit.ts";
-import { cloudPublicRateLimits, suspendedHostRecheck } from "../contracts/limits.ts";
+import {
+  accountHookLimits,
+  cloudPublicRateLimits,
+  suspendedHostRecheck,
+} from "../contracts/limits.ts";
 import { buildApp, type ShippedVendorSet } from "./build.ts";
 import { requireMachineBindings } from "./machine-bindings.ts";
 import {
@@ -135,8 +144,6 @@ export interface Environment {
   readonly LOADER: WorkerLoader;
   readonly LOADER_NAMED: boolean;
   readonly CONTROL: Fetcher;
-  readonly NPM_REGISTRY: string;
-  readonly APPS_PACKAGE: Readonly<Record<string, string>>;
   readonly PAGE_VENDOR?: PageVendorSet | null | undefined;
   readonly PAGE_MODE?: "files" | "surface" | "surface-then-files" | undefined;
   readonly SHIPPED_VENDOR?: ReadonlyArray<ShippedVendorSet>;
@@ -147,6 +154,13 @@ export interface Environment {
   readonly ON_CLOUDFLARE?: boolean;
   readonly APP_CPU_MS?: number;
   readonly APP_SUBREQUESTS?: number;
+  readonly APP_COPY_SUBREQUESTS?: CopySubrequestLimits | null;
+  readonly READS_LEAVE_COPY_FOR_TEST?: boolean;
+  readonly PLATFORM_SUBREQUESTS_FOR_TEST?: number | null;
+  readonly PROBE_COPY_FOR_TEST?: "forged" | "unanswered" | null;
+  readonly SET_WAKE_PAUSE_FOR_TEST?: { readonly beyondMs: number; readonly pauseMs: number } | null;
+  readonly SET_WAKE_LATE_FOR_TEST?: { readonly beyondMs: number; readonly lateMs: number } | null;
+  readonly ALARM_PAUSE_AFTER_SETTLE_FOR_TEST_MS?: number;
   readonly APP_FILE_WRITE_BYTES?: number;
   readonly APP_FILE_APP_BYTES?: number;
   readonly FIRST_RESPONSE_MS: number;
@@ -214,10 +228,9 @@ const START_LEASE_MS = 60_000;
 
 interface Admitted {
   readonly fresh: boolean;
-  readonly release: () => Promise<void>;
+  readonly startedAt: number | null;
+  readonly startMs: number | null;
 }
-
-const nothingHeld: () => Promise<void> = () => Promise.resolve();
 
 class StartStopped extends Error {}
 
@@ -239,6 +252,8 @@ interface AppHostStub {
   rejectDeployForTest(): Promise<boolean>;
   fetch(request: Request): Promise<Response>;
   setWake(at: number | null, build?: string): Promise<void>;
+  charge(): Promise<void>;
+  probed(challenge: string): Promise<void>;
   remove(): Promise<Result<null>>;
   touch(missed?: { readonly failures: number; readonly error: string }): Promise<void>;
   stopCall(invocation: string): void;
@@ -295,6 +310,15 @@ const HOUR_MS = 60 * 60_000;
 // external: one host Worker isolate runs every AppHost object of a workerd process, so this
 // is the process's list of apps with a loaded facet, used to let the least recently used go.
 const loadedApps = new Map<string, number>();
+// external: vendor bundles are immutable and named by their content, so every app in this
+// isolate may share the few it needs instead of fetching and parsing them again per cold start.
+// Bounded by count and by the bundles' JSON size, so a few large sets cannot crowd a 128 MB isolate.
+const VENDOR_CACHE_ENTRIES = 8;
+const VENDOR_CACHE_BYTES = 32 * 1024 * 1024;
+const vendorBundles = new Map<
+  string,
+  { readonly files: Readonly<Record<string, string>>; readonly bytes: number }
+>();
 // external: workerd refuses random values at module load, so the id of this workerd process is made on first use.
 // oxlint-disable-next-line executor/no-module-level-mutable-state -- one id per workerd process, to tell a restarted process from this one
 let thisProcess: string | undefined;
@@ -308,6 +332,7 @@ type CopyStopCause =
   | "AfterSettingsChange"
   | "AfterDatabaseFull"
   | "AfterLoadedAppsLimit"
+  | "AfterSubrequests"
   | "AfterRemoval";
 
 type CopyReason = CopyStopCause | "FirstStart" | "AfterRestart" | "ReasonUnknown";
@@ -321,6 +346,8 @@ const COPY_REASONS: Readonly<Record<CopyReason, string>> = {
     "A new copy after the earlier one was stopped because the app's database was full.",
   AfterLoadedAppsLimit:
     "A new copy after the earlier one was let go to keep the number of loaded apps within the limit.",
+  AfterSubrequests:
+    "A new copy after the earlier one was let go because it had made most of the outbound requests the platform allows one copy over its life.",
   AfterRemoval: "A new copy after the app was removed and deployed again.",
   AfterRestart:
     "A new copy after the process that held the earlier one ended: the app host restarted, or the platform restarted this app's host object.",
@@ -389,6 +416,11 @@ export class Capabilities extends WorkerEntrypoint<Environment> {
   #app(): string {
     const props = (this.ctx as unknown as { readonly props: { readonly app: string } }).props;
     return props.app;
+  }
+  // external: workerd constructs an entrypoint for each session the copy opens through its binding, and a session is what Cloudflare charges the copy for; calls on what the session returns are not charged again.
+  constructor(ctx: EntrypointContext, env: Environment) {
+    super(ctx, env);
+    countSession(env, ctx);
   }
   #control<A>(pathname: string, body: unknown): Promise<Result<A>> {
     return this.env.CONTROL.fetch(`https://control.internal${pathname}`, {
@@ -546,6 +578,9 @@ export class Capabilities extends WorkerEntrypoint<Environment> {
       },
     };
   }
+  async probe(challenge: string): Promise<void> {
+    await this.env.APPS.getByName(this.#app()).probed(challenge);
+  }
   get telemetry() {
     const app = this.#app();
     const apps = this.env.APPS;
@@ -570,6 +605,89 @@ class NetworkRefused extends Error {
   override readonly name = "NetworkRefused";
 }
 
+const SUBREQUEST_BUDGET = subrequestBudgetReason;
+const SUBREQUEST_REFUSAL = /Too many subrequests/u;
+const SUBREQUEST_LIMIT_REACHED = "SubrequestLimitReached";
+const PROBE_METHOD = "executorHostProbe";
+const PROBE_MS = 5_000;
+const FINAL_SETTLE_MS = 1_500;
+const SILENT_PROBES_BACKOFF = 5;
+const HOST_MAIN = "executor-host-copy.js";
+
+type EntrypointContext = ConstructorParameters<typeof WorkerEntrypoint<Environment>>[0];
+
+const countSession = (env: Environment, ctx: EntrypointContext) => {
+  if (env.APP_COPY_SUBREQUESTS == null) return;
+  const app = (ctx as unknown as { readonly props: { readonly app: string } }).props.app;
+  ctx.waitUntil(
+    env.APPS.getByName(app)
+      .charge()
+      .catch(() => undefined),
+  );
+};
+
+type ProbeVerdict = "reached" | "refused" | "inconclusive";
+
+const PLATFORM_FOR_TEST = "executor-host-platform-for-test.js";
+
+const platformForTest = (allowance: number) =>
+  [
+    `let spent = 0;`,
+    `const charge = () => {`,
+    `  spent += 1;`,
+    `  if (spent > ${allowance}) throw new Error("Too many subrequests by single Worker invocation. (the platform this test stands in for)");`,
+    `};`,
+    `const sent = globalThis.fetch;`,
+    `globalThis.fetch = function fetch(...args) {`,
+    `  try { charge(); } catch (error) { return Promise.reject(error); }`,
+    `  return sent.apply(this, args);`,
+    `};`,
+    `const charging = (target, parent) => new Proxy(target, {`,
+    `  get(held, key) {`,
+    `    const value = Reflect.get(held, key);`,
+    `    if (typeof key !== "string" || value === null) return value;`,
+    `    if (key === "then") return typeof value === "function" ? value.bind(held) : value;`,
+    `    return typeof value === "function" || typeof value === "object" ? charging(value, held) : value;`,
+    `  },`,
+    `  apply(held, _self, args) {`,
+    `    try { charge(); } catch (error) { return Promise.reject(error); }`,
+    `    return Reflect.apply(held, parent, args);`,
+    `  },`,
+    `});`,
+    `// Cloudflare counts a facet's requests from its start, even in an isolate an earlier copy used.`,
+    `export const onPlatform = (env) => {`,
+    `  spent = 0;`,
+    `  return { ...env, EXECUTOR: charging(env.EXECUTOR, undefined) };`,
+    `};`,
+    ``,
+  ].join("\n");
+
+const probeBody = (forTest: "forged" | "unanswered" | null) =>
+  forTest === "forged"
+    ? `{ return; }`
+    : forTest === "unanswered"
+      ? `{ await new Promise(() => {}); }`
+      : `{ await this.env.EXECUTOR.probe(challenge); }`;
+
+const hostMain = (
+  main: string,
+  platform: number | null,
+  probeForTest: "forged" | "unanswered" | null,
+) => {
+  const from = JSON.stringify(`./${main.replace(/^\.?\//u, "")}`);
+  return [
+    ...(platform === null ? [] : [`import { onPlatform } from "./${PLATFORM_FOR_TEST}";`]),
+    `import { ${APP_CLASS} as Copy } from ${from};`,
+    `export * from ${from};`,
+    `export { default } from ${from};`,
+    `export class ${APP_CLASS} extends Copy {`,
+    ...(platform === null ? [] : [`  constructor(ctx, env) { super(ctx, onPlatform(env)); }`]),
+    `  async ${PROBE_METHOD}(challenge) ${probeBody(probeForTest)}`,
+    `}`,
+    ``,
+  ].join("\n");
+};
+
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 20;
 
@@ -577,6 +695,11 @@ const refusal = (url: URL, reason: string) =>
   new NetworkRefused(`Executor refused this request to ${url.host}: ${reason}`);
 
 export class AppOutbound extends WorkerEntrypoint<Environment> {
+  // external: workerd constructs the copy's outbound entrypoint for each fetch, plain socket and WebSocket the copy opens, after Cloudflare has charged the copy for it; a TLS socket is charged too but refused before this entrypoint is built (workerd's sockets.c++ and worker-entrypoint.c++), and the Cache API is charged without reaching it, so the host never counts either.
+  constructor(ctx: EntrypointContext, env: Environment) {
+    super(ctx, env);
+    countSession(env, ctx);
+  }
   async fetch(request: Request): Promise<Response> {
     const open = this.env.APPS_PRIVATE_FETCH === true;
     const allowed = new Set(this.env.APPS_ALLOWED_ORIGINS ?? []);
@@ -871,9 +994,15 @@ interface OpenCall {
     "durationMs" | "outcome" | "statusCode" | "errorTag" | "errorMessage" | "bytesOut"
   >;
   cutOff: boolean;
+  stoppedFor?: CopyStopCause | undefined;
   readonly pins: CallPins | null;
   readonly connectionId?: string | undefined;
 }
+
+const stoppedWhy = (call: OpenCall) =>
+  call.stoppedFor === "AfterSubrequests"
+    ? "its copy had made most of the outbound requests the platform allows one copy"
+    : "it was deployed again or removed";
 
 const parseJson = <A>(text: string | null): A | null => {
   if (text === null) return null;
@@ -984,15 +1113,21 @@ const isoDay = (at: number | null) =>
 const APP_WAKE = "app-wake";
 const OWNER = "owner";
 const RECHECK = "recheck";
+// external: Cloudflare and workerd restart an app host object after a few quiet seconds, well inside the idle hold, and the new object holds no copy, so whether the copy was last seen idle is kept in storage.
+const IDLE_COPY = "idle-copy";
+type IdleCopy = "held" | "gone" | "evicted";
 const LAST_ISOLATE = "last-isolate:";
 const EVENTS_RETRY = "events-retry";
 const EVENTS_FAILURES = "events-handoff-failures";
 const EVENTS_RETRY_CEILING_MS = 10 * 60_000;
 const EVENTS_DUE = "account-events-due";
-const HOOK_MS = 30_000;
-const HOOK_DEADLINE = `accountEvent() did not answer within ${HOOK_MS} ms`;
+const HOOK_MS = accountHookLimits.hookMs;
+const RESULT_RESERVE_MS = accountHookLimits.resultReserveMs;
+const SHORTEST_HOOK_MS = accountHookLimits.shortestHookMs;
+const RELEASE_MS = 5_000;
+const RELEASE_RETRY_MS = 250;
+const hookDeadline = (ms: number) => `accountEvent() did not answer within ${ms} ms`;
 const NOT_A_RESULT = "The app's hook answered with something that is not a result.";
-const hostWritten = (message: string) => message === HOOK_DEADLINE || message === NOT_A_RESULT;
 const DELIVERY_SLACK_MS = 5_000;
 
 const within = <A>(ms: number, what: string, promise: Promise<A>): Promise<A> =>
@@ -1028,6 +1163,27 @@ export class AppHost extends DurableObject<Environment> {
 
   #loaded: string | undefined;
   #facetBuild: string | undefined;
+  #copy = 0;
+  #copyLoadedAt = 0;
+  #copySubrequests = 0;
+  #copyRefused = false;
+  #lastSessionAt = 0;
+  #calledSinceSession = false;
+  #runningHook: { readonly copy: number; cutOff: boolean } | undefined;
+  #probedAt = 0;
+  #probing: { readonly copy: number; readonly verdict: Promise<ProbeVerdict> } | undefined;
+  #challenge: { readonly value: string; readonly arrived: () => void } | undefined;
+  #retiring: Promise<void> | undefined;
+  #mustGoBy: { readonly copy: number; readonly at: number } | undefined;
+  #silentProbes = 0;
+  #silenceArmed: number | undefined;
+  #silenceTimer: ReturnType<typeof setTimeout> | undefined;
+  #wakeSeq = 0;
+  #activeCache:
+    | { readonly app: string; readonly build: string; readonly description?: AppDescription }
+    | undefined;
+  #activeKnown = false;
+  #activeGeneration = 0;
   #stubs = new Map<string, WorkerStub>();
   #open = 0;
   #lastActive = 0;
@@ -1039,6 +1195,7 @@ export class AppHost extends DurableObject<Environment> {
   #hookCall: Promise<unknown> | undefined;
   #drained: (() => void) | undefined;
   #hold: Promise<void> | undefined;
+  #retireHold: Promise<void> | undefined;
   #deployQueue: Promise<void> = Promise.resolve();
   #generation = 0;
   #store: Records | undefined;
@@ -1196,7 +1353,11 @@ export class AppHost extends DurableObject<Environment> {
     const invocation = crypto.randomUUID();
     const hold = this.#hold;
     const generation = this.#generation;
-    const superseded = () => this.#hold !== hold || this.#generation !== generation;
+    let copy: number | undefined;
+    const superseded = () =>
+      this.#hold !== hold ||
+      this.#generation !== generation ||
+      (copy !== undefined && this.#copy !== copy);
     try {
       if (
         (this.env.CLEANUP_FAILING_FOR_TEST ?? 0) > 0 &&
@@ -1205,6 +1366,7 @@ export class AppHost extends DurableObject<Environment> {
         throw new Error("The platform's cleanup was refused, for this test.");
       admitted = await this.#admit(active.app, active.build, "look");
       const object = this.#app(active.app, active.build, "look");
+      copy = this.#copy;
       const held = admitted;
       this.#hostCalls.set(invocation, { name: "cleanup" });
       const settled = await this.#keepLate(
@@ -1273,7 +1435,6 @@ export class AppHost extends DurableObject<Environment> {
       });
     } finally {
       this.#hostCalls.delete(invocation);
-      await admitted?.release();
       if (superseded()) this.ctx.storage.kv.delete(CLEANUP_RETRY_AT);
       else {
         const full = this.#databaseFull() !== undefined;
@@ -1369,6 +1530,12 @@ export class AppHost extends DurableObject<Environment> {
     const now = Date.now();
     this.#awaitingWakes = this.#awaitingWakes.filter((wake) => now - wake.endedAt < WAKE_TAIL_MS);
     for (const each of usage) {
+      if (each.at !== null && each.at >= this.#copyLoadedAt)
+        this.#suspect(
+          each.exception,
+          "an invocation of the copy ended with the platform's refusal",
+          this.#copy,
+        );
       if (each.outcome === "unknown" || each.cpuMs > each.wallMs) {
         unmatched += 1;
         continue;
@@ -1674,8 +1841,15 @@ export class AppHost extends DurableObject<Environment> {
     this.#rearmInBackground();
   }
 
-  #takeAnswer(settled: Settled, build: string) {
+  #takeAnswer(settled: Settled, build: string, copy?: number) {
     this.#ingest(settled.batch, build);
+    if (this.env.APP_COPY_SUBREQUESTS != null && copy !== undefined && copy === this.#copy)
+      for (const log of settled.batch?.logs ?? [])
+        this.#suspect(
+          JSON.stringify([log.message, log.annotations]),
+          "a log line of the app said the platform refused a request",
+          copy,
+        );
     const dropped =
       settled.eventsDropped ??
       (this.#countedForTest(
@@ -1731,20 +1905,50 @@ export class AppHost extends DurableObject<Environment> {
     return (this.ctx as unknown as { readonly exports: Exports }).exports;
   }
 
+  async #vendor(key: string, build: string): Promise<Readonly<Record<string, string>>> {
+    const known = vendorBundles.get(key);
+    if (known !== undefined) {
+      vendorBundles.delete(key);
+      vendorBundles.set(key, known);
+      return known.files;
+    }
+    const response = await this.env.CONTROL.fetch(
+      `https://control.internal${HostPaths.vendor(key)}`,
+    );
+    if (!response.ok)
+      throw new Error(`The vendor set of build ${build} could not be read (${response.status})`);
+    const text = await response.text();
+    const files = JSON.parse(text) as Record<string, string>;
+    const bytes = text.length;
+    if (bytes > VENDOR_CACHE_BYTES) return files;
+    vendorBundles.set(key, { files, bytes });
+    let held = 0;
+    for (const entry of vendorBundles.values()) held += entry.bytes;
+    for (const [oldest, entry] of vendorBundles) {
+      if (vendorBundles.size <= VENDOR_CACHE_ENTRIES && held <= VENDOR_CACHE_BYTES) break;
+      vendorBundles.delete(oldest);
+      held -= entry.bytes;
+    }
+    return files;
+  }
+
   async #code(app: string, build: string) {
+    const started = Date.now();
+    const step = (what: string) =>
+      console.log(`[apps-host load] ${app} build ${build}: ${what} (${Date.now() - started} ms)`);
+    step("reading its code");
     const response = await this.env.CONTROL.fetch(
       `https://control.internal${HostPaths.build(build)}`,
     );
     if (!response.ok) throw new Error(`Build ${build} could not be read (${response.status})`);
     const stored = (await response.json()) as StoredBuild;
+    step(`code read: ${Object.keys(stored.modules).length} modules`);
     const shared: Record<string, string> = {};
     if (stored.vendor !== null) {
-      const vendor = await this.env.CONTROL.fetch(
-        `https://control.internal${HostPaths.vendor(stored.vendor)}`,
-      );
-      if (!vendor.ok)
-        throw new Error(`The vendor set of build ${build} could not be read (${vendor.status})`);
-      Object.assign(shared, (await vendor.json()) as Record<string, string>);
+      step(`reading vendor set ${stored.vendor}`);
+      const vendor = await this.#vendor(stored.vendor, build);
+      step(`vendor set read: ${Object.keys(vendor).length} files`);
+      Object.assign(shared, vendor);
     }
     const env: AppEnv = {
       EXECUTOR: this.#exports().Capabilities({
@@ -1757,30 +1961,38 @@ export class AppHost extends DurableObject<Environment> {
       EXECUTOR_WORKFLOW_ACCOUNT_SCOPE: true,
       EXECUTOR_BACKGROUND_RUN_INVOCATIONS: true,
     };
-    return {
-      compatibilityDate: "2026-07-30",
-      compatibilityFlags: ["nodejs_compat", "enable_request_signal"],
-      mainModule: stored.mainModule,
-      modules: {
-        ...Object.fromEntries(Object.entries(shared).map(([name, js]) => [name, { js }])),
-        ...stored.modules,
-      } as Record<string, WorkerLoaderModule | string>,
+    return appCode({
+      stored: {
+        ...stored,
+        mainModule: HOST_MAIN,
+        modules: {
+          ...stored.modules,
+          [HOST_MAIN]: {
+            js: hostMain(
+              stored.mainModule,
+              this.env.PLATFORM_SUBREQUESTS_FOR_TEST ?? null,
+              this.env.PROBE_COPY_FOR_TEST ?? null,
+            ),
+          },
+          ...(this.env.PLATFORM_SUBREQUESTS_FOR_TEST == null
+            ? {}
+            : {
+                [PLATFORM_FOR_TEST]: {
+                  js: platformForTest(this.env.PLATFORM_SUBREQUESTS_FOR_TEST),
+                },
+              }),
+        },
+      },
+      shared,
       env,
       globalOutbound: this.#exports().AppOutbound({ props: { app } }),
-      ...(this.env.MEASURES_USAGE === true
-        ? { tails: [this.#exports().FacetTail({ props: { app } })] }
-        : {}),
-      ...(this.env.APP_CPU_MS === undefined && this.env.APP_SUBREQUESTS === undefined
-        ? {}
-        : {
-            limits: {
-              ...(this.env.APP_CPU_MS === undefined ? {} : { cpuMs: this.env.APP_CPU_MS }),
-              ...(this.env.APP_SUBREQUESTS === undefined
-                ? {}
-                : { subRequests: this.env.APP_SUBREQUESTS }),
-            },
-          }),
-    };
+      tail:
+        this.env.MEASURES_USAGE === true
+          ? this.#exports().FacetTail({ props: { app } })
+          : undefined,
+      cpuMs: this.env.APP_CPU_MS,
+      subRequests: this.env.APP_SUBREQUESTS,
+    });
   }
 
   async #worker(app: string, build: string) {
@@ -1814,11 +2026,11 @@ export class AppHost extends DurableObject<Environment> {
   }
 
   async #admit(app: string, build: string, purpose: "work" | "look" = "work"): Promise<Admitted> {
-    if (this.#started === build) return { fresh: false, release: nothingHeld };
+    if (this.#started === build) return { fresh: false, startedAt: null, startMs: null };
     const pending = this.#admitting;
     if (pending !== undefined && pending.build === build) {
       await pending.done;
-      return { fresh: false, release: nothingHeld };
+      return { fresh: false, startedAt: null, startMs: null };
     }
     const done = this.#admitOnce(app, build, purpose);
     this.#admitting = { build, done };
@@ -1843,31 +2055,34 @@ export class AppHost extends DurableObject<Environment> {
       throw new StartStopped(replaced);
     }
     const fresh = this.#loaded !== build;
+    const startedAt = Date.now();
     try {
-      this.#app(app, build, purpose);
+      const object = this.#app(app, build, purpose);
+      if (fresh) await object.status();
     } catch (error) {
       await release();
       throw error;
     }
     this.#started = build;
-    return { fresh, release };
+    this.ctx.waitUntil(release());
+    return fresh
+      ? { fresh: true, startedAt, startMs: Date.now() - startedAt }
+      : { fresh: false, startedAt: null, startMs: null };
   }
 
   async #held<A>(admitted: Admitted, build: string, work: () => Promise<A>): Promise<A> {
-    if (admitted.release === nothingHeld) return work();
-    const started = Date.now();
+    if (!admitted.fresh) return work();
     const outcome = await work().then(
       (value) => ({ ok: true as const, value }),
       (error: unknown) => ({ ok: false as const, error }),
     );
-    await admitted.release();
-    if (admitted.fresh) this.#recordStart(build, started, outcome.ok);
+    this.#recordStart(build, admitted.startedAt ?? Date.now(), admitted.startMs ?? 0, outcome.ok);
     if (outcome.ok) return outcome.value;
     throw outcome.error;
   }
 
-  #recordStart(build: string, started: number, ok: boolean) {
-    this.#lastStartMs = Date.now() - started;
+  #recordStart(build: string, started: number, startMs: number, ok: boolean) {
+    this.#lastStartMs = startMs;
     this.#invocation({
       start: "cold",
       startMs: this.#lastStartMs,
@@ -1881,7 +2096,7 @@ export class AppHost extends DurableObject<Environment> {
       traceId: null,
       version: build,
       startedAt: started,
-      durationMs: Date.now() - started,
+      durationMs: startMs,
       outcome: ok ? "ok" : "crashed",
       statusCode: null,
       errorTag: this.#copyReason,
@@ -1902,9 +2117,19 @@ export class AppHost extends DurableObject<Environment> {
 
   #stop(reason: string, cause: CopyStopCause) {
     if (this.#loaded === undefined && this.#facetBuild === undefined) return;
+    if (cause === "AfterIdle") this.ctx.storage.kv.put<IdleCopy>(IDLE_COPY, "gone");
+    else if (cause === "AfterLoadedAppsLimit")
+      this.ctx.storage.kv.put<IdleCopy>(IDLE_COPY, "evicted");
+    else this.#notIdle();
     this.#stoppedFor = cause;
     this.#stoppedBecause = reason;
-    for (const call of this.#calls) call.cutOff = true;
+    if (cause === "AfterSubrequests" && this.#runningHook?.copy === this.#copy)
+      this.#runningHook.cutOff = true;
+    this.#copy += 1;
+    for (const call of this.#calls) {
+      call.cutOff = true;
+      call.stoppedFor ??= cause;
+    }
     this.#runs.clear();
     this.#isolates.clear();
     if (this.#countedForTest("tool", NEW_ISOLATES, this.env.NEW_ISOLATE_AFTER_STOP_FOR_TEST ?? 0))
@@ -1925,6 +2150,7 @@ export class AppHost extends DurableObject<Environment> {
 
   async noteRestart(restart: HostRestart): Promise<void> {
     if (this.#gone()) return;
+    this.#forgetActive();
     this.#closeOrphanedCalls(true);
     const loadedIn = this.ctx.storage.kv.get<string>(LOADED_IN);
     const wasLoaded = loadedIn !== undefined && loadedIn !== processId();
@@ -2005,6 +2231,419 @@ export class AppHost extends DurableObject<Environment> {
     });
     this.#stop("Too many apps are loaded", "AfterLoadedAppsLimit");
     return true;
+  }
+
+  async charge(): Promise<void> {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    if (limits == null || this.#loaded === undefined) return;
+    this.#copySubrequests += 1;
+    this.#lastSessionAt = Date.now();
+    this.#calledSinceSession = false;
+    if (this.#challenge === undefined) this.#silentProbes = 0;
+    const spent = this.#copySubrequests;
+    if (spent >= limits.letGoAt) this.#mustGo(this.#copy);
+    else if (spent === limits.letGoQuietAt) this.#recheckSoon();
+  }
+
+  async probed(challenge: string): Promise<void> {
+    if (this.#challenge?.value === challenge) this.#challenge.arrived();
+  }
+
+  #probeRow(
+    name: "outbound probe" | "outbound refused",
+    outcome: "ok" | "error",
+    tag: string | null,
+    message: string,
+  ) {
+    this.#invocation({
+      id: crypto.randomUUID(),
+      kind: "internal",
+      name,
+      via: "host",
+      callerUser: null,
+      callerOrg: null,
+      reference: null,
+      traceId: null,
+      version: this.#loaded ?? null,
+      startedAt: Date.now(),
+      durationMs: 0,
+      outcome,
+      statusCode: null,
+      errorTag: tag,
+      errorMessage: message,
+      bytesOut: null,
+    });
+  }
+
+  #suspect(text: string | null | undefined, why: string, copy: number) {
+    if (text != null && SUBREQUEST_REFUSAL.test(text)) this.#probe(why, copy);
+  }
+
+  #probe(why: string, copy: number): Promise<ProbeVerdict> {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    if (limits == null || copy !== this.#copy) return Promise.resolve("inconclusive");
+    if (this.#copyRefused) return Promise.resolve("refused");
+    const running = this.#probing;
+    if (running !== undefined)
+      return running.copy === copy ? running.verdict : Promise.resolve("inconclusive");
+    if (this.#retiring !== undefined || Date.now() - this.#probedAt < limits.probeEveryMs)
+      return Promise.resolve("inconclusive");
+    const verdict: Promise<ProbeVerdict> = this.#challengeCopy(why, copy)
+      .catch((): ProbeVerdict => "inconclusive")
+      .finally(() => {
+        if (this.#probing?.verdict === verdict) this.#probing = undefined;
+      });
+    this.#probing = { copy, verdict };
+    this.ctx.waitUntil(verdict);
+    return verdict;
+  }
+
+  // external: only a session the platform grants after the challenge exists can carry it back, so app code cannot fake its arrival; the copy's own answer only tells a refusal from silence.
+  async #challengeCopy(why: string, copy: number): Promise<ProbeVerdict> {
+    this.#probedAt = Date.now();
+    const active = await this.#active();
+    if (
+      active === undefined ||
+      copy !== this.#copy ||
+      this.#loaded !== active.build ||
+      this.#retiring !== undefined
+    )
+      return "inconclusive";
+    const value = crypto.randomUUID();
+    let arrived: () => void = () => {};
+    const acknowledged = new Promise<"acknowledged">((resolve) => {
+      arrived = () => resolve("acknowledged");
+    });
+    this.#challenge = { value, arrived };
+    const target = this.#facet(active.app, active.build) as unknown as {
+      [PROBE_METHOD](challenge: string): Promise<unknown>;
+    };
+    const answer = await Promise.race([
+      acknowledged,
+      target[PROBE_METHOD](value).then(
+        () => ({ threw: undefined }),
+        (error: unknown) => ({ threw: describeError(error) }),
+      ),
+      new Promise<"silent">((resolve) => setTimeout(() => resolve("silent"), PROBE_MS)),
+    ]);
+    if (this.#challenge?.value === value) this.#challenge = undefined;
+    if (copy !== this.#copy) return "inconclusive";
+    const asked = `The app host had its copy send it a new request carrying a challenge, because ${why}`;
+    if (answer === "acknowledged") {
+      this.#probeRow(
+        "outbound probe",
+        "ok",
+        null,
+        `${asked}, and the challenge arrived: the platform still lets the copy send, so the copy stays.`,
+      );
+      return "reached";
+    }
+    if (
+      answer === "silent" ||
+      (answer.threw !== undefined && !SUBREQUEST_REFUSAL.test(answer.threw))
+    ) {
+      this.#probeRow(
+        "outbound probe",
+        "error",
+        null,
+        answer === "silent"
+          ? `${asked}, and the probe was inconclusive: the copy did not answer within ${PROBE_MS / 1000} s and the challenge did not arrive. The copy stays; the app host probes again on its next reason.`
+          : `${asked}, and the probe was inconclusive: the copy failed the probe with an error that is not the platform's refusal (${answer.threw.slice(0, 300)}), and the challenge did not arrive. The copy stays; the app host probes again on its next reason.`,
+      );
+      return "inconclusive";
+    }
+    this.#copyRefused = true;
+    this.#mustGo(copy);
+    this.#probeRow(
+      "outbound refused",
+      "error",
+      SUBREQUEST_LIMIT_REACHED,
+      `${asked}, and the copy ${answer.threw === undefined ? "answered" : "failed with the platform's refusal"} without the challenge arriving, after the app host had counted ${this.#copySubrequests} requests: the platform refuses the copy's requests, as Cloudflare does once a copy has made too many over its life, or the app's own code kept the request from being sent. The app host replaces the copy within ${DRAIN_MS / 1000} s; the new copy has a full allowance.`,
+    );
+    return "refused";
+  }
+
+  // external: a copy that swallows the platform's refusals reports nothing, so its silence is the only sign of them.
+  #probeIfSilent(inFlight: boolean, copy: number) {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    const open = this.#callsOpen() > 0;
+    if (limits == null || (!inFlight && !open && !this.#calledSinceSession)) return;
+    const quietFor = Date.now() - this.#lastSessionAt;
+    if (quietFor < this.#silenceMs(limits)) return;
+    const verdict = this.#probe(
+      `none of its requests had reached the app host for ${Math.round(quietFor / 1000)} s while ${inFlight ? "its stored work was in flight" : open ? "calls were open in it" : "calls ran in it"}`,
+      copy,
+    );
+    if (!inFlight && open)
+      void verdict.then((seen) => {
+        if (seen === "reached" && copy === this.#copy)
+          this.#silentProbes = Math.min(this.#silentProbes + 1, SILENT_PROBES_BACKOFF);
+      });
+  }
+
+  #silenceMs(limits: CopySubrequestLimits) {
+    return limits.probeEveryMs * 2 ** this.#silentProbes;
+  }
+
+  #silenceCheckAt(): number | null {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    if (
+      limits == null ||
+      this.#loaded === undefined ||
+      this.#copyRefused ||
+      this.#callsOpen() === 0
+    )
+      return null;
+    return Math.max(
+      this.#lastSessionAt + this.#silenceMs(limits),
+      this.#probedAt + limits.probeEveryMs,
+    );
+  }
+
+  // external: most calls end long before their copy could count as silent, so the alarm is set for a silence check only once a call has stayed open that long, not on every call.
+  #armSilenceCheck() {
+    const at = this.#silenceCheckAt();
+    if (at === null || this.#silenceTimer !== undefined) return;
+    if (this.#silenceArmed !== undefined && this.#silenceArmed <= at) return;
+    this.#silenceTimer = setTimeout(
+      () => {
+        this.#silenceTimer = undefined;
+        if (this.#silenceCheckAt() !== null) this.#rearmInBackground();
+      },
+      Math.max(0, at - Date.now()),
+    );
+  }
+
+  #mustGo(copy: number) {
+    if (copy !== this.#copy || this.#loaded === undefined) return;
+    if (this.#mustGoBy?.copy !== copy) {
+      this.#mustGoBy = { copy, at: Date.now() + DRAIN_MS };
+      this.ctx.waitUntil(
+        new Promise<void>((resolve) => setTimeout(resolve, DRAIN_MS)).then(() =>
+          this.#letGoAtDeadline(copy),
+        ),
+      );
+    }
+    this.#retireInBackground();
+  }
+
+  #mustGoAt(copy: number): number | undefined {
+    return this.#mustGoBy?.copy === copy ? this.#mustGoBy.at : undefined;
+  }
+
+  // external: a deploy, a settings restart or a removal holds the app while it waits on a hook or on open calls for up to their own bounds, longer than a copy past its hard allowance may keep sending, so at the deadline the copy is let go without waiting for the hold; the holder finds the hook and calls cut off and its copy already stopped.
+  #letGoAtDeadline(copy: number) {
+    const build = this.#loaded;
+    if (copy !== this.#copy || build === undefined || this.#gone()) return;
+    const open = this.#callsOpen();
+    const spent = this.#copySubrequests;
+    const refused = this.#copyRefused;
+    const ranMs = Date.now() - this.#copyLoadedAt;
+    const hookCutOff = this.#runningHook !== undefined;
+    this.#stop(
+      "The app's copy had made most of the outbound requests the platform allows one copy",
+      "AfterSubrequests",
+    );
+    this.#retired(build, undefined, {
+      spent,
+      refused,
+      ranMs,
+      open,
+      inFlight: undefined,
+      drained: `the ${DRAIN_MS / 1000} s it may keep sending ended`,
+      hookCutOff,
+      eventsLeft: 0,
+      atDeadline: this.#hold !== undefined && this.#hold !== this.#retireHold,
+    });
+    this.#recheckSoon();
+  }
+
+  #pastLetGo(): boolean {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    return limits != null && this.#loaded !== undefined && this.#copySubrequests >= limits.letGoAt;
+  }
+
+  #retirable(open: number, inFlight: boolean): boolean {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    if (limits == null || this.#loaded === undefined) return false;
+    const spent = this.#copySubrequests;
+    if (this.#copyRefused || spent >= limits.letGoAt) return true;
+    return open === 0 && this.#hookCall === undefined && !inFlight && spent >= limits.letGoQuietAt;
+  }
+
+  #retireInBackground() {
+    if (this.#retiring !== undefined || this.#gone()) return;
+    this.ctx.waitUntil(this.#retire());
+  }
+
+  #retire(): Promise<void> {
+    this.#retiring ??= this.#retireOnce()
+      .catch((error: unknown) =>
+        this.#invocation({
+          id: crypto.randomUUID(),
+          kind: "internal",
+          name: "let go failed",
+          via: "host",
+          callerUser: null,
+          callerOrg: null,
+          reference: null,
+          traceId: null,
+          version: this.#loaded ?? null,
+          startedAt: Date.now(),
+          durationMs: 0,
+          outcome: "crashed",
+          statusCode: null,
+          errorTag: error instanceof Error ? error.name : "Error",
+          errorMessage: `The app host could not let go of a copy that had made ${this.#copySubrequests} outbound requests; it tries again at its next check. ${describeError(error)}`,
+          bytesOut: null,
+        }),
+      )
+      .finally(() => {
+        this.#retiring = undefined;
+      });
+    return this.#retiring;
+  }
+
+  async #retireOnce() {
+    const limits = this.env.APP_COPY_SUBREQUESTS;
+    if (limits == null || this.#gone()) return;
+    const copy = this.#copy;
+    const active = await this.#active();
+    if (active === undefined || this.#loaded !== active.build) return;
+    const same = () => this.#copy === copy && this.#loaded === active.build;
+    let release: () => void = () => {};
+    const mine = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const before = this.#deployQueue;
+    this.#deployQueue = before.then(() => mine);
+    await before;
+    this.#hold = mine;
+    this.#retireHold = mine;
+    this.#hooksPaused += 1;
+    const drainBy = Date.now() + DRAIN_MS;
+    const until = () => Math.min(drainBy, this.#mustGoAt(copy) ?? drainBy);
+    const left = () => Math.max(0, until() - Date.now());
+    try {
+      if (!same() || !this.#retirable(this.#callsOpen(), false)) return;
+      const hook = this.#hookCall;
+      if (hook !== undefined)
+        await Promise.race([
+          hook.catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, left())),
+        ]);
+      if (!same() || !this.#retirable(this.#callsOpen(), false)) return;
+      const drained = await this.#drain(active, until() - FINAL_SETTLE_MS, true);
+      if (!same()) return;
+      const target = this.#facet(active.app, active.build);
+      const settled =
+        left() === 0
+          ? undefined
+          : await within(left(), "settle()", this.#settleKeeping(target, active.build)).catch(
+              () => undefined,
+            );
+      if (settled !== undefined) this.#takeAnswer(settled, active.build, copy);
+      if (!same()) return;
+      const open = Math.max(this.#callsOpen(), settled?.status.openCalls ?? 0);
+      const inFlight = settled === undefined || settled.status.inFlight;
+      if (!this.#retirable(open, inFlight)) return;
+      const spent = this.#copySubrequests;
+      const refused = this.#copyRefused;
+      const ranMs = Date.now() - this.#copyLoadedAt;
+      const hookCutOff = this.#runningHook !== undefined;
+      this.#stop(
+        "The app's copy had made most of the outbound requests the platform allows one copy",
+        "AfterSubrequests",
+      );
+      if ((settled?.events?.length ?? 0) > 0) this.#retryEvents(0);
+      this.#retired(active.build, settled?.status, {
+        spent,
+        refused,
+        ranMs,
+        open,
+        inFlight,
+        drained,
+        hookCutOff,
+        eventsLeft: settled?.events?.length ?? 0,
+      });
+    } finally {
+      this.#hooksPaused -= 1;
+      if (this.#hold === mine) this.#hold = undefined;
+      if (this.#retireHold === mine) this.#retireHold = undefined;
+      release();
+      this.#recheckSoon();
+    }
+  }
+
+  #retired(
+    build: string,
+    status: AppStatus | undefined,
+    copy: {
+      readonly spent: number;
+      readonly refused: boolean;
+      readonly ranMs: number;
+      readonly open: number;
+      readonly inFlight: boolean | undefined;
+      readonly drained: string;
+      readonly hookCutOff: boolean;
+      readonly eventsLeft: number;
+      readonly atDeadline?: boolean;
+    },
+  ) {
+    const now = Date.now();
+    const startAt =
+      status === undefined || status.inFlight || status.openCalls > 0 ? now : status.next;
+    this.ctx.storage.kv.put(APP_WAKE, startAt);
+    const why = copy.refused
+      ? `a challenge the app host had the copy send never arrived, as when the platform refuses a copy that has made too many outbound requests over its life, after the app host had counted ${copy.spent}`
+      : `its copy made ${copy.spent} outbound requests (fetches, sockets and calls to the app host) in ${Math.round(copy.ranMs / 1000)} s, and the platform allows one copy at most ${copySubrequests.platformLimit} over its life`;
+    const calls =
+      copy.open > 0
+        ? `${copy.open} call${copy.open === 1 ? " was" : "s were"} still open and cut off after waiting for ${copy.open === 1 ? "it" : "them"} to end (${copy.drained}).`
+        : "No call was open in it.";
+    const hook = copy.hookCutOff
+      ? " A hook was still running and was cut off; it runs again on the new copy."
+      : "";
+    const held =
+      copy.atDeadline === true
+        ? ` A deploy, a settings change or a removal held the app, so the app host let the copy go at the end of the ${DRAIN_MS / 1000} s it may keep sending without waiting for it.`
+        : "";
+    const again =
+      "a stored request runs again from its start on the new copy and a workflow from its last finished step, as after a deploy or a restart, so what the work did outside the app before it was stored may be done twice.";
+    const work =
+      copy.inFlight === undefined
+        ? `The app host did not ask the copy whether stored work was in flight in it; if it was, ${again}`
+        : copy.inFlight
+          ? `Stored work was in flight in it: ${again}`
+          : "No stored work was in flight in it.";
+    const events =
+      copy.eventsLeft > 0
+        ? ` ${copy.eventsLeft} of its events were not handed over yet; they stay in the app's outbox for the new copy to hand over.`
+        : "";
+    const when =
+      startAt === null
+        ? "A new copy starts on the app's next call."
+        : startAt <= now
+          ? "A new copy starts now, through a wake counted against the app's wake budget, and resumes the app's stored work."
+          : `A new copy starts at ${new Date(startAt).toISOString()}, or on the app's next call, and resumes the app's stored work.`;
+    this.#invocation({
+      id: crypto.randomUUID(),
+      kind: "internal",
+      name: "let go",
+      via: "host",
+      callerUser: null,
+      callerOrg: null,
+      reference: null,
+      traceId: null,
+      version: build,
+      startedAt: now,
+      durationMs: 0,
+      outcome: "ok",
+      statusCode: null,
+      errorTag: SUBREQUEST_BUDGET,
+      errorMessage: `Let go because ${why}, so the copy is replaced before it runs out.${held} ${calls}${hook} ${work}${events} ${when}`,
+      bytesOut: null,
+    });
   }
 
   #wakeBudget(now: number): { readonly allowed: boolean; readonly window: WakeWindow } {
@@ -2193,20 +2832,33 @@ export class AppHost extends DurableObject<Environment> {
     if (this.#loaded !== build) this.#stop("The app was deployed again", "AfterDeploy");
     const fresh = this.#loaded !== build;
     this.#loaded = build;
-    if (fresh || purpose === "work") this.#lastActive = Date.now();
     if (fresh) {
       const loadedIn = this.ctx.storage.kv.get<string>(LOADED_IN);
+      const idle = this.ctx.storage.kv.get<IdleCopy>(IDLE_COPY);
       this.#copyReason =
         this.#stoppedFor ??
-        (this.ctx.storage.kv.get<boolean>(COPY_PROCESS_ENDED) === true
-          ? "AfterRestart"
-          : loadedIn === processId()
-            ? "ReasonUnknown"
-            : "FirstStart");
+        (idle === "gone"
+          ? "AfterIdle"
+          : idle === "evicted"
+            ? "AfterLoadedAppsLimit"
+            : this.ctx.storage.kv.get<boolean>(COPY_PROCESS_ENDED) === true
+              ? "AfterRestart"
+              : loadedIn === processId()
+                ? "ReasonUnknown"
+                : "FirstStart");
       this.#stoppedFor = undefined;
+      this.#copy += 1;
+      this.#copyLoadedAt = Date.now();
+      this.#lastSessionAt = this.#copyLoadedAt;
+      this.#calledSinceSession = false;
+      this.#copySubrequests = 0;
+      this.#copyRefused = false;
+      this.#silentProbes = 0;
       this.ctx.storage.kv.delete(COPY_PROCESS_ENDED);
       this.ctx.storage.kv.put(LOADED_IN, processId());
+      this.#armSilenceCheck();
     }
+    if (fresh || purpose === "work") this.#used();
     this.#residency(app, fresh);
     return this.#facet(app, build);
   }
@@ -2257,7 +2909,8 @@ export class AppHost extends DurableObject<Environment> {
 
   async #takeBeforeRead() {
     const build = this.#loaded;
-    if (build === undefined || this.#suspended()) return;
+    if (build === undefined || this.#suspended() || this.env.READS_LEAVE_COPY_FOR_TEST === true)
+      return;
     const active = await this.#active();
     if (active === undefined || active.build !== build) return;
     const target = this.#facet(active.app, build);
@@ -2271,9 +2924,44 @@ export class AppHost extends DurableObject<Environment> {
     | { readonly app: string; readonly build: string; readonly description?: AppDescription }
     | undefined
   > {
-    return this.ctx.storage.get<{ app: string; build: string; description?: AppDescription }>(
-      ACTIVE,
-    );
+    if (this.#activeKnown) return this.#activeCache;
+    const generation = this.#activeGeneration;
+    const active = await this.ctx.storage.get<{
+      app: string;
+      build: string;
+      description?: AppDescription;
+    }>(ACTIVE);
+    // external: a deploy can write a new active version while this read is in flight.
+    if (generation === this.#activeGeneration) {
+      this.#activeCache = active;
+      this.#activeKnown = true;
+    }
+    return active;
+  }
+
+  #forgetActive() {
+    this.#activeCache = undefined;
+    this.#activeKnown = false;
+    this.#activeGeneration += 1;
+  }
+
+  // external: Durable Object storage reads see a put before it is awaited, so the cache takes
+  // the new value first and nothing reads the old version while the write is pending.
+  async #setActive(
+    active:
+      | { readonly app: string; readonly build: string; readonly description?: AppDescription }
+      | undefined,
+  ) {
+    this.#activeCache = active;
+    this.#activeKnown = true;
+    this.#activeGeneration += 1;
+    try {
+      if (active === undefined) await this.ctx.storage.delete(ACTIVE);
+      else await this.ctx.storage.put(ACTIVE, active);
+    } catch (error) {
+      this.#forgetActive();
+      throw error;
+    }
   }
 
   #closeUnanswered() {
@@ -2312,6 +3000,7 @@ export class AppHost extends DurableObject<Environment> {
   async #arm(requested: number | null) {
     const at =
       this.#suspended() && !this.#removed ? Date.now() + suspendedHostRecheck.ms : requested;
+    this.#silenceArmed = this.#silenceCheckAt() === null || at === null ? undefined : at;
     const set = await Effect.runPromise(
       Effect.tryPromise(() =>
         (this.ctx.storage.kv.get<number>(ALARM_WRITES_FAIL_UNTIL) ?? 0) > Date.now()
@@ -2398,7 +3087,7 @@ export class AppHost extends DurableObject<Environment> {
       this.#delivering || this.#hooksPaused > 0
         ? null
         : (this.ctx.storage.kv.get<number | null>(EVENTS_DUE) ?? null);
-    const times = [wake, events].filter((at): at is number => at !== null);
+    const times = [wake, events, this.#silenceCheckAt()].filter((at): at is number => at !== null);
     return times.length === 0
       ? Promise.resolve(true)
       : this.#arm(this.#notBeforeRetry(Math.min(...times)));
@@ -2422,8 +3111,16 @@ export class AppHost extends DurableObject<Environment> {
     const full = this.#databaseFull() !== undefined;
     const times = (
       full
-        ? [recheck, this.#deliveryDeadline ?? null]
-        : [wake, recheck, events, outbox, heldUntil, this.#deliveryDeadline ?? null]
+        ? [recheck, this.#deliveryDeadline ?? null, this.#silenceCheckAt()]
+        : [
+            wake,
+            recheck,
+            events,
+            outbox,
+            heldUntil,
+            this.#deliveryDeadline ?? null,
+            this.#silenceCheckAt(),
+          ]
     ).filter((at): at is number => at !== null);
     return this.#arm(times.length === 0 ? null : this.#notBeforeRetry(Math.min(...times)));
   }
@@ -2457,8 +3154,8 @@ export class AppHost extends DurableObject<Environment> {
     this.ctx.storage.kv.put(ALARM_WRITES_FAIL_UNTIL, Date.now() + window);
   }
 
-  #startDelivery(app: string, build: string, object: AppObject) {
-    if (this.#delivering || this.#hooksPaused > 0 || this.#removed) return;
+  #startDelivery(app: string, build: string, object: AppObject, copy: number) {
+    if (this.#delivering || !this.#mayDeliver(copy)) return;
     const due = this.ctx.storage.kv.get<number | null>(EVENTS_DUE) ?? null;
     if (due === null || due > Date.now()) return;
     this.#delivering = true;
@@ -2466,7 +3163,7 @@ export class AppHost extends DurableObject<Environment> {
     this.#opened();
     this.#deliveryDeadline = Date.now() + HOOK_MS + DELIVERY_SLACK_MS;
     this.#rearmInBackground();
-    this.#deliverAccountEvents(app, build, object)
+    this.#deliverAccountEvents(app, build, object, copy)
       .then(() => {
         if (this.#rings !== rings && !this.#removed)
           this.ctx.storage.kv.put(EVENTS_DUE, Date.now());
@@ -2490,18 +3187,72 @@ export class AppHost extends DurableObject<Environment> {
     };
   }
 
+  #mayDeliver(copy: number) {
+    return (
+      this.#hooksPaused === 0 &&
+      !this.#removed &&
+      this.#copy === copy &&
+      this.#loaded !== undefined &&
+      this.#retiring === undefined &&
+      !this.#copyRefused &&
+      !this.#pastLetGo()
+    );
+  }
+
+  async #release(app: string, id: string, claim: string) {
+    const until = Date.now() + RELEASE_MS;
+    let last = "";
+    for (;;) {
+      const answer = await within(
+        Math.max(1, until - Date.now()),
+        "The event store's release",
+        controlCall<{
+          readonly released?: unknown;
+          readonly error?: { readonly message?: unknown };
+        }>(this.env, CapabilityPaths.events(app, "release"), { id, claim }),
+      ).catch((error: unknown) => ({
+        released: undefined,
+        error: { message: describeError(error) },
+      }));
+      if (typeof answer.released === "boolean") return;
+      last = String(answer.error?.message ?? JSON.stringify(answer));
+      if (Date.now() + RELEASE_RETRY_MS >= until) break;
+      await new Promise<void>((resolve) => setTimeout(resolve, RELEASE_RETRY_MS));
+    }
+    console.log(
+      `[apps-host events] ${app}: the claim on ${id} was not released within ${RELEASE_MS} ms (${last.slice(0, 200)}); it is left for the event store's own bound.`,
+    );
+  }
+
   async #deliverOne(
     app: string,
     build: string,
     object: AppObject,
+    copy: number,
     event: AccountEvent,
-  ): Promise<number | null | undefined> {
-    const started = await controlCall<{ deliver: boolean }>(
-      this.env,
-      CapabilityPaths.events(app, "start"),
-      { id: event.id },
-    );
-    if (!started.deliver) return undefined;
+  ): Promise<{ readonly next: number | null | undefined } | "released"> {
+    const sentAt = Date.now();
+    const started = await controlCall<{
+      readonly deliver?: unknown;
+      readonly claim?: unknown;
+      readonly remainingMs?: unknown;
+    }>(this.env, CapabilityPaths.events(app, "start"), { id: event.id });
+    if (started.deliver !== true) return { next: undefined };
+    const claim = typeof started.claim === "string" ? started.claim : undefined;
+    const hookMs =
+      claim !== undefined && typeof started.remainingMs === "number"
+        ? Math.min(HOOK_MS, sentAt + started.remainingMs - RESULT_RESERVE_MS - Date.now())
+        : HOOK_MS;
+    if (!this.#mayDeliver(copy) || (claim !== undefined && hookMs < SHORTEST_HOOK_MS)) {
+      if (claim !== undefined) await this.#release(app, event.id, claim);
+      return "released";
+    }
+    const deadline = hookDeadline(hookMs);
+    const hostWritten = (message: string) => message === deadline || message === NOT_A_RESULT;
+    const claimBy =
+      claim !== undefined && typeof started.remainingMs === "number"
+        ? sentAt + started.remainingMs - RESULT_RESERVE_MS
+        : Date.now() + HOOK_MS;
     const startedAt = Date.now();
     const hex = (bytes: number) =>
       [...crypto.getRandomValues(new Uint8Array(bytes))]
@@ -2510,42 +3261,73 @@ export class AppHost extends DurableObject<Environment> {
     const trace = { traceId: hex(16), spanId: hex(8) };
     let crashed: unknown;
     const id = crypto.randomUUID();
+    const running = { copy, cutOff: false };
+    this.#runningHook = running;
     this.#hostCalls.set(id, {
       name: `hook:${event.kind}:${event.account.name}`,
       account: event.account,
       ...(event.kind === "unlinking" ? { unlinkEvent: event.id } : {}),
     });
     const answered = await within(
-      HOOK_MS,
+      hookMs,
       "accountEvent()",
       object.accountEvent({ ...event, trace, invocation: id }),
     )
       .then(hookResult, (error: unknown) => {
         crashed = error;
-        return describeError(error) === HOOK_DEADLINE
-          ? failure("HookFailed", HOOK_DEADLINE)
+        return describeError(error) === deadline
+          ? failure("HookFailed", deadline)
           : failure(hookTag(error instanceof Error ? error.name : undefined), "");
       })
       .finally(() => {
         this.#hostCalls.delete(id);
+        if (this.#runningHook === running) this.#runningHook = undefined;
       });
-    const result: AccountEventResult =
-      answered.ok || hostWritten(answered.error.message)
-        ? answered
-        : {
-            ...answered,
-            error: {
-              reason: "HookFailed",
-              message: `The hook failed with ${answered.error.reason}; its call is ${id}.`,
-            },
-          };
+    const cutOff = !answered.ok && running.cutOff;
+    // external: a copy the platform refuses fails an unlink hook's own requests, and only the copy's next request tells that from the hook's own failure; an unlink is not otherwise delivered again, so it runs again only on a confirmed refusal, never on a probe that could not tell.
+    const asks =
+      !answered.ok &&
+      !cutOff &&
+      answered.error.message !== deadline &&
+      this.env.APP_COPY_SUBREQUESTS != null;
+    const probing = asks ? this.#probe(`the ${event.kind} hook failed`, copy) : undefined;
+    const verdict: ProbeVerdict | undefined =
+      probing === undefined || event.kind !== "unlinking"
+        ? undefined
+        : Date.now() + PROBE_MS > claimBy
+          ? this.#copyRefused && this.#copy === copy
+            ? "refused"
+            : "inconclusive"
+          : await probing;
+    const retried = verdict === "refused";
+    const result: AccountEventResult = cutOff
+      ? failure(
+          SUBREQUEST_BUDGET,
+          `The hook was cut off: its copy of the app had made most of the outbound requests the platform allows one copy, and the app host replaced the copy while the hook ran. Executor runs the hook again on the new copy; its call is ${id}.`,
+        )
+      : retried
+        ? failure(
+            SUBREQUEST_BUDGET,
+            `The hook failed in a copy of the app the platform refuses: a challenge the app host had the copy send never reached it, as when the platform refuses a copy that has made too many outbound requests over its life. Executor runs the hook again on a new copy, a bounded number of times; its call is ${id}.`,
+          )
+        : answered.ok || hostWritten(answered.error.message)
+          ? answered
+          : {
+              ...answered,
+              error: {
+                reason: "HookFailed",
+                message: `The hook failed with ${answered.error.reason}; its call is ${id}.${verdict === "inconclusive" ? " The app host could not confirm whether the platform had refused its copy's requests, so the hook is not run again." : ""}`,
+              },
+            };
     const tag = answered.ok
       ? null
-      : hostWritten(answered.error.message)
-        ? crashed instanceof Error
-          ? crashed.name
-          : answered.error.reason
-        : answered.error.reason;
+      : cutOff || retried
+        ? SUBREQUEST_BUDGET
+        : hostWritten(answered.error.message)
+          ? crashed instanceof Error
+            ? crashed.name
+            : answered.error.reason
+          : answered.error.reason;
     this.#invocation({
       id,
       kind: "hook",
@@ -2567,12 +3349,12 @@ export class AppHost extends DurableObject<Environment> {
     const recorded = await controlCall<{ next: number | null }>(
       this.env,
       CapabilityPaths.events(app, "result"),
-      { id: event.id, result },
+      claim === undefined ? { id: event.id, result } : { id: event.id, claim, result },
     );
-    return recorded.next;
+    return { next: recorded.next };
   }
 
-  async #deliverAccountEvents(app: string, build: string, object: AppObject) {
+  async #deliverAccountEvents(app: string, build: string, object: AppObject, copy: number) {
     const pending = await controlCall<{ events: ReadonlyArray<AccountEvent>; next: number | null }>(
       this.env,
       CapabilityPaths.events(app, "due"),
@@ -2580,16 +3362,20 @@ export class AppHost extends DurableObject<Environment> {
     );
     let next = pending.next;
     for (const event of pending.events) {
-      if (this.#hooksPaused > 0) {
+      if (this.#hooksPaused > 0 || !this.#mayDeliver(copy)) {
         next = Date.now();
         break;
       }
-      const call = this.#deliverOne(app, build, object, event);
+      const call = this.#deliverOne(app, build, object, copy, event);
       this.#hookCall = call;
       const answered = await call.finally(() => {
         this.#hookCall = undefined;
       });
-      if (answered !== undefined) next = answered;
+      if (answered === "released") {
+        next = Date.now();
+        break;
+      }
+      if (answered.next !== undefined) next = answered.next;
     }
     if (!this.#removed) this.ctx.storage.kv.put(EVENTS_DUE, next);
   }
@@ -2633,29 +3419,70 @@ export class AppHost extends DurableObject<Environment> {
     this.#rearmInBackground();
   }
 
+  #used() {
+    this.#lastActive = Date.now();
+    if (this.#loaded !== undefined) this.#notIdle();
+  }
+
+  #notIdle() {
+    if (this.ctx.storage.kv.get(IDLE_COPY) !== undefined) this.ctx.storage.kv.delete(IDLE_COPY);
+  }
+
+  #idleCopyGone(app: string, build: string) {
+    this.ctx.storage.kv.put<IdleCopy>(IDLE_COPY, "gone");
+    this.ctx.storage.kv.delete(LOADED_IN);
+    loadedApps.delete(app);
+    this.#invocation({
+      id: crypto.randomUUID(),
+      kind: "internal",
+      name: "let go",
+      via: "host",
+      callerUser: null,
+      callerOrg: null,
+      reference: null,
+      traceId: null,
+      version: build,
+      startedAt: Date.now(),
+      durationMs: 0,
+      outcome: "ok",
+      statusCode: null,
+      errorTag: "Idle",
+      errorMessage:
+        "Gone while idle: the platform restarted this app host object, and the idle copy it held went with it. It starts again on its next call or at its next wake.",
+      bytesOut: null,
+    });
+  }
+
   #opened() {
     this.#open += 1;
-    this.#lastActive = Date.now();
+    this.#used();
+    this.#calledSinceSession = true;
+    this.#armSilenceCheck();
   }
 
   #closed() {
     this.#open -= 1;
-    this.#lastActive = Date.now();
+    this.#used();
     if (this.#open > 0) return;
+    this.#silentProbes = 0;
     this.#drained?.();
     this.#recheckSoon();
   }
 
-  async #drain(copy?: { readonly app: string; readonly build: string }) {
+  async #drain(
+    copy?: { readonly app: string; readonly build: string },
+    until = Date.now() + DRAIN_MS,
+    retiring = false,
+  ) {
     const began = Date.now();
-    const until = began + DRAIN_MS;
+    const current = this.#copy;
     const ownOpen = this.#open;
     if (this.#open > 0)
       await Promise.race([
         new Promise<void>((resolve) => {
           this.#drained = resolve;
         }),
-        new Promise<void>((resolve) => setTimeout(resolve, DRAIN_MS)),
+        new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, until - began))),
       ]);
     this.#drained = undefined;
     const waitedOwn = Date.now() - began;
@@ -2663,18 +3490,26 @@ export class AppHost extends DurableObject<Environment> {
     const said = () =>
       `own calls ${ownOpen} (${waitedOwn} ms)${settles.length === 0 ? "" : `, settles ${settles.join(" ")}`}`;
     if (copy === undefined || this.ctx.storage.kv.get(LOADED_IN) === undefined) return said();
-    while (Date.now() < until) {
+    while (Date.now() < until && this.#copy === current) {
       const asked = Date.now();
       const target = this.#facet(copy.app, copy.build);
-      const settled = await this.#settleKeeping(target, copy.build).catch(() => undefined);
+      const settling = this.#settleKeeping(target, copy.build).catch(() => undefined);
+      const settled = retiring
+        ? await Promise.race([
+            settling,
+            new Promise<undefined>((resolve) =>
+              setTimeout(() => resolve(undefined), Math.max(0, until - asked)),
+            ),
+          ])
+        : await settling;
       settles.push(
         settled === undefined
           ? `[failed ${Date.now() - asked} ms]`
           : `[${Date.now() - asked} ms open ${settled.status.openCalls}]`,
       );
       if (settled === undefined) return said();
-      this.#takeAnswer(settled, copy.build);
-      await this.#forwardEvents(target, settled.events, copy.build);
+      this.#takeAnswer(settled, copy.build, current);
+      if (!retiring) await this.#forwardEvents(target, settled.events, copy.build);
       if (settled.status.openCalls === 0) return said();
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
     }
@@ -2687,7 +3522,9 @@ export class AppHost extends DurableObject<Environment> {
     const known = this.#described.get(build);
     if (known !== undefined) return known;
     const entrypoint = (await this.#worker(app, build)).getEntrypoint() as unknown as AppEntrypoint;
+    console.log(`[apps-host load] ${app} build ${build}: loaded; calling describe()`);
     const description = await within(DESCRIBE_MS, "describe()", entrypoint.describe());
+    console.log(`[apps-host load] ${app} build ${build}: describe() answered`);
     this.#described.clear();
     this.#described.set(build, description);
     return description;
@@ -2825,7 +3662,7 @@ export class AppHost extends DurableObject<Environment> {
           setTimeout(resolve, this.env.DEPLOY_PAUSE_FOR_TEST_MS),
         );
       this.ctx.storage.kv.put(AWAITING_RECORD, { build, until: Date.now() + AWAITING_RECORD_MS });
-      await this.ctx.storage.put(ACTIVE, { app, build, description });
+      await this.#setActive({ app, build, description });
       this.#generation += 1;
       this.ctx.storage.kv.delete(DATABASE_AHEAD);
       this.#keepOnly(build);
@@ -2855,8 +3692,7 @@ export class AppHost extends DurableObject<Environment> {
       }
       if (typeof answeredBuild === "string" && answeredBuild !== build) {
         this.#wrongBuild(answeredBuild, build);
-        if (previous === undefined) await this.ctx.storage.delete(ACTIVE);
-        else await this.ctx.storage.put(ACTIVE, previous);
+        await this.#setActive(previous);
         this.#generation += 1;
         if (this.ctx.storage.kv.get<{ readonly build: string }>(AWAITING_RECORD)?.build === build)
           this.ctx.storage.kv.delete(AWAITING_RECORD);
@@ -3101,6 +3937,12 @@ export class AppHost extends DurableObject<Environment> {
     ) => {
       this.#calls.delete(call);
       this.#stopping.delete(call.row.id);
+      if (callCopy !== undefined)
+        this.#suspect(
+          defect?.message ?? (error === undefined ? null : describeError(error)),
+          `call ${call.row.id} failed with the platform's refusal`,
+          callCopy,
+        );
       if (statusCode === 404)
         console.log(
           `[apps-host app] ${call.row.name} answered 404 from build ${call.row.version}, ${Date.now() - call.row.startedAt} ms after it began`,
@@ -3136,6 +3978,7 @@ export class AppHost extends DurableObject<Environment> {
     let startFailed: string | undefined;
     let started: StartOf | undefined;
     let defect: AppDefect | null = null;
+    let callCopy: number | undefined;
     let response: Response;
     if (this.env.MEASURES_USAGE === true) {
       const headers = new Headers(request.headers);
@@ -3151,6 +3994,7 @@ export class AppHost extends DurableObject<Environment> {
       )
         throw new Error("The call failed after its start was admitted, for this test.");
       const loaded = { object: this.#app(active.app, active.build), fresh: admitted.fresh };
+      callCopy = this.#copy;
       const limit = this.#firstResponseLimit(active.description);
       const deadline = new AbortController();
       const withDeadline = new Headers(request.headers);
@@ -3207,11 +4051,14 @@ export class AppHost extends DurableObject<Environment> {
         return platformStopResponse(cpu, 500);
       }
       if (call.cutOff || error instanceof StartStopped) {
-        const stop = platformStops.appStopped(
-          error instanceof StartStopped
-            ? error.message
-            : (this.#stoppedBecause ?? "The app was stopped"),
-        );
+        const stop =
+          call.cutOff && call.stoppedFor === "AfterSubrequests"
+            ? platformStops.subrequestBudget()
+            : platformStops.appStopped(
+                error instanceof StartStopped
+                  ? error.message
+                  : (this.#stoppedBecause ?? "The app was stopped"),
+              );
         record("cut_off", null, null, undefined, { tag: stop.tag, message: stop.message });
         this.#closed();
         return platformStopResponse(stop, 503);
@@ -3228,8 +4075,6 @@ export class AppHost extends DurableObject<Environment> {
           headers: { "content-type": "application/json", [HOST_FAILURE_HEADER]: "1" },
         },
       );
-    } finally {
-      await admitted?.release();
     }
     const status = response.status;
     startFailed = response.headers.get(START_FAILURE_HEADER) ?? undefined;
@@ -3286,11 +4131,17 @@ export class AppHost extends DurableObject<Environment> {
           const chunk = await reader.read();
           if (chunk.done && call.cutOff) {
             const stopped = new Error(
-              "The app was stopped while it was answering (it was deployed again or removed), so this response is incomplete.",
+              `The app was stopped while it was answering (${stoppedWhy(call)}), so this response is incomplete.`,
             );
             finish(stopped);
             if (framed) {
-              controller.enqueue(cutFrame(stopped.message));
+              controller.enqueue(
+                cutFrame(
+                  call.stoppedFor === "AfterSubrequests"
+                    ? platformStopFrame(platformStops.subrequestBudget())
+                    : stopped.message,
+                ),
+              );
               controller.close();
             } else controller.error(stopped);
           } else if (chunk.done) {
@@ -3316,9 +4167,11 @@ export class AppHost extends DurableObject<Environment> {
           } else if (framed) {
             controller.enqueue(
               cutFrame(
-                call.cutOff
-                  ? `The app was stopped while it was answering (it was deployed again or removed), so this response is incomplete: ${describeError(error)}`
-                  : `The app's response failed while it was being sent, so it is incomplete: ${describeError(error)}`,
+                call.cutOff && call.stoppedFor === "AfterSubrequests"
+                  ? platformStopFrame(platformStops.subrequestBudget())
+                  : call.cutOff
+                    ? `The app was stopped while it was answering (${stoppedWhy(call)}), so this response is incomplete: ${describeError(error)}`
+                    : `The app's response failed while it was being sent, so it is incomplete: ${describeError(error)}`,
               ),
             );
             controller.close();
@@ -3373,13 +4226,29 @@ export class AppHost extends DurableObject<Environment> {
   }
 
   async setWake(at: number | null, build?: string): Promise<void> {
-    if (this.#gone()) return;
+    const late = this.env.SET_WAKE_LATE_FOR_TEST;
+    if (late != null && at !== null && at - Date.now() > late.beyondMs)
+      await new Promise<void>((resolve) => setTimeout(resolve, late.lateMs));
+    const copy = this.#copy;
+    const replaced = () => this.#loaded === undefined || this.#copy !== copy;
+    if (this.#gone() || replaced()) return;
     if (build !== undefined && (await this.#active())?.build !== build) return;
+    const pause = this.env.SET_WAKE_PAUSE_FOR_TEST;
+    if (pause != null && at !== null && at - Date.now() > pause.beyondMs)
+      await new Promise<void>((resolve) => setTimeout(resolve, pause.pauseMs));
+    if (replaced()) return;
     if (at !== null && at <= Date.now()) {
       if (this.#loaded !== undefined) this.#recheckSoon();
       return;
     }
+    this.#wakeSeq += 1;
+    const earlier = this.ctx.storage.kv.get<number | null>(APP_WAKE) ?? null;
     this.ctx.storage.kv.put(APP_WAKE, at);
+    // external: a setWake carries no mark of the copy that sent it, so one a replaced copy of the same build sent can arrive after the copy that replaced it told its own; a wake moved later or cleared keeps a recheck at the time it replaced, where the app host reads the running copy's own next wake.
+    if (earlier !== null && earlier > Date.now() && (at === null || at > earlier)) {
+      const recheck = this.ctx.storage.kv.get<number | null>(RECHECK) ?? null;
+      if (recheck === null || recheck > earlier) this.ctx.storage.kv.put(RECHECK, earlier);
+    }
     this.#failAlarmWritesForTest(at);
     this.#fillDatabaseForTest(at);
     if (!(await this.#rearm()))
@@ -3397,8 +4266,10 @@ export class AppHost extends DurableObject<Environment> {
       await this.#arm(null);
       return;
     }
+    this.#silenceArmed = undefined;
     if (this.#callsOpen() > 0 && this.#hold === undefined) {
       if (!this.#wakeOrEventsDue()) {
+        if (this.#loaded !== undefined) this.#probeIfSilent(false, this.#copy);
         await this.#armForWakeOrEventsOnly();
         return;
       }
@@ -3432,7 +4303,11 @@ export class AppHost extends DurableObject<Environment> {
     const active = await this.#active();
     if (active === undefined) return;
     const generation = this.#generation;
-    const superseded = () => this.#hold !== undefined || this.#generation !== generation;
+    let copy: number | undefined;
+    const superseded = () =>
+      this.#hold !== undefined ||
+      this.#generation !== generation ||
+      (copy !== undefined && this.#copy !== copy);
     if (this.#databaseFull() !== undefined) {
       if (this.#databaseFull()?.cleanedAt === undefined) {
         if (await this.#cleanupNotYet()) return;
@@ -3447,14 +4322,18 @@ export class AppHost extends DurableObject<Environment> {
     const wakeDue = wakeAt !== null && wakeAt <= Date.now() + 5;
     const outboxAt = this.ctx.storage.kv.get<number>(EVENTS_RETRY);
     const outboxDue = outboxAt !== undefined && outboxAt <= Date.now() + 5;
+    const idle = this.ctx.storage.kv.get<IdleCopy>(IDLE_COPY);
     if (
       fresh &&
-      this.#stoppedFor === "AfterIdle" &&
+      ((idle !== undefined && this.#open === 0) || this.#stoppedFor === "AfterSubrequests") &&
       !wakeDue &&
       !eventsDue &&
       !outboxDue &&
       this.ctx.storage.kv.get(EVENTS_HELD) === undefined
     ) {
+      if (idle === "held") this.#idleCopyGone(active.app, active.build);
+      this.ctx.storage.kv.delete(STATUS_FAILURES);
+      this.ctx.storage.kv.delete(STATUS_RETRY_AT);
       await this.#rearm();
       return;
     }
@@ -3481,16 +4360,26 @@ export class AppHost extends DurableObject<Environment> {
         return;
       }
       const app = this.#app(active.app, active.build, "look");
-      this.#startDelivery(active.app, active.build, app);
+      copy = this.#copy;
+      this.#startDelivery(active.app, active.build, app, copy);
       if ((this.env.SETTLE_FAILING_FOR_TEST ?? 0) > 0)
         throw new Error("The app's status check was refused for this test.");
+      let wakeSeq = this.#wakeSeq;
+      const putWake = (next: number | null) => {
+        if (this.#wakeSeq === wakeSeq) this.ctx.storage.kv.put(APP_WAKE, next);
+      };
       let settled: Settled = await this.#held(admitted, active.build, () =>
         this.#settleKeeping(app, active.build),
       );
+      this.#notIdle();
+      if ((this.env.ALARM_PAUSE_AFTER_SETTLE_FOR_TEST_MS ?? 0) > 0)
+        await new Promise<void>((resolve) =>
+          setTimeout(resolve, this.env.ALARM_PAUSE_AFTER_SETTLE_FOR_TEST_MS),
+        );
       const started = startOf(admitted.fresh, this.#lastStartMs);
       this.ctx.storage.kv.delete(STATUS_FAILURES);
       this.ctx.storage.kv.delete(STATUS_RETRY_AT);
-      this.#takeAnswer(settled, active.build);
+      this.#takeAnswer(settled, active.build, copy);
       await this.#forwardEvents(app, settled.events, active.build);
       if (superseded()) {
         this.#recheckSoon(RECHECK_MS);
@@ -3500,11 +4389,21 @@ export class AppHost extends DurableObject<Environment> {
         await this.#rearm();
         return;
       }
+      if (
+        this.#retirable(
+          Math.max(this.#callsOpen(), settled.status.openCalls),
+          settled.status.inFlight,
+        )
+      ) {
+        await this.#retire();
+        return;
+      }
+      this.#probeIfSilent(settled.status.inFlight, copy);
       this.#keepLoadedWithinLimit(active.app);
       if (settled.status.next !== null && settled.status.next <= Date.now() + 5) {
         if (wakeBlocked || (!counted && settled.status.reasons.includes("due"))) {
           if (wakeBlocked || this.#wakeHeld() || (await this.#wakeRefused(active.build))) {
-            this.ctx.storage.kv.put(APP_WAKE, settled.status.next);
+            putWake(settled.status.next);
             this.ctx.storage.kv.put(
               RECHECK,
               this.ctx.storage.kv.get<number>(WAKE_HELD) ?? Date.now() + RECHECK_MS,
@@ -3515,6 +4414,7 @@ export class AppHost extends DurableObject<Environment> {
           this.#countWake();
           counted = true;
         }
+        wakeSeq = this.#wakeSeq;
         settled = await this.#wake(
           app,
           active.build,
@@ -3536,7 +4436,7 @@ export class AppHost extends DurableObject<Environment> {
         await this.#rearm();
         return;
       }
-      this.ctx.storage.kv.put(APP_WAKE, status.next);
+      putWake(status.next);
       if (this.#open === 0 && this.#databaseFull() !== undefined) {
         if (this.#databaseFull()?.cleanedAt === undefined && !(await this.#cleanupNotYet()))
           await this.#cleanUpWhileFull(active);
@@ -3553,6 +4453,7 @@ export class AppHost extends DurableObject<Environment> {
         return;
       }
       await this.#rearm();
+      if (superseded()) return;
       const gap = status.next === null ? Number.POSITIVE_INFINITY : status.next - Date.now();
       const idleGap = this.env.IDLE_GAP_MS ?? defaultHostLimits.idleGapMs;
       if (gap > idleGap && this.#open === 0 && this.#hold === undefined) {
@@ -3560,6 +4461,7 @@ export class AppHost extends DurableObject<Environment> {
           this.#lastActive + (this.env.IDLE_HOLD_MS ?? defaultHostLimits.idleHoldMs);
         if (quietUntil > Date.now()) {
           this.ctx.storage.kv.put(RECHECK, quietUntil);
+          this.ctx.storage.kv.put<IdleCopy>(IDLE_COPY, "held");
           await this.#rearm();
           return;
         }
@@ -3615,8 +4517,6 @@ export class AppHost extends DurableObject<Environment> {
         bytesOut: null,
       });
       await this.#rearm();
-    } finally {
-      await admitted?.release();
     }
   }
 
@@ -3930,7 +4830,6 @@ export class AppHost extends DurableObject<Environment> {
       });
       return failure(failed, describeError(error));
     } finally {
-      await admitted?.release();
       this.#hostCalls.delete(row.id);
       this.#closed();
     }
@@ -3972,7 +4871,7 @@ export class AppHost extends DurableObject<Environment> {
         via === "alarm" && (this.env.WAKE_LATE_FOR_TEST ?? 0) > 0,
       );
       if (via === "deploy" && this.#loaded === build) this.#started = build;
-      this.#lastActive = Date.now();
+      this.#used();
       const ahead = this.#databaseAhead();
       this.#invocation({
         ...row,
@@ -4216,7 +5115,6 @@ export class AppHost extends DurableObject<Environment> {
       return failure("AppUnavailable", describeError(error));
     } finally {
       this.#hostCalls.delete(row.id);
-      await admitted?.release();
       this.#closed();
     }
   }
@@ -4301,7 +5199,7 @@ export class AppHost extends DurableObject<Environment> {
       if ((this.env.REMOVAL_MARK_FAILING_FOR_TEST ?? 0) > 0)
         throw new Error("The removal could not be recorded, for this test.");
       this.ctx.storage.kv.put(REMOVING, { app: app ?? null, failures: 0 });
-      await this.ctx.storage.delete(ACTIVE);
+      await this.#setActive(undefined);
       await this.ctx.storage.sync();
       this.#removed = true;
     } catch (error) {
@@ -4716,7 +5614,12 @@ const drainedResponse = (
   );
 };
 
-export type BuildRoute = (request: Request, env: Environment) => Promise<Response>;
+export interface BuildEnvironment extends Environment {
+  readonly NPM_REGISTRY: string;
+  readonly APPS_PACKAGE: Readonly<Record<string, string>>;
+}
+
+export type BuildRoute = (request: Request, env: BuildEnvironment) => Promise<Response>;
 
 export interface PreparedVendorSets {
   readonly supported: ReadonlyArray<ShippedVendorSet>;
@@ -4872,10 +5775,10 @@ export const buildRouteWith =
 
 export const buildRoute: BuildRoute = buildRouteWith(undefined);
 
-const routeRequest = async (
+const routeRequest = async <E extends Environment>(
   request: Request,
-  env: Environment,
-  build: BuildRoute | undefined,
+  env: E,
+  build: ((request: Request, env: E) => Promise<Response>) | undefined,
 ): Promise<Response> => {
   {
     if (request.headers.get("authorization") !== `Bearer ${env.AUTH}`)
@@ -4896,13 +5799,13 @@ const routeRequest = async (
           readonly owner: string;
         };
         const object = env.APPS.getByName(route.app);
-        if (await object.rejectDeployForTest())
+        if ((env.DEPLOY_REJECTED_FOR_TEST ?? 0) > 0 && (await object.rejectDeployForTest()))
           return new Response(
             JSON.stringify({ error: "The deploy's request was rejected for the test" }),
             { status: 500 },
           );
         const deployed = await object.deploy(route.app, build, owner);
-        if (await object.loseDeployAnswerForTest())
+        if ((env.DEPLOY_ANSWER_LOST_FOR_TEST ?? 0) > 0 && (await object.loseDeployAnswerForTest()))
           return new Response("The deploy's answer was lost for the test", { status: 502 });
         return json(deployed);
       }
@@ -5076,8 +5979,10 @@ const routeRequest = async (
   }
 };
 
-export const hostFetch = (build: BuildRoute | undefined) => ({
-  async fetch(incoming: Request, env: Environment): Promise<Response> {
+export const hostFetch = <E extends Environment>(
+  build: ((request: Request, env: E) => Promise<Response>) | undefined,
+) => ({
+  async fetch(incoming: Request, env: E): Promise<Response> {
     requireMachineBindings(env);
     const { request, drain } = drainedRequest(incoming);
     const response = await routeRequest(request, env, build).catch((error: unknown) =>

@@ -1,4 +1,4 @@
-# HTTP routes Executor Cloud's API Worker mounts for the API role host: 161 routes.
+# HTTP routes Executor Cloud's API Worker mounts for the API role host: 169 routes.
 # Read from the source of apps/hosted/cloud/src/main.ts with the TypeScript checker, following each route layer
 # into the modules that define it; lists of pages computed at load time are read by importing their module.
 # Typed endpoints of ExecutorCloudApi are described in the API group files of http/cloud. The Worker cannot be
@@ -9,6 +9,7 @@
 * /dashboard/api/apps-host/*  raw router handler
 DELETE /api/organizations/:organization  endpoint organizationRemoval.remove (ExecutorCloudApi)
 DELETE /api/organizations/:organization/accounts/:account  endpoint accounts.disconnect (ExecutorCloudApi)
+DELETE /api/organizations/:organization/app-packages/publisher/domain  endpoint appManagement.removePublisherDomain (ExecutorCloudApi)
 DELETE /api/organizations/:organization/apps/:app  endpoint apps.remove (ExecutorCloudApi)
 DELETE /api/organizations/:organization/apps/:app/accounts/app/:account  endpoint appAccounts.appUnlinkOwned (ExecutorCloudApi)
 DELETE /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  endpoint appAccounts.appUnlink (ExecutorCloudApi)
@@ -31,6 +32,10 @@ GET /api/context  endpoint context.get (ExecutorCloudApi)
 GET /api/onboarding/icons/:owner/:key  endpoint onboarding.icon (ExecutorCloudApi)
 GET /api/organizations/:organization/access  endpoint organization.access (ExecutorCloudApi)
 GET /api/organizations/:organization/accounts/:account  endpoint accounts.get (ExecutorCloudApi)
+GET /api/organizations/:organization/app-packages  endpoint appManagement.packages (ExecutorCloudApi)
+GET /api/organizations/:organization/app-packages/bundle  endpoint appManagement.packageBundle (ExecutorCloudApi)
+GET /api/organizations/:organization/app-packages/publisher  endpoint appManagement.publisher (ExecutorCloudApi)
+GET /api/organizations/:organization/app-packages/resolve  endpoint appManagement.resolvePackage (ExecutorCloudApi)
 GET /api/organizations/:organization/app-publications  endpoint appManagement.catalog (ExecutorCloudApi)
 GET /api/organizations/:organization/app-publications/published  endpoint appManagement.published (ExecutorCloudApi)
 GET /api/organizations/:organization/app-publications/source  endpoint appManagement.publicationSource (ExecutorCloudApi)
@@ -93,7 +98,6 @@ GET /api/organizations/:organization/resources  endpoint resourceAccess.director
 GET /api/organizations/:organization/scheduled-runs  endpoint schedules.runs (ExecutorCloudApi)
 GET /api/organizations/:organization/scheduled-runs/:run/approval  endpoint schedules.approval (ExecutorCloudApi)
 GET /api/organizations/:organization/setup  endpoint setup.sequence (ExecutorCloudApi)
-GET /api/organizations/:organization/setup/gate  endpoint setup.gate (ExecutorCloudApi)
 GET /api/organizations/:organization/tool-calls  endpoint toolCalls.list (ExecutorCloudApi)
 GET /api/organizations/:organization/tool-calls/filters  endpoint toolCalls.filters (ExecutorCloudApi)
 GET /api/organizations/:organization/webhook-setup/:app/:subscription  endpoint webhookSetup.read (ExecutorCloudApi)
@@ -114,10 +118,13 @@ PATCH /api/organizations/:organization/apps/:app/schedules/:name/copies/:copy  e
 PATCH /api/organizations/:organization/groups/:group  endpoint groups.update (ExecutorCloudApi)
 PATCH /api/organizations/:organization/oauth-clients/:client  endpoint oauthClients.update (ExecutorCloudApi)
 POST /api/dashboard/batch  raw router handler
+POST /api/events/relay/:subscriptionId  raw router handler
 POST /api/oauth/callback/resolve  endpoint oauthCallback.resolve (ExecutorCloudApi)
 POST /api/onboarding/create  endpoint onboarding.create (ExecutorCloudApi)
 POST /api/onboarding/prepare  endpoint onboarding.prepare (ExecutorCloudApi)
 POST /api/organizations/:organization/accounts/:account/health  endpoint accounts.check (ExecutorCloudApi)
+POST /api/organizations/:organization/app-packages/labels  endpoint appManagement.labelPackageVersion (ExecutorCloudApi)
+POST /api/organizations/:organization/app-packages/publisher/domain  endpoint appManagement.claimPublisherDomain (ExecutorCloudApi)
 POST /api/organizations/:organization/app-publications/unpublish  endpoint appManagement.unpublish (ExecutorCloudApi)
 POST /api/organizations/:organization/apps  endpoint appManagement.create (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  endpoint appAccounts.appConnect (ExecutorCloudApi)
@@ -129,6 +136,7 @@ POST /api/organizations/:organization/apps/:app/data/mutate  endpoint appData.mu
 POST /api/organizations/:organization/apps/:app/data/query  endpoint appData.query (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/data/subscribe  endpoint appData.subscribe (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/deploy  endpoint appManagement.deploy (ExecutorCloudApi)
+POST /api/organizations/:organization/apps/:app/package-versions  endpoint appManagement.publishVersion (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/publication  endpoint appManagement.publish (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/schedules/:name/copies/:copy/run  endpoint schedules.runCopy (ExecutorCloudApi)
 POST /api/organizations/:organization/apps/:app/schedules/:name/run  endpoint schedules.runNow (ExecutorCloudApi)

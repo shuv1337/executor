@@ -3,7 +3,7 @@ import type { Page } from "playwright";
 export type ConsentRow = "Organization" | "Access" | "Approvals" | "Code";
 
 export const consentRow = (page: Page, label: ConsentRow) =>
-  page.locator(`xpath=//dl/div/dt[normalize-space(.)="${label}"]/following-sibling::dd[1]`);
+  page.locator(`xpath=//dl//dt[normalize-space(.)="${label}"]/following-sibling::dd[1]`);
 
 export const consentValue = (page: Page, label: ConsentRow) =>
   consentSettled(page).then(() =>
