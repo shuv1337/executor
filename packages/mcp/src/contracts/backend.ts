@@ -29,7 +29,7 @@ import type {
   VersionId,
 } from "@executor-js/sdk/core";
 import type { ElicitationHandler, ElicitationResponse } from "apps/contracts";
-import { Context, type Effect, type Result } from "effect";
+import { Context, Schema, type Effect, type Result } from "effect";
 import type { McpCallAudience } from "./mcp-apps.ts";
 
 export interface PerTool {
@@ -201,6 +201,10 @@ export interface McpBackend<E extends Error> {
   readonly acceptsUnlistedTools?: (app: AppId) => Effect.Effect<boolean>;
   readonly discoveryAuthority?: () => Effect.Effect<string | undefined, E>;
   readonly hostPicksAccounts?: (app: AppId) => Effect.Effect<boolean>;
+  readonly resolvesCallAccounts?: (app: AppId) => Effect.Effect<boolean>;
+  readonly hintAppBySlug?: (
+    slug: string,
+  ) => Effect.Effect<Pick<App, "id" | "name" | "slug" | "activeVersion"> | undefined>;
   readonly resumeLostQuestion?: (
     caller: string,
     requestId: typeof ElicitationRequestId.Type,
@@ -248,6 +252,15 @@ export type LostQuestion =
         options?: ToolInvocationOptions,
       ) => Effect.Effect<ToolCallResult, Error>;
     };
+
+export const ExpectedAppSlug = Context.Reference<string | undefined>(
+  "executor/mcp/ExpectedAppSlug",
+  { defaultValue: () => undefined },
+);
+
+export class SlugHintStale extends Schema.TaggedError<SlugHintStale>()("SlugHintStale", {
+  slug: Schema.String,
+}) {}
 
 export const CurrentMcpExecution = Context.Reference<string | undefined>(
   "executor/mcp/CurrentExecution",

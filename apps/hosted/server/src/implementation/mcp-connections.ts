@@ -26,7 +26,7 @@ import { HttpServerRequest } from "effect/http";
 import { HostedApi } from "../contracts/api.ts";
 import { CurrentPrincipal, CurrentUserId } from "../contracts/auth.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
-import { McpAuthentication, type McpConnectionStore } from "../contracts/mcp.ts";
+import { McpAuthentication, McpOAuthServer, type McpConnectionStore } from "../contracts/mcp.ts";
 import { CurrentOrganization, OrganizationForbidden } from "../contracts/organization.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { checkAccounts, currentOwner, usableApp } from "./access.ts";
@@ -267,7 +267,8 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
   "mcpConnections",
   (handlers) =>
     Effect.gen(function* () {
-      const auth = yield* McpAuthentication;
+      const { connections } = yield* McpOAuthServer;
+      const auth = { ...(yield* McpAuthentication), connections };
       const view = (connection: Connection) => ({
         ...connection,
         url: mcpResource(auth.resourceOrigins.mcp[0], { mode: "model", connection: connection.id }),
@@ -289,6 +290,7 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
                 id: payload.id,
                 name: payload.name,
                 policy,
+                ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
               }),
             );
           }),
@@ -312,6 +314,7 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
                 id: params.connection,
                 name: payload.name,
                 policy,
+                ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
               }),
             );
           }),
@@ -427,9 +430,7 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
           Effect.flatMap(owner, (current) => auth.connections.agents(current)),
         )
         .handle("revokeAgent", ({ params }) =>
-          Effect.flatMap(owner, (current) =>
-            auth.connections.revokeAgent(current, params.agent),
-          ).pipe(
+          Effect.flatMap(owner, (current) => connections.revokeAgent(current, params.agent)).pipe(
             audited("mcp_agent.revoke", { kind: "mcp_agent", id: (revoked) => revoked }),
             Effect.asVoid,
           ),

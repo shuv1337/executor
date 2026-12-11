@@ -30,6 +30,7 @@ import {
   defaultPublicRateLimits,
   MemberListLimitsJson,
 } from "@executor-js/apps-host/contracts/limits";
+import { migrateAppsHost } from "@executor-js/apps-host/storage-migrations";
 import {
   hostPageBuilder,
   refuseUnsandboxedInReleasedBuild,
@@ -416,6 +417,7 @@ export const withLocalAppsHost =
         idleHoldMs: idleHoldMs ?? defaultHostLimits.idleHoldMs,
       };
       return yield* withAppsHost({
+        migrate: migrateAppsHost,
         markdown: markdownRefusals,
         start: nodeAppsHost({
           encryptionKey: config.encryptionKey,

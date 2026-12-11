@@ -4,14 +4,14 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 | Surface         | Behaviors | With a journey | Blocked | Without |
 | --------------- | --------- | -------------- | ------- | ------- |
-| `local-web`     | 133       | 102            | 25      | 6       |
-| `cloud-web`     | 215       | 128            | 82      | 5       |
+| `local-web`     | 138       | 107            | 25      | 6       |
+| `cloud-web`     | 216       | 128            | 83      | 5       |
 | `self-host-web` | 194       | 115            | 74      | 5       |
-| `local-api`     | 26        | 19             | 7       | 0       |
-| `cloud-api`     | 29        | 19             | 5       | 5       |
-| `self-host-api` | 29        | 17             | 7       | 5       |
+| `local-api`     | 27        | 19             | 7       | 1       |
+| `cloud-api`     | 30        | 19             | 5       | 6       |
+| `self-host-api` | 30        | 17             | 7       | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 73        | 59             | 12      | 2       |
+| `cli`           | 76        | 59             | 12      | 5       |
 | `mcp`           | 30        | 23             | 7       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -44,6 +44,11 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.manage-account/disconnect` (works): blocked: product defect: after Disconnect account, the app's Accounts tab still lists the deleted account as linked on a settled page, while the accounts API already returns none; a reload clears it (2 of 3 probe runs, 3 of 9 journey runs)
 - `accounts.manage-account/disconnect-unused` (works): journey `manage-account.disconnect-unused`
 - `accounts.manage-account/rename` (works): journey `manage-account.rename`
+- `activity.tool-calls/empty` (works): journey `local-activity.empty`
+- `activity.tool-calls/filter-local` (works): journey `local-activity.filter`
+- `activity.tool-calls/list` (works): journey `local-activity.empty`
+- `activity.tool-calls/load-more` (works): journey `local-activity.load-more`
+- `activity.tool-calls/statuses` (works): journey `local-activity.statuses`
 - `approvals.agent-approvals/approve-in-browser` (works): journey `agent-approvals.browser-approve`
 - `approvals.agent-approvals/cannot-open` (refuses): journey `agent-approvals.cannot-open`
 - `approvals.agent-approvals/decline` (works): journey `agent-approvals.browser-decline`
@@ -334,6 +339,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `profile.tokens/old-address-redirects` (works): blocked: product defect: nobody can tell when a new organisation is ready (its default app, the person's access to it and their managed account are created in the background, and no answer, stream or flag says it has finished): on a new Cloud organisation, pages that show what provisioning creates read as settled before it lands. Accounts read as settled with No accounts available and later listed Your Executor access (3 of 3 fresh organisations); Tokens listed the Executor app's key in one run and not in the other at the same point; Connections and New connection list the default Executor app only once it installs; Settings shows the app and account counts (the known case); a group's page lists the Executor app once it installs. Nothing on these pages reads provisioning state, so no settle signal can be truthful. Evidence is listed in the hosted-b journeys report.
 - `profile.tokens/revoke-token` (works): blocked: product defect: nobody can tell when a new organisation is ready (its default app, the person's access to it and their managed account are created in the background, and no answer, stream or flag says it has finished): on a new Cloud organisation, pages that show what provisioning creates read as settled before it lands. Accounts read as settled with No accounts available and later listed Your Executor access (3 of 3 fresh organisations); Tokens listed the Executor app's key in one run and not in the other at the same point; Connections and New connection list the default Executor app only once it installs; Settings shows the app and account counts (the known case); a group's page lists the Executor app once it installs. Nothing on these pages reads provisioning state, so no settle signal can be truthful. Evidence is listed in the hosted-b journeys report.
 - `publishing.publish/fix-before-publishing` (refuses): journey `hosted-publish.fix-first`
+- `publishing.publish/listing-icon` (works): blocked: needs a Cloud app whose real build declares an inline icon, then a published commit of only package.json, and the icon shows only as the image /api/registry/icon serves and the preview card draws, which no checkpoint compares; proven by the publishing listing-icon invariants instead
 - `publishing.publish/name-in-another-scope` (refuses): journey `hosted-publish.other-scope`
 - `publishing.publish/only-admins-publish` (refuses): journey `hosted-publish.member-cloud`
 - `publishing.publish/publish-commit` (works): journey `hosted-publish.publish`
@@ -592,6 +598,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `local.open-dashboard/api-pair` (works): journey `api-runtime.pair-local`
 - `publishing.install-published/api-registry` (works): blocked: needs a registry stand-in: Local lists, installs and publishes through the hosted registry at EXECUTOR_REGISTRY_URL, by default the public Executor origin, which a no-network journey cannot reach
 - `publishing.publish/api-publish` (works): blocked: needs a registry stand-in: Local lists, installs and publishes through the hosted registry at EXECUTOR_REGISTRY_URL, by default the public Executor origin, which a no-network journey cannot reach
+- `publishing.signed-packages/no-package-registry` (refuses): none
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-local`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-local`
 - `tools.find-and-call/api-call` (works): blocked: map and product disagree: the proof says the call is recorded like a call made over MCP, but Local keeps no record of tool calls a client can read (tool-call activity exists on Cloud and self-host only, and Local's dashboard has no activity page), so the API call's result can be shown but not the record the map names
@@ -623,6 +630,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.manage-connections/create-connection` (works): none
 - `connections.manage-connections/revoke-connection` (works): none
 - `publishing.publish/api-publish` (works): journey `api-runtime.publish-cloud`
+- `publishing.signed-packages/no-package-registry` (refuses): none
 - `sign-in.cli-sign-in/api-context` (works): journey `api-runtime.context-cloud`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-cloud`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-cloud`
@@ -655,6 +663,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.manage-connections/create-connection` (works): none
 - `connections.manage-connections/revoke-connection` (works): none
 - `publishing.publish/api-publish` (works): blocked: map and product disagree: the map says self-host's API previews and publishes a commit, but self-host has no registry of its own and reads published apps from the public one; its registry answers publishing: false (packages/sdk/src/implementation/registry.ts), and the dashboard disables Publish with Publishing is not available on this server
+- `publishing.signed-packages/no-package-registry` (refuses): none
 - `sign-in.cli-sign-in/api-context` (works): journey `api-runtime.context-self-host`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-self-host`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-self-host`
@@ -759,6 +768,9 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/code-approved-in-browser` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/denied-code` (refuses): journey `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
+- `sign-in.cli-sign-in/renewal-host-failed` (fails): none
+- `sign-in.cli-sign-in/renewal-refused` (refuses): none
+- `sign-in.cli-sign-in/stays-signed-in` (works): none
 - `sign-in.cli-sign-in/whoami` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.whoami`
 - `skills.read-skills/list-skills` (works): journey `read-skills.cli`
 - `skills.read-skills/read-skill` (works): journey `read-skills.cli`

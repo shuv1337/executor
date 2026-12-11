@@ -136,7 +136,8 @@ proves the journey tests what it claims. `journeys/breaks/<id>.patch` changes on
 `{ "fails": "<checkpoint id or transcript>", "why": "<one sentence>" }`.
 `journeys/breaks/rename-app.rename.json` is an example.
 
-- Save the deliberate product change as `journeys/breaks/<id>.patch`.
+- Commit the product change first, make the smallest breaking edit, save `git diff` as
+  `journeys/breaks/<id>.patch`, then restore the edit.
 - Prove it: `bun run journeys:breaks <id>` copies `HEAD` with your uncommitted product changes to a
   scratch directory, applies the patch there, builds what it touches and runs the journey. It passes
   only when the journey fails at the named place by a tree or assertion difference, never by a

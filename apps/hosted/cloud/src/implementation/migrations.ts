@@ -1,9 +1,10 @@
+import { migratePackageBlobMimeType, migratePackageRepository } from "@executor-js/app-atproto/sql";
 import { makeRegistryStorage } from "@executor-js/app-registry";
+import { organizationPublishers } from "./publishers.ts";
 import {
   appsHostTablesAllowed,
   refuseAppsPlatformOffWithApps,
 } from "../infrastructure/apps-platform-setting.ts";
-import { organizationPublishers } from "./publishers.ts";
 import { PgClient, PgTypes } from "@effect/sql-pg";
 import {
   migrateHostedDatabase,
@@ -12,7 +13,7 @@ import {
 } from "@executor-js/hosted-server/migrations";
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
-import { migrateAppsHost } from "@executor-js/apps-host/storage";
+import { migrateAppsHost } from "@executor-js/apps-host/storage-migrations";
 import { guardAppsSettingsKey } from "../infrastructure/apps-settings-key.ts";
 import { cloudAuthSetup } from "./auth-provisioning.ts";
 import { migrateAppDomainRecords } from "./app-domain-records.ts";
@@ -239,6 +240,12 @@ export const cloudMigrations = Effect.gen(function* () {
     "15_v1_import_into_integrations": migrateV1ImportIntoIntegrations,
     "16_v1_legacy_urls": migrateV1LegacyUrls,
     "17_v1_captured_api_keys": migrateV1CapturedApiKeys,
+    "18_package_registry": migratePackageRepository.pipe(
+      Effect.mapError(migrationFailed("product")),
+    ),
+    "19_package_blob_mime_type": migratePackageBlobMimeType.pipe(
+      Effect.mapError(migrationFailed("product")),
+    ),
   });
 });
 

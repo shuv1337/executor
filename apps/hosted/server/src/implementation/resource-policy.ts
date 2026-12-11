@@ -12,12 +12,13 @@ import { permittedAppIds, permitsAction } from "@executor-js/authorization";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
-import { GroupDatabase, GroupId, GroupMemberId } from "../contracts/groups.ts";
+import { GroupDatabase, GroupId } from "../contracts/groups.ts";
 import { CurrentUserId, Principal } from "../contracts/auth.ts";
 import {
   CurrentOrganization,
   OrganizationForbidden,
   OrganizationId,
+  OrganizationMemberId,
   OrganizationRole,
   organizationOwner,
 } from "../contracts/organization.ts";
@@ -26,7 +27,7 @@ import { AccessRevision, AppAccess, type AppAudience } from "../contracts/resour
 export const policyDatabase = Effect.flatten(GroupDatabase).pipe(
   Effect.mapError(() => new StorageError()),
 );
-const Membership = Schema.Struct({ id: GroupMemberId, role: OrganizationRole });
+const Membership = Schema.Struct({ id: OrganizationMemberId, role: OrganizationRole });
 const membership = (organization: OrganizationId, user: string | undefined, lock: boolean) =>
   Effect.gen(function* () {
     if (user === undefined) return yield* new OrganizationForbidden();
@@ -43,7 +44,17 @@ const membership = (organization: OrganizationId, user: string | undefined, lock
 export const resourceAuthority = (organization: OrganizationId, user: string | undefined) =>
   membership(organization, user, false);
 export const currentResourceAuthority = Effect.gen(function* () {
-  return yield* resourceAuthority((yield* CurrentOrganization).organization, yield* CurrentUserId);
+  const organization = yield* CurrentOrganization;
+  if (organization.memberId === undefined)
+    return yield* resourceAuthority(organization.organization, yield* CurrentUserId);
+  const user = yield* CurrentUserId;
+  if (user === undefined) return yield* new OrganizationForbidden();
+  return {
+    organization: organization.organization,
+    user,
+    member: organization.memberId,
+    role: organization.role,
+  };
 });
 export type ResourceAuthority = Effect.Success<ReturnType<typeof resourceAuthority>>;
 export const lockCurrentActor = Effect.gen(function* () {
@@ -173,13 +184,17 @@ export const resourceAuthorityForApp = (
     return { actor, access: policy };
   });
 
+export type LinkScope = { readonly apps: readonly AppId[] } | { readonly account: AccountId };
+const linkScope = (sql: SqlClient.SqlClient, scope: LinkScope) =>
+  "apps" in scope ? sql.in("l.app", scope.apps) : sql`l.account = ${scope.account}`;
+
 export const usableLinks = (
   sql: SqlClient.SqlClient,
-  input: { readonly subject: string; readonly apps: readonly AppId[] },
+  input: { readonly subject: string } & LinkScope,
 ) => sql`(select l.app, l.requirement, l.account, l.subject, l.created_at, app.owner
         from hosted_app_account_links l
         join executor_apps app on app.id = l.app
-        where l.subject = ${input.subject} and ${sql.in("l.app", input.apps)}
+        where l.subject = ${input.subject} and ${linkScope(sql, input)}
         offset 0) l
       join executor_accounts a on a.id = l.account and a.owner = l.owner
       join hosted_account_access p on p.account_id = a.id
@@ -201,7 +216,7 @@ export const appLinkRows = (sql: SqlClient.SqlClient, apps: readonly AppId[]) =>
   sql`(select l.app, l.requirement, l.account, l.created_at, l.linked_by, app.owner
         from hosted_app_account_links l
         join executor_apps app on app.id = l.app
-        where l.subject is null and ${sql.in("l.app", apps)}
+        where l.subject is null and ${linkScope(sql, { apps })}
         offset 0) l
       join executor_accounts a on a.id = l.account and a.owner = l.owner
       join hosted_account_access p on p.account_id = a.id

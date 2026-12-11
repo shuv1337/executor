@@ -18,27 +18,27 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 ## Counts
 
-- features: 75
-- behaviors: 366
-- features on `local-web`: 35
+- features: 76
+- behaviors: 372
+- features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
-- features on `local-api`: 26
-- features on `cloud-api`: 25
-- features on `self-host-api`: 25
+- features on `local-api`: 27
+- features on `cloud-api`: 26
+- features on `self-host-api`: 26
 - features on `desktop`: 10
 - features on `cli`: 18
 - features on `mcp`: 6
 - features on `docs`: 1
 - features on `marketing`: 2
-- claimed local web routes: 17
+- claimed local web routes: 18
 - claimed Cloud web routes: 37
 - claimed self-host web routes: 33
 - claimed docs routes: 2
 - claimed marketing routes: 6
-- claimed local HTTP endpoints: 215
-- claimed Cloud HTTP endpoints: 180
-- claimed self-host HTTP endpoints: 148
+- claimed local HTTP endpoints: 225
+- claimed Cloud HTTP endpoints: 194
+- claimed self-host HTTP endpoints: 157
 - claimed CLI commands: 41
 - claimed MCP tools: 6
 - claimed IPC channels: 9
@@ -211,7 +211,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `connect-with-fields` works: Filling the fields the app asks for and saving connects the account and links it to the app.
 - behavior `connect-with-fields` proof: The account appears on the Accounts page and on the app's Accounts tab, and the app's tools load.
 - behavior `connect-with-fields` only on: `local-web`, `cloud-web`, `self-host-web`
-- behavior `validate-credentials` works: While saving, the form checks the credentials and shows Valid credentials when the service accepts them.
+- behavior `validate-credentials` works: Submitting the form checks the credentials and, when the service accepts them, saves the account in the same step.
 - behavior `validate-credentials` proof: The account's status is Working.
 - behavior `validate-credentials` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `rejected-credentials` refuses: Credentials the service rejects are reported on the form, with a fix prompt to copy.
@@ -434,8 +434,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## activity.tool-calls
 
 - title: Activity
-- summary: Look through the organization's tool calls: who made them, through which agent and app, and how each ended.
-- surfaces: `cloud-web`, `self-host-web`, `cloud-api`, `self-host-api`
+- summary: Look through the tool calls made through Executor: who made them, through which agent and app, and how each ended.
+- surfaces: `local-web`, `cloud-web`, `self-host-web`, `cloud-api`, `self-host-api`
+- reach `local-web` 1: Sidebar › Activity › Filters
+- reach `local-web` 1 web-route: `/activity`
+- reach `local-web` 1 http: `GET /dashboard/api/tool-calls`
+- reach `local-web` 1 http: `GET /dashboard/api/tool-calls/filters`
 - reach `cloud-web` 1: Sidebar › Activity › Filters
 - reach `cloud-web` 1 web-route: `/org/$organizationSlug/activity`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/tool-calls`
@@ -452,22 +456,25 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/tool-calls/filters`
 - behavior `list` works: Activity lists tool calls with the tool, app, who called it, when it started, how long it took, and its status.
 - behavior `list` proof: A call made by an agent appears at the top with status Succeeded or Failed.
-- behavior `list` only on: `cloud-web`, `self-host-web`
+- behavior `list` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `filter` works: Filters by Member, App, Status, Agent, Connection and Time range narrow the list; Clear filters restores it.
 - behavior `filter` proof: Every listed call matches the chosen filters.
 - behavior `filter` only on: `cloud-web`, `self-host-web`
+- behavior `filter-local` works: On Local, filters by App, Status, Agent, Connection and Time range narrow the list; Clear filters restores it. Local has one person, so there is no Member filter.
+- behavior `filter-local` proof: Every listed call matches the chosen filters.
+- behavior `filter-local` only on: `local-web`
 - behavior `statuses` works: Each call shows Succeeded, Failed, Needs approval, Denied or Expired.
 - behavior `statuses` proof: A declined approval appears as Denied.
-- behavior `statuses` only on: `cloud-web`, `self-host-web`
+- behavior `statuses` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `find-by-reference` works: Searching for a call reference from the tool runner shows that call; filters do not apply to a reference.
 - behavior `find-by-reference` proof: The call shown has the copied reference.
 - behavior `find-by-reference` only on: `cloud-web`, `self-host-web`
 - behavior `load-more` works: Load more tool calls adds older calls to the list.
 - behavior `load-more` proof: No call repeats after loading more.
-- behavior `load-more` only on: `cloud-web`, `self-host-web`
+- behavior `load-more` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `empty` works: With no calls yet, the page offers Connect an agent.
 - behavior `empty` proof: The first agent call replaces the empty state.
-- behavior `empty` only on: `cloud-web`, `self-host-web`
+- behavior `empty` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `api-list` works: With a token, the organization's tool calls are listed the same way the Activity page lists them.
 - behavior `api-list` proof: A call made over MCP appears in the list.
 - behavior `api-list` only on: `cloud-api`, `self-host-api`
@@ -1239,6 +1246,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 1 http: `* /api/webhooks/:appId/:subscriptionId`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/apps/:app/webhook-sources`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/apps/:app/webhooks`
+- reach `cloud-web` 1 http: `POST /api/events/relay/:subscriptionId`
 - reach `cloud-web` 1 http: `POST /api/organizations/:organization/apps/:app/webhooks/:subscription/reconcile`
 - reach `cloud-web` 1 http: `PUT /api/organizations/:organization/apps/:app/webhook-sources/:account/config`
 - reach `self-host-web` 1: An app › Webhooks
@@ -1246,6 +1254,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-web` 1 http: `* /api/webhooks/:appId/:subscriptionId`
 - reach `self-host-web` 1 http: `GET /api/organizations/:organization/apps/:app/webhook-sources`
 - reach `self-host-web` 1 http: `GET /api/organizations/:organization/apps/:app/webhooks`
+- reach `self-host-web` 1 http: `POST /api/events/relay/:subscriptionId`
 - reach `self-host-web` 1 http: `POST /api/organizations/:organization/apps/:app/webhooks/:subscription/reconcile`
 - reach `self-host-web` 1 http: `PUT /api/organizations/:organization/apps/:app/webhook-sources/:account/config`
 - reach `local-api` 1: Call the local HTTP API with the server's API key
@@ -1391,20 +1400,27 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - title: Connect to Executor
 - summary: When an MCP client signs in, choose what it can reach and how its approvals are answered, and allow it.
 - surfaces: `local-web`, `cloud-web`, `self-host-web`
-- reach `local-web` 1: Add Executor in an MCP client › Connect to Executor › Access, Approvals › Connect
+- reach `local-web` 1: Add Executor in an MCP client › Connect to Executor › Access, Approvals, Tools › Connect
 - reach `local-web` 1 web-route: `/mcp/authorize`
 - reach `local-web` 1 http: `* /api/auth/*`
 - reach `local-web` 1 http: `* /mcp`
 - reach `local-web` 1 http: `GET /.well-known/oauth-authorization-server`
 - reach `local-web` 1 http: `GET /.well-known/oauth-protected-resource/mcp`
-- reach `cloud-web` 1: Add Executor in an MCP client › Connect to Executor › Organization, Access, Approvals › Connect
-- reach `cloud-web` 1 web-route: `/mcp/authorize`
-- reach `cloud-web` 1 http: `* /api/auth/*`
-- reach `cloud-web` 1 http: `* /mcp`
-- reach `cloud-web` 1 http: `* /org/:organization/mcp`
-- reach `cloud-web` 1 http: `GET /.well-known/oauth-authorization-server`
-- reach `cloud-web` 1 http: `GET /.well-known/oauth-protected-resource/mcp`
-- reach `self-host-web` 1: Add Executor in an MCP client › Connect to Executor › Organization, Access, Approvals › Connect
+- reach `cloud-web` 1: Add Executor in an MCP client that signs in only on the issuer's own origin › Connect to Executor › Organization, Access, Approvals, Tools › Connect
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/authorize`
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/device-authorization`
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/introspect`
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/register`
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/revoke`
+- reach `cloud-web` 1 http: `* /api/auth/oauth2/token`
+- reach `cloud-web` 2: Add Executor in an MCP client › Connect to Executor › Organization, Access, Approvals, Tools › Connect
+- reach `cloud-web` 2 web-route: `/mcp/authorize`
+- reach `cloud-web` 2 http: `* /api/auth/*`
+- reach `cloud-web` 2 http: `* /mcp`
+- reach `cloud-web` 2 http: `* /org/:organization/mcp`
+- reach `cloud-web` 2 http: `GET /.well-known/oauth-authorization-server`
+- reach `cloud-web` 2 http: `GET /.well-known/oauth-protected-resource/mcp`
+- reach `self-host-web` 1: Add Executor in an MCP client › Connect to Executor › Organization, Access, Approvals, Tools › Connect
 - reach `self-host-web` 1 web-route: `/mcp/authorize`
 - reach `self-host-web` 1 http: `* /api/auth/*`
 - reach `self-host-web` 1 http: `* /mcp`
@@ -2047,7 +2063,6 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 1: After creating a team › Setup
 - reach `cloud-web` 1 web-route: `/org/$organizationSlug/setup`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/setup`
-- reach `cloud-web` 1 http: `GET /api/organizations/:organization/setup/gate`
 - reach `cloud-web` 2: Setup › Connect your assistant › Add the MCP server › Send your first prompt
 - reach `cloud-web` 2 web-route: `/org/$organizationSlug/setup/assistant`
 - reach `cloud-web` 2 http: `GET /api/organizations/:organization/mcp-connections`
@@ -2140,7 +2155,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 2: After signing in › Create a passkey
 - reach `cloud-web` 2 http: `* /api/auth/*`
 - behavior `add-passkey` works: Add passkey saves a passkey from the device.
-- behavior `add-passkey` proof: The passkey is listed, and Sign in with a passkey works on the next sign-in.
+- behavior `add-passkey` proof: The passkey is listed, the device saves it under the person's email, and Sign in with a passkey works on the next sign-in.
 - behavior `enrollment-prompt` works: After signing in, Executor offers Create a passkey, which can be skipped with Not now.
 - behavior `enrollment-prompt` proof: Not now continues to the dashboard without adding a passkey.
 - behavior `enrollment-fails` fails: When the device does not finish, the prompt says the passkey was not added and to try again or choose Not now.
@@ -2315,12 +2330,51 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `only-admins-publish` refuses: Members who are not owners or admins are told that only organization owners and admins can publish apps.
 - behavior `only-admins-publish` proof: The Publish button is disabled for them.
 - behavior `only-admins-publish` only on: `cloud-web`, `self-host-web`
+- behavior `listing-icon` works: A listing shows the icon its app's code declares, also when the published commit only renamed, described or titled the app and was never deployed, as after Rename and continue.
+- behavior `listing-icon` proof: The registry serves that icon for the published commit, and its preview card draws it.
+- behavior `listing-icon` only on: `cloud-web`
 - behavior `unpublish` works: executor apps unpublish removes a listing; installed copies keep working.
 - behavior `unpublish` proof: The listing is gone from the directory, and an app installed from it still runs.
 - behavior `unpublish` only on: `cli`
 - behavior `api-publish` works: The API previews and publishes a commit, lists your listings, and removes one.
 - behavior `api-publish` proof: A published commit appears in the app directory.
 - behavior `api-publish` only on: `local-api`, `cloud-api`, `self-host-api`
+
+## publishing.signed-packages
+
+- title: Signed package API availability
+- summary: Signed package operations report that the registry is unavailable. Cloud keeps serving existing app listings through its legacy registry.
+- surfaces: `local-api`, `cloud-api`, `self-host-api`
+- reach `local-api` 1: Call the local HTTP API with the server's API key
+- reach `local-api` 1 http: `DELETE /api/app-packages/publisher/domain`
+- reach `local-api` 1 http: `GET /api/app-packages`
+- reach `local-api` 1 http: `GET /api/app-packages/bundle`
+- reach `local-api` 1 http: `GET /api/app-packages/publisher`
+- reach `local-api` 1 http: `GET /api/app-packages/resolve`
+- reach `local-api` 1 http: `POST /api/app-packages/labels`
+- reach `local-api` 1 http: `POST /api/app-packages/publisher/domain`
+- reach `local-api` 1 http: `POST /api/apps/:app/package-versions`
+- reach `cloud-api` 1: Call the organization's HTTP API with a token
+- reach `cloud-api` 1 http: `DELETE /api/organizations/:organization/app-packages/publisher/domain`
+- reach `cloud-api` 1 http: `GET /api/organizations/:organization/app-packages`
+- reach `cloud-api` 1 http: `GET /api/organizations/:organization/app-packages/bundle`
+- reach `cloud-api` 1 http: `GET /api/organizations/:organization/app-packages/publisher`
+- reach `cloud-api` 1 http: `GET /api/organizations/:organization/app-packages/resolve`
+- reach `cloud-api` 1 http: `POST /api/organizations/:organization/app-packages/labels`
+- reach `cloud-api` 1 http: `POST /api/organizations/:organization/app-packages/publisher/domain`
+- reach `cloud-api` 1 http: `POST /api/organizations/:organization/apps/:app/package-versions`
+- reach `self-host-api` 1: Call the organization's HTTP API with a token
+- reach `self-host-api` 1 http: `DELETE /api/organizations/:organization/app-packages/publisher/domain`
+- reach `self-host-api` 1 http: `GET /api/organizations/:organization/app-packages`
+- reach `self-host-api` 1 http: `GET /api/organizations/:organization/app-packages/bundle`
+- reach `self-host-api` 1 http: `GET /api/organizations/:organization/app-packages/publisher`
+- reach `self-host-api` 1 http: `GET /api/organizations/:organization/app-packages/resolve`
+- reach `self-host-api` 1 http: `POST /api/organizations/:organization/app-packages/labels`
+- reach `self-host-api` 1 http: `POST /api/organizations/:organization/app-packages/publisher/domain`
+- reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/package-versions`
+- behavior `no-package-registry` refuses: Signed package operations say this Executor does not host a package registry.
+- behavior `no-package-registry` proof: The organization API refuses package listing and publisher identity requests.
+- behavior `no-package-registry` only on: `cloud-api`, `local-api`, `self-host-api`
 
 ## sign-in.cli-sign-in
 
@@ -2371,6 +2425,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `logout` works: executor logout removes the CLI's sign-ins for a host and stops using it by default.
 - behavior `logout` proof: Later commands use the local Executor until the CLI signs in again.
 - behavior `logout` only on: `cli`
+- behavior `stays-signed-in` works: When the CLI's access expires, the next command renews it without asking, and every later command, from any shell or process, uses the renewed sign-in.
+- behavior `stays-signed-in` proof: Commands keep working without running executor login again.
+- behavior `stays-signed-in` only on: `cli`
+- behavior `renewal-refused` refuses: When the host refuses to renew the CLI's sign-in, the command says to run executor login, and signing in again makes commands work.
+- behavior `renewal-refused` proof: The command exits 1, and after executor login the next command works.
+- behavior `renewal-refused` only on: `cli`
+- behavior `renewal-host-failed` fails: When the host fails while renewing the CLI's sign-in, the command says the host failed rather than that the CLI is signed out.
+- behavior `renewal-host-failed` proof: Once the host answers again, the next command works without executor login.
+- behavior `renewal-host-failed` only on: `cli`
 - behavior `api-context` works: With a token, the context endpoint names the organization and role the token acts as.
 - behavior `api-context` proof: The CLI shows that organization after signing in.
 - behavior `api-context` only on: `cloud-api`, `self-host-api`

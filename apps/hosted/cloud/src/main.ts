@@ -4,13 +4,15 @@ import {
   dispatchProvisioning,
   provisionTeamNow,
 } from "./infrastructure/provisioning.ts";
+import { enqueuesProvisioning } from "./infrastructure/provisioning-writes.ts";
 import { previewActivity } from "./infrastructure/preview-activity.ts";
 import { previewLifetime } from "./infrastructure/test-stage-expiry.ts";
+import { issuerAuthorizationPath, issuerBackChannelPaths } from "./contracts/issuer-endpoints.ts";
 import { ExecutorCloudApi, executorCloudApiDocument } from "./contracts/api.ts";
 import { hostedAppUi, appAddresses } from "@executor-js/hosted-server/app-ui";
 import { cloudAppUiBase } from "./contracts/app-ui.ts";
 import { cloudAppDomains } from "./infrastructure/app-domains.ts";
-import { AppRepositoryRecovery, WorkflowHost } from "@executor-js/sdk/core";
+import { AppRepositoryRecovery, EVENT_RELAY_PATH, WorkflowHost } from "@executor-js/sdk/core";
 import { AppWorkflows } from "./infrastructure/workflows.ts";
 import { cloudDataSteps } from "./infrastructure/data-steps.ts";
 import { expireIdleAgentGrants } from "@executor-js/app-management/data-steps";
@@ -27,10 +29,6 @@ import {
   OrganizationRemovalRecoveryLive,
 } from "./infrastructure/organization-removal-recovery.ts";
 import {
-  localRemovalStalls,
-  removalStallBindings,
-} from "./infrastructure/organization-removal-stalls.ts";
-import {
   HostedExecutor,
   lazyHostedApiDocument,
   pruneToolCallLog,
@@ -38,6 +36,7 @@ import {
 import { BillingMeter } from "./contracts/billing-meter.ts";
 import { billingBindings } from "./infrastructure/billing-settings.ts";
 import { coloBindings } from "./infrastructure/colo.ts";
+import { doLocationHintBinding } from "./infrastructure/location-hint.ts";
 import { frameworkDocumentation, registryRoutes, gitRoutes } from "@executor-js/app-management";
 import { hostedAppGitAccess } from "@executor-js/hosted-server/app-management";
 import { publishedSkillRoutes } from "@executor-js/app-templates/executor";
@@ -46,6 +45,7 @@ import {
   browserTelemetry,
   clientMetadataDocument,
   clientMetadataDocumentPath,
+  hostedEventRelayCallback,
   hostedWebhookCallback,
   catalogLive,
   hostedMiddlewareLive,
@@ -89,6 +89,7 @@ import {
 import { handledJob, jobCompleted, jobFailed } from "./contracts/job-outcome.ts";
 import { cloudEgress } from "./infrastructure/executor.ts";
 import { servedRequest } from "./infrastructure/served-request.ts";
+import { mcpBrowserGrantRpc } from "./infrastructure/mcp-browser-grant.ts";
 import { cloudProduct } from "./infrastructure/product.ts";
 import { cloudAuthDatabase } from "./infrastructure/auth-database.ts";
 import { EventCleanup, sqlCancellation } from "./infrastructure/event-cleanup.ts";
@@ -137,12 +138,11 @@ import {
   customDomain,
   productionApiWorkerName,
   productionStage,
-  removalRevocationBudgetBindings,
   stageName,
 } from "./infrastructure/stage.ts";
 import { roleHostRoutes } from "./infrastructure/role-hosts.ts";
 import { redirectTo, withRoleHosts } from "./implementation/host-roles.ts";
-import { hasSessionCookie } from "./contracts/browser.ts";
+import { hasSessionCookie } from "./implementation/session-cookie.ts";
 import {
   clientMetadataBinding,
   cloudClientMetadata,
@@ -172,6 +172,7 @@ import {
   organizationRouteLive,
 } from "./infrastructure/organization-route.ts";
 import {
+  eventRelayDecision,
   appAuthDecision,
   appsHostDashboardDecision,
   authDecision,
@@ -223,10 +224,7 @@ export const apiRuntime = Effect.suspend(() =>
       Effect.provide(Layer.mergeAll(executor, auth.identity, billing)),
     );
     const removals = Layer.merge(
-      Layer.succeed(
-        OrganizationRemovalStart,
-        startOrganizationRemoval(yield* localRemovalStalls(removal, executor)),
-      ),
+      Layer.succeed(OrganizationRemovalStart, startOrganizationRemoval(removal)),
       yield* cloudOrganizationRemovalRecovery,
     );
     const schedules = yield* cloudSchedules;
@@ -363,23 +361,7 @@ export const apiRuntime = Effect.suspend(() =>
       handledJob(Effect.logWarning("Tool call log pruning failed")),
     );
     const jobs = yield* cloudBackgroundJobs;
-    yield* jobs.schedule(
-      "* * * * *",
-      "organization-removal",
-      "provisioning",
-      "data-steps",
-      "repository-recovery",
-      "schedule-wake",
-      "site-assets",
-    );
-    yield* jobs.schedule(
-      "*/5 * * * *",
-      "welcome-emails",
-      "workflow-reconcile",
-      "app-domain-heartbeat",
-      "tool-call-log",
-    );
-    yield* jobs.schedule("17 4 * * *", "billing-reconcile", "agent-grant-expiry");
+    yield* jobs.scheduleCrons("front");
     const backgroundJobs = {
       "organization-removal": organizationRemovals,
       provisioning: dispatch,
@@ -402,6 +384,10 @@ export const apiRuntime = Effect.suspend(() =>
       yield* Config.String("EXECUTOR_CATALOG_URL").pipe(Config.option),
     );
     const apiOrigin = auth.resourceOrigins.api[0];
+    const catalogClient =
+      catalogFeedUrl === undefined
+        ? undefined
+        : yield* cachedFeedClient(apiOrigin, catalogFeedUrl, egress.client);
     const serverId = yield* serverIdentity("cloud", auth.origin);
     const document = lazyHostedApiDocument(() => executorCloudApiDocument(apiOrigin));
     const authoring = yield* cloudAuthoringReference;
@@ -413,12 +399,7 @@ export const apiRuntime = Effect.suspend(() =>
       HttpRouter.provideRequest(
         catalogLive(
           document.document,
-          catalogFeedUrl === undefined
-            ? egress
-            : {
-                ...egress,
-                client: yield* cachedFeedClient(apiOrigin, catalogFeedUrl, egress.client),
-              },
+          catalogClient === undefined ? egress : { ...egress, client: catalogClient },
           clientMetadata,
           apiOrigin,
           catalogFeedUrl,
@@ -470,19 +451,21 @@ export const apiRuntime = Effect.suspend(() =>
         )(notFoundHere),
       ),
       ...Object.values(ExecutorCloudApi.groups).flatMap((group) =>
-        Object.values(group.endpoints).map((endpoint) =>
-          HttpRouter.route(
+        Object.values(group.endpoints).map((endpoint) => {
+          const handler =
+            endpoint.path === oauthCallbackResolvePath
+              ? forwardWhenNamed((named) =>
+                  callbackResolveDecision(named).pipe(Effect.provide(executor)),
+                )(apiRequest)
+              : apiRequest;
+          return HttpRouter.route(
             endpoint.method,
             endpoint.path,
-            dispatchAfterWrites(
-              endpoint.path === oauthCallbackResolvePath
-                ? forwardWhenNamed((named) =>
-                    callbackResolveDecision(named).pipe(Effect.provide(executor)),
-                  )(apiRequest)
-                : apiRequest,
-            ),
-          ),
-        ),
+            enqueuesProvisioning(endpoint.method, endpoint.path)
+              ? dispatchAfterWrites(handler)
+              : handler,
+          );
+        }),
       ),
     ]);
     // RFC 8414 metadata, at the issuer's path and at the root for clients that look there.
@@ -531,10 +514,13 @@ export const apiRuntime = Effect.suspend(() =>
         desktopProtectedResource,
       ),
     ).pipe(HttpRouter.provideRequest(auth.apiIdentity));
-    const appWebhookRoutes = HttpRouter.add(
-      "*",
-      "/api/webhooks/:appId/:subscriptionId",
-      hostedWebhookCallback,
+    const appWebhookRoutes = Layer.mergeAll(
+      HttpRouter.add("*", "/api/webhooks/:appId/:subscriptionId", hostedWebhookCallback),
+      HttpRouter.add(
+        "POST",
+        `${EVENT_RELAY_PATH}/:subscriptionId`,
+        forwardWhenNamed(eventRelayDecision(withSql))(hostedEventRelayCallback),
+      ),
     ).pipe(HttpRouter.provideRequest(executor), HttpRouter.provideRequest(schedules.layer));
     const withGitAccess = <A, E, R>(layer: Layer.Layer<A, E, R>) =>
       layer.pipe(
@@ -712,6 +698,14 @@ export const apiRuntime = Effect.suspend(() =>
       siteTelemetryRoutes,
       publishedSkillRoutes(authoring),
       HttpRouter.addAll([
+        HttpRouter.route("*", issuerAuthorizationPath, redirectTo(auth.origin, 307)),
+        ...issuerBackChannelPaths.map((path) =>
+          HttpRouter.route(
+            "*",
+            path,
+            dispatchAfterWrites(forwardWhenNamed(authForward)(auth.handler)),
+          ),
+        ),
         HttpRouter.route("GET", "/api/oauth/client-id-metadata.json", v1ClientIdMetadata),
         HttpRouter.route("GET", "/api/oauth/client-id-metadata/*", v1ClientIdMetadata),
         HttpRouter.route("GET", "/login", v1SignIn(auth.origin)),
@@ -749,6 +743,7 @@ export const apiRuntime = Effect.suspend(() =>
     );
     const namedRequests = yield* namedOrganizationRequests;
     return {
+      ...mcpBrowserGrantRpc(auth.mcpBrowserGrant),
       fetch: handle.pipe(
         roleHosts,
         withNotFoundDocument,
@@ -826,10 +821,9 @@ export default Api.make(
         [selfBinding]: Cloudflare.Workers.Self,
         ...sentry.env,
         ...(yield* billingBindings),
-        ...(yield* removalStallBindings),
         ...(yield* coloBindings),
+        ...(yield* doLocationHintBinding),
         ...(yield* authRateLimitSwitchBindings),
-        ...(yield* removalRevocationBudgetBindings),
         ...(origin === undefined ? {} : yield* clientMetadataBinding.pipe(Effect.orDie)),
         ...(origin === undefined ? {} : yield* appCatalogBinding),
       },

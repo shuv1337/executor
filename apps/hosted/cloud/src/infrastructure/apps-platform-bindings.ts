@@ -7,14 +7,7 @@ import { appsSettingsKey } from "./apps-settings-key.ts";
 import { credentialHandleSecret } from "@executor-js/sdk/workerd/broker-credentials";
 import { AppDomainController } from "./app-domain-controller-worker.ts";
 import { AppsControl } from "./apps-control-worker.ts";
-import {
-  AppsBuilder,
-  AppsCapabilities,
-  AppsHost,
-  AppsPlatformBucket,
-  recheckAfterForTestSetting,
-  recoveryHoldForTest,
-} from "./apps-platform.ts";
+import { AppsBuilder, AppsCapabilities, AppsHost, AppsPlatformBucket } from "./apps-platform.ts";
 
 interface Bindable {
   readonly bind: (
@@ -47,22 +40,8 @@ export const bindAppsPlatform = (targets: {
         },
       ],
     });
-    const recoveryHold = yield* Effect.orDie(recoveryHoldForTest);
-    const recheckAfter = yield* Effect.orDie(recheckAfterForTestSetting);
     for (const target of targets.controlPlane) {
       const worker = bindable(target);
-      if (recoveryHold !== undefined)
-        yield* worker.bind`RecoveryHoldForTest`({
-          bindings: [
-            { type: "plain_text", name: "RECOVERY_HOLD_FOR_TEST_MS", text: String(recoveryHold) },
-          ],
-        });
-      if (recheckAfter !== undefined)
-        yield* worker.bind`RecheckAfterForTest`({
-          bindings: [
-            { type: "plain_text", name: "RECHECK_AFTER_FOR_TEST_MS", text: String(recheckAfter) },
-          ],
-        });
       yield* worker.bind`${host}`({
         bindings: [{ type: "service", name: "APPS_HOST", service: host.workerName }],
       });
@@ -103,12 +82,6 @@ export const bindAppsPlatform = (targets: {
             className: "AppDomainCoordinator",
             scriptName: domains.workerName,
           },
-        ],
-      });
-    if (targets.appsControl !== undefined && recheckAfter !== undefined)
-      yield* bindable(targets.appsControl).bind`RecheckAfterForTest`({
-        bindings: [
-          { type: "plain_text", name: "RECHECK_AFTER_FOR_TEST_MS", text: String(recheckAfter) },
         ],
       });
     if (targets.appsControl !== undefined)

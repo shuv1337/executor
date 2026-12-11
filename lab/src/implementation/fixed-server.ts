@@ -38,6 +38,19 @@ export const fixedAnswer = (
 const isFixedAnswer = (value: unknown): value is FixedAnswer =>
   typeof value === "object" && value !== null && fixedAnswerTag in value;
 
+const requestBody = (contentType: string | undefined, text: string): unknown => {
+  if (contentType?.startsWith("application/x-www-form-urlencoded") === true)
+    return Object.fromEntries(new URLSearchParams(text));
+  if (contentType?.startsWith("application/json") === true) {
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+};
+
 export const startFixedServer = (
   routes: Readonly<Record<string, unknown>>,
   options: {
@@ -53,36 +66,46 @@ export const startFixedServer = (
     const server = yield* Effect.acquireRelease(
       Effect.callback<ReturnType<typeof createServer>, JourneyStepFailed>((resume) => {
         const opened = createServer((request, response) => {
-          const path = new URL(request.url ?? "/", "http://fixed-server").pathname;
-          const found = served.get(path);
-          const allowed = options.methods?.includes(request.method ?? "GET") ?? true;
-          const answer = !allowed
-            ? fixedAnswer(405, { error: "method not allowed" })
-            : isFixedAnswer(found)
-              ? found
-              : found !== undefined
-                ? fixedAnswer(200, found)
-                : (options.otherwise ?? fixedAnswer(404, { error: "not found" }));
-          Effect.runSync(
-            Ref.update(exchanges, (all) => [
-              ...all,
-              {
-                from: options.name ?? "stand-in",
-                method: request.method ?? "GET",
-                path,
-                status: answer.status,
-                ...(options.recordBodies === true ? { response: answer.body } : {}),
-              },
-            ]),
-          );
-          const body =
-            answer.raw === true && typeof answer.body === "string"
-              ? answer.body
-              : JSON.stringify(answer.body);
-          response.writeHead(answer.status, {
-            "content-type": answer.contentType ?? "application/json",
-          });
-          response.end(body);
+          const chunks: Array<Buffer> = [];
+          const respond = () => {
+            const path = new URL(request.url ?? "/", "http://fixed-server").pathname;
+            const found = served.get(path);
+            const allowed = options.methods?.includes(request.method ?? "GET") ?? true;
+            const answer = !allowed
+              ? fixedAnswer(405, { error: "method not allowed" })
+              : isFixedAnswer(found)
+                ? found
+                : found !== undefined
+                  ? fixedAnswer(200, found)
+                  : (options.otherwise ?? fixedAnswer(404, { error: "not found" }));
+            const sent = Buffer.concat(chunks).toString("utf8");
+            Effect.runSync(
+              Ref.update(exchanges, (all) => [
+                ...all,
+                {
+                  from: options.name ?? "stand-in",
+                  method: request.method ?? "GET",
+                  path,
+                  status: answer.status,
+                  ...(options.recordBodies === true && sent !== ""
+                    ? { requestBody: requestBody(request.headers["content-type"], sent) }
+                    : {}),
+                  ...(options.recordBodies === true ? { response: answer.body } : {}),
+                },
+              ]),
+            );
+            const body =
+              answer.raw === true && typeof answer.body === "string"
+                ? answer.body
+                : JSON.stringify(answer.body);
+            response.writeHead(answer.status, {
+              "content-type": answer.contentType ?? "application/json",
+            });
+            response.end(body);
+          };
+          if (options.recordBodies !== true) return respond();
+          request.on("data", (chunk: Buffer) => chunks.push(chunk));
+          request.on("end", respond);
         });
         opened.once("error", (error) =>
           resume(

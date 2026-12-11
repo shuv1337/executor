@@ -11,7 +11,7 @@ import {
 import type { CallerIdentity } from "../../../apps-next/src/contract.ts";
 import type { CallPins } from "../contracts/host-api.ts";
 import type { ControlPlane } from "./control-plane.ts";
-import { declaredEventTypes } from "./events-sink.ts";
+import { declaredEventTypesByApp } from "./events-sink.ts";
 
 const EventName = /^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/u;
 
@@ -150,9 +150,11 @@ export const relayedEvents = (input: {
       if ((yield* declaredNames(app)).has(event)) return undefined;
       return (yield* listedBy(app)).get(event);
     });
-  const relayedOf = (app: { readonly id: AppId; readonly slug: string }) =>
+  const relayedOf = (
+    app: { readonly id: AppId; readonly slug: string },
+    declared: ReadonlySet<string>,
+  ) =>
     Effect.gen(function* () {
-      const declared = yield* declaredNames(app.id);
       const listed = yield* listedBy(app.id);
       return [...listed.values()].flatMap((event): ReadonlyArray<AppEventType> =>
         declared.has(event.name)
@@ -190,8 +192,11 @@ export const relayedEvents = (input: {
           (app) =>
             Effect.gen(function* () {
               if (!(yield* Effect.isSuccess(admit(app.id)))) return [];
-              const declared = yield* declaredEventTypes(executor, [app]);
-              const relayed = app.activeVersion === null ? yield* relayedOf(app) : [];
+              const declared = (yield* declaredEventTypesByApp(executor, [app]))[0]?.events ?? [];
+              const relayed =
+                app.activeVersion === null
+                  ? yield* relayedOf(app, new Set(declared.map((event) => event.name)))
+                  : [];
               return yield* Effect.filter([...declared, ...relayed], (event) =>
                 permitsEvent(app.id, event.name),
               );

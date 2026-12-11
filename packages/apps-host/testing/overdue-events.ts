@@ -13,7 +13,7 @@ import { memoryRegistry, memoryRepositories } from "@executor-js/sdk/testing";
 import { appRuntime } from "../../sdk/src/implementation/app-runtime.ts";
 import { memoryBlobStore } from "../../sdk/src/implementation/memory-blobs.ts";
 import { pgliteLayer } from "../../fumadb-effect/src/implementation/pglite.ts";
-import { migrateAppsHost } from "../src/node/storage.ts";
+import { migrateAppsHost } from "../src/node/storage-migrations.ts";
 import { makeNewFormatAccounts } from "../src/node/accounts.ts";
 import {
   makeAccountEvents,
@@ -197,7 +197,12 @@ const program = Effect.gen(function* () {
   }));
   const due = yield* events.due(lost.app.id);
   const started = yield* events.start(lost.app.id, lostEvent);
-  yield* events.result(lost.app.id, lostEvent, { ok: true } as never);
+  yield* events.result(
+    lost.app.id,
+    lostEvent,
+    { ok: true } as never,
+    started.deliver ? started.claim : "",
+  );
   const delivered = (yield* sql`select state, attempts from apps_host_account_events
     where id = ${lostEvent}`)[0];
   const wakesBeforeQuiet = wakes.length;

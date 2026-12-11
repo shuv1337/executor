@@ -174,6 +174,13 @@ export const ToolCallKindObserved = Context.Reference<((kind: ToolKind) => void)
   { defaultValue: () => undefined },
 );
 /**
+ * Host-only: when true, an approval-required invocation resolves and records the tool's catalog
+ * kind even if the caller omitted `kind` on a fast path that skipped listing tools.
+ */
+export const RecordApprovalKind = Context.Reference<boolean>("executor/RecordApprovalKind", {
+  defaultValue: () => false,
+});
+/**
  * Host-only: the reads `tools.call` would make for a selection, made by the host beside its own
  * checks in one batch (see {@link PrefetchHost}). `value` is opaque to the host. `tools.call` uses
  * it only for the app, owner and accounts of its {@link InvocationSelection}, and only once: a
@@ -1824,6 +1831,7 @@ export const PlatformStop = Schema.Struct({
     "StoppedByPlatform",
     "NotStarted",
     "BegunElsewhere",
+    "SubrequestBudget",
   ]),
   message: Schema.String,
   action: Schema.String,
@@ -1838,6 +1846,7 @@ const platformStopTitles: Record<PlatformStop["tag"], string> = {
   StoppedByPlatform: "The platform stopped the app's code before the call ended",
   NotStarted: "The app host was reset before the call reached the app",
   BegunElsewhere: "The call had already begun when it was sent again",
+  SubrequestBudget: "The app's copy was replaced before it ran out of outbound requests",
 };
 
 const temporaryStatus = (status: number) =>

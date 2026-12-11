@@ -691,11 +691,8 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 	}
 	config = substitute(config, []byte("@@NPM_REGISTRY@@"), []byte(strconv.Quote(registry)))
 	if appsPlatform {
-		// The vendor sets this release ships; an e2e run may name another directory to stand in for another release.
+		// The vendor sets this release ships.
 		shipped := filepath.Join(runtime, "apps-host-shipped", "vendor")
-		if values["EXECUTOR_ENVIRONMENT"] == "e2e" && values["EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR"] != "" {
-			shipped = values["EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR"]
-		}
 		if err := os.MkdirAll(shipped, 0o755); err != nil && !exists(shipped) {
 			return err
 		}

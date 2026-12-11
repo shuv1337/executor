@@ -39,7 +39,7 @@ import {
 } from "apps/ui/serving";
 import { receiveBrowserTelemetry } from "@executor-js/telemetry/http";
 import { currentTraceContext, recordRoute } from "@executor-js/telemetry";
-import { Effect, Option, Result, Schema, Stream } from "effect";
+import { Effect, Option, Result, Schema, Stream, Context } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { localOwner } from "./owners.ts";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -56,6 +56,9 @@ const UiBuild = Schema.Struct({ id: VersionId, build: Version.fields.build });
 const accountIds = (accounts: AppAccounts) => [
   ...new Set(invocationEntries(accounts).flatMap(([, ids]) => ids)),
 ];
+const AuthorizedApp = Context.Reference<
+  Effect.Success<ReturnType<Executor["apps"]["get"]>> | undefined
+>("local/AppUiAuthorizedApp", { defaultValue: () => undefined });
 
 export const appUi = (
   executor: Executor,
@@ -127,9 +130,9 @@ export const appUi = (
         ? failed("account_required")
         : failed("operation_failed");
 
-  const operation = (payload: typeof UiOperation.Type) =>
+  const operation = (payload: typeof UiOperation.Type, reuse = true) =>
     Effect.gen(function* () {
-      const app = yield* authorize;
+      const app = reuse ? ((yield* AuthorizedApp) ?? (yield* authorize)) : yield* authorize;
       const pinned = yield* Schema.decodeUnknownEffect(VersionId)(payload.version).pipe(
         Effect.mapError(() => failed()),
       );
@@ -175,7 +178,7 @@ export const appUi = (
             Stream.mapEffect((frame) =>
               Effect.gen(function* () {
                 if (frame.type === "heartbeat" || frame.revision > 0)
-                  yield* operation(payload).pipe(
+                  yield* operation(payload, false).pipe(
                     Effect.withSpan(
                       frame.type === "snapshot"
                         ? "app.ui.snapshot.authorize"
@@ -350,7 +353,7 @@ export const appUi = (
                 headers: privateHeaders,
               }),
             )
-          : response,
+          : response.pipe(Effect.provideService(AuthorizedApp, access.success)),
       ),
     ),
   );

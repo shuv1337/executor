@@ -30,7 +30,7 @@ import {
   Unauthorized,
 } from "./contracts/auth.ts";
 import { OrganizationTombstones } from "./contracts/organization-removal.ts";
-import { McpAuthentication } from "./contracts/mcp.ts";
+import { McpOAuthServer } from "./contracts/mcp.ts";
 import { connectionAuthority, withOrganizationRequest } from "./implementation/organization.ts";
 import {
   requireCurrentAppAccess,
@@ -93,7 +93,7 @@ export const hostedAppsHostPolicy = <Caller extends { readonly user: { readonly 
       const caller = yield* CurrentCaller;
       const current = caller?.provenance?.connectionId;
       const user = yield* CurrentUserId;
-      const auth = yield* Effect.serviceOption(McpAuthentication);
+      const auth = yield* Effect.serviceOption(McpOAuthServer);
       const organization = yield* Effect.serviceOption(CurrentOrganization);
       if (
         caller?.kind !== "human" ||
@@ -108,7 +108,7 @@ export const hostedAppsHostPolicy = <Caller extends { readonly user: { readonly 
         organization.value.organization,
         yield* CurrentPolicy,
         connection.id,
-      ).pipe(Effect.provideService(McpAuthentication, auth.value));
+      ).pipe(Effect.provideService(McpOAuthServer, auth.value));
       if (scoped.connectionRevision !== connection.revision)
         return yield* new OrganizationForbidden();
       return yield* work.pipe(
@@ -199,7 +199,7 @@ export const hostedOrganizationRequests = HttpRouter.middleware<{
     const auth = yield* SessionAuthentication;
     const api = yield* BearerAuthentication;
     const tombstones = yield* OrganizationTombstones;
-    const mcp = yield* McpAuthentication;
+    const mcp = yield* McpOAuthServer;
     return (httpEffect) =>
       withOrganizationRequest(() => httpEffect).pipe(
         Effect.catchIf(
@@ -229,7 +229,7 @@ export const hostedOrganizationRequests = HttpRouter.middleware<{
         Effect.provideService(SessionAuthentication, auth),
         Effect.provideService(BearerAuthentication, api),
         Effect.provideService(OrganizationTombstones, tombstones),
-        Effect.provideService(McpAuthentication, mcp),
+        Effect.provideService(McpOAuthServer, mcp),
       );
   }),
 );

@@ -8,7 +8,7 @@ import { gitSourceStorage } from "./git-sources.ts";
 import { makeRegistry } from "./registry.ts";
 import { remoteRegistry } from "./remote-registry.ts";
 import { aesGcmCredentials } from "./credentials.ts";
-import { hostedExecutorOrigin } from "../contracts/registry.ts";
+import { PublicListingIconsHost, hostedExecutorOrigin } from "../contracts/registry.ts";
 import { defaultToolListingPolicy } from "../contracts/declarations.ts";
 import { storedApp } from "./apps.ts";
 import { initializeAppRepository, recoverAppRepositories } from "./initial-source.ts";
@@ -21,7 +21,7 @@ import { AppId, CredentialsError, NotImplemented, StorageError } from "../contra
 import { makeWebhooks } from "./webhooks.ts";
 import { makeAppData } from "./app-storage.ts";
 import { makeAccountConnections } from "./account-connections.ts";
-import { makeAccounts, storedAccount } from "./accounts.ts";
+import { makeAccounts, storedAccountMetadata } from "./accounts.ts";
 import { makeSavedOAuthClients } from "./saved-oauth-clients.ts";
 import { makeOwnerMoves } from "./owner-moves.ts";
 import { SavedOAuthClientsHost } from "../contracts/oauth-clients.ts";
@@ -239,6 +239,7 @@ export const createExecutor = (
       ]),
       [OwnerMovesHost]: makeOwnerMoves(db, credentials),
       [UnremovableWebhooksHost]: webhooks.unremovable,
+      [PublicListingIconsHost]: catalog.listingIcons,
       scheduler: schedules.dispatcher,
       events,
       schedules: schedules.operations,
@@ -246,7 +247,7 @@ export const createExecutor = (
         ...accountOperations,
         ...accountHealth,
         revocation: (input) =>
-          storedAccount(db, input.account, input.owner).pipe(
+          storedAccountMetadata(db, input.account, input.owner).pipe(
             Effect.flatMap((account) => oauth.revocation(account.id)),
             Effect.withSpan("sdk.accounts.revocation"),
           ),

@@ -18,10 +18,10 @@ import {
   permitsApp,
   permittedAppIds,
   permittedToolAppIds,
-  requiresToolMetadata,
+  permitsEvent,
 } from "@executor-js/authorization";
 import { GroupDatabase } from "../contracts/groups.ts";
-import { CurrentUserId } from "../contracts/auth.ts";
+import { CurrentUserId, CurrentUserProfile } from "../contracts/auth.ts";
 import {
   policyDatabase,
   resourceAuthorityForAppsWithLinks,
@@ -87,6 +87,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
   const user = yield* CurrentUserId;
   const verifiedCaller = yield* CurrentCaller;
   const connectionRevision = yield* CurrentCallerConnectionRevision;
+  const profile = yield* CurrentUserProfile;
   const grant = yield* CurrentMcpGrant;
   const session = yield* CurrentMcpSession;
   const background = yield* HostedBackground;
@@ -111,6 +112,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
     Context.add(CurrentUserId, user),
     Context.add(CurrentCaller, verifiedCaller),
     Context.add(CurrentCallerConnectionRevision, connectionRevision),
+    Context.add(CurrentUserProfile, profile),
     Context.add(HostedBackground, background),
   );
   const observe = <A, E, R>(
@@ -333,9 +335,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
     Effect.gen(function* () {
       const owner = yield* currentOwner;
       const executor = yield* sdk;
-      const ahead = yield* SelectionReadAhead;
-      const read =
-        ahead !== undefined && !requiresToolMetadata(policy.tools, input.app) ? ahead : undefined;
+      const read = yield* SelectionReadAhead;
       const { version, accounts, kind } = yield* checkedToolCall(
         executor,
         owner,
@@ -483,6 +483,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
     searchTools: (input) => observe("searchTools", searchTools(input), "read"),
     callTool: (input, options?: ToolInvocationOptions) =>
       recordedCall(input, grantRefusal(startCall(input, options))),
+    resolvesCallAccounts: () => Effect.succeed(true),
     resumeInvocation: (request, response, options?: ToolInvocationOptions) =>
       loggedToolResume(
         request.requestId,
@@ -513,11 +514,15 @@ export const hostedMcpBackend = Effect.gen(function* () {
   if (extension === undefined) return backend;
   return extension(backend, {
     executor: sdk,
+    permitsEvent: (app, event) => Effect.succeed(permitsEvent(policy, app, event)),
     pins: (app) => Effect.succeed(policyPins(policy, grant ?? "", app)),
     caller: Effect.gen(function* () {
       if (user === undefined) return yield* new OrganizationForbidden();
       return {
-        user: { id: user },
+        user: {
+          id: user,
+          ...(profile === undefined ? {} : { name: profile.name, email: profile.email }),
+        },
         organization: { id: organization.organization },
         role: organization.role,
         ...(verifiedCaller?.provenance?.connectionId === undefined

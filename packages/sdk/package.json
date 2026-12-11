@@ -19,10 +19,10 @@
     "./workerd/broker-credentials": "./src/broker-credentials.ts",
     "./node/self-origin": "./src/implementation/self-origin-service.ts",
     "./workerd/build": "./src/workerd-build.ts",
-    "./workerd/migration": "./src/workerd-migration.ts",
     "./scheduling": "./src/scheduling.ts",
     "./testing": "./src/testing.ts",
-    "./node/workerd": "./src/node-workerd.ts"
+    "./node/workerd": "./src/node-workerd.ts",
+    "./tool-call-log": "./src/tool-call-log.ts"
   },
   "dependencies": {
     "@alchemy.run/cloudflare-runtime": "2.0.0-beta.80",

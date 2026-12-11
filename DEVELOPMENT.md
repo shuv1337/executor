@@ -309,6 +309,17 @@ HTTP contract. Configuration remains available through MCP and the SDK.
 
 ```sh
 bun install
+bun run dev          # Local dashboard + server with HMR (no 1Password required)
+bun run hosted:dev   # Self-host with HMR
+bun run hosted:cloud:dev  # Cloud locally with loopback stand-ins (no credentials/network)
+```
+
+Commands that need 1Password references use `bun run with:local`, `with:cloud`, `with:cloud:dev`, or `with:self-host` against ignored `.env.*.op` files (never commit resolved secrets).
+
+## Verification
+
+```sh
+bun run format
 bun run check
 bun run test
 ```

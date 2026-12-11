@@ -3,6 +3,8 @@ import {
   CallStateCache,
   type CallState,
   ConcurrentStatements,
+  SlugHintCache,
+  type SlugHint,
   StatementBatch,
   authenticatedMcp,
   browserMcpRequest,
@@ -73,7 +75,11 @@ export const selfHostMcp = Effect.gen(function* () {
         mcpInteractionStore(records, () => clock.currentTimeMillisUnsafe()),
         maxSessions,
       ),
-      (handler) => ({ ...handler, calls: new Map<string, CallState>() }),
+      (handler) => ({
+        ...handler,
+        calls: new Map<string, CallState>(),
+        slugs: new Map<string, SlugHint>(),
+      }),
     );
   };
   type Handler = Effect.Success<ReturnType<typeof build>>;
@@ -187,6 +193,7 @@ export const selfHostMcp = Effect.gen(function* () {
           PgliteClient.pipelined(leaves, { outside, begin: "ISOLATION LEVEL REPEATABLE READ" }),
         ),
         Effect.provideService(CallStateCache, handler.calls),
+        Effect.provideService(SlugHintCache, handler.slugs),
       );
     }).pipe(
       Effect.catchTag("McpClientsFull", () =>

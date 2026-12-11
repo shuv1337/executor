@@ -27,6 +27,9 @@ const sharedCatalog =
 const updateNotice =
   "needs the self-host container started with a release EXECUTOR_BUILD_VERSION (the lab image is built as lab, which turns the check off), the npm registry stand-in serving /-/package/executor/dist-tags with a newer release, and a signal for when the background check has answered (the dashboard reads a value that check fills in later)";
 
+const listingIcon =
+  "needs a Cloud app whose real build declares an inline icon, then a published commit of only package.json, and the icon shows only as the image /api/registry/icon serves and the preview card draws, which no checkpoint compares; proven by the publishing listing-icon invariants instead";
+
 const runNowStale =
   "product defect: after Run now, the hosted Schedules tab reads as settled and still says Enabled; only a reload shows Run active (seen on both products in the recording run and in a probe), so the run, and the approval it waits for, cannot be followed from the page";
 const unknownPackage =
@@ -121,6 +124,7 @@ export const hostedAppsBlocked: ReadonlyArray<Blocked> = [
   ...both(runNowStale, ["automation.schedules/run-now", "automation.schedules/approval-mode"]),
   ...on("cli", unknownPackage, ["publishing.install-published/unknown-package"]),
   ...on("cli", sharedCatalog, ["publishing.install-published/list-published"]),
+  ...on("cloud-web", listingIcon, ["publishing.publish/listing-icon"]),
   ...on("self-host-web", updateNotice, [
     "install.self-host-update/notice-when-newer",
     "install.self-host-update/update-steps",

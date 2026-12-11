@@ -4,6 +4,7 @@ import {
   type ApprovalMode,
   type McpWhoami,
   type ResourceOrigins,
+  type ToolMode,
 } from "@executor-js/mcp-auth";
 import {
   type Connection,
@@ -25,7 +26,11 @@ import type {
 import type { ToolIdentity } from "@executor-js/authorization";
 import { Context, Schema } from "effect";
 import type { Effect } from "effect";
-import { OrganizationAccess, type OrganizationReference } from "./organization.ts";
+import {
+  CurrentOrganizationAccess,
+  OrganizationAccess,
+  type OrganizationReference,
+} from "./organization.ts";
 import { AuthenticationUnavailable } from "./auth.ts";
 import type { ConnectionKeyNotFound, ConnectionKeySummary } from "./mcp-connections.ts";
 
@@ -34,12 +39,13 @@ export const McpAccess = Schema.Struct({
 
   email: Schema.optionalKey(Schema.NullOr(Schema.String)),
   clientId: Schema.NonEmptyString,
-  access: OrganizationAccess,
+  access: CurrentOrganizationAccess,
   grant: Grant,
 
   verifiedConnection: Schema.optionalKey(ConnectionId),
 
   connectionRevision: Schema.optionalKey(Schema.String),
+  user: Schema.optionalKey(Schema.Struct({ name: Schema.String, email: Schema.String })),
 });
 export type McpAccess = typeof McpAccess.Type;
 
@@ -137,9 +143,20 @@ export class McpApprovalForbidden extends Schema.TaggedError<McpApprovalForbidde
   {},
 ) {}
 
+export interface McpUrlSettings {
+  readonly mode?: ApprovalMode | undefined;
+  readonly toolMode?: ToolMode | undefined;
+}
+
 export interface ConnectionOwner {
   readonly userId: string;
   readonly resource: string;
+}
+export interface ConnectionWrite {
+  readonly id: ConnectionId;
+  readonly name: string;
+  readonly policy: ConnectionPolicy;
+  readonly toolMode?: ToolMode;
 }
 export interface McpConnectionStore {
   readonly list: (
@@ -147,11 +164,11 @@ export interface McpConnectionStore {
   ) => Effect.Effect<readonly Connection[], AuthenticationUnavailable>;
   readonly create: (
     owner: ConnectionOwner,
-    input: { readonly id: ConnectionId; readonly name: string; readonly policy: ConnectionPolicy },
+    input: ConnectionWrite,
   ) => Effect.Effect<Connection, ConnectionIdTaken | AuthenticationUnavailable>;
   readonly update: (
     owner: ConnectionOwner,
-    input: { readonly id: ConnectionId; readonly name: string; readonly policy: ConnectionPolicy },
+    input: ConnectionWrite,
   ) => Effect.Effect<Connection, ConnectionNotFound | AuthenticationUnavailable>;
   readonly revoke: (
     owner: ConnectionOwner,
@@ -196,7 +213,7 @@ export class McpAuthentication extends Context.Service<
     readonly issuer: string;
     readonly authenticate: (
       headers: Headers,
-      mode?: ApprovalMode,
+      named?: McpUrlSettings,
       organization?: OrganizationReference,
 
       connection?: ConnectionId,
@@ -217,14 +234,24 @@ export class McpAuthentication extends Context.Service<
     readonly describe: (
       access: McpAccess,
     ) => Effect.Effect<McpWhoami, McpUnauthorized | AuthenticationUnavailable>;
-    readonly metadata: Effect.Effect<unknown, AuthenticationUnavailable>;
-    readonly connections: McpConnectionStore;
   }
 >()("hosted/McpAuthentication") {}
 
+export class McpOAuthServer extends Context.Service<
+  McpOAuthServer,
+  {
+    readonly metadata: Effect.Effect<unknown, AuthenticationUnavailable>;
+    readonly connections: McpConnectionStore;
+  }
+>()("hosted/McpOAuthServer") {}
+
 export interface HostedMcpCaller {
   readonly connection?: { readonly id: string; readonly revision?: string | undefined } | undefined;
-  readonly user: { readonly id: string };
+  readonly user: {
+    readonly id: string;
+    readonly name?: string | undefined;
+    readonly email?: string | undefined;
+  };
   readonly organization: { readonly id: string };
   readonly role: typeof OrganizationAccess.Type.role;
 }
@@ -242,6 +269,7 @@ export interface McpBackendExtender {
         Error
       >;
       readonly admit: (app: AppId) => Effect.Effect<void, Error>;
+      readonly permitsEvent: (app: AppId, event: string) => Effect.Effect<boolean>;
       readonly unversioned: (app: AppId) => Effect.Effect<boolean | undefined>;
       readonly authorizeCall: (app: AppId, tool: ToolIdentity) => Effect.Effect<void, Error>;
       readonly recordCall: (

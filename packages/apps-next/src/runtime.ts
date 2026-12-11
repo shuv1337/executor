@@ -115,13 +115,11 @@ import { RunMember } from "./internal/member.ts";
 import * as Retention from "./internal/retention.ts";
 import * as Retries from "./internal/retries.ts";
 import { makeTelemetry } from "./internal/telemetry.ts";
+import { makeHostWake } from "./internal/host-wake.ts";
+import { sqlWrite } from "./internal/sql-writes.ts";
 
-/** A statement that writes: `INSERT`, `UPDATE`, `DELETE`, `REPLACE`, or one of those after `WITH`. */
 const hostCall = <A, E, R>(invocation: string | undefined, effect: Effect.Effect<A, E, R>) =>
   invocation === undefined ? effect : Effect.provideService(effect, HostInvocation, invocation);
-
-const authorWrite =
-  /^\s*(insert|update|delete|replace|with\b[\s\S]*\b(insert|update|delete|replace))\b/iu;
 
 /**
  * An app's `app` export: any Layer. A Layer's output is contravariant and its
@@ -685,7 +683,7 @@ export const makeApp = (
     #startedDescription: AppDescription | undefined;
     /** Every entity type the running code registered (workflows, their clocks, jobs). */
     readonly #types = new Set<string>();
-    #lastWake: number | null = null;
+    readonly #hostWake = makeHostWake();
     #startSteps: {
       settingsMs?: number;
       layerMs?: number;
@@ -774,15 +772,11 @@ export const makeApp = (
           if (property === "exec") {
             return (query: string, ...bindings: Array<unknown>) => {
               const cursor = target.exec(query, ...bindings);
-              if (/cluster_/iu.test(query) && /^\s*(insert|update|delete|replace)/iu.test(query)) {
+              const write = sqlWrite(query);
+              if (write === "work") {
                 this.#lastWrite = Date.now();
                 this.#schedule();
-              } else if (
-                authorWrite.test(query) &&
-                !/effect_sql_migrations|apps_runs/iu.test(query)
-              ) {
-                this.#pagesChanged();
-              }
+              } else if (write === "data") this.#pagesChanged();
               return cursor;
             };
           }
@@ -808,9 +802,12 @@ export const makeApp = (
     /**
      * The one place the wrapper reads Effect's own tables: the next wake comes from
      * `cluster_messages`. Check the columns it reads, so a change in a later Effect
-     * fails loudly at start instead of silently losing wakes.
+     * fails loudly at start instead of silently losing wakes. An app that registered no
+     * entity code has no wake to lose, so it reads no table.
      */
     #checkClusterTables() {
+      if (this.#types.size === 0 && this.#crons.size === 0 && this.#startedWorkflows.length === 0)
+        return;
       const columns = new Set(
         [
           ...this.ctx.storage.sql.exec<{ name: string }>(
@@ -851,14 +848,37 @@ export const makeApp = (
     /**
      * The entity types this version's code registers, kept in the app's database so that
      * even a copy that has not started its runner can tell parked work from due work. Replaced
-     * at every start.
+     * at every start; a start that would record the same types writes nothing, so a restart of
+     * an app with no cluster work does not dirty its storage.
      */
     #storeTypes() {
       const sql = this.ctx.storage.sql;
+      const stored = this.#storedTypes();
+      if (
+        stored !== undefined &&
+        stored.size === this.#types.size &&
+        [...this.#types].every((type) => stored.has(type))
+      )
+        return;
+      if (stored === undefined && this.#types.size === 0) return;
       sql.exec("CREATE TABLE IF NOT EXISTS apps_entity_types (entity_type TEXT PRIMARY KEY)");
       sql.exec("DELETE FROM apps_entity_types");
       for (const type of this.#types)
         sql.exec("INSERT OR IGNORE INTO apps_entity_types (entity_type) VALUES (?)", type);
+    }
+
+    /** The entity types a previous start recorded, or `undefined` when the table is not there. */
+    #storedTypes(): Set<string> | undefined {
+      try {
+        return new Set(
+          this.ctx.storage.sql
+            .exec<{ entity_type: string }>("SELECT entity_type FROM apps_entity_types")
+            .toArray()
+            .map((row) => row.entity_type),
+        );
+      } catch {
+        return undefined;
+      }
     }
 
     #storeType(type: string) {
@@ -1383,8 +1403,8 @@ export const makeApp = (
     }
 
     /**
-     * Soon (debounced): tell the host when the next wake is due, and send telemetry. Never while
-     * a call is in the app: the last call's leaving schedules it.
+     * Soon (debounced): tell the host of a wake earlier than the one it has, and send telemetry once
+     * its buffer is half full. Never while a call is in the app: the last call's leaving schedules it.
      */
     #schedule() {
       if (this.#active > 0) return;
@@ -1509,13 +1529,13 @@ export const makeApp = (
     }
 
     /**
-     * The status the host is about to read in an answer (`wake()`, `settle()`): it learns from
-     * that whether the app is idle and when it next wants waking, so a report after it has
-     * nothing new to say and no `setWake` (and no extra alarm) follows.
+     * The status the host is about to read in an answer (`wake()`, `settle()`, `cleanup()`): it
+     * learns from that whether the app is idle, and may keep the next wake, so a report after it
+     * sends no `setWake` (and makes no extra alarm) unless the app is settling or wants an earlier one.
      */
     #answered(status: AppStatus): AppStatus {
       this.#wasBusy = status.inFlight;
-      this.#lastWake = status.next;
+      this.#hostWake.answered(status.next);
       return status;
     }
 
@@ -1527,20 +1547,22 @@ export const makeApp = (
       const settled = wasBusy && !inFlight && !held;
       this.#wasBusy = held ? true : inFlight;
       const at = settled ? Date.now() : next;
-      if (settled || at !== this.#lastWake) {
+      if (at !== null && (settled || this.#hostWake.needs(at))) {
+        const send = this.#hostWake.telling();
         try {
           await this.env.EXECUTOR?.clock.setWake(at);
-          this.#lastWake = at;
+          this.#hostWake.told(send, at, Date.now());
         } catch (cause) {
           // external: a wake the host never heard of is lost for good, so keep it untold and tell it again shortly.
+          this.#hostWake.untold(send);
           this.#wasBusy = wasBusy;
           console.error("apps: could not tell the host when to wake the app", cause);
-          this.#telemetry.note("apps: setWake failed", { at: at ?? "never", error: String(cause) });
+          this.#telemetry.note("apps: setWake failed", { at, error: String(cause) });
           setTimeout(() => this.#schedule(), SET_WAKE_RETRY_MS);
         }
       }
       try {
-        await this.#telemetry.flush(this.env.EXECUTOR?.telemetry);
+        await this.#telemetry.relieve(this.env.EXECUTOR?.telemetry);
       } catch (cause) {
         console.error("apps: telemetry export failed", cause);
       }

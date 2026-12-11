@@ -12,7 +12,6 @@ import {
   admissionBudgetOf,
   admissionSampleOf,
   admissionSampleVariable,
-  admissionMatrixOf,
   gitText,
   makePlan,
   readFinishedUnits,
@@ -71,7 +70,10 @@ const plan = makePlan({
   ...(clock === undefined ? {} : { plannedAtMs: Date.now() - Date.parse(clock.startedAt) }),
   kind: environment?.kind ?? "local",
   known: values.known === undefined ? undefined : resolve(values.known),
-  finished: readFinishedUnits(values.known === undefined ? undefined : resolve(values.known)),
+  finished: readFinishedUnits(
+    values.known === undefined ? undefined : resolve(values.known),
+    commits.tested,
+  ),
   platform: { os: process.platform, arch: process.arch, node: process.versions.node },
   budget:
     environment?.kind === "scheduled"
@@ -101,10 +103,6 @@ writeGithubOutputs({
   "journey-sides": JSON.stringify(plan.journeys.sides),
   "has-journeys": shards.length > 0 ? "true" : "false",
   "has-hosted": plan.hosted.planned ? "true" : "false",
-  "admission-now": admissionMatrixOf(plan.admissionUnits.now),
-  "has-admission-now": plan.admissionUnits.now.length > 0 ? "true" : "false",
-  "admission-later": admissionMatrixOf(plan.admissionUnits.later),
-  "has-admission-later": plan.admissionUnits.later.length > 0 ? "true" : "false",
   clock: clock === undefined ? "" : JSON.stringify(clock),
 });
 if (github) appendGithubSummary(`### Plan\n\n\`\`\`\n${text}\n\`\`\``);
