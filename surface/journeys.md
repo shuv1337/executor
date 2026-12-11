@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 138       | 107            | 25      | 6       |
 | `cloud-web`     | 216       | 128            | 83      | 5       |
 | `self-host-web` | 194       | 115            | 74      | 5       |
-| `local-api`     | 27        | 19             | 7       | 1       |
+| `local-api`     | 29        | 19             | 7       | 3       |
 | `cloud-api`     | 30        | 19             | 5       | 6       |
 | `self-host-api` | 30        | 17             | 7       | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -590,8 +590,10 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `apps.create-app/api-create` (works): journey `api-apps.create-local`
 - `apps.delete-app/api-delete` (works): journey `api-apps.delete-local`
 - `apps.deploy/api-deploy` (works): journey `api-apps.deploy-local`
+- `apps.deploy/registry-dependency-limits` (fails): none
 - `apps.rename-app/api-rename` (works): journey `api-apps.rename-local`
 - `apps.source/api-commit` (works): journey `api-apps.commit-local`
+- `apps.source/push-size-limit` (fails): none
 - `automation.schedules/api-run-now` (works): blocked: a client can only learn of the run by polling: run now answers with the schedule (its next time moved to now, activeRun null) and no run id; the scheduler starts the run later in the background, and the run appears in GET /v1/scheduled-runs only some time after, with no signal the API gives for it (finding in the API report); Local's schedule endpoints also answer ScheduleNotFound unless the request names actor local, which the API documents as optional
 - `automation.webhooks/api-subscribe` (works): blocked: map and product disagree: with the webhook stand-in, POST /v1/apps/:app/webhooks subscribes the app (status active, listed by GET /v1/apps/:app/webhooks), but the app's Webhooks tab does not list it: the tab shows only the webhook configuration of the account, still {}, so the map's proof (the subscription is listed on the app's Webhooks tab) does not hold for a subscription made through the API
 - `automation.workflows/api-start` (works): journey `api-runtime.workflows-local`

@@ -1,4 +1,4 @@
-import { nativeRepositories, systemGit } from "@executor-js/app-source/node";
+import { gitPushBytes, nativeRepositories, systemGit } from "@executor-js/app-source/node";
 import { filesystemBlobStore, workerdApps } from "@executor-js/sdk/node/workerd";
 import type { HostEgress } from "@executor-js/utils/url-policy";
 import { McpBackendExtension } from "@executor-js/hosted-server";
@@ -46,6 +46,7 @@ const acquire =
           path.resolve(directory, "repositories"),
           systemGit,
           appsPlatform,
+          yield* gitPushBytes,
         ),
       };
     });

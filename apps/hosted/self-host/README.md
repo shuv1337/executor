@@ -704,11 +704,19 @@ sessions on the old addresses end.
 App code can reach only public addresses. Requests to the dashboard origin go
 straight to the server, so the built-in Executor app works when that origin
 resolves to a private address. Set `EXECUTOR_APPS_ALLOW_PRIVATE_FETCH=true` to
-let app code reach other private network addresses. App builds follow the same
-setting for every download off the registry's origin: a dependency declared by
-tarball URL, and a tarball or redirect the registry's metadata sends elsewhere.
-Downloads from the registry's own origin, including a private
-`EXECUTOR_NPM_REGISTRY`, work either way.
+let app code reach other private network addresses. Worker builds require npm
+package names and registry versions, ranges or dist-tags. Tarballs and redirects
+must stay on the configured registry's origin, including when using a private
+`EXECUTOR_NPM_REGISTRY`. Replace URL, Git, file, link and alias dependencies with
+registry versions before redeploying. A Worker install allows 1,000 packages,
+256 MiB downloaded, 512 MiB unpacked, 32 MiB of metadata per package and 50,000
+entries per archive. The original app format has a four-minute compile deadline.
+
+Git pushes to app repositories accept packs up to 1 GiB by default, enough for
+a full public-file tree plus source and Git overhead. Set
+`EXECUTOR_GIT_MAX_PUSH_BYTES` to a positive byte count to change this limit for
+new and existing repositories. The HTTP body allows an additional 4 MiB for Git
+commands. Clone responses do not count against this limit.
 
 Host-side MCP import and OAuth requests have a separate exact-origin allowlist.
 Set `EXECUTOR_URL_ALLOW_HTTP_ORIGINS` to a JSON array of HTTP or HTTPS origins,

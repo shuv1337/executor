@@ -14,7 +14,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
-| `apps`          | 56        | 5    | 44           | 0         | 7       |
+| `apps`          | 58        | 5    | 44           | 2         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
 | `tools`         | 32        | 1    | 25           | 1         | 5       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 373       | 8    | 240          | 6         | 119     |
+| all             | 375       | 8    | 240          | 8         | 119     |
 
 ## Entrypoints
 
@@ -32,7 +32,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | ---------------- | ----------- | ---- | ------------ | --------- | ------- |
 | `cli`            | 42          | 5    | 36           | 0         | 1       |
 | `http cloud`     | 253         | 123  | 40           | 14        | 76      |
-| `http local`     | 266         | 99   | 117          | 4         | 46      |
+| `http local`     | 266         | 100  | 116          | 4         | 46      |
 | `http self-host` | 183         | 123  | 25           | 10        | 25      |
 | `ipc`            | 10          | 0    | 0            | 0         | 10      |
 | `mcp`            | 6           | 2    | 4            | 0         | 0       |
@@ -41,7 +41,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `web local`      | 19          | 0    | 18           | 0         | 1       |
 | `web marketing`  | 19          | 0    | 0            | 0         | 19      |
 | `web self-host`  | 33          | 0    | 30           | 0         | 3       |
-| all              | 973         | 352  | 304          | 28        | 289     |
+| all              | 973         | 353  | 303          | 28        | 289     |
 
 ## Invariants
 
@@ -569,6 +569,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `apps.delete-app/delete` (works; local-web, cloud-web, self-host-web): journey `delete-app.delete (local-web)`
 - `apps.delete-app/managed-app-kept` (refuses; local-web): journey `delete-app.managed-kept (local-web)`
 - `apps.delete-app/api-delete` (works; local-api, cloud-api, self-host-api): journey `api-apps.delete-cloud (cloud-api)`, `api-apps.delete-local (local-api)`, `api-apps.delete-self-host (self-host-api)`; test `local-apps-model.agrees-with-model`
+- `apps.deploy/registry-dependency-limits` (fails; local-api): test `local-app-input-limits.dependencies`
 - `apps.deploy/deploy-latest` (works; local-web, cloud-web, self-host-web, cli): journey `deploy.cli-latest (cli)`, `deploy.web-latest (local-web)`, `hosted-app.deploy-cloud (cloud-web)`, `hosted-app.deploy-self-host (self-host-web)`
 - `apps.deploy/deploy-files-from-cli` (works; cli): journey `deploy.cli-files (cli)`
 - `apps.deploy/failed-build-keeps-version` (fails; local-web, cloud-web, self-host-web, cli): journey `deploy.cli-failed (cli)`
@@ -578,6 +579,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `apps.rename-app/rename` (works; local-web, cloud-web, self-host-web): journey `rename-app.rename (local-web)`
 - `apps.rename-app/name-taken` (refuses; local-web, cloud-web, self-host-web): journey `hosted-manage-app.name-taken-cloud (cloud-web)`, `hosted-manage-app.name-taken-self-host (self-host-web)`, `rename-app.name-taken (local-web)`
 - `apps.rename-app/api-rename` (works; local-api, cloud-api, self-host-api): journey `api-apps.rename-cloud (cloud-api)`, `api-apps.rename-local (local-api)`, `api-apps.rename-self-host (self-host-api)`; test `local-apps-model.agrees-with-model`
+- `apps.source/push-size-limit` (fails; local-api): test `local-app-input-limits.push`
 - `apps.source/browse-files` (works; local-web, cloud-web, self-host-web, cli): journey `hosted-app.source-cloud (cloud-web)`, `hosted-app.source-self-host (self-host-web)`, `source.cli-files (cli)`, `source.web-files (local-web)`
 - `apps.source/history` (works; local-web, cloud-web, self-host-web, cli): journey `hosted-app.source-cloud (cloud-web)`, `hosted-app.source-self-host (self-host-web)`, `source.cli-history (cli)`, `source.web-history (local-web)`
 - `apps.source/clone-with-git` (works; local-web, cloud-web, self-host-web, cli): journey `cli-sign-in.clone-cloud (cloud-web)`, `cli-sign-in.clone-self-host (self-host-web)`
@@ -1345,7 +1347,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http local POST /dashboard/api/scheduled-runs/:run/approval`: feature journey `hosted-scheduled-approvals.decline-cloud`, `hosted-scheduled-approvals.waiting-list-cloud`, `scheduled-run-approvals.approve`, `scheduled-run-approvals.decline`, `scheduled-run-approvals.waiting-list`
 - `http local POST /dashboard/api/telemetry/logs`: neither
 - `http local POST /dashboard/api/telemetry/traces`: neither
-- `http local POST /git/:owner/:repo/git-receive-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
+- `http local POST /git/:owner/:repo/git-receive-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`; test `local-app-input-limits.push`
 - `http local POST /git/:owner/:repo/git-upload-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `http local POST /v1/account-connections`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/account-connections/:connection/cancel`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`
@@ -1372,7 +1374,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http local POST /v1/apps/:app/workflow-runs`: feature journey `api-runtime.workflows-cloud`, `api-runtime.workflows-local`, `api-runtime.workflows-self-host`, `hosted-workflows.bad-input-cloud`, `hosted-workflows.bad-input-self-host`, `hosted-workflows.none-cloud`, `hosted-workflows.none-self-host`, `hosted-workflows.start-cloud`, `hosted-workflows.start-self-host`, `hosted-workflows.terminate-cloud`, `hosted-workflows.terminate-self-host`, `workflows.invalid-input`, `workflows.none`, `workflows.start`, `workflows.terminate`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/apps/:app/workflow-runs/:run/terminate`: feature journey `api-runtime.workflows-cloud`, `api-runtime.workflows-local`, `api-runtime.workflows-self-host`, `hosted-workflows.bad-input-cloud`, `hosted-workflows.bad-input-self-host`, `hosted-workflows.none-cloud`, `hosted-workflows.none-self-host`, `hosted-workflows.start-cloud`, `hosted-workflows.start-self-host`, `hosted-workflows.terminate-cloud`, `hosted-workflows.terminate-self-host`, `workflows.invalid-input`, `workflows.none`, `workflows.start`, `workflows.terminate`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/apps/copies`: feature journey `api-apps.copy-local`, `copy-app.cli`, `copy-app.web`, `copy-app.web-history`, `hosted-manage-app.copy-cloud`, `hosted-manage-app.copy-self-host`; test `local-api-generated.declared-responses-only`
-- `http local POST /v1/apps/deploy`: feature journey `api-apps.deploy-cloud`, `api-apps.deploy-local`, `api-apps.deploy-self-host`, `deploy.cli-failed`, `deploy.cli-files`, `deploy.cli-latest`, `deploy.web-latest`, `hosted-app.deploy-cloud`, `hosted-app.deploy-self-host`, `hosted-manage-app.activate-cloud`, `hosted-manage-app.activate-self-host`; test `local-api-generated.declared-responses-only`, `local-tool-search.ranks-by-tool-and-app-words`
+- `http local POST /v1/apps/deploy`: feature journey `api-apps.deploy-cloud`, `api-apps.deploy-local`, `api-apps.deploy-self-host`, `deploy.cli-failed`, `deploy.cli-files`, `deploy.cli-latest`, `deploy.web-latest`, `hosted-app.deploy-cloud`, `hosted-app.deploy-self-host`, `hosted-manage-app.activate-cloud`, `hosted-manage-app.activate-self-host`; test `local-api-generated.declared-responses-only`, `local-app-input-limits.dependencies`, `local-tool-search.ranks-by-tool-and-app-words`
 - `http local POST /v1/feedback`: neither
 - `http local POST /v1/oauth-clients`: feature journey `api-connect.clients-cloud`, `api-connect.clients-local`, `api-connect.clients-self-host`, `hosted-oauth-clients.edit-cloud`, `hosted-oauth-clients.register-cloud`, `hosted-oauth-clients.register-self-host`, `hosted-oauth-clients.who-can-use-cloud`, `hosted-oauth-clients.who-can-use-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/publications/removals`: feature journey `api-runtime.publish-cloud`, `cli-sign-in.publish-cloud`, `cli-sign-in.publish-refused-cloud`, `hosted-publish.fix-first`, `hosted-publish.member-cloud`, `hosted-publish.other-scope`, `hosted-publish.publish`; test `local-api-generated.declared-responses-only`

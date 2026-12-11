@@ -41,7 +41,6 @@ import {
   makeAppWorkerResidency,
   type AppWorkerResidency,
 } from "./app-worker-residency.ts";
-import { isPrivateHostname } from "@executor-js/utils/url-policy";
 import { defaultNpmRegistry } from "@executor-js/utils/release-version";
 import { compileWorkerApp } from "../workerd-build.ts";
 import { assembleWorkerBundle } from "./worker-build-storage.ts";
@@ -210,17 +209,6 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
     });
   }
 }
-class TarballDestinationRefused extends Error {
-  override readonly name = "NetworkRefused";
-}
-const publicTarballFetch =
-  (network: HttpService) =>
-  (input: string, init?: RequestInit): Promise<Response> => {
-    const url = URL.parse(input);
-    if (url === null || isPrivateHostname(url.hostname))
-      return Promise.reject(new TarballDestinationRefused());
-    return network.fetch(new Request(url, init));
-  };
 type OutboundLoopback = (options: { readonly props: OutboundProps }) => Fetcher;
 const OutboundExports = Schema.Struct({
   AppOutbound: Schema.declare((value): value is OutboundLoopback => typeof value === "function"),
@@ -372,9 +360,6 @@ class AppApi extends RpcTarget {
           request.files,
           {
             ...(this.#env.NPM_REGISTRY === "" ? {} : { registry: this.#env.NPM_REGISTRY }),
-            ...(this.#env.APPS_PRIVATE_FETCH
-              ? {}
-              : { tarballFetch: publicTarballFetch(this.#env.PUBLIC_FETCH) }),
             ...(this.#env.APPS_FRAMEWORK === ""
               ? {}
               : {

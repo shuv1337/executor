@@ -8,7 +8,7 @@ import { Browser } from "../support/browser.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
 import { App } from "../support/contracts.ts";
 import { saveAndDeploy } from "../support/app-authoring.ts";
-import { appPackageFixture } from "../support/app-package.ts";
+import { publishedRelease } from "../support/app-package.ts";
 
 const files = (dependency: string, direct: string, unused: string) => [
   {
@@ -66,11 +66,11 @@ layer(HostedLive, { excludeTestServices: true })("Packaged apps", (it) => {
         const api = yield* Api,
           actors = yield* Actors,
           browser = yield* Browser;
-        const packages = yield* appPackageFixture;
+        const packages = yield* publishedRelease("0.0.1-beta.0");
         const prefix = `/api/organizations/${actors.organization.id}`;
         const deployed = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: `Package ${randomUUID().slice(0, 8)}`,
-          files: files(packages.published, packages.direct, packages.unused),
+          files: files(packages.version, "^1.0.0", "latest"),
         });
         expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
         const app = yield* body(App, deployed);
@@ -117,15 +117,15 @@ layer(HostedLive, { excludeTestServices: true })("Packaged apps", (it) => {
           value: "transitive-package",
           mcp: "function",
           graphql: "function",
-          declared: packages.unused,
+          declared: "latest",
         });
         const downloaded = yield* packages.requests;
-        expect(downloaded["/apps-0.0.1-beta.0.tgz"]).toBe(1);
-        expect(downloaded["/direct-fixture.tgz"]).toBe(1);
-        expect(downloaded["/transitive-fixture.tgz"]).toBe(1);
-        expect(downloaded).not.toHaveProperty("/unused.tgz");
+        expect(downloaded[packages.route]).toBeGreaterThan(0);
+        expect(downloaded["/direct-fixture/-/direct-fixture-1.0.0.tgz"]).toBe(1);
+        expect(downloaded["/transitive-fixture/-/transitive-fixture-1.0.0.tgz"]).toBe(1);
+        expect(downloaded["/unused-fixture"] ?? 0).toBe(0);
         const rebuilt = yield* saveAndDeploy(actors.owner, `${prefix}/apps/${app.id}`, {
-          files: files(packages.published, packages.direct, packages.unused),
+          files: files(packages.version, "^1.0.0", "latest"),
         });
         expect(rebuilt.status, JSON.stringify(rebuilt.body)).toBe(200);
         expect((yield* call("queries.version")).body).toEqual(Published);
@@ -138,7 +138,7 @@ layer(HostedLive, { excludeTestServices: true })("Packaged apps", (it) => {
           yield* api.request(actors.owner, "GET", `${prefix}/apps/${app.id}/source`),
         );
         const rejected = yield* saveAndDeploy(actors.owner, `${prefix}/apps/${app.id}`, {
-          files: files(packages.unsupported, packages.direct, packages.unused),
+          files: files("0.0.1-unsupported.99", "^1.0.0", "latest"),
         });
         expect(rejected.status).toBe(422);
         expect(rejected.body).toMatchObject({

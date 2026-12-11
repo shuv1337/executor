@@ -1,7 +1,7 @@
 import { createServer, request as httpRequest } from "node:http";
 import { Config, Effect, FileSystem, Path, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { lockedArchive } from "./npm-registry.ts";
+import { FetchHttpClient, HttpClient } from "effect/http";
 
 const releases = [
   "0.0.1-beta.0",
@@ -16,18 +16,13 @@ const releases = [
   "0.0.1-beta.59",
 ] as const;
 export type Release = (typeof releases)[number];
-const RuntimePackage = Schema.Record(Schema.String, Schema.Unknown);
 const Packed = Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }));
 class PackageFixtureFailed extends Schema.TaggedError<PackageFixtureFailed>()(
   "PackageFixtureFailed",
   { reason: Schema.String },
 ) {}
 
-const publishedArchive = (version: Release = "0.0.1-beta.0") => lockedArchive("apps", version);
-
-export const missingArchiveReason = "Archive withheld by its host";
-
-const loopbackArchives = Effect.gen(function* () {
+export const loopbackArchives = Effect.gen(function* () {
   const archives = new Map<string, Uint8Array>();
   const requests = new Map<string, number>();
   const server = yield* Effect.acquireRelease(
@@ -39,7 +34,7 @@ const loopbackArchives = Effect.gen(function* () {
             requests.set(route, (requests.get(route) ?? 0) + 1);
             const bytes = archives.get(route);
             if (bytes === undefined) {
-              response.writeHead(404, missingArchiveReason, { "Content-Type": "text/plain" });
+              response.writeHead(404, { "Content-Type": "text/plain" });
               response.end(`${route} is not served here`);
               return;
             }
@@ -92,60 +87,23 @@ const packDirectory = (source: string, destination: string) =>
     return yield* fs.readFile(path.join(destination, packed[0].filename));
   });
 
-export const appPackageFixture = Effect.gen(function* () {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const directory = yield* fs.makeTempDirectoryScoped();
-  const { base, archives, requests } = yield* loopbackArchives;
-  const pack = (source: string) => packDirectory(source, directory);
-
-  const archive = yield* publishedArchive();
-  archives.set("/apps-0.0.1-beta.0.tgz", archive);
-  const extracted = path.join(directory, "unsupported");
-  yield* fs.makeDirectory(extracted);
-  yield* fs.writeFile(path.join(directory, "published.tgz"), archive);
-  yield* processes.string(
-    ChildProcess.make("tar", ["-xzf", path.join(directory, "published.tgz"), "-C", extracted]),
-  );
-  const runtimeFile = path.join(extracted, "package", "runtime.json");
-  const runtime = yield* fs
-    .readFileString(runtimeFile)
-    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(RuntimePackage))));
-  yield* fs.writeFileString(runtimeFile, JSON.stringify({ ...runtime, protocol: 99 }));
-  archives.set("/unsupported.tgz", yield* pack(path.join(extracted, "package")));
-
-  for (const [name, dependencies, content] of [
-    ["transitive-fixture", {}, 'export const value = "transitive-package";'],
-    [
-      "direct-fixture",
-      { "transitive-fixture": `${base}/transitive-fixture.tgz` },
-      'export { value } from "transitive-fixture";',
-    ],
-  ] as const) {
-    const source = yield* fs.makeTempDirectoryScoped();
-    yield* fs.writeFileString(
-      path.join(source, "package.json"),
-      JSON.stringify({ name, version: "0.0.0", type: "module", main: "index.js", dependencies }),
-    );
-    yield* fs.writeFileString(path.join(source, "index.js"), content);
-    archives.set(`/${name}.tgz`, yield* pack(source));
-  }
-  return {
-    published: `${base}/apps-0.0.1-beta.0.tgz`,
-    direct: `${base}/direct-fixture.tgz`,
-    unused: `${base}/unused.tgz`,
-    requests,
-    unsupported: `${base}/unsupported.tgz`,
-  };
-});
-
 export const publishedRelease = (version: Release) =>
   Effect.gen(function* () {
-    const { base, archives, requests } = yield* loopbackArchives;
-    const route = `/apps-${version}.tgz`;
-    archives.set(route, yield* publishedArchive(version));
-    return { url: `${base}${route}`, route, requests };
+    const registry = yield* Config.String("E2E_NPM_REGISTRY");
+    const counts = HttpClient.get(`${registry}/-/fixture/requests`).pipe(
+      Effect.flatMap((response) => response.json),
+      Effect.flatMap(Schema.decodeUnknownEffect(Schema.Record(Schema.String, Schema.Number))),
+      Effect.provide(FetchHttpClient.layer),
+    );
+    const before = yield* counts;
+    const requests = counts.pipe(
+      Effect.map((after) =>
+        Object.fromEntries(
+          Object.entries(after).map(([path, count]) => [path, count - (before[path] ?? 0)]),
+        ),
+      ),
+    );
+    return { version, route: `/apps/-/apps-${version}.tgz`, requests };
   });
 
 export const upstreamMarker = "UPSTREAM-REGISTRY-TEXT";
@@ -226,6 +184,13 @@ export const privateRegistryFixture = Effect.gen(function* () {
                 "nested-fixture",
                 `${base}/nested-fixture/-/nested-fixture-1.0.0.tgz`,
                 { "offsite-fixture": offsiteUrl },
+              ),
+              "/over-budget": version(
+                "over-budget",
+                `${base}/over-budget.tgz`,
+                Object.fromEntries(
+                  Array.from({ length: 1001 }, (_, i) => [`package-${i}`, "1.0.0"]),
+                ),
               ),
               "/versionless-fixture": version("versionless-fixture", undefined),
               "/manifest-fixture": version(

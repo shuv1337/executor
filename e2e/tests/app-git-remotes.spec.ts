@@ -204,6 +204,51 @@ layer(HostedLive, { excludeTestServices: true })("App Git remotes", (it) => {
     { timeout: 240_000 },
   );
 
+  it.effect(scenarios.appGitPushLimit.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const hosts = targetHosts(yield* Target);
+        const api = yield* Api;
+        const actors = yield* Actors;
+        const tools = yield* appsCli;
+        const login = yield* tools.login(hosts.api);
+        expect(login.finished.code, login.finished.stderr).toBe(0);
+        const prefix = `/api/organizations/${actors.organization.id}/apps`;
+        const app = yield* body(
+          App,
+          yield* api.request(actors.owner, "POST", prefix, {
+            name: `Git limit ${randomUUID().slice(0, 8)}`,
+            files: [{ path: "index.ts", content: 'export default "initial";' }],
+          }),
+        );
+        yield* Effect.addFinalizer(() =>
+          api.request(actors.owner, "DELETE", `${prefix}/${app.id}`).pipe(Effect.orDie),
+        );
+        const remote = `${hosts.edge}/git/${actors.organization.id}/${app.slug}.git`;
+        const clone = yield* tools.git(["clone", "--quiet", remote, "."]);
+        expect(clone.code, clone.stderr).toBe(0);
+        const push = (content: string) =>
+          Effect.gen(function* () {
+            yield* tools.fs.writeFileString(tools.path.join(tools.checkout, "index.ts"), content);
+            expect(
+              (yield* tools.git(["commit", "--quiet", "--all", "-m", "Update source"])).code,
+            ).toBe(0);
+            return yield* tools.git(["-c", "core.compression=0", "push", "origin", "HEAD:main"]);
+          });
+        const small = yield* push("export default 'small';");
+        expect(small.code, small.stderr).toBe(0);
+        const main = tools.git(["ls-remote", "origin", "refs/heads/main"]);
+        const before = yield* main;
+        expect(before.code).toBe(0);
+        const large = yield* push("x".repeat(8192));
+        expect(large.code).not.toBe(0);
+        expect(large.stderr).toContain("pack exceeds maximum allowed size");
+        expect((yield* main).stdout).toBe(before.stdout);
+      }),
+    ),
+  );
+
   it.effect(scenarios.appGitApiKey.title, (context) =>
     withHostedCase(
       context,

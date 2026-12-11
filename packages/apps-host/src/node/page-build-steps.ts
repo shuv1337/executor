@@ -1,4 +1,6 @@
 import { Effect, FileSystem, Option, Path, Stream } from "effect";
+import { registryDependencyProblem } from "@cloudflare/worker-bundler";
+import { defaultInstallLimits } from "../contracts/limits.ts";
 import {
   PAGE_LIMITS,
   PageBuildFailed,
@@ -108,13 +110,6 @@ const REGISTRY_SETTINGS = new Set([
 export const isRegistrySetting = (path: string) =>
   REGISTRY_SETTINGS.has(path.slice(path.lastIndexOf("/") + 1));
 
-const registrySpecifier = (specifier: string) => {
-  const target = specifier.startsWith("npm:")
-    ? specifier.slice(specifier.lastIndexOf("@") > 4 ? specifier.lastIndexOf("@") + 1 : 4)
-    : specifier;
-  return !/^(?:[a-z][\w+.-]*:|\.{0,2}\/|~|[\w.-]+\/[\w.-]+(?:#.*)?$)/iu.test(target);
-};
-
 const DEPENDENCY_FIELDS = [
   "dependencies",
   "devDependencies",
@@ -123,7 +118,8 @@ const DEPENDENCY_FIELDS = [
 ] as const;
 
 const offRegistry = (value: unknown, at: string): ReadonlyArray<string> => {
-  if (typeof value === "string") return registrySpecifier(value) ? [] : [`${at}: ${value}`];
+  if (typeof value === "string")
+    return registryDependencyProblem("override", value) === undefined ? [] : [at];
   if (value !== null && typeof value === "object")
     return Object.entries(value).flatMap(([name, nested]) => offRegistry(nested, `${at}.${name}`));
   return [];
@@ -142,15 +138,21 @@ const lockfileAddresses = (source: PageSource, registry: string) =>
 
 export const registryOnlyProblem = (source: PageSource, registry: string): string | undefined => {
   const manifest = manifestOf(source) ?? {};
+  const dependencies = DEPENDENCY_FIELDS.flatMap((field) => Object.entries(manifest[field] ?? {}));
+  if (dependencies.length > defaultInstallLimits.packages)
+    return `A page may declare at most ${defaultInstallLimits.packages} dependencies.`;
   const found = [
     ...lockfileAddresses(source, registry.endsWith("/") ? registry : `${registry}/`),
-    ...DEPENDENCY_FIELDS.flatMap((field) => offRegistry(manifest[field], field)),
+    ...dependencies.flatMap(([name, specifier]) => {
+      const problem = registryDependencyProblem(name, specifier);
+      return problem === undefined ? [] : [problem];
+    }),
     ...offRegistry(manifest.overrides, "overrides"),
     ...offRegistry(manifest.resolutions, "resolutions"),
   ];
   return found.length === 0
     ? undefined
-    : `The page is built only from the package registry, and the app asks for packages from elsewhere: ${found.slice(0, 5).join(", ")}. Use registry versions (an npm: alias to a registry package is fine), or build ui/ yourself and deploy ui/dist/.`;
+    : `The page is built only from the package registry: ${found.slice(0, 5).join(", ")}. Use registry versions or build ui/ yourself and deploy ui/dist/.`;
 };
 
 export const writeSource = (

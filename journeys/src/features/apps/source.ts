@@ -83,6 +83,13 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "push-size-limit",
+      outcome: "fails",
+      observed: "Git refuses an app push whose pack exceeds the configured size limit.",
+      proof: "Git reports the size limit and the remote still points to the last accepted commit.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "browse-files",
       outcome: "works",
       observed: "Source lists the working source files and shows a chosen file's contents.",

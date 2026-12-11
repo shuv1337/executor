@@ -8,8 +8,7 @@ import { HostedLive, TestLive, withCase, withHostedCase } from "../support/case.
 import { App } from "../support/contracts.ts";
 import { withApps } from "../support/apps-release.ts";
 import {
-  appPackageFixture,
-  missingArchiveReason,
+  loopbackArchives,
   privateRegistryFixture,
   upstreamMarker,
 } from "../support/app-package.ts";
@@ -68,7 +67,9 @@ const appsOf = (api: typeof Api.Service, owner: Session, prefix: string) => {
     Effect.gen(function* () {
       const deployed = yield* deploy(name, version);
       expect(deployed.status, JSON.stringify(deployed.body)).toBe(422);
-      return (yield* Schema.decodeUnknownEffect(BuildFailed)(deployed.body)).message;
+      const failure = yield* Schema.decodeUnknownEffect(BuildFailed)(deployed.body);
+      expect(failure.stage).toBe("dependencies");
+      return failure.message;
     });
   return { installed, failed };
 };
@@ -79,17 +80,18 @@ const suiteApps = Effect.gen(function* () {
   return appsOf(api, actors.owner, `/api/organizations/${actors.organization.id}/apps`);
 });
 
-const refused = "the network policy refused its address";
+const refused = "the package address is outside the configured registry";
+const registryOnly = "registry version range or dist-tag";
 
 layer(HostedLive, { excludeTestServices: true })("App dependency network", (it) => {
   it.effect(scenarios.appDependencyTarballPrivateRefused.title, (context) =>
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const packages = yield* appPackageFixture;
+        const packages = yield* loopbackArchives;
         const { failed } = yield* suiteApps;
-        expect(yield* failed("direct-fixture", packages.direct)).toContain(
-          `Installing direct-fixture@${packages.direct} failed: Failed to install direct-fixture: ${refused}`,
+        expect(yield* failed("direct-fixture", `${packages.base}/direct.tgz`)).toContain(
+          registryOnly,
         );
         expect(yield* packages.requests).toEqual({});
       }),
@@ -100,36 +102,26 @@ layer(HostedLive, { excludeTestServices: true })("App dependency network", (it) 
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const { installed } = yield* suiteApps;
+        const { installed, failed } = yield* suiteApps;
         expect(
-          yield* installed(
-            "is-number",
-            "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz",
-            "isNumber",
-            "isNumber(5)",
-          ),
-        ).toBe(true);
+          yield* failed("is-number", "https://registry.npmjs.org/is-number/-/is-number-7.0.0.tgz"),
+        ).toContain(registryOnly);
+        expect(yield* installed("is-number", "^7.0.0", "isNumber", "isNumber(5)")).toBe(true);
       }),
     ),
   );
 
-  it.effect(scenarios.appDependencyTarballPrivateAllowed.title, (context) =>
+  it.effect(scenarios.appDependencyPrivateFetchEnabled.title, (context) =>
     withHostedCase(
       context,
       Effect.gen(function* () {
-        const packages = yield* appPackageFixture;
-        const { installed, failed } = yield* suiteApps;
-        expect(yield* installed("direct-fixture", packages.direct)).toBe("transitive-package");
-        expect(yield* packages.requests).toEqual({
-          "/direct-fixture.tgz": 1,
-          "/transitive-fixture.tgz": 1,
-        });
-        const message = yield* failed("missing-fixture", packages.unused);
-        expect(message).toContain(
-          `Installing missing-fixture@${packages.unused} failed: Failed to install missing-fixture: the tarball download answered HTTP 404`,
-        );
-        expect(message).not.toContain(missingArchiveReason);
-        expect(message).not.toContain("is not served here");
+        const packages = yield* loopbackArchives;
+        const { failed } = yield* suiteApps;
+        const address = `${packages.base}/direct.tgz`;
+        const message = yield* failed("direct-fixture", address);
+        expect(message).toContain(registryOnly);
+        expect(message).not.toContain(address);
+        expect(yield* packages.requests).toEqual({});
       }),
     ),
   );
@@ -172,6 +164,8 @@ layer(TestLive, { excludeTestServices: true })("App dependency registry", (it) =
         const failure = (name: string) => `Installing ${name}@1.0.0 failed: Failed to install`;
 
         expect(yield* installed("registry-fixture", "1.0.0")).toBe("registry-package");
+        expect(yield* installed("registry-fixture", "latest")).toBe("registry-package");
+        expect(yield* failed("over-budget", "1.0.0")).toContain("more than 1000 packages");
         expect(yield* failed("offsite-fixture", "1.0.0")).toContain(
           `${failure("offsite-fixture")} offsite-fixture: ${refused}`,
         );
@@ -179,9 +173,10 @@ layer(TestLive, { excludeTestServices: true })("App dependency registry", (it) =
           `${failure("redirected-fixture")} redirected-fixture: ${refused}`,
         );
         expect(yield* failed("nested-fixture", "1.0.0")).toContain(
-          `${failure("nested-fixture")} a dependency of nested-fixture: ${refused}`,
+          `${failure("nested-fixture")} a dependency of nested-fixture: use a ${registryOnly}`,
         );
         const requests = yield* registry.requests;
+        expect(requests["/over-budget.tgz"]).toBeUndefined();
         expect(requests["/redirected-fixture.tgz"]).toBe(1);
         expect(requests["/nested-fixture/-/nested-fixture-1.0.0.tgz"]).toBe(1);
         expect(yield* registry.offsite).toEqual({});

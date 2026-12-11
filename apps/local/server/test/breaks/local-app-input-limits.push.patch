@@ -1,0 +1,12 @@
+diff --git a/packages/app-source/src/node.ts b/packages/app-source/src/node.ts
+--- a/packages/app-source/src/node.ts
++++ b/packages/app-source/src/node.ts
+@@ -118,7 +118,7 @@
+             "-c",
+             "core.longpaths=true",
+             "-c",
+-            `receive.maxInputSize=${maximum}`,
++            `receive.maxInputSize=0`,
+             "http-backend",
+           ],
+           {

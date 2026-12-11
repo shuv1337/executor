@@ -1230,6 +1230,17 @@ export const scenarios = plan({
       local: na("Local signs the CLI in with an API key, not a saved session."),
     },
   },
+  appGitPushLimit: {
+    fixtures: "actors",
+    file: "app-git-remotes.spec.ts",
+    title: "Git reports a configured app push size limit and keeps the last accepted commit",
+    serverEnvironment: { EXECUTOR_GIT_MAX_PUSH_BYTES: "4096" },
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud stores app repositories in Artifacts, not native Git."),
+      local: na("The local lab exercises the same Git client against the Node backend."),
+    },
+  },
   appGitApiKey: {
     fixtures: "actors",
     file: "app-git-remotes.spec.ts",
@@ -4709,19 +4720,19 @@ export const scenarios = plan({
       cloud: na(
         "Cloud Workers reach only public addresses; the tarball fixture is served on loopback.",
       ),
-      local: na("Local lets builds reach private addresses by design."),
+      local: na("Local tests the same declaration check through its deploy API."),
     },
   },
   appDependencyTarballPublic: {
     fixtures: "actors",
     file: "app-dependency-network.spec.ts",
     title:
-      "with private fetch off, a build installs a dependency whose tarball URL is a public address",
+      "with private fetch off, a build refuses a public tarball URL and installs the same package by registry range",
     serverEnvironment: { EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "false" },
     targets: {
       "self-host": scheduled,
-      cloud: na("Cloud builds use the same installer; only self-host restricts the build network."),
-      local: na("Local lets builds reach every address by design."),
+      cloud: na("Self-host covers the shared installer with private fetch disabled."),
+      local: na("Local tests the same declaration check through its deploy API."),
     },
   },
   appDependencyRegistryOrigin: {
@@ -4731,16 +4742,14 @@ export const scenarios = plan({
     targets: {
       "self-host": scheduled,
       cloud: na("Cloud Workers reach only public addresses; the registry fixture is on loopback."),
-      local: na(
-        "Local lets builds reach every address by design; only self-host starts a scenario-owned server.",
-      ),
+      local: na("This fixture starts a self-host server with its own private registry."),
     },
   },
-  appDependencyTarballPrivateAllowed: {
+  appDependencyPrivateFetchEnabled: {
     fixtures: "actors",
     file: "app-dependency-network.spec.ts",
     title:
-      "with private fetch on, a build installs tarball URLs on a private address, and a failed download names only the package and status",
+      "with private fetch on, a build still refuses a private tarball URL without fetching or echoing it",
     targets: {
       "self-host": scheduled,
       cloud: na(
@@ -19747,7 +19756,7 @@ export const scenarios = plan({
     file: "local-apps-built-pages.spec.ts",
     newFormat: true,
     title:
-      "one app's sandboxed page build cannot change what another app's build installs: the app's own registry settings are ignored, dependencies, overrides and lockfile entries from anywhere but the registry are refused, aliases stay in the app that wrote them, no install script of the app or a dependency runs, and every build installs into its own cache",
+      "one app's sandboxed page build cannot change what another app's build installs: the app's own registry settings are ignored, off-registry dependencies, overrides, lockfile addresses and npm aliases are refused, no install script of the app or a dependency runs, and every build installs into its own cache",
     serverEnvironment: { EXECUTOR_TEST_APPS_HOST_PAGE_BUILDS: "sandboxed" },
     targets: {
       local: notOnWindows(

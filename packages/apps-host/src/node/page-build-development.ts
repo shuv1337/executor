@@ -7,6 +7,7 @@ import {
   injectAppsPackage,
   keptOutput,
   outputTail,
+  registryOnlyProblem,
   sourceProblem,
   viteOf,
   writeSource,
@@ -119,7 +120,9 @@ const unsandboxedDevelopmentPageBuilder = (
       const build = (source: PageSource) =>
         Effect.scoped(
           Effect.gen(function* () {
-            const problem = sourceProblem(source);
+            const problem =
+              sourceProblem(source) ??
+              registryOnlyProblem(source, options.registry ?? "https://registry.npmjs.org/");
             if (problem !== undefined)
               return yield* new PageBuildFailed({ stage: "source", message: problem });
             if (options.scratchDirectory !== undefined)

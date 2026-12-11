@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the receive-pack limit Git accepts the larger commit and advances main."
+}
