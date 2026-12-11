@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Rejecting gzip prevents Git from cloning a repository with enough tags to compress the upload-pack body."
+}

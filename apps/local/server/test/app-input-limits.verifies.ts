@@ -10,8 +10,15 @@ export default {
         "deploy refuses invalid npm dependencies and over-budget manifests and transitive trees",
       verifies: ["apps.deploy/registry-dependency-limits", "http local POST /v1/apps/deploy"],
     },
+    clone: {
+      title: "Git can clone all tags when the client compresses upload-pack",
+      verifies: [
+        "apps.source/compressed-clone",
+        "http local POST /git/:owner/:repo/git-upload-pack",
+      ],
+    },
     encoding: {
-      title: "Git refuses encoded upload-pack requests before passing them to Git",
+      title: "Git refuses unsupported encodings and oversized inflated upload-pack requests",
       verifies: ["apps.source/encoded-upload", "http local POST /git/:owner/:repo/git-upload-pack"],
     },
     push: {

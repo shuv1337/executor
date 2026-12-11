@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without cancellation of the pending RPC, a timed-out declaration still completes module initialization."
+}

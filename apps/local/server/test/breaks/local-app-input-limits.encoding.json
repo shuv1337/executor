@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "Passing the encoded request to Git instead of refusing it loses the protected-operation response."
+  "why": "Raising the uncompressed limit passes a small gzip expanding beyond 16 MiB through to Git."
 }

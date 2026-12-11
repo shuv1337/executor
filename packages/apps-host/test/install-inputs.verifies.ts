@@ -4,6 +4,14 @@ export default {
   id: "apps-host-install-inputs",
   kind: "invariant",
   tests: {
+    pnpm: {
+      title: "pnpm workspaces cannot introduce a second dependency source",
+      invariant: "page-pnpm-workspaces",
+    },
+    migration: {
+      title: "Bun builds from the manifest without migrating escaped pnpm or Yarn sources",
+      invariant: "page-foreign-locks",
+    },
     bytes: {
       title: "successive installs include tar headers and padding in the same byte limit",
       invariant: "install-tar-bytes",

@@ -11,7 +11,8 @@ import {
   type PageSource,
 } from "./page-build.ts";
 
-const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json"];
+const ignoredLock = /(?:^|\/)(?:yarn\.lock|pnpm-lock\.yaml)$/iu;
 const OUTPUT_LIMIT = 8_000;
 
 // eslint-disable-next-line no-control-regex
@@ -153,12 +154,13 @@ const lockfileProblems = (source: PageSource, registry: string) =>
         },
         { allowTrailingComma: name === "bun.lock" },
       );
-    else check(text);
     return invalid ? [`${name} must contain only registry sources`] : [];
   });
 
 export const registryOnlyProblem = (source: PageSource, registry: string): string | undefined => {
   const manifest = manifestOf(source) ?? {};
+  if (Object.keys(source).some((path) => /(?:^|\/)pnpm-workspace\.yaml$/iu.test(path)))
+    return "The page is built only from the package registry: pnpm workspaces are not supported.";
   const dependencies = DEPENDENCY_FIELDS.flatMap((field) => Object.entries(manifest[field] ?? {}));
   if (dependencies.length > defaultInstallLimits.packages)
     return `A page may declare at most ${defaultInstallLimits.packages} dependencies.`;
@@ -188,6 +190,12 @@ export const writeSource = (
     const written: Record<string, string | Uint8Array> = { ...source };
     if (appsPackage !== undefined) written["package.json"] = withoutApps(source);
     for (const [file, content] of Object.entries(written)) {
+      if (ignoredLock.test(file)) {
+        yield* Effect.logInfo(
+          "Ignoring a Yarn or pnpm lockfile. Use bun.lock or package-lock.json to pin page dependencies.",
+        );
+        continue;
+      }
       if (isRegistrySetting(file)) continue;
       const target = path.join(directory, file);
       if (!target.startsWith(`${directory}${path.sep}`))

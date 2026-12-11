@@ -4,44 +4,46 @@ import { Effect, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import declarations from "./app-input-limits.verifies.ts";
 
-const setup = Effect.gen(function* () {
-  const registry = yield* startFixedServer({});
-  const host = yield* localHostWith({ gitPushBytes: 4096, npmRegistry: registry.url });
-  const client = yield* host.http();
-  const send = (request: HttpClientRequest.HttpClientRequest) =>
-    client.execute(request).pipe(
-      Effect.flatMap((response) =>
-        Effect.map(response.json, (body) => ({ status: response.status, body })),
-      ),
-      Effect.scoped,
-    );
-  const release = yield* send(HttpClientRequest.get("/api/framework/release"));
-  const { version } = yield* Schema.decodeUnknownEffect(Schema.Struct({ version: Schema.String }))(
-    release.body,
-  );
-  const deploy = (dependencies: Record<string, string>) =>
-    send(
-      HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post("/v1/apps/deploy"), {
-        owner: "local",
-        name: "Input limits",
-        files: [
-          {
-            path: "index.ts",
-            content: `${dependencies.example === undefined ? "" : 'import "example";'} import { defineApp } from "apps"; export default defineApp({}, {});`,
-          },
-          {
-            path: "package.json",
-            content: JSON.stringify({
-              type: "module",
-              dependencies: { apps: version, ...dependencies },
-            }),
-          },
-        ],
-      }),
-    );
-  return { host, deploy, registry };
-});
+const setupWith = (gitPushBytes: number) =>
+  Effect.gen(function* () {
+    const registry = yield* startFixedServer({});
+    const host = yield* localHostWith({ gitPushBytes, npmRegistry: registry.url });
+    const client = yield* host.http();
+    const send = (request: HttpClientRequest.HttpClientRequest) =>
+      client.execute(request).pipe(
+        Effect.flatMap((response) =>
+          Effect.map(response.json, (body) => ({ status: response.status, body })),
+        ),
+        Effect.scoped,
+      );
+    const release = yield* send(HttpClientRequest.get("/api/framework/release"));
+    const { version } = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({ version: Schema.String }),
+    )(release.body);
+    const deploy = (dependencies: Record<string, string>) =>
+      send(
+        HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post("/v1/apps/deploy"), {
+          owner: "local",
+          name: "Input limits",
+          files: [
+            {
+              path: "index.ts",
+              content: `${dependencies.example === undefined ? "" : 'import "example";'} import { defineApp } from "apps"; export default defineApp({}, {});`,
+            },
+            {
+              path: "package.json",
+              content: JSON.stringify({
+                type: "module",
+                dependencies: { apps: version, ...dependencies },
+              }),
+            },
+          ],
+        }),
+      );
+    return { host, deploy, registry };
+  });
 
+const setup = setupWith(4096);
 tests(declarations, {
   dependencies: () =>
     Effect.gen(function* () {
@@ -91,6 +93,28 @@ tests(declarations, {
       yield* refused({ example: "next" }, "more than 1000 packages");
       expect(yield* registry.requested).toEqual(["GET /example"]);
     }),
+  clone: () =>
+    Effect.gen(function* () {
+      const { host, deploy } = yield* setupWith(1024 * 1024);
+      const { app } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ app: Schema.Struct({ slug: Schema.String }) }),
+      )((yield* deploy({})).body);
+      const git = yield* gitClient({
+        user: "lab",
+        password: host.administratorCredential,
+        author: { name: "Lab", email: "lab@example.test" },
+      });
+      const url = `${host.baseUrl}/git/local/${app.slug}.git`;
+      yield* git.run(".", ["clone", "--quiet", url, "source"]);
+      const tags = Array.from({ length: 36 }, (_, index) => `release-${index}`);
+      for (const tag of tags) yield* git.run("source", ["tag", "-a", tag, "-m", tag]);
+      yield* git.run("source", ["push", "--tags", "origin"]);
+      const result = yield* git
+        .run(".", ["clone", "--quiet", url, "fresh"])
+        .pipe(Effect.catchTag("GitFailed", (error) => Effect.succeed(error.output)));
+      expect(result).toBe("");
+      expect((yield* git.run("fresh", ["tag"])).trim().split("\n").sort()).toEqual(tags.sort());
+    }),
   encoding: () =>
     Effect.gen(function* () {
       const { host, deploy } = yield* setup;
@@ -100,11 +124,28 @@ tests(declarations, {
       const client = yield* host.http();
       const request = HttpClientRequest.post(`/git/local/${app.slug}.git/git-upload-pack`).pipe(
         HttpClientRequest.bodyText("0000", "application/x-git-upload-pack-request"),
-        HttpClientRequest.setHeader("content-encoding", "gzip"),
+        HttpClientRequest.setHeader("content-encoding", "br"),
       );
       const response = yield* client.execute(request);
       expect(response.status).toBe(403);
       expect(yield* response.text).toContain("protected");
+      const gzip = yield* Effect.promise(() =>
+        new Response(
+          new Blob([new Uint8Array(16 * 1024 ** 2 + 1)])
+            .stream()
+            .pipeThrough(new CompressionStream("gzip")),
+        ).arrayBuffer(),
+      );
+      const oversized = yield* client.execute(
+        request.pipe(
+          HttpClientRequest.bodyUint8Array(
+            new Uint8Array(gzip),
+            "application/x-git-upload-pack-request",
+          ),
+          HttpClientRequest.setHeader("content-encoding", "gzip"),
+        ),
+      );
+      expect(oversized.status).toBe(413);
     }),
   push: () =>
     Effect.gen(function* () {

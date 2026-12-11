@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,13 +15,49 @@ import (
 	"testing"
 )
 
-func TestEncodedGitUploadPackRefused(t *testing.T) {
-	request := httptest.NewRequest("POST", "/git/http-backend", strings.NewReader("body"))
-	request.Header.Set("executor-git-environment", `{"PATH_INFO":"/app.git/git-upload-pack","HTTP_CONTENT_ENCODING":"gzip"}`)
-	response := httptest.NewRecorder()
-	(&bridge{gitPushBytes: 4096}).ServeHTTP(response, request)
-	if response.Code != http.StatusUnsupportedMediaType {
-		t.Fatalf("encoded Git upload status: %d", response.Code)
+func TestBoundedGitUploadPack(t *testing.T) {
+	root := t.TempDir()
+	if err := exec.Command("git", "init", "--bare", filepath.Join(root, "app.git")).Run(); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(&bridge{temporary: root, repositories: root, gitPushBytes: 4096})
+	defer server.Close()
+	for _, tc := range []struct {
+		encoding string
+		plain    []byte
+		want     int
+	}{{"gzip", []byte("0000"), 200}, {"gzip", make([]byte, 16<<20+1), 413}, {"br", nil, 415}} {
+		var compressed bytes.Buffer
+		writer := gzip.NewWriter(&compressed)
+		if _, err := writer.Write(tc.plain); err != nil {
+			t.Fatal(err)
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		env, err := json.Marshal(map[string]string{
+			"GIT_PROJECT_ROOT": root, "GIT_HTTP_EXPORT_ALL": "1", "REMOTE_USER": "executor",
+			"PATH_INFO": "/app.git/git-upload-pack", "REQUEST_METHOD": "POST",
+			"CONTENT_TYPE": "application/x-git-upload-pack-request", "SERVER_PROTOCOL": "HTTP/1.1",
+			"HTTP_CONTENT_ENCODING": tc.encoding, "CONTENT_LENGTH": fmt.Sprint(compressed.Len()),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		request, err := http.NewRequest("POST", server.URL+"/git/http-backend", &compressed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		request.Header.Set("executor-git-environment", string(env))
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(response.Body)
+		response.Body.Close()
+		if err != nil || response.StatusCode != tc.want || tc.want == 200 && !bytes.Contains(data, []byte("application/x-git-upload-pack-result")) {
+			t.Fatalf("%s: status %d, %s, %v", tc.encoding, response.StatusCode, data, err)
+		}
 	}
 }
 

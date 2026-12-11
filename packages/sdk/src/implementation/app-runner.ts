@@ -594,8 +594,8 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const closeCache = cache?.close ?? Effect.void;
         const call = yield* Effect.acquireRelease(
           Effect.tryPromise({
-            try: async (signal) => {
-              const started = await entry.start(
+            try: (signal) => {
+              const startup = entry.start(
                 options.body,
                 options.headers,
                 delivery,
@@ -603,8 +603,8 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                 options.controls,
                 cache?.callback ?? null,
               );
-              if (signal.aborted && Schema.is(AppRpcInvocation)(started)) started[Symbol.dispose]();
-              return started;
+              signal.addEventListener("abort", () => startup[Symbol.dispose](), { once: true });
+              return startup;
             },
             catch: (cause) => cause,
           }).pipe(

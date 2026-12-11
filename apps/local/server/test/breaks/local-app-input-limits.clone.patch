@@ -1,0 +1,10 @@
+diff --git a/packages/app-source/src/implementation/protected-git.ts b/packages/app-source/src/implementation/protected-git.ts
+--- a/packages/app-source/src/implementation/protected-git.ts
++++ b/packages/app-source/src/implementation/protected-git.ts
+@@ -145,5 +145,5 @@
+   Effect.tryPromise({
+     try: async () => {
+-      if (!body || (encoding !== null && encoding.toLowerCase() !== "gzip"))
++      if (!body || encoding !== null)
+         throw new SourceError({ reason: "protected" });
+       const bounded = () => {

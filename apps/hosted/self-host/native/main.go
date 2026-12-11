@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -356,7 +357,40 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid host request", 400)
 			return
 		}
-		if _, encoded := environment["HTTP_CONTENT_ENCODING"]; encoded || r.Header.Get("Content-Encoding") != "" {
+		var input io.Reader = http.MaxBytesReader(w, r.Body, b.gitPushBytes+(4<<20))
+		encoding, encoded := environment["HTTP_CONTENT_ENCODING"]
+		if header := r.Header.Get("Content-Encoding"); header != "" {
+			if encoded {
+				http.Error(w, "Multiple Git encodings", 415)
+				return
+			}
+			encoding, encoded = header, true
+		}
+		if strings.HasSuffix(environment["PATH_INFO"], "/git-upload-pack") {
+			const limit = 16 << 20
+			input = http.MaxBytesReader(w, r.Body, limit)
+			if encoded {
+				if !strings.EqualFold(encoding, "gzip") {
+					http.Error(w, "Unsupported Git encoding", 415)
+					return
+				}
+				stream, err := gzip.NewReader(input)
+				if err != nil {
+					http.Error(w, "Invalid gzip", 400)
+					return
+				}
+				defer stream.Close()
+				input = stream
+			}
+			data, err := io.ReadAll(io.LimitReader(input, limit+1))
+			if err != nil || len(data) > limit {
+				http.Error(w, "Invalid or oversized Git request", 413)
+				return
+			}
+			delete(environment, "HTTP_CONTENT_ENCODING")
+			environment["CONTENT_LENGTH"] = strconv.Itoa(len(data))
+			input = bytes.NewReader(data)
+		} else if encoded {
 			http.Error(w, "Encoded Git requests are not supported", http.StatusUnsupportedMediaType)
 			return
 		}
@@ -366,7 +400,7 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid Git environment", 400)
 			return
 		}
-		command.Stdin = http.MaxBytesReader(w, r.Body, b.gitPushBytes+(4<<20))
+		command.Stdin = input
 		command.Stderr = io.Discard
 		output, err := command.StdoutPipe()
 		if err != nil {

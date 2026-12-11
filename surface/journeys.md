@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 138       | 107            | 25      | 6       |
 | `cloud-web`     | 216       | 128            | 83      | 5       |
 | `self-host-web` | 194       | 115            | 74      | 5       |
-| `local-api`     | 30        | 19             | 7       | 4       |
+| `local-api`     | 31        | 19             | 7       | 5       |
 | `cloud-api`     | 30        | 19             | 5       | 6       |
 | `self-host-api` | 30        | 17             | 7       | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -593,6 +593,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `apps.deploy/registry-dependency-limits` (fails): none
 - `apps.rename-app/api-rename` (works): journey `api-apps.rename-local`
 - `apps.source/api-commit` (works): journey `api-apps.commit-local`
+- `apps.source/compressed-clone` (works): none
 - `apps.source/encoded-upload` (fails): none
 - `apps.source/push-size-limit` (fails): none
 - `automation.schedules/api-run-now` (works): blocked: a client can only learn of the run by polling: run now answers with the schedule (its next time moved to now, activeRun null) and no run id; the scheduler starts the run later in the background, and the run appears in GET /v1/scheduled-runs only some time after, with no signal the API gives for it (finding in the API report); Local's schedule endpoints also answer ScheduleNotFound unless the request names actor local, which the API documents as optional

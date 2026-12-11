@@ -5,6 +5,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as PlatformError from "effect/PlatformError";
 import { SourceError, type RepositoryBackend } from "@executor-js/sdk/core";
 import { gitRepositories } from "./implementation/git-repositories.ts";
+import { uploadPackBody } from "./implementation/protected-git.ts";
 
 export interface NativeGit {
   readonly executable: string;
@@ -91,10 +92,19 @@ const httpBackend = (
   body: ReadableStream<Uint8Array> | null,
 ) =>
   Effect.gen(function* () {
-    if (environment.HTTP_CONTENT_ENCODING !== undefined)
-      return yield* new SourceError({ reason: "protected" });
+    const upload = environment.PATH_INFO?.endsWith("/git-upload-pack");
+    const env = { ...environment };
     let remaining = maximum + 4 * 1024 ** 2;
-    const bounded = body?.pipeThrough(
+    let input = body;
+    if (upload) {
+      const bytes = yield* uploadPackBody(body, env.HTTP_CONTENT_ENCODING ?? null);
+      delete env.HTTP_CONTENT_ENCODING;
+      env.CONTENT_LENGTH = String(bytes.byteLength);
+      input = new Response(bytes).body;
+      remaining = bytes.byteLength;
+    } else if (env.HTTP_CONTENT_ENCODING !== undefined)
+      return yield* new SourceError({ reason: "protected" });
+    const bounded = input?.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
         transform(chunk, controller) {
           if (chunk.length > remaining) {
@@ -140,7 +150,7 @@ const httpBackend = (
             stdout: "pipe",
             stderr: "ignore",
             extendEnv: true,
-            env: { ...gitEnvironment, ...git.environment, ...environment },
+            env: { ...gitEnvironment, ...git.environment, ...env },
           },
         ),
       )

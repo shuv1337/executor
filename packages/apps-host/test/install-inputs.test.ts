@@ -27,6 +27,65 @@ const cumulative = (limits: { entries?: number; unpackedBytes?: number }, reason
   );
 
 tests(declarations, {
+  pnpm: property(
+    {},
+    () =>
+      Effect.gen(function* () {
+        const { registry, build } = yield* pageFixture;
+        const other = yield* startFixedServer({});
+        for (const path of ["pnpm-workspace.yaml", "PNPM-Workspace.YAML"]) {
+          const result = yield* build(
+            {},
+            {
+              [path]: "packages:\n  - 'packages/*'\n",
+              "packages/child/package.json": JSON.stringify({
+                name: "child",
+                dependencies: { other: `${other.url}/other.tgz` },
+              }),
+            },
+          );
+          expect(result).toContain(
+            "source: The page is built only from the package registry: pnpm workspaces",
+          );
+        }
+        expect(yield* registry.requested).toEqual([]);
+        expect(yield* other.requested).toEqual([]);
+      }),
+    { runs: 1 },
+  ),
+  migration: property(
+    {},
+    () =>
+      Effect.gen(function* () {
+        const { registry, build } = yield* pageFixture;
+        const other = yield* startFixedServer({});
+        yield* publish(registry, "vite", {
+          "bin/vite.js": `import { readdirSync, mkdirSync, writeFileSync } from "node:fs";
+        import { resolve } from "node:path";
+        if (readdirSync("..").some(f => ["pnpm-lock.yaml", "yarn.lock"].includes(f.toLowerCase()))) throw Error("foreign lock staged");
+        const out = process.argv[process.argv.indexOf("--outDir") + 1];
+        mkdirSync(out, { recursive: true });
+        writeFileSync(resolve(out, "index.html"), "<main>Built</main>");`,
+        });
+        for (const address of [
+          other.url.replace("http", "\\u0068ttp"),
+          other.url.replace("http", "\\x68ttp"),
+          "\\u0066ile:../outside",
+        ]) {
+          const pnpm = `lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      vite:\n        specifier: 1.0.0\n        version: 1.0.0\npackages:\n  vite@1.0.0:\n    resolution: {tarball: "${address}/vite.tgz"}\nsnapshots:\n  vite@1.0.0: {}\n`;
+          const yarn = `# yarn lockfile v1\n\nvite@1.0.0:\n  version "1.0.0"\n  resolved "${address}/vite.tgz"\n`;
+          for (const files of [
+            { "pnpm-lock.yaml": pnpm },
+            { "yarn.lock": yarn },
+            { "PNPM-LOCK.YAML": pnpm, "YARN.LOCK": yarn },
+          ])
+            expect(yield* build({}, files)).toBe("built");
+        }
+        expect(yield* registry.requested).toContain("GET /vite.tgz");
+        expect(yield* other.requested).toEqual([]);
+      }),
+    { runs: 1 },
+  ),
   bytes: cumulative({ unpackedBytes: 4096 }, "unpacks more than 4096 bytes"),
   entries: cumulative({ entries: 2 }, "more than 2 entries"),
   home: property(

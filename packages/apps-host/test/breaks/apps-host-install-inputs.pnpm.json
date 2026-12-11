@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring pnpm-workspace.yaml lets Bun discover a second manifest before the builder can reject it."
+}

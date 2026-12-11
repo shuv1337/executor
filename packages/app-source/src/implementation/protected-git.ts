@@ -141,13 +141,47 @@ const readCommandList = (reader: ReadableStreamDefaultReader<Uint8Array>) =>
     }
   });
 
+export const uploadPackBody = (body: ReadableStream<Uint8Array> | null, encoding: string | null) =>
+  Effect.tryPromise({
+    try: async () => {
+      if (!body || (encoding !== null && encoding.toLowerCase() !== "gzip"))
+        throw new SourceError({ reason: "protected" });
+      const bounded = () => {
+        let remaining = 16 * 1024 ** 2;
+        return new TransformStream<Uint8Array, Uint8Array<ArrayBuffer>>({
+          transform(chunk, controller) {
+            remaining -= chunk.byteLength;
+            if (remaining < 0) throw new SourceError({ reason: "limit" });
+            controller.enqueue(chunk.slice());
+          },
+        });
+      };
+      const input = body.pipeThrough(bounded());
+      const plain =
+        encoding === null
+          ? input
+          : input.pipeThrough(new DecompressionStream("gzip")).pipeThrough(bounded());
+      return new Response(plain).arrayBuffer();
+    },
+    catch: (cause) =>
+      cause instanceof SourceError ? cause : new SourceError({ reason: "protected" }),
+  });
+
 export const protectGit = (backend: RepositoryBackend): RepositoryBackend => ({
   ...backend,
   request: (id, request) =>
     Effect.gen(function* () {
       const path = new URL(request.url).pathname;
-      if (path.endsWith("/git-upload-pack") && request.headers.has("content-encoding"))
-        return yield* new SourceError({ reason: "protected" });
+      if (path.endsWith("/git-upload-pack")) {
+        const headers = new Headers(request.headers);
+        const body = yield* uploadPackBody(request.body, headers.get("content-encoding"));
+        headers.delete("content-encoding");
+        headers.set("content-length", String(body.byteLength));
+        return yield* backend.request(
+          id,
+          new Request(request.url, { method: request.method, headers, body }),
+        );
+      }
       if (!path.endsWith("/git-receive-pack")) return yield* backend.request(id, request);
       if (request.headers.has("content-encoding") || request.body === null)
         return yield* new SourceError({ reason: "protected" });

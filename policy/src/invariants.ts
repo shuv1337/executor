@@ -1996,6 +1996,27 @@ export const invariants = {
       "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
     imports: ["../src/index.ts", "@executor-js/sdk/core"],
   },
+  "declaration-startup-cancellation": {
+    file: "packages/sdk/test/compile-startup.test.ts",
+    rule: "A compile deadline during declaration cancels the pending worker startup RPC before module initialization finishes.",
+    whyNoSurface:
+      "Deploy reports a timeout whether or not the worker stopped. The test stands in for workerd's cancellable RPC promise and holds module initialization pending.",
+    imports: ["../src/implementation/app-runner.ts", "../src/implementation/worker-build.ts"],
+  },
+  "page-pnpm-workspaces": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "Bun never discovers an additional workspace through pnpm-workspace.yaml.",
+    whyNoSurface:
+      "The deploy result does not report a registry request made by a child package during workspace discovery.",
+    imports: ["../testing/registry-fixtures.ts"],
+  },
+  "page-foreign-locks": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "Bun does not migrate a pnpm or Yarn lockfile and resolves the page manifest at the configured registry.",
+    whyNoSurface:
+      "The deploy result does not reveal which files the builder staged or which registry served an install.",
+    imports: ["../testing/registry-fixtures.ts"],
+  },
   "install-tar-bytes": {
     file: "packages/apps-host/test/install-inputs.test.ts",
     rule: "Every byte from the decompressor counts against one install, including headers and padding across lazy imports.",

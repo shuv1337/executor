@@ -60,7 +60,7 @@ interface AppRpcEntrypoint {
     workflow?: import("apps/contracts").WorkflowRpc | null,
     controls?: ((input: unknown) => Promise<unknown>) | null,
     cache?: ((input: unknown) => Promise<unknown>) | null,
-  ): Promise<unknown>;
+  ): Promise<unknown> & Disposable;
 }
 export const AppRpcEntrypoint = Schema.declare(
   (value): value is AppRpcEntrypoint =>

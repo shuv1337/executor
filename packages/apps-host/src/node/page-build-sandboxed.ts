@@ -780,12 +780,7 @@ export const sandboxedPageBuilder = (
                   /\/?$/u,
                   "/",
                 );
-                for (const lockfile of [
-                  "bun.lock",
-                  "package-lock.json",
-                  "yarn.lock",
-                  "pnpm-lock.yaml",
-                ]) {
+                for (const lockfile of ["bun.lock", "package-lock.json"]) {
                   const located = path.join(app, lockfile);
                   if (!(yield* fs.exists(located))) continue;
                   yield* fs.writeFileString(

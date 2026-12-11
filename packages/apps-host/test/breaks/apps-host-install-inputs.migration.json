@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Staging foreign lockfiles allows Bun to migrate their escaped dependency sources instead of installing from the manifest."
+}

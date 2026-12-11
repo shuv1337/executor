@@ -83,10 +83,18 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "compressed-clone",
+      outcome: "works",
+      observed: "Git can clone a repository with enough tags to gzip the upload-pack request.",
+      proof: "A fresh clone receives every release tag.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "encoded-upload",
       outcome: "fails",
-      observed: "The Git remote refuses a content-encoded upload-pack request.",
-      proof: "The authenticated request returns a protected-operation refusal.",
+      observed:
+        "The Git remote refuses unsupported encodings and upload-pack requests over 16 MiB after decompression.",
+      proof: "Authenticated requests report an unsupported format or a size limit.",
       surfaces: ["local-api"],
     },
     {

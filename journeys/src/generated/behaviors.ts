@@ -114,6 +114,7 @@ export const behaviorIds = [
   "apps.source/browse-files",
   "apps.source/clone-with-git",
   "apps.source/commit-without-deploy",
+  "apps.source/compressed-clone",
   "apps.source/encoded-upload",
   "apps.source/history",
   "apps.source/push-does-not-deploy",

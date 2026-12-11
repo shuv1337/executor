@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -160,6 +160,4 @@
+ export const registryOnlyProblem = (source: PageSource, registry: string): string | undefined => {
+   const manifest = manifestOf(source) ?? {};
+-  if (Object.keys(source).some((path) => /(?:^|\/)pnpm-workspace\.yaml$/iu.test(path)))
+-    return "The page is built only from the package registry: pnpm workspaces are not supported.";
+   const dependencies = DEPENDENCY_FIELDS.flatMap((field) => Object.entries(manifest[field] ?? {}));
+   if (dependencies.length > defaultInstallLimits.packages)
