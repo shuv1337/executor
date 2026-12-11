@@ -1156,7 +1156,7 @@ export const invariants = {
     rule: "A patched copy installs its dependencies without running their install scripts, which would reach the network (dugite downloads git from GitHub), and carries over from the checkout what those scripts downloaded there, and then runs the install scripts that download nothing (embedded Postgres's, which links its libraries) so that the copy's Postgres starts, so a break can be proven where nothing reaches beyond loopback.",
     whyNoSurface:
       "The patched copy belongs to the break tooling, not the product; a break run shows only that one copy installed on a machine that had what it needed.",
-    imports: ["../src/implementation/patched-copy.ts", "@effect/platform-node"],
+    imports: ["@executor-js/lab/patched-copy", "@effect/platform-node"],
   },
   "clock-fires-at-deadline": {
     file: "lab/test/controlled-clock.test.ts",

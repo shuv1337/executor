@@ -1,8 +1,8 @@
 import { expect } from "@effect/vitest";
 import { property, settled, tests } from "@executor-js/lab";
+import { offlineInstall, runCommand } from "@executor-js/lab/patched-copy";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { NodeServices } from "@effect/platform-node";
-import { offlineInstall, runCommand } from "../src/implementation/patched-copy.ts";
 import declarations from "./patched-copy.verifies.ts";
 
 const postgres = `@embedded-postgres/${process.platform}-${process.arch}`;

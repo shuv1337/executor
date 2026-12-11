@@ -357,9 +357,12 @@ Each step of `bun run check` and each custom lint rule, with the check test that
 - `feature-map`: not shown failing yet: the journeys workstream's script reads the feature map and journeys it imports by fixed path, so a violating input needs a change to journeys/src
 - `format`: shown failing by `ci-check-steps.unformatted-file`
 - `host-protocols`: shown failing by `ci-check-steps.released-protocol-changed`
+- `journey-break-cache`: shown failing by `lab-patched-copy-apply.rebuilds-after-a-rejected-break`
+- `journey-overlay-bytes`: shown failing by `lab-patched-copy-apply.keeps-trailing-overlay-bytes`
 - `lint`: shown failing by `ci-check-steps.explicit-any`, `ci-check-steps.lucide-icon`, `ci-check-steps.package-imports-a-server`, `ci-check-steps.ts-comment-in-product`, `ci-check-steps.unused-suppression`
 - `lint-rule-fixtures`: not shown failing yet: it runs Oxlint over fixtures written in scripts/check-lint-rules-fixtures.ts, so a violating input is a fixture the rule misreads; it came with Apps V2 from main without a check test
 - `lockfile`: shown failing by `ci-check-steps.lock-behind-workspace-version`
+- `patched-copy`: shown failing by `lab-patched-copy-apply.applies-inside-another-checkout`, `lab-patched-copy-apply.respects-global-ignores`
 - `plan-loads`: shown failing by `ci-check-steps.ci-entry-imports-a-package`, `ci-check-steps.planner-imports-a-package`
 - `proof-contract`: shown failing by `ci-check-steps.journey-surface-without-evidence`
 - `public-export`: shown failing by `ci-public-export-check.excepted-file-passes`, `ci-public-export-check.refused-line-named`

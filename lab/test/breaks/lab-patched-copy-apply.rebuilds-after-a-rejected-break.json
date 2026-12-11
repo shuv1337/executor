@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Keeping the cache marker during break application lets a second invocation reuse the checkout after a mixed break was rejected."
+}

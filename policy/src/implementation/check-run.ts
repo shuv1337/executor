@@ -1,5 +1,5 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { runCommand } from "@executor-js/lab/patched-copy";
+import { runCommand, scratchGit } from "@executor-js/lab/patched-copy";
 import { Effect, FileSystem, Path } from "effect";
 import { fileURLToPath } from "node:url";
 import { checkSteps } from "../../../ci/src/contracts/checks.ts";
@@ -83,7 +83,8 @@ export const runCheck = (check: CheckId, input: CheckInput) =>
         yield* fs.makeDirectory(path.dirname(at), { recursive: true });
         yield* fs.symlink(path.join(directory, target), at);
       }
-      const git = (args: ReadonlyArray<string>) => runCommand("git", args, { cwd: directory });
+      const git = (args: ReadonlyArray<string>) =>
+        scratchGit(directory, "preparing the check fixture", args);
       yield* git(["init", "-q"]);
       yield* git(["add", "-A"]);
       const run: CheckRun = yield* runCommand(

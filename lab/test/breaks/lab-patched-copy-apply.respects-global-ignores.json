@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Listing the source checkout with scratch Git's isolated config copies the file ignored by the caller's core.excludesFile."
+}

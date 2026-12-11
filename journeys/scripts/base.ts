@@ -1,8 +1,12 @@
+import { Buffer } from "node:buffer";
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { applyCopyPatch } from "@executor-js/lab/patched-copy";
+import { Effect } from "effect";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -22,36 +26,41 @@ const fail = (message: string): never => {
 };
 
 const run = (command: string, args: ReadonlyArray<string>, options: SpawnSyncOptions = {}) => {
-  const result = spawnSync(command, args, { encoding: "utf8", ...options });
+  const result = spawnSync(command, args, { ...options, encoding: "buffer" });
   if (result.status !== 0)
     fail(
       `${command} ${args.join(" ")} exited ${result.status}:\n${String(result.stderr).slice(-2000)}`,
     );
-  return String(result.stdout ?? "").trim();
+  return result.stdout;
 };
 
 const out = resolve(
   values.out ?? fail("--out <directory> is required: a scratch directory outside the checkout."),
 );
-const base = run("git", [
-  "-C",
-  root,
-  "rev-parse",
-  values.base ?? fail("--base <commit> is required."),
-]);
+const revision = (commit: string) =>
+  run("git", ["-C", root, "rev-parse", commit]).toString().trim();
+const base = revision(values.base ?? fail("--base <commit> is required."));
 const checkout = join(out, "checkout");
 if (existsSync(out)) rmSync(out, { recursive: true, force: true });
 mkdirSync(checkout, { recursive: true });
 
+const apply = (patch: Uint8Array, label: string) =>
+  Effect.runPromise(
+    applyCopyPatch({ directory: checkout, patch, label }).pipe(
+      Effect.match({ onFailure: (error) => fail(error.message), onSuccess: () => undefined }),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
+
 const timings: Record<string, number> = {};
-const timed = (step: string, work: () => void) => {
+const timed = async (step: string, work: () => void | Promise<void>) => {
   const started = performance.now();
-  work();
+  await work();
   timings[step] = Math.round(performance.now() - started);
   process.stdout.write(`journeys:base: ${step} took ${(timings[step] / 1000).toFixed(1)} s\n`);
 };
 
-timed("extract", () => {
+await timed("extract", () => {
   const archive = spawnSync("git", ["-C", root, "archive", "--format=tar", base], {
     maxBuffer: 2 ** 31,
   });
@@ -60,17 +69,11 @@ timed("extract", () => {
   if (unpacked.status !== 0) fail("tar could not unpack the base");
 });
 
-const overlays = values.overlay.map((commit) => run("git", ["-C", root, "rev-parse", commit]));
-timed("overlay", () => {
+const overlays = values.overlay.map(revision);
+await timed("overlay", async () => {
   for (const commit of overlays) {
     const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit]);
-    const applied = spawnSync("git", ["apply", "-p1", "-"], {
-      cwd: checkout,
-      input: `${patch}\n`,
-      encoding: "utf8",
-    });
-    if (applied.status !== 0)
-      fail(`overlay ${commit} does not apply to ${base}:\n${applied.stderr}`);
+    await apply(patch, `overlay ${commit} to ${base}`);
   }
 });
 
@@ -78,7 +81,7 @@ const retargets = values.retarget.map((entry) => {
   const [from, to] = entry.split("=");
   if (from === undefined || to === undefined || from === "" || to === "")
     fail(`--retarget takes <path in the patch>=<path in this checkout>, got ${entry}.`);
-  return { from: from!, to: to! };
+  return { from: Buffer.from(from!).toString("latin1"), to: Buffer.from(to!).toString("latin1") };
 });
 const retargeted = (text: string) =>
   retargets.reduce(
@@ -90,14 +93,12 @@ const retargeted = (text: string) =>
     text,
   );
 const patches = values.patch.map((file) => resolve(file));
-timed("patch", () => {
+await timed("patch", async () => {
   for (const file of patches) {
-    const applied = spawnSync("git", ["apply", "-p1", "-"], {
-      cwd: checkout,
-      input: retargeted(readFileSync(file, "utf8")),
-      encoding: "utf8",
-    });
-    if (applied.status !== 0) fail(`patch ${file} does not apply to ${base}:\n${applied.stderr}`);
+    const bytes = readFileSync(file);
+    const patch =
+      retargets.length === 0 ? bytes : Buffer.from(retargeted(bytes.toString("latin1")), "latin1");
+    await apply(patch, `patch ${file} to ${base}`);
   }
 });
 
@@ -108,7 +109,9 @@ const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
   ["web:build", ["run", "web:build"]],
 ];
 for (const [step, args] of steps)
-  timed(step, () => run("bun", args, { cwd: checkout, stdio: ["ignore", "ignore", "pipe"] }));
+  await timed(step, () => {
+    run("bun", args, { cwd: checkout, stdio: ["ignore", "ignore", "pipe"] });
+  });
 
 writeFileSync(
   join(out, "base.json"),
