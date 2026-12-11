@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { request as httpRequest } from "node:http";
@@ -44,6 +45,7 @@ layer(TestLive, { excludeTestServices: true })("App UI with a default organizati
             name: "Proxy Owner",
             email: "proxy-owner@example.test",
             password: "Synthetic-proxy-password-123!",
+            setupToken,
             organizationName: "Proxy lab",
           })).status,
         ).toBe(200);

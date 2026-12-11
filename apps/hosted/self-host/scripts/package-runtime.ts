@@ -8,7 +8,6 @@ import { build } from "esbuild";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { HttpClient, HttpClientResponse } from "effect/http";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
-import { randomBytes } from "node:crypto";
 import { createRequire } from "node:module";
 import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
@@ -201,7 +200,6 @@ const packageRuntime = Effect.gen(function* () {
     path.join(output, "apps-host/apps-package.json"),
     JSON.stringify(yield* appsPackage),
   );
-  const appsHostSecret = JSON.stringify(randomBytes(32).toString("hex"));
   const internal = (name: string) =>
     Effect.tryPromise(
       () =>
@@ -247,12 +245,12 @@ const config :Workerd.Config = (
  v8Flags=["--expose-gc","--no-flush-liftoff-code"],`;
   const productWorker = (appsPlatform: boolean) => {
     const appsHostBindings = appsPlatform
-      ? `,(name="APPS_HOST",service="apps-host"),(name="APPS_HOST_DATA",service="apps-host-data"),(name="APPS_HOST_SHIPPED",service="apps-host-shipped"),(name="APPS_HOST_AUTH",text=${appsHostSecret})`
+      ? `,(name="APPS_HOST",service="apps-host"),(name="APPS_HOST_DATA",service="apps-host-data"),(name="APPS_HOST_SHIPPED",service="apps-host-shipped"),(name="APPS_HOST_AUTH",fromEnvironment="EXECUTOR_APPS_HOST_AUTH")`
       : "";
     return `(name="product",worker=(
    compatibilityDate="2026-09-01",compatibilityFlags=["nodejs_compat","no_brotli_content_encoding","enable_request_signal"],
    modules=[(name="product.mjs",esModule=embed "@@RUNTIME@@/product.mjs"),(name="executor:pglite.wasm",wasm=embed "@@RUNTIME@@/pglite.wasm"),(name="executor:initdb.wasm",wasm=embed "@@RUNTIME@@/initdb.wasm"),(name="executor:pglite.data",data=embed "@@RUNTIME@@/pglite.data")],
-   bindings=[(name="PRODUCT",durableObjectNamespace="ExecutorProduct"),(name="NATIVE",service="native"),(name="LEGACY_DATABASE",service="legacy-data"),(name="BLOBS",service="builds"),(name="DASHBOARD",service="dashboard"),(name="PUBLIC_FETCH",service="public"),(name="PRIVATE_FETCH",service="internet"),(name="COLLECTOR",service="collector"),(name="SELF",service=(name="product",entrypoint="SelfOrigin")),(name="APPS",service="apps")${appsHostBindings},(name="UNSAFE_EVAL",unsafeEval=void)],
+   bindings=[(name="PRODUCT",durableObjectNamespace="ExecutorProduct"),(name="NATIVE",service="native"),(name="LEGACY_DATABASE",service="legacy-data"),(name="BLOBS",service="builds"),(name="DASHBOARD",service="dashboard"),(name="PUBLIC_FETCH",service="public"),(name="PRIVATE_FETCH",service="internet"),(name="COLLECTOR",service="collector"),(name="SELF",service=(name="product",entrypoint="SelfOrigin")),(name="APPS",service="apps"),(name="APPS_AUTH",fromEnvironment="EXECUTOR_APPS_AUTH")${appsHostBindings},(name="UNSAFE_EVAL",unsafeEval=void)],
    durableObjectNamespaces=[(className="ExecutorProduct",uniqueKey="executor-product",enableSql=true,preventEviction=true)],durableObjectStorage=(localDisk="product-data")
   ))`;
   };
@@ -261,13 +259,13 @@ const config :Workerd.Config = (
     readonly host: string;
   }) => `(name="apps",worker=(
    compatibilityDate="2026-07-30",compatibilityFlags=["nodejs_compat","no_brotli_content_encoding","rpc_dispose_cancels_call"],modules=[${moduleConfig.join(",")}],
-   bindings=[(name="LOADER",workerLoader=()),(name="DATA",durableObjectNamespace="AppDataSupervisor"),(name="AUTH",text="service-binding"),(name="CREDENTIAL_SECRET",fromEnvironment="EXECUTOR_CREDENTIAL_HANDLE_SECRET"),(name="APPS_PRIVATE_FETCH",json="@@APPS_PRIVATE_FETCH@@"),(name="APP_WORKERS",json="@@APP_WORKERS@@"),(name="APP_WORKER_IDLE_SECONDS",json="@@APP_WORKER_IDLE_SECONDS@@"),(name="PUBLIC_FETCH",service="public"),(name="SELF_ORIGIN",text=@@SELF_ORIGIN@@),(name="NPM_REGISTRY",text=@@NPM_REGISTRY@@),(name="SELF",service=${bindings.self}),(name="HOST",service=${bindings.host}),(name="RUNS",wrapped=(moduleName="cloudflare-runtime:workflows-wrapped-binding",innerBindings=[(name="binding",service=(name="workflows",entrypoint="WorkflowBinding"))]))],
+   bindings=[(name="LOADER",workerLoader=()),(name="DATA",durableObjectNamespace="AppDataSupervisor"),(name="AUTH",fromEnvironment="EXECUTOR_APPS_AUTH"),(name="CREDENTIAL_SECRET",fromEnvironment="EXECUTOR_CREDENTIAL_HANDLE_SECRET"),(name="APPS_PRIVATE_FETCH",json="@@APPS_PRIVATE_FETCH@@"),(name="APP_WORKERS",json="@@APP_WORKERS@@"),(name="APP_WORKER_IDLE_SECONDS",json="@@APP_WORKER_IDLE_SECONDS@@"),(name="PUBLIC_FETCH",service="public"),(name="SELF_ORIGIN",text=@@SELF_ORIGIN@@),(name="NPM_REGISTRY",text=@@NPM_REGISTRY@@),(name="SELF",service=${bindings.self}),(name="HOST",service=${bindings.host}),(name="RUNS",wrapped=(moduleName="cloudflare-runtime:workflows-wrapped-binding",innerBindings=[(name="binding",service=(name="workflows",entrypoint="WorkflowBinding"))]))],
    durableObjectNamespaces=[(className="AppDataSupervisor",uniqueKey="executor-app-data",enableSql=true)],durableObjectStorage=(localDisk="app-data")
   ))`;
   const appsHostWorker = `(name="apps-host",worker=(
    compatibilityDate="2026-07-30",compatibilityFlags=["nodejs_compat","enable_request_signal"],modules=[${appsHostModules.join(",")}],
    bindings=[(name="SELF_ORIGIN",text=@@SELF_ORIGIN@@),(name="SELF",service=(name="product",entrypoint="SelfOrigin")),(name="CREDENTIAL_SECRET",fromEnvironment="EXECUTOR_CREDENTIAL_HANDLE_SECRET"),
-    (name="LOADER",workerLoader=()),(name="APPS",durableObjectNamespace="AppHost"),(name="WAKES",durableObjectNamespace="WakeBook"),(name="WAKE_LIMIT_PER_HOUR",json=${JSON.stringify(String(defaultHostLimits.wakesPerHour))}),(name="WAKE_SPACING_MS",json=${JSON.stringify(String(defaultHostLimits.wakeSpacingMs))}),(name="LOADED_APPS_LIMIT",json=${JSON.stringify(String(defaultHostLimits.loadedApps))}),(name="STARTS",durableObjectNamespace="StartGate"),(name="STARTS_AT_ONCE",json=${JSON.stringify(String(defaultHostLimits.startsAtOnce))}),(name="FIRST_RESPONSE_MS",json=${JSON.stringify(String(defaultHostLimits.firstResponseMs))}),(name="FIRST_RESPONSE_CEILING_MS",json=${JSON.stringify(String(defaultHostLimits.firstResponseCeilingMs))}),(name="DATABASE_BYTES_LIMIT",json=${JSON.stringify(String(defaultHostLimits.databaseBytes))}),(name="IDLE_GAP_MS",json="@@APPS_HOST_IDLE_GAP_MS@@"),(name="IDLE_HOLD_MS",json="@@APPS_HOST_IDLE_HOLD_MS@@"),(name="AUTH",text=${appsHostSecret}),(name="LOADER_NAMED",json="false"),(name="NPM_REGISTRY",text=@@NPM_REGISTRY@@),(name="PUBLIC_FETCH",service="public"),(name="APPS_PRIVATE_FETCH",json="@@APPS_PRIVATE_FETCH@@"),(name="APPS_ALLOWED_ORIGINS",json="@@APPS_ALLOWED_ORIGINS@@"),(name="APPS_PACKAGE",json=embed "@@RUNTIME@@/apps-host/apps-package.json"),(name="SHIPPED_VENDOR",json="@@APPS_HOST_SHIPPED_SETS@@"),(name="PAGE_VENDOR",json="@@APPS_HOST_PAGE_VENDOR@@"),(name="PAGE_MODE",json="\\"surface-then-files\\""),(name="CONTROL",service=(name="product",entrypoint="AppsHostControl"))],
+    (name="LOADER",workerLoader=()),(name="APPS",durableObjectNamespace="AppHost"),(name="WAKES",durableObjectNamespace="WakeBook"),(name="WAKE_LIMIT_PER_HOUR",json=${JSON.stringify(String(defaultHostLimits.wakesPerHour))}),(name="WAKE_SPACING_MS",json=${JSON.stringify(String(defaultHostLimits.wakeSpacingMs))}),(name="LOADED_APPS_LIMIT",json=${JSON.stringify(String(defaultHostLimits.loadedApps))}),(name="STARTS",durableObjectNamespace="StartGate"),(name="STARTS_AT_ONCE",json=${JSON.stringify(String(defaultHostLimits.startsAtOnce))}),(name="FIRST_RESPONSE_MS",json=${JSON.stringify(String(defaultHostLimits.firstResponseMs))}),(name="FIRST_RESPONSE_CEILING_MS",json=${JSON.stringify(String(defaultHostLimits.firstResponseCeilingMs))}),(name="DATABASE_BYTES_LIMIT",json=${JSON.stringify(String(defaultHostLimits.databaseBytes))}),(name="IDLE_GAP_MS",json="@@APPS_HOST_IDLE_GAP_MS@@"),(name="IDLE_HOLD_MS",json="@@APPS_HOST_IDLE_HOLD_MS@@"),(name="AUTH",fromEnvironment="EXECUTOR_APPS_HOST_AUTH"),(name="LOADER_NAMED",json="false"),(name="NPM_REGISTRY",text=@@NPM_REGISTRY@@),(name="PUBLIC_FETCH",service="public"),(name="APPS_PRIVATE_FETCH",json="@@APPS_PRIVATE_FETCH@@"),(name="APPS_ALLOWED_ORIGINS",json="@@APPS_ALLOWED_ORIGINS@@"),(name="APPS_PACKAGE",json=embed "@@RUNTIME@@/apps-host/apps-package.json"),(name="SHIPPED_VENDOR",json="@@APPS_HOST_SHIPPED_SETS@@"),(name="PAGE_VENDOR",json="@@APPS_HOST_PAGE_VENDOR@@"),(name="PAGE_MODE",json="\\"surface-then-files\\""),(name="CONTROL",service=(name="product",entrypoint="AppsHostControl"))],
    durableObjectNamespaces=[(className="AppHost",uniqueKey="executor-apps-host",enableSql=true),(className="WakeBook",uniqueKey="executor-apps-host-wakes",enableSql=true),(className="StartGate",uniqueKey="executor-apps-host-starts",enableSql=true)],durableObjectStorage=(localDisk="apps-host-objects")
   ))`;
   const workflowsWorker = `(name="workflows",worker=(

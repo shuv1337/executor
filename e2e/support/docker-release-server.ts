@@ -1,3 +1,4 @@
+import { setupToken } from "./setup-token.ts";
 import { expect } from "@effect/vitest";
 import { Config, Console, Effect, Exit, Schema, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -46,6 +47,7 @@ export const releasedServerWith = (options: ReleasedServerOptions = {}) =>
       EXECUTOR_APPS_PLATFORM: process.env.E2E_APPS_PLATFORM === "on" ? "true" : "false",
       PORT: "8080",
       BETTER_AUTH_URL: origin,
+      EXECUTOR_SETUP_TOKEN: setupToken,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       EXECUTOR_ENCRYPTION_KEY: encryptionKey,
       ...fullTracing,
@@ -117,6 +119,7 @@ export const releasedServerWith = (options: ReleasedServerOptions = {}) =>
       name: "Release Owner",
       email: "release@example.test",
       password: "Synthetic-release-password-123!",
+      setupToken,
       organizationName: "Release lab",
     });
     expect(setup.status).toBe(200);

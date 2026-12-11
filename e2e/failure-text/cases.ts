@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { layer } from "@effect/vitest";
 import { request } from "node:http";
 import { Effect, Redacted, Schema } from "effect";
@@ -276,6 +277,7 @@ layer(TestLive, { excludeTestServices: true })("Failure text cases", (it) => {
           name: "Failure Text Owner",
           email: "owner@example.test",
           password: "failure-text-password-1",
+          setupToken,
           organizationName: "Failure text",
         });
         const cookies = yield* session.cookies;

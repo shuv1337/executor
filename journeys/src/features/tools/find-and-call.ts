@@ -34,6 +34,14 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "worker-restart",
+      outcome: "works",
+      observed: "After a self-host restart, app calls work with fresh internal credentials.",
+      proof:
+        "A call succeeds after restart, and the worker refuses the previous host's credential.",
+      surfaces: ["self-host-api"],
+    },
+    {
       id: "search-by-words",
       outcome: "works",
       observed:

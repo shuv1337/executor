@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 /**
  * MCP OAuth at a self-host served over plain HTTP on a private network address, as an install on
  * a LAN without TLS or a proxy is. RFC 8414 and RFC 9207 make the issuer an exact identifier: the
@@ -84,6 +85,7 @@ layer(TestLive, { excludeTestServices: true })("MCP OAuth at a private HTTP orig
             name: "LAN Owner",
             email: "lan-owner@example.test",
             password: "Synthetic-lan-password-123!",
+            setupToken,
             organizationName: "LAN lab",
           })).status,
         ).toBe(200);

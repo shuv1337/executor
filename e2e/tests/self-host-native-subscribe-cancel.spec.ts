@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { randomBytes } from "node:crypto";
@@ -204,6 +205,7 @@ it.live(
             name: "Subscribe Owner",
             email: "subscribe@example.test",
             password: "Synthetic-subscribe-password-123!",
+            setupToken,
             organizationName: "Subscribe lab",
           },
         });

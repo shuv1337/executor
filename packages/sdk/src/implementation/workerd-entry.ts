@@ -35,6 +35,7 @@ import { EvaluatedCommandJson, EvaluatedReplyJson } from "@executor-js/app-data/
 import { makeAppRunner } from "./app-runner.ts";
 import { runnerReply } from "./remote-app-runner.ts";
 import { credentialFetch, credentialKey } from "./credential-handles.ts";
+import { selfRequest, workerAuthorized } from "./worker-auth.ts";
 import {
   defaultAppWorkerLimit,
   defaultAppWorkerIdleSeconds,
@@ -201,9 +202,9 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
       ...(props.callerConnection === undefined ? {} : { callerConnection: props.callerConnection }),
       key: await Effect.runPromise(credentials(this.env)),
       egress: { refusePrivateAddresses: !this.env.APPS_PRIVATE_FETCH, selfOrigin: self },
-      send: (request) => {
+      send: async (request) => {
         if (this.env.SELF !== undefined && new URL(request.url).origin === self)
-          return this.env.SELF.fetch(request);
+          return this.env.SELF.fetch(await selfRequest(request, props.app));
         return this.env.APPS_PRIVATE_FETCH ? fetch(request) : this.env.PUBLIC_FETCH.fetch(request);
       },
     });
@@ -743,8 +744,7 @@ const readRegistry = async (
 
 export default {
   async fetch(request: Request, env: Environment, context: ExecutionContext): Promise<Response> {
-    if (request.headers.get("authorization") !== `Bearer ${env.AUTH}`)
-      return new Response(null, { status: 401 });
+    if (!workerAuthorized(request, env.AUTH)) return new Response(null, { status: 401 });
     const url = new URL(request.url);
     if (url.pathname === "/rpc")
       return newWorkersRpcResponse(request, new AppApi(env, context), rpcOptions);

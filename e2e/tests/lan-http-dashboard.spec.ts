@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { chromium } from "playwright";
@@ -64,6 +65,9 @@ layer(LanBrowserLive, { excludeTestServices: true })("LAN HTTP dashboard", (it) 
             })),
           ),
         ).toEqual({ secure: false, randomUUID: "undefined", clipboard: "undefined" });
+        yield* browser.use("Enter setup token", (page) =>
+          page.getByLabel("Setup token", { exact: true }).fill(setupToken),
+        );
         yield* browser.use("Name the organization", (page) =>
           page.getByLabel("Organization name", { exact: true }).fill("LAN Studio"),
         );

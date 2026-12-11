@@ -1,0 +1,20 @@
+diff --git a/apps/hosted/self-host/native/main.go b/apps/hosted/self-host/native/main.go
+--- a/apps/hosted/self-host/native/main.go
++++ b/apps/hosted/self-host/native/main.go
+@@ -1108,9 +1108,9 @@
+ func newPublicServer(handler http.Handler) *http.Server {
+-	return &http.Server{
+-		Handler:           handler,
+-		ReadHeaderTimeout: 10 * time.Second,
+-		ReadTimeout:       30 * time.Minute,
+-		IdleTimeout:       90 * time.Second,
+-		MaxHeaderBytes:    1 << 20,
+-	}
++	return &http.Server{
++		Handler:           handler,
++		ReadHeaderTimeout: 10 * time.Second,
++		ReadTimeout:       30 * time.Minute,
++		IdleTimeout:       0,
++		MaxHeaderBytes:    1 << 20,
++	}
+ }

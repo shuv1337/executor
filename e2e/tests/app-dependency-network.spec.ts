@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -149,6 +150,7 @@ layer(TestLive, { excludeTestServices: true })("App dependency registry", (it) =
             name: "Registry Owner",
             email: "registry-owner@example.test",
             password: "Synthetic-registry-password-123!",
+            setupToken,
             organizationName: "Registry lab",
           })).status,
         ).toBe(200);

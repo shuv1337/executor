@@ -1,0 +1,11 @@
+diff --git a/apps/hosted/self-host/src/implementation/auth-options.ts b/apps/hosted/self-host/src/implementation/auth-options.ts
+--- a/apps/hosted/self-host/src/implementation/auth-options.ts
++++ b/apps/hosted/self-host/src/implementation/auth-options.ts
+@@ -122,6 +122,7 @@
+     user: {
+       validateUserInfo: ({ user, source }) => {
+         if (source.oauth?.providerId !== "sso" || settings.sso === null) return;
++        if (source.action !== "create-user") return;
+         if (!user.emailVerified) return { error: SsoRefusal.emailUnverified };
+         const address = user.email?.toLowerCase().split("@");
+         if (address?.length !== 2 || !settings.sso.allowedDomains.includes(address[1] ?? ""))

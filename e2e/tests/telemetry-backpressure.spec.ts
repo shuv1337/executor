@@ -28,13 +28,21 @@ layer(TestLive, { excludeTestServices: true })("Telemetry backpressure", (it) =>
           Effect.provide(Layer.fresh(SessionClients.layer)),
           Effect.provideService(Target, { ...target, metadata: { ...target.metadata, origin } }),
         );
-        const visitor = yield* api.session();
+        const anonymous = yield* api.session();
+        for (const signal of ["logs", "traces"]) {
+          const refused = yield* api.request(anonymous, "POST", `/api/telemetry/${signal}`, {});
+          expect(refused.status).toBe(401);
+        }
+        const { owner } = yield* provisionSelfHostActors.pipe(
+          Effect.provide(Layer.fresh(SessionClients.layer)),
+          Effect.provideService(Target, { ...target, metadata: { ...target.metadata, origin } }),
+        );
         const report = (refusals: ReadonlyArray<Refusal>) =>
           Effect.gen(function* () {
             const traceId = randomBytes(16).toString("hex");
             yield* collector.refuse(traceId, refusals);
             const now = BigInt(yield* Clock.currentTimeMillis) * 1_000_000n;
-            const response = yield* api.request(visitor, "POST", "/api/telemetry/traces", {
+            const response = yield* api.request(owner, "POST", "/api/telemetry/traces", {
               resourceSpans: [
                 {
                   scopeSpans: [

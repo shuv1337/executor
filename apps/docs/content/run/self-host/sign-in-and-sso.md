@@ -13,9 +13,9 @@ On first boot, keep access restricted to you and complete **Set up Executor** at
 
 ## First-run setup
 
-The first successful setup creates the root organization and its owner without a pre-existing setup secret. Only owners of the root organization can create more organizations; the creator becomes the new organization's owner. Keep access restricted to you until setup finishes. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy) for deployment steps.
+On a new server, read the private `setup-token` file in the data directory (Docker: `docker exec executor-v2 cat /app/data/setup-token`). Alternatively, supply a random 64-character hexadecimal `EXECUTOR_SETUP_TOKEN` through your secret manager before first boot. The first successful setup creates the root organization and its owner and closes setup, even if you still have the token. Existing installations do not need the token to sign in. See [Deploy, proxy, and tune self-host](/docs/run/self-host/deploy) for deployment steps.
 
-1. Open `<BETTER_AUTH_URL>` in your browser. Until setup completes, Executor shows **Set up Executor** ("Create your administrator account and organization").
+1. Open `<BETTER_AUTH_URL>` in your browser and paste the token into **Setup token** on **Set up Executor**.
 2. Enter:
    - **Organization name**
    - **Your name**
@@ -47,7 +47,11 @@ Configure OIDC SSO with four environment variables on the self-host container:
 | `SSO_DISCOVERY_URL` | Yes (triggers SSO when non-empty) | Final absolute `https://` URL of your IdP's `.well-known/openid-configuration` document (must not rely on HTTP redirects). Leave unset or empty to keep SSO off. |
 | `SSO_CLIENT_ID` | Yes | OIDC client ID from your identity provider. |
 | `SSO_CLIENT_SECRET` | Yes | OIDC client secret from your identity provider. |
-| `SSO_ALLOWED_DOMAINS` | Yes | Comma-separated list of exact email domains allowed for verified SSO addresses. |
+| `SSO_ALLOWED_DOMAINS` | Yes | Comma-separated list of exact email domains allowed for verified SSO addresses. Executor checks the provider's email when linking and at every new SSO sign-in. Subdomains must be listed separately. |
+
+Before upgrading or narrowing this list, include the domains of all members who should continue using SSO. A member outside the list keeps their current session and can use their password, but cannot link or sign in with SSO until the domain is allowed.
+
+For internationalized domains, match the form in the provider's email claim. Executor lowercases domains but does not convert between Unicode and ASCII punycode. List both forms if your provider returns both.
 
 Register this exact callback URL in your identity provider:
 

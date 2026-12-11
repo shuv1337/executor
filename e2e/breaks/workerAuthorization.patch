@@ -1,0 +1,10 @@
+diff --git a/packages/sdk/src/implementation/worker-auth.ts b/packages/sdk/src/implementation/worker-auth.ts
+--- a/packages/sdk/src/implementation/worker-auth.ts
++++ b/packages/sdk/src/implementation/worker-auth.ts
+@@ -3,5 +3,6 @@
+ export const workerAuthorized = (request: Request, secret: string) => {
+   const supplied = request.headers.get("authorization");
++  if (supplied === "Bearer service-binding") return true;
+   if (!supplied || !secret) return false;
+   const expected = new TextEncoder().encode(`Bearer ${secret}`);
+   const actual = new TextEncoder().encode(supplied);

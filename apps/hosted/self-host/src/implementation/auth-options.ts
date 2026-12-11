@@ -5,6 +5,8 @@ import {
   type GrantObservers,
 } from "@executor-js/hosted-server";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
+import type { BetterAuthOptions } from "@better-auth/core";
+import { SsoRefusal } from "@executor-js/hosted-self-host-web/sso";
 import { organization } from "better-auth/plugins/organization";
 import { Config, Effect, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
@@ -115,6 +117,17 @@ export const selfHostAuthOptions = (
   const root = selfHostRoot();
   return {
     ...base,
+    // external: Better Auth calls this with the incoming provider identity before both
+    // account linking and returning sign-ins (including an already linked subject).
+    user: {
+      validateUserInfo: ({ user, source }) => {
+        if (source.oauth?.providerId !== "sso" || settings.sso === null) return;
+        if (!user.emailVerified) return { error: SsoRefusal.emailUnverified };
+        const address = user.email?.toLowerCase().split("@");
+        if (address?.length !== 2 || !settings.sso.allowedDomains.includes(address[1] ?? ""))
+          return { error: SsoRefusal.domainNotAllowed };
+      },
+    } satisfies BetterAuthOptions["user"],
     emailAndPassword: { enabled: true, disableSignUp: true },
     plugins: [
       organization({

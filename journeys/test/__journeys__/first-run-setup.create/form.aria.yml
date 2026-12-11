@@ -2,6 +2,9 @@
   - text: executor
   - heading "Set up Executor" [level=1]
   - paragraph: Create your administrator account and organization.
+  - text: Setup token
+  - textbox "Setup token":
+    - /placeholder: From setup-token in the server data directory
   - text: Organization name
   - textbox "Organization name"
   - text: Your name

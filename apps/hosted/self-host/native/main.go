@@ -170,12 +170,14 @@ func configuration(directory string, exporting bool) (map[string]string, error) 
 		}
 		values[key.name] = value
 	}
-	// Analytics identity is not needed to read existing data: a missing or invalid file is replaced.
+	// None of these keys is needed to read existing data. Older installations
+	// have no setup token; once an owner exists the product refuses all setup.
 	identities := []struct {
 		name, file string
 		valid      func(string) bool
 		generate   func() string
 	}{
+		{"EXECUTOR_SETUP_TOKEN", "setup-token", func(v string) bool { return regexp.MustCompile(`^[0-9a-fA-F]{64}$`).MatchString(v) }, randomKey},
 		{"EXECUTOR_INSTALL_ID", "install-id", func(v string) bool {
 			return regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(v)
 		}, randomUUID},
@@ -185,6 +187,8 @@ func configuration(directory string, exporting bool) (map[string]string, error) 
 		if value := os.Getenv(identity.name); identity.valid(value) {
 			values[identity.name] = value
 			continue
+		} else if identity.name == "EXECUTOR_SETUP_TOKEN" && value != "" {
+			return nil, errors.New("EXECUTOR_SETUP_TOKEN must be exactly 64 hexadecimal characters")
 		}
 		path := filepath.Join(directory, identity.file)
 		content, err := os.ReadFile(path)
@@ -195,6 +199,11 @@ func configuration(directory string, exporting bool) (map[string]string, error) 
 		if err != nil || !identity.valid(value) {
 			value = identity.generate()
 			if err = saveKey(path, value); err != nil {
+				return nil, err
+			}
+		}
+		if identity.name == "EXECUTOR_SETUP_TOKEN" {
+			if err := os.Chmod(path, 0600); err != nil {
 				return nil, err
 			}
 		}
@@ -866,6 +875,9 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 		return command
 	}
 	command := workerd(args...)
+	// Both ends of each binding start together. A supervised apps restart must
+	// reuse this boot's bearer, even when it runs in a separate process.
+	appsAuth := workerCredentials(command, appsPlatform)
 	// The apps Worker seals credential handles with a secret derived from the encryption key, so
 	// handles survive a restart and no one else knows it. It reaches workerd only in its
 	// environment, never in the configuration file. Handles sealed under the constant earlier
@@ -892,7 +904,7 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 				appArgs = append(appArgs, "--directory-path="+name+"="+paths[name])
 			}
 			apps := workerd(appArgs...)
-			apps.Env = append(apps.Env, handleSecret)
+			apps.Env = append(apps.Env, handleSecret, appsAuth)
 			return apps
 		}, time.Second, 30*time.Second, time.After)
 	} else {
@@ -971,11 +983,8 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 	proxy.Transport = lifeTransport{RoundTripper: transport, life: life}
 	proxy.ModifyResponse = edge.response
 	opened := make(chan struct{})
-	public := &http.Server{
-		Handler:           edge.handler(startingGate(opened, publicHandler(proxy))),
-		BaseContext:       func(net.Listener) context.Context { return edge.base },
-		ReadHeaderTimeout: 10 * time.Second,
-	}
+	public := newPublicServer(edge.handler(startingGate(opened, publicHandler(proxy))))
+	public.BaseContext = func(net.Listener) context.Context { return edge.base }
 	go func() { serverError <- public.Serve(publicListener) }()
 	// One app isolate in a synchronous loop holds workerd's only JavaScript thread, so the product
 	// and every other app stop answering and no timeout inside workerd can fire. OSS workerd does
@@ -1142,10 +1151,61 @@ func startingGate(opened <-chan struct{}, next http.Handler) http.Handler {
 	})
 }
 
+// Bound request reads and idle keep-alives, not response duration: MCP,
+// subscriptions and SSE can legitimately remain open indefinitely.
+func newPublicServer(handler http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Minute,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
+}
+
+// Match AppGitProtocol's owner and repository segments, including optional .git.
+const gitSegment = `[a-zA-Z0-9]([a-zA-Z0-9._-]{0,98}[a-zA-Z0-9])?`
+
+var gitPackPath = regexp.MustCompile(`^/git/` + gitSegment + `/` + gitSegment + `/git-(receive|upload)-pack$`)
+
+type gitPackBody struct {
+	io.ReadCloser
+	controller *http.ResponseController
+}
+
+func (b *gitPackBody) renew() {
+	_ = b.controller.SetReadDeadline(time.Now().Add(2 * time.Minute))
+}
+
+func (b *gitPackBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.renew()
+	}
+	return n, err
+}
+
 // publicHandler serves the public listener. fullDuplex sits outside the compressor so it reaches
 // the connection's own writer; Git's streamed requests and responses pass through unencoded.
 func publicHandler(proxy http.Handler) http.Handler {
-	return fullDuplex(compressedHandler(proxy))
+	next := fullDuplex(compressedHandler(proxy))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Leave room for a 1 GB app's encoded public files. Git pack bodies
+		// are streamed, not buffered, and may be larger still.
+		const limit = 2 << 30
+		if r.Method == http.MethodPost && gitPackPath.MatchString(r.URL.Path) {
+			body := &gitPackBody{r.Body, http.NewResponseController(w)}
+			body.renew()
+			r.Body = body
+		} else {
+			if r.ContentLength > limit {
+				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // fullDuplex lets a response start before its request body is read. A Git push streams its
@@ -1161,6 +1221,16 @@ func fullDuplex(next http.Handler) http.Handler {
 		http.NewResponseController(w).EnableFullDuplex()
 		next.ServeHTTP(w, r)
 	})
+}
+
+// Only the apps bearer crosses into the optional separate apps process.
+func workerCredentials(product *exec.Cmd, appsPlatform bool) string {
+	appsAuth := "EXECUTOR_APPS_AUTH=" + randomKey()
+	product.Env = append(product.Env, appsAuth)
+	if appsPlatform {
+		product.Env = append(product.Env, "EXECUTOR_APPS_HOST_AUTH="+randomKey())
+	}
+	return appsAuth
 }
 
 // credentialHandleSecret derives the apps Worker's credential handle secret from the instance's

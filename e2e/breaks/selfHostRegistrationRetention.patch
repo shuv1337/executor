@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/self-host/src/auth.ts b/apps/hosted/self-host/src/auth.ts
+--- a/apps/hosted/self-host/src/auth.ts
++++ b/apps/hosted/self-host/src/auth.ts
+@@ -238,7 +238,7 @@
+       try: () => auth.handler(web),
+       catch: () => new AuthenticationUnavailable(),
+     });
+-    if (registering && response.status === 201) yield* pruneRegistrations(sql);
+-
++    if (registering && response.status === 204) yield* pruneRegistrations(sql);
++
+     if (response.status === 429 && oauthRateLimitPaths.has(new URL(web.url).pathname)) {
+       const parsed = yield* Effect.tryPromise({

@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 377
+- behaviors: 378
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1410,7 +1410,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## connections.authorize-client
 
 - title: Connect to Executor
-- summary: When an MCP client signs in, choose what it can reach and how its approvals are answered, and allow it.
+- summary: When an MCP client signs in, choose what it can reach and how its approvals are answered, and allow it. Self-host limits registration size and retires unused registrations.
 - surfaces: `local-web`, `cloud-web`, `self-host-web`
 - reach `local-web` 1: Add Executor in an MCP client › Connect to Executor › Access, Approvals, Tools › Connect
 - reach `local-web` 1 web-route: `/mcp/authorize`
@@ -2453,12 +2453,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## sign-in.first-run-setup
 
 - title: Set up Executor
-- summary: The first person to open a new self-hosted Executor creates the administrator account and the organization.
+- summary: The operator uses the server's setup token to create the administrator account and the organization.
 - surfaces: `self-host-web`
 - reach `self-host-web` 1: Open the server for the first time › Set up Executor
 - reach `self-host-web` 1 web-route: `/login`
 - reach `self-host-web` 1 http: `* /api/auth/*`
-- behavior `create-administrator` works: Entering a name, organization name, email and password creates the administrator and the organization.
+- behavior `create-administrator` works: Entering the setup token, name, organization name, email and password creates the administrator and the organization.
 - behavior `create-administrator` proof: The new organization's dashboard loads, and the administrator can sign in again with that password.
 - behavior `setup-only-once` refuses: Once an administrator exists, the page offers Sign in to Executor instead of setup.
 - behavior `setup-only-once` proof: No second administrator can be created from the sign-in page.
@@ -2495,7 +2495,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `password-sign-in` works: On a self-hosted server, an email and password sign in.
 - behavior `password-sign-in` proof: The dashboard loads, and a wrong password leaves the sign-in form showing an error.
 - behavior `password-sign-in` only on: `self-host-web`
-- behavior `sso-sign-in` works: Continue with SSO sends a work email to the company's identity provider and back signed in.
+- behavior `sso-sign-in` works: Continue with SSO sends a work email to the company's identity provider and back signed in. Self-host checks the provider's verified domain on connection and each new SSO sign-in.
 - behavior `sso-sign-in` proof: The dashboard of the company's organization loads.
 - behavior `sso-sign-in` only on: `cloud-web`, `self-host-web`
 - behavior `cancelled-sign-in` refuses: Cancelling at the provider returns to the sign-in page saying that sign-in was canceled.
@@ -2704,6 +2704,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `mcp` 1 mcp-tool: `call`
 - reach `mcp` 1 mcp-tool: `describe`
 - reach `mcp` 1 mcp-tool: `search`
+- behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
+- behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.
+- behavior `worker-restart` only on: `self-host-api`
 - behavior `search-by-words` works: search returns matching tools with exact paths, one-line descriptions and input types, listing each app and its linked accounts once.
 - behavior `search-by-words` proof: A tool listed on an app's Tools tab is found by a word from its description.
 - behavior `search-by-words` only on: `mcp`, `cli`
