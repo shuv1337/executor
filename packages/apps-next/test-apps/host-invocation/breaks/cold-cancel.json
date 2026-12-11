@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Cold replay releases the run as suspended rather than terminal when the persisted cancellation is not restored before registration."
+}

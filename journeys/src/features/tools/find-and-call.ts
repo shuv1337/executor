@@ -82,6 +82,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "workflow-binding-lifecycle",
+      outcome: "works",
+      observed:
+        "Cancelling a new-format app workflow ends its credential binding; an earlier attempt cannot end the binding of a rerun, and retention cannot remove the scope of an in-progress restart.",
+      proof:
+        "A cancelled run cannot obtain credentials, the newer rerun keeps its binding, and an in-progress restart keeps its scope during retention.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "late-account-refusal",
       outcome: "works",
       observed:

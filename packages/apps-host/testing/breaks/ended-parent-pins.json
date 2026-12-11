@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Binding the child without an account scope succeeds instead of refusing the ended parent, widening its external account access."
+}

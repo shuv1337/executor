@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 56        | 5    | 44           | 0         | 7       |
 | `publishing`    | 15        | 0    | 8            | 0         | 7       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
-| `tools`         | 30        | 1    | 25           | 1         | 3       |
+| `tools`         | 31        | 1    | 25           | 1         | 4       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 7         | 0    | 6            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 365       | 8    | 239          | 2         | 116     |
+| all             | 366       | 8    | 239          | 2         | 117     |
 
 ## Entrypoints
 
@@ -559,6 +559,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/describe-unknown-path` (refuses; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`
 - `tools.find-and-call/call` (works; cli, mcp): journey `find-and-call.call-cli (cli)`, `find-and-call.call-mcp (mcp)`
 - `tools.find-and-call/resumed-workflow-pins` (works; mcp): neither
+- `tools.find-and-call/workflow-binding-lifecycle` (works; mcp): neither
 - `tools.find-and-call/late-account-refusal` (works; mcp): neither
 - `tools.find-and-call/call-host-error-detail` (fails; cli): test `app-management-cli-host-failure.apps-call-classifies-json-before-masking`, `app-management-cli-host-failure.apps-call-cleans-tagged-error`, `app-management-cli-host-failure.apps-call-fails-closed-on-encoded-separators`, `app-management-cli-host-failure.apps-call-fails-closed-on-recoverable-credential`, `app-management-cli-host-failure.apps-call-quotes-bounded-text`, `app-management-cli-host-failure.apps-call-redacts-at-the-limit`, `app-management-cli-host-failure.apps-call-redacts-header-lines-and-quoted-fields`, `app-management-cli-host-failure.apps-call-redacts-sent-keys-and-cookies`, `app-management-cli-host-failure.apps-call-states-json-rpc-error`, `app-management-cli-host-failure.call-discards-oversized-chunked-answer`, `app-management-cli-host-failure.call-states-problem-details`
 - `tools.find-and-call/call-needs-approval` (works; cli, mcp): journey `find-and-call.approval-cli (cli)`, `find-and-call.approval-mcp (mcp)`

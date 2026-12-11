@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Sweeping an expired workflow lease makes its terminal release a no-op and the bound run stays open."
+}

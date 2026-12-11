@@ -1,0 +1,11 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -732,7 +732,5 @@
+                       : workflowRef(parent.value.workflow, parent.value.executionId),
+                   );
+-                } finally {
+-                  release();
+-                }
++                } finally {}
+               });
+               if (!bound.ok) return yield* Effect.die(new Error(bound.error.message));

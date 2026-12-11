@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without per-run serialization, both controls reach the app before the first answers, so host close and app rerun can affect different attempts."
+}

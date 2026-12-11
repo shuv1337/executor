@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Closing by key alone after a successful cancel ends a replacement binding made while the old app answer was in flight."
+}

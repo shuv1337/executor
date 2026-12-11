@@ -4118,15 +4118,18 @@ export class AppHost extends DurableObject<Environment> {
       case "rerun": {
         const run = parseRunKey(request.run);
         if (run === undefined) return failure("RunNotFound", `${request.run} is not a run id.`);
-        const answer = await this.#intoApp(
+        return this.#intoApp(
           "run-control",
           request.op,
-          (app, call) =>
-            request.op === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call),
+          (app, call) => {
+            const operation = request.op;
+            const dispatch = () =>
+              operation === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call);
+            if (run.kind !== "workflow") return dispatch();
+            return this.#runs.control(run, operation, dispatch);
+          },
           request.op === "rerun" ? run : undefined,
         );
-        if (request.op === "cancel" && answer.ok && run.kind === "workflow") this.#runs.close(run);
-        return answer;
       }
     }
   }
@@ -4134,7 +4137,7 @@ export class AppHost extends DurableObject<Environment> {
   async #intoApp(
     kind: InvocationKind,
     name: string,
-    act: (app: AppObject, call: HostCall) => Promise<Result<unknown>> | undefined,
+    act: (app: AppObject, call: HostCall) => Promise<Result<unknown> | undefined> | undefined,
     rerun?: RunRef,
   ): Promise<Result<unknown>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");

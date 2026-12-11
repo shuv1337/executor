@@ -1,6 +1,7 @@
 import type {
   AccountRef,
   ContractError,
+  Result,
   RunRef,
   WorkflowRunRef,
 } from "../../../apps-next/src/contract.ts";
@@ -48,11 +49,15 @@ const sameRun = (run: RunRef, other: WorkflowRunRef | undefined) =>
   run.workflow === other.workflow &&
   run.executionId === other.executionId;
 
+const workflowKey = (run: WorkflowRunRef) => JSON.stringify([run.workflow, run.executionId]);
+
 const startsWorkflows = (hosted: HostedCall) =>
   ["wake", "runJob", "rerun"].includes(hosted.name) || hosted.name.startsWith("hook:");
 
 export class RunInvocations {
   readonly #leases = new Map<string, Lease>();
+  readonly #controls = new Map<string, Promise<unknown>>();
+  readonly #pendingCloses = new Map<string, symbol>();
 
   constructor(
     private readonly scopes: () => WorkflowAccountScopes,
@@ -61,6 +66,7 @@ export class RunInvocations {
 
   clear(): void {
     this.#leases.clear();
+    this.#pendingCloses.clear();
   }
 
   #live(invocation: string): Lease | undefined {
@@ -110,6 +116,8 @@ export class RunInvocations {
         return refused("The invocation starting this workflow has ended.");
       return this.#pin(run, scopes.get(lease.run), true);
     }
+    if (parent !== undefined && scopes.runState(parent) === "ended")
+      return refused("Starting a workflow requires an active verified invocation.");
     return this.#pin(run, parent === undefined ? undefined : scopes.get(parent), true);
   }
 
@@ -128,13 +136,15 @@ export class RunInvocations {
     if (conflict) return refused("This workflow run already has a different account scope.");
     if (scope !== undefined) scopes.bind(run, scope);
     if (record) scopes.recordRun(run);
+    this.#pendingCloses.delete(workflowKey(run));
     return { ok: true, value: null } as const;
   }
 
   begin(run: RunRef, hosted: HostedCall | undefined): Answer<{ readonly invocation: string }> {
     const now = this.now();
     for (const [id, lease] of this.#leases)
-      if (now - lease.usedAt > RUN_INVOCATION_TTL_MS) this.#leases.delete(id);
+      if (lease.run.kind === "scheduled" && now - lease.usedAt > RUN_INVOCATION_TTL_MS)
+        this.#leases.delete(id);
     let hostCall: string;
     let sliding = false;
     if (run.kind === "workflow") {
@@ -172,8 +182,37 @@ export class RunInvocations {
     this.revoke(run);
   }
 
+  async control<A>(
+    run: WorkflowRunRef,
+    operation: "cancel" | "rerun",
+    dispatch: () => Promise<Result<A>> | undefined,
+  ): Promise<Result<A> | undefined> {
+    const key = workflowKey(run);
+    const apply = async () => {
+      if (operation === "rerun") return dispatch();
+      const pending = Symbol();
+      this.#pendingCloses.set(key, pending);
+      try {
+        const answer = await dispatch();
+        if (answer?.ok && this.#pendingCloses.get(key) === pending) this.close(run);
+        return answer;
+      } finally {
+        if (this.#pendingCloses.get(key) === pending) this.#pendingCloses.delete(key);
+      }
+    };
+    const previous = this.#controls.get(key) ?? Promise.resolve();
+    const result = previous.then(apply, apply);
+    this.#controls.set(key, result);
+    try {
+      return await result;
+    } finally {
+      if (this.#controls.get(key) === result) this.#controls.delete(key);
+    }
+  }
+
   revoke(run: WorkflowRunRef): void {
     for (const [id, lease] of this.#leases) if (sameRun(lease.run, run)) this.#leases.delete(id);
+    this.#pendingCloses.delete(workflowKey(run));
   }
 
   use(

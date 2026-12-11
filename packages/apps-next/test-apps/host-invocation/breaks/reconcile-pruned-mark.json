@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reconciliation re-adds the pruned run's cancel mark from a stale snapshot, treating the same-key replacement's first suspension as terminal."
+}

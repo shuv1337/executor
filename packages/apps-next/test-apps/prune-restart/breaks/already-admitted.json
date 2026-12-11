@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Pruning removes the same run that is already admitted to restart in a host bind or rerun in an engine poll."
+}

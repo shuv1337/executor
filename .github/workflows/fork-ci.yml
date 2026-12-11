@@ -51,6 +51,13 @@ jobs:
       - run: sudo scripts/no-network/netns.sh up
       # format, lint (deny warnings), typecheck and the repo's structural checks
       - run: sudo -E env "PATH=$PATH" "HOME=$HOME" scripts/no-network/netns.sh exec -- bun run check
+      - name: Check fork app test breaks still apply
+        shell: bash
+        run: |
+          for patch in packages/apps-next/test-apps/*/breaks/*.patch packages/apps-host/testing/breaks/*.patch; do
+            test -f "${patch%.patch}.json"
+            git apply --check "$patch"
+          done
       # bun run check typechecks the apps SDK and its test apps but runs neither its tests nor the
       # app host's unit tests: run apps/testing's host-invocation parity and the run-binding store.
       - name: Apps SDK and app host unit tests

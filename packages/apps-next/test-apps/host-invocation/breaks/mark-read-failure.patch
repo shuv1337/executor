@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1111,5 +1111,5 @@
+       // external: Effect can replay stored attempts during workflow registration.
+       cancelling.clear();
+-      for (const { workflow, execution_id } of yield* markedCancels.pipe(Effect.orDie))
++      for (const { workflow, execution_id } of yield* markedCancels.pipe(Effect.catchCause(() => Effect.succeed([]))))
+         cancelling.add(`${workflow}:${execution_id}`);
+       sharding = wrapSharding(yield* Sharding.Sharding);
