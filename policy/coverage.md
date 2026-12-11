@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 56        | 5    | 44           | 0         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
-| `tools`         | 32        | 1    | 25           | 1         | 5       |
+| `tools`         | 33        | 1    | 25           | 1         | 6       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 373       | 8    | 240          | 6         | 119     |
+| all             | 374       | 8    | 240          | 6         | 120     |
 
 ## Entrypoints
 
@@ -666,6 +666,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.executor-app/connection-link` (works; mcp): journey `executor-app.connection-link-mcp (mcp)`
 - `tools.executor-app/send-feedback` (works; mcp): neither
 - `tools.executor-app/feedback-disabled` (refuses; mcp): journey `executor-app.feedback-off (mcp)`
+- `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `tools.find-and-call/search-pages` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`
 - `tools.find-and-call/describe` (works; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`

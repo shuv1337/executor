@@ -366,6 +366,7 @@ export const behaviorIds = [
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
   "tools.find-and-call/unavailable-app",
+  "tools.find-and-call/worker-restart",
   "tools.find-and-call/workflow-binding-lifecycle",
   "tools.run-tool/approval-in-dashboard",
   "tools.run-tool/invalid-json-refused",

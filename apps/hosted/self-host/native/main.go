@@ -186,6 +186,8 @@ func configuration(directory string, exporting bool) (map[string]string, error) 
 		if value := os.Getenv(identity.name); identity.valid(value) {
 			values[identity.name] = value
 			continue
+		} else if identity.name == "EXECUTOR_SETUP_TOKEN" && value != "" {
+			return nil, errors.New("EXECUTOR_SETUP_TOKEN must be exactly 64 hexadecimal characters")
 		}
 		path := filepath.Join(directory, identity.file)
 		content, err := os.ReadFile(path)
@@ -1123,7 +1125,11 @@ func publicHandler(proxy http.Handler) http.Handler {
 		// Leave room for a 1 GB app's encoded public files. Git pack bodies
 		// are streamed, not buffered, and may be larger still.
 		const limit = 2 << 30
-		if !strings.HasSuffix(r.URL.Path, "/git-receive-pack") && !strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
+		if strings.HasSuffix(r.URL.Path, "/git-receive-pack") || strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
+			// Git can stream a pack and progress in both directions for longer
+			// than the ordinary request deadline. Headers were already bounded.
+			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+		} else {
 			if r.ContentLength > limit {
 				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)
 				return

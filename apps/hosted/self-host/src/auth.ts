@@ -42,8 +42,8 @@ import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from "effe
 const registrationMetadata = Schema.fromJsonString(
   Schema.Struct({
     client_name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
-    redirect_uris: Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(
-      Schema.isMaxLength(32),
+    redirect_uris: Schema.optionalKey(
+      Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(Schema.isMaxLength(32)),
     ),
   }),
 );
@@ -65,7 +65,11 @@ const pruneRegistrations = (sql: SqlClient.SqlClient) =>
       where "createdAt" < ${cutoff} or position > 10000
       order by "createdAt", id limit 128
     )`;
-  }).pipe(Effect.mapError(() => new AuthenticationUnavailable()));
+  }).pipe(
+    Effect.catchCause(() =>
+      Effect.logWarning("Could not prune unused OAuth client registrations."),
+    ),
+  );
 
 const rateLimitBody = Schema.fromJsonString(
   Schema.Struct({

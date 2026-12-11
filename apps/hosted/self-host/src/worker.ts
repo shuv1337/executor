@@ -391,7 +391,7 @@ export class SelfOrigin extends WorkerEntrypoint<Environment> {
     const internal = new Request(request);
     internal.headers.set(
       "x-executor-client-ip",
-      internal.headers.get("x-executor-self-client") ?? "127.0.0.1",
+      internal.headers.get("x-executor-self-client") ?? "fd01::1",
     );
     internal.headers.delete("x-executor-self-client");
     internal.headers.delete(hostProbeHeader);

@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/self-host/src/auth.ts b/apps/hosted/self-host/src/auth.ts
+--- a/apps/hosted/self-host/src/auth.ts
++++ b/apps/hosted/self-host/src/auth.ts
+@@ -42,8 +42,6 @@
+ const registrationMetadata = Schema.fromJsonString(
+   Schema.Struct({
+     client_name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+-    redirect_uris: Schema.optionalKey(
+-      Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(Schema.isMaxLength(32)),
+-    ),
++    redirect_uris: Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(Schema.isMaxLength(32)),
+   }),
+ );

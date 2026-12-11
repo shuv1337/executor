@@ -1,11 +1,13 @@
 import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
-import { password } from "../support/actors.ts";
+import { Actors, password } from "../support/actors.ts";
 import { Api, body, type Session } from "../support/api.ts";
-import { HostedLive, withCase } from "../support/case.ts";
+import { Browser } from "../support/browser.ts";
+import { HostedLive, withCase, withHostedCase } from "../support/case.ts";
 import { Organization } from "../support/contracts.ts";
 import { legacyStorage } from "../support/legacy-storage.ts";
+import { McpOAuth } from "../support/mcp-oauth.ts";
 import { serverControl } from "../support/server-control.ts";
 import { scenarios } from "../test-plan.ts";
 
@@ -76,13 +78,22 @@ layer(HostedLive, { excludeTestServices: true })("Self-host setup integrity", (i
   );
 
   it.effect(scenarios.selfHostRegistrationRetention.title, (context) =>
-    withCase(
+    withHostedCase(
       context,
       Effect.gen(function* () {
         const api = yield* Api;
-        const owner = yield* api.session();
-        expect((yield* setup(owner, 1)).status).toBe(200);
+        const { owner } = yield* Actors;
+        const oauth = yield* McpOAuth;
+        const browser = yield* Browser;
         const client = yield* api.session();
+        const device = yield* api.request(client, "POST", "/api/auth/oauth2/register", {
+          client_name: "Executor CLI",
+          token_endpoint_auth_method: "none",
+          grant_types: ["urn:ietf:params:oauth:grant-type:device_code", "refresh_token"],
+          response_types: [],
+          scope: "executor offline_access",
+        });
+        expect(device.status).toBe(201);
         const redirect = "https://client.example.test/callback";
         const register = (metadata: Record<string, unknown>) =>
           api.request(client, "POST", "/api/auth/oauth2/register", {
@@ -110,24 +121,31 @@ layer(HostedLive, { excludeTestServices: true })("Self-host setup integrity", (i
             "GET",
             `/api/auth/oauth2/public-client?client_id=${encodeURIComponent(id)}`,
           );
+        const advance = (days: number) =>
+          Effect.gen(function* () {
+            yield* serverControl("stop");
+            yield* serverControl("clock/advance", 200, { milliseconds: days * 86_400_000 });
+            yield* serverControl("start");
+          });
+        yield* browser.login(owner);
+        const granted = yield* oauth.authorizeNamed("Authorized");
         const stale = yield* create("Abandoned");
-        const recent = yield* create("Recent");
-        const owned = yield* create("Managed");
         expect((yield* read(stale)).status).toBe(200);
-        yield* legacyStorage([
-          {
-            sql: `update "oauthClient" set "createdAt" = '2000-01-01' where name in ('Abandoned', 'Managed')`,
-          },
-          {
-            sql: `update "oauthClient" set "userId" = (select id from "user") where name = 'Managed'`,
-          },
-        ]);
-        yield* serverControl("start");
+        yield* advance(29);
+        const renewed = yield* oauth.refresh(granted);
+        const recent = yield* create("Recent");
+        yield* advance(2);
+        const signedIn = yield* api.request(owner, "POST", "/api/auth/sign-in/email", {
+          email: "owner@example.test",
+          password,
+        });
+        expect(signedIn.status).toBe(200);
         yield* create("Next");
         expect((yield* read(stale)).status).toBe(404);
         expect((yield* read(recent)).status).toBe(200);
-        expect((yield* read(owned)).status).toBe(200);
-      }),
+        expect((yield* read(granted.clientId)).status).toBe(200);
+        expect(yield* oauth.refreshStatus(renewed)).toBe(200);
+      }).pipe(Effect.provide(McpOAuth.layer)),
     ),
   );
 

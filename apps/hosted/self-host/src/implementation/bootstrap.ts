@@ -105,6 +105,10 @@ export const selfHostConfiguration = Effect.scoped(
       Effect.gen(function* () {
         const explicit = yield* Config.String(variable).pipe(Config.option);
         if (Option.isSome(explicit) && Schema.is(schema)(explicit.value)) return explicit.value;
+        if (variable === "EXECUTOR_SETUP_TOKEN" && Option.isSome(explicit) && explicit.value !== "")
+          return yield* new BootstrapError({
+            message: "EXECUTOR_SETUP_TOKEN must be exactly 64 hexadecimal characters.",
+          });
         const destination = path.join(directory, filename);
         if (yield* fs.exists(destination)) {
           const saved = (yield* fs.readFileString(destination)).trim();

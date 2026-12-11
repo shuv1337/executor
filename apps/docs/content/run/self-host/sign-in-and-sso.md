@@ -51,6 +51,8 @@ Configure OIDC SSO with four environment variables on the self-host container:
 
 Before upgrading or narrowing this list, include the domains of all members who should continue using SSO. A member outside the list keeps their current session and can use their password, but cannot link or sign in with SSO until the domain is allowed.
 
+For internationalized domains, match the form in the provider's email claim. Executor lowercases domains but does not convert between Unicode and ASCII punycode. List both forms if your provider returns both.
+
 Register this exact callback URL in your identity provider:
 
 ```text

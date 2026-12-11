@@ -155,11 +155,14 @@ the server saves only keys it generates. Keep the original values across upgrade
 Open [http://localhost:4400](http://localhost:4400) and complete the first-admin setup.
 Enter the token from `setup-token` in the data directory (Docker: `/app/data/setup-token`,
 mode `0600`) or supply `EXECUTOR_SETUP_TOKEN` as 64 random hexadecimal characters.
+An empty setting uses the file. Any other non-empty format prevents startup.
 The token works only while there are no users and no organizations. No new setting
 or setup step is required for an existing installation.
 
 Before upgrading with SSO enabled, check `SSO_ALLOWED_DOMAINS`: every new link and
-SSO sign-in checks the verified provider email against those exact domains. Members
+SSO sign-in checks the verified provider email against those exact domains. For
+internationalized domains, use the same representation as the provider's email
+claim (Unicode or ASCII punycode); comparison lowercases but does not convert. Members
 outside the list keep their current sessions and can still sign in by password.
 Self-host uses password login by default. Add an app, then connect an account from
 the app page. For MCP client setup, open **Connect** in the sidebar and follow the
@@ -636,7 +639,8 @@ reads fail with "Could not reach the server".
 
 The public listener allows 10 seconds for headers, 30 minutes to read a request
 and 90 seconds between keep-alive requests. It does not impose a deadline on
-streaming responses. Request bodies are limited to 2 GiB except for Git packs.
+streaming responses. Git pack transfers are exempt from the 30-minute request
+deadline and the default 2 GiB body limit.
 OAuth client registration allows 64 KiB, 32 redirect URIs of up to 2,048 characters
 each and a 256-character name. Successful registrations retire up to 128 unused
 anonymous clients older than 30 days or beyond the newest 10,000. Clients with

@@ -43,23 +43,66 @@ func TestOperatorSetupFile(t *testing.T) {
 	}
 }
 
+func TestInvalidOperatorSetupToken(t *testing.T) {
+	dir := t.TempDir()
+	for _, invalid := range []string{"short", strings.Repeat("z", 64)} {
+		t.Setenv("EXECUTOR_SETUP_TOKEN", invalid)
+		_, err := configuration(dir, false)
+		if err == nil || !strings.Contains(err.Error(), "EXECUTOR_SETUP_TOKEN") || strings.Contains(err.Error(), invalid) {
+			t.Fatal("expected a startup error naming the invalid setting without its value")
+		}
+		if exists(filepath.Join(dir, "setup-token")) {
+			t.Fatal("unexpected generated fallback")
+		}
+	}
+}
+
 func TestWorkerCredentials(t *testing.T) {
-	seen := make(map[string]bool)
-	for _, platform := range []bool{true, true, false} {
+	for _, platform := range []bool{true, false} {
 		product := &exec.Cmd{}
 		apps := workerCredentials(product, platform)
 		bindings := map[string]string{}
 		for _, pair := range product.Env {
 			name, secret, _ := strings.Cut(pair, "=")
-			if len(secret) != 64 || seen[secret] {
-				t.Fatal("worker bearer missing or shared between bindings or boots")
+			if len(secret) != 64 {
+				t.Fatal("worker bearer missing")
 			}
 			bindings[name] = secret
-			seen[secret] = true
+		}
+		if platform && bindings["EXECUTOR_APPS_AUTH"] == bindings["EXECUTOR_APPS_HOST_AUTH"] {
+			t.Fatal("two bindings share a bearer")
 		}
 		if apps != "EXECUTOR_APPS_AUTH="+bindings["EXECUTOR_APPS_AUTH"] ||
 			(bindings["EXECUTOR_APPS_HOST_AUTH"] != "") != platform {
 			t.Fatal("product and separate worker have inconsistent bindings")
+		}
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	cleared bool
+}
+
+func (w *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
+	w.cleared = deadline.IsZero()
+	return nil
+}
+
+func TestGitPackReadDeadline(t *testing.T) {
+	handler := publicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	for path, exempt := range map[string]bool{
+		"/app.git/git-receive-pack": true,
+		"/app.git/git-upload-pack":  true,
+		"/mcp":                      false,
+		"/api/auth/oauth2/register": false,
+	} {
+		response := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		handler.ServeHTTP(response, httptest.NewRequest("POST", path, strings.NewReader("body")))
+		if response.cleared != exempt {
+			t.Errorf("%s: cleared request deadline = %t, want %t", path, response.cleared, exempt)
 		}
 	}
 }

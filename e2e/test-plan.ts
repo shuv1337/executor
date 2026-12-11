@@ -999,7 +999,7 @@ export const scenarios = plan({
   },
   selfHostRegistrationRetention: {
     file: "self-host-setup-integrity.spec.ts",
-    legacyStorage: true,
+    fixtures: "actors",
     title: "Self-host bounds OAuth registration and retires stale unused clients",
     targets: {
       "self-host": scheduled,
