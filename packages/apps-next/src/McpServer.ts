@@ -195,6 +195,10 @@ interface RegisteredCatalog {
   readonly summaries: Effect.Effect<ReadonlyArray<McpSchema.Tool>, McpSchema.McpErrorBase>;
 }
 
+const HumanForms = Context.Reference<Set<string> | undefined>("apps/McpHumanForms", {
+  defaultValue: () => undefined,
+});
+
 /** The catalogs of one server. Only `layerHttpRequestScoped` from `apps` provides it. */
 export class ToolCatalogs extends Context.Service<
   ToolCatalogs,
@@ -1215,6 +1219,25 @@ export const layerHttpRequestScoped = <
               annotations: Context.make(McpSchema.EnabledWhen, () => false),
             }).pipe(Effect.orDie);
         });
+      // external: The July MCP encoder drops extensions on individual elicitation params.
+      const collectHumanForms = Base.middleware(
+        (effect) =>
+          Effect.tap(effect, (result) => {
+            if (!(result instanceof McpSchema.InputRequired)) return Effect.void;
+            return Effect.map(HumanForms, (humanForms) => {
+              if (humanForms === undefined) return;
+              for (const [key, request] of Object.entries(result.inputRequests ?? {})) {
+                if (
+                  request.method === "elicitation/create" &&
+                  Predicate.isReadonlyObject(request.params._meta) &&
+                  request.params._meta["io.executor/human"] === true
+                )
+                  humanForms.add(key);
+              }
+            });
+          }),
+        { global: true },
+      );
       const transport = (
         served: Effect.Effect<void, unknown, Base.McpServer | Scope.Scope>,
         servedOptions: typeof options,
@@ -1222,7 +1245,7 @@ export const layerHttpRequestScoped = <
       ) =>
         Effect.gen(function* () {
           const built = yield* Layer.buildWithMemoMap(
-            Layer.effectDiscard(served).pipe(
+            Layer.effectDiscard(Effect.andThen(served, Layer.build(collectHumanForms))).pipe(
               Layer.provideMerge(Base.layerHttpRequestScoped(servedOptions)),
               Layer.provideMerge(HttpRouter.layer),
             ) as unknown as Layer.Layer<HttpRouter.HttpRouter>,
@@ -1258,7 +1281,6 @@ export const layerHttpRequestScoped = <
           const method = Option.isSome(message) ? message.value.method : "";
           const params = Option.isSome(message) ? (message.value.params ?? {}) : {};
           const name = typeof params.name === "string" ? params.name : "";
-          const humanForms = new Set<string>();
           const recordedTools = new Set(
             recorded.flatMap((entry) => (entry.kind === "tool" ? [entry.options.tool.name] : [])),
           );
@@ -1416,27 +1438,6 @@ export const layerHttpRequestScoped = <
                     )
                   : replayed;
               if (replayBase) yield* replay(server, shown);
-              if (method === "tools/call") {
-                // external: The July MCP encoder drops extensions on individual elicitation params.
-                yield* Layer.build(
-                  Base.middleware(
-                    (effect) =>
-                      Effect.tap(effect, (result) => {
-                        if (!(result instanceof McpSchema.InputRequired)) return Effect.void;
-                        for (const [key, request] of Object.entries(result.inputRequests ?? {})) {
-                          if (
-                            request.method === "elicitation/create" &&
-                            Predicate.isReadonlyObject(request.params._meta) &&
-                            request.params._meta["io.executor/human"] === true
-                          )
-                            humanForms.add(key);
-                        }
-                        return Effect.void;
-                      }),
-                    { global: true },
-                  ),
-                );
-              }
               let served = !replayBase || shown.some((entry) => entry.kind === "tool");
               const register = (options: Parameters<Service["addTool"]>[0]) =>
                 Effect.andThen(
@@ -1882,9 +1883,13 @@ export const layerHttpRequestScoped = <
                   ...(request.method === "POST" ? { body } : {}),
                 }),
               );
+              const humanForms = new Set<string>();
               const response = yield* router
                 .asHttpEffect()
-                .pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, forwarded));
+                .pipe(
+                  Effect.provideService(HttpServerRequest.HttpServerRequest, forwarded),
+                  Effect.provideService(HumanForms, humanForms),
+                );
               if (humanForms.size === 0 || response.status !== 200) return response;
               if (response.body._tag !== "Uint8Array")
                 return HttpServerResponse.empty({ status: 500 });
