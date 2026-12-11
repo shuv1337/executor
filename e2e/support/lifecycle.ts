@@ -7,7 +7,7 @@ import { createScenario } from "../sdk/session.ts";
 import { RuntimeLive, Target } from "./platform.ts";
 import { Actors } from "./actors.ts";
 import { prepareManagementApp } from "./management-app.ts";
-import { prepareOrganization } from "./organization-provisioning.ts";
+import { prepareOrganization, startOrganizationProvisioning } from "./organization-provisioning.ts";
 import { SessionClients } from "./api.ts";
 import { scenarios, type TestPlan } from "../test-plan.ts";
 import { saveLostRequests } from "../lost-requests.ts";
@@ -178,6 +178,7 @@ export const installScenarioLifecycle = () =>
             const actors = yield* Actors.pipe(Effect.provideContext(fixtures));
             if (plan.provisioning !== "observed") {
               const settling = yield* Clock.currentTimeMillis;
+              yield* startOrganizationProvisioning(target);
               yield* prepareOrganization(actors.organization.id, {
                 owner: actors.owner,
                 admin: actors.admin,
