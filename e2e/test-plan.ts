@@ -865,6 +865,18 @@ export const scenarios = plan({
       cloud: na("Cloud exports to Axiom, not a bundled collector."),
     },
   },
+  selfHostNativeAppLimits: {
+    file: "self-host-native-telemetry.spec.ts",
+    title: "Native self-host separates each app's self-origin auth budget from the public client",
+    targets: {
+      "self-host": {
+        status: "not-run",
+        reason: "Requires the packaged Go/workerd runtime in e2e/self-host-native.config.ts.",
+      },
+      local: na("Local does not use the Go/workerd host."),
+      cloud: na("Cloud does not use the Go/workerd host."),
+    },
+  },
   selfHostNativeGracefulShutdown: {
     file: "self-host-native-telemetry.spec.ts",
     title: "Native self-host exits cleanly on SIGTERM with open streams",
@@ -974,6 +986,25 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: na("Cloud lets every signed-in account create a team; its onboarding decides."),
       local: na("Local has no hosted organizations."),
+    },
+  },
+  selfHostAdmission: {
+    file: "self-host-setup-integrity.spec.ts",
+    title: "Self-host requires the setup token and a dashboard session for telemetry",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has no instance setup."),
+      local: na("Local has no instance setup."),
+    },
+  },
+  selfHostRegistrationRetention: {
+    file: "self-host-setup-integrity.spec.ts",
+    legacyStorage: true,
+    title: "Self-host bounds OAuth registration and retires stale unused clients",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Self-host storage policy."),
+      local: na("Self-host storage policy."),
     },
   },
   selfHostSetupRace: {
@@ -8158,6 +8189,15 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: na("Cloud customer SSO has its own OIDC scenario."),
       local: na("Local has no sign-in or SSO."),
+    },
+  },
+  selfHostSsoDomainChange: {
+    file: "self-host-sso.spec.ts",
+    title: "Self-host SSO enforces exact domains on link and new sign-in without ending sessions",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Cloud has its own SSO policy."),
+      local: na("Local has no SSO."),
     },
   },
   selfHostSsoConnectPasswordAccount: {

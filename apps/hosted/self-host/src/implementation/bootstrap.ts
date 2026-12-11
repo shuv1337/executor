@@ -108,7 +108,10 @@ export const selfHostConfiguration = Effect.scoped(
         const destination = path.join(directory, filename);
         if (yield* fs.exists(destination)) {
           const saved = (yield* fs.readFileString(destination)).trim();
-          if (Schema.is(schema)(saved)) return saved;
+          if (Schema.is(schema)(saved)) {
+            if (variable === "EXECUTOR_SETUP_TOKEN") yield* fs.chmod(destination, 0o600);
+            return saved;
+          }
         }
         const generated = generate();
         const temporary = yield* fs.makeTempDirectoryScoped({ directory, prefix: ".bootstrap-" });
@@ -121,6 +124,12 @@ export const selfHostConfiguration = Effect.scoped(
       });
     const secret = yield* resolveSecret("BETTER_AUTH_SECRET", "auth-secret.key", sessionSecret);
     const key = yield* resolveSecret("EXECUTOR_ENCRYPTION_KEY", "encryption.key", encryptionKey);
+    const setupToken = yield* resolveIdentity(
+      "EXECUTOR_SETUP_TOKEN",
+      "setup-token",
+      encryptionKey,
+      () => Hex.encode(crypto.getRandomValues(new Uint8Array(32))),
+    );
     const install = yield* resolveIdentity("EXECUTOR_INSTALL_ID", "install-id", InstallId, () =>
       crypto.randomUUID(),
     );
@@ -134,6 +143,7 @@ export const selfHostConfiguration = Effect.scoped(
       BETTER_AUTH_URL: origin,
       BETTER_AUTH_SECRET: Redacted.value(secret),
       EXECUTOR_ENCRYPTION_KEY: Redacted.value(key),
+      EXECUTOR_SETUP_TOKEN: setupToken,
       EXECUTOR_INSTALL_ID: install,
       EXECUTOR_ANALYTICS_SECRET: analyticsSecret,
       EXECUTOR_HOST_OS: process.platform,

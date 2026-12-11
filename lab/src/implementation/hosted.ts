@@ -152,6 +152,7 @@ export const signInSelfHost = (options: {
         email: options.email,
         password: Redacted.value(options.password),
         organizationName: options.organization,
+        setupToken: "a".repeat(64),
       }),
       Schema.Struct({ status: Schema.Literal(true) }),
     );

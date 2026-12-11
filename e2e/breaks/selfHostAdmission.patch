@@ -1,0 +1,14 @@
+diff --git a/apps/hosted/self-host/src/implementation/registration.ts b/apps/hosted/self-host/src/implementation/registration.ts
+--- a/apps/hosted/self-host/src/implementation/registration.ts
++++ b/apps/hosted/self-host/src/implementation/registration.ts
+@@ -269,9 +269,7 @@
+           const actual = new TextEncoder().encode(ctx.body.setupToken ?? "");
+           const expected = new TextEncoder().encode(Redacted.value(token));
+           if (
+-            !actual.length ||
+-            actual.length !== expected.length ||
+-            !timingSafeEqual(actual, expected)
++            actual.length > 0 && (actual.length !== expected.length || !timingSafeEqual(actual, expected))
+           )
+             throw new APIError("FORBIDDEN", {
+               message: "Enter the setup token from the server's data directory.",

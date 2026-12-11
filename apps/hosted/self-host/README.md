@@ -153,6 +153,14 @@ Optional overrides are `BETTER_AUTH_URL` (exact public origin),
 the server saves only keys it generates. Keep the original values across upgrades.
 
 Open [http://localhost:4400](http://localhost:4400) and complete the first-admin setup.
+Enter the token from `setup-token` in the data directory (Docker: `/app/data/setup-token`,
+mode `0600`) or supply `EXECUTOR_SETUP_TOKEN` as 64 random hexadecimal characters.
+The token works only while there are no users and no organizations. No new setting
+or setup step is required for an existing installation.
+
+Before upgrading with SSO enabled, check `SSO_ALLOWED_DOMAINS`: every new link and
+SSO sign-in checks the verified provider email against those exact domains. Members
+outside the list keep their current sessions and can still sign in by password.
 Self-host uses password login by default. Add an app, then connect an account from
 the app page. For MCP client setup, open **Connect** in the sidebar and follow the
 instructions for your client. MCP uses browser sign-in.
@@ -625,6 +633,19 @@ origin with that scheme and host; without them the dashboard page loads but its
 reads fail with "Could not reach the server".
 
 ### Rate limits behind a proxy
+
+The public listener allows 10 seconds for headers, 30 minutes to read a request
+and 90 seconds between keep-alive requests. It does not impose a deadline on
+streaming responses. Request bodies are limited to 2 GiB except for Git packs.
+OAuth client registration allows 64 KiB, 32 redirect URIs of up to 2,048 characters
+each and a 256-character name. Successful registrations retire up to 128 unused
+anonymous clients older than 30 days or beyond the newest 10,000. Clients with
+grants, consents or tokens are retained.
+
+The packaged host assigns each app a separate internal rate-limit bucket for
+calls to the instance origin. Worker service credentials are generated on each
+host start, shared only with the corresponding worker and reused across supervised
+worker restarts. There is no operator-managed worker secret.
 
 Sign-in and the other auth routes are rate-limited per client address. Behind a
 proxy every connection comes from the proxy, so by default all users share one

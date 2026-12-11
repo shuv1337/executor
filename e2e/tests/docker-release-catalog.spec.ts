@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Console, Effect, Exit, FileSystem, Schema, Schedule } from "effect";
@@ -123,6 +124,7 @@ it.live("released image lists the official app feed without a catalog setting", 
           DO_NOT_TRACK: "1",
           PORT: "8080",
           BETTER_AUTH_URL: origin,
+          EXECUTOR_SETUP_TOKEN: setupToken,
           BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
           EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
           NODE_EXTRA_CA_CERTS: "/feed/cert.pem",
@@ -180,6 +182,9 @@ it.live("released image lists the official app feed without a catalog setting", 
         page.setDefaultTimeout(30_000);
         const reportStall = stalledPageReport(page);
         yield* driver("open first-run setup", () => page.goto(`${stock.origin}/login`));
+        yield* driver("Enter setup token", () =>
+          page.getByLabel("Setup token", { exact: true }).fill(setupToken),
+        );
         yield* driver("name the organization", () =>
           page.getByLabel("Organization name", { exact: true }).fill("Example Studio"),
         );
@@ -239,6 +244,7 @@ it.live("released image lists the official app feed without a catalog setting", 
               name: "Catalog Owner",
               email: "catalog@example.test",
               password: "Synthetic-catalog-password-123!",
+              setupToken,
               organizationName: "Catalog lab",
             }),
           }),

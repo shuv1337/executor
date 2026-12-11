@@ -16,6 +16,9 @@ const route = (signal: "traces" | "logs") =>
       ) {
         return HttpServerResponse.empty({ status: 403 });
       }
+      const principal = yield* auth.current(new Headers(request.headers)).pipe(Effect.result);
+      if (principal._tag === "Failure") return HttpServerResponse.empty({ status: 503 });
+      if (principal.success === null) return HttpServerResponse.empty({ status: 401 });
       return yield* receiveBrowserTelemetry(signal);
     }),
   );

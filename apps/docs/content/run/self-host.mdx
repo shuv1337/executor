@@ -15,7 +15,7 @@ Pull and start `ghcr.io/usefulsoftwareco/executor-selfhost:2.0.0-beta.79` with a
 
 <ReleaseCommand product="docker" />
 
-Open `http://localhost:4400` and complete first-run setup. The named volume `executor-v2-data` retains your live product database (`/app/data/product`), app data, and generated keys across restarts.
+Read the setup token with `docker exec executor-v2 cat /app/data/setup-token`. Open `http://localhost:4400` and enter the token to complete first-run setup. The named volume `executor-v2-data` retains your live product database (`/app/data/product`), app data, and generated keys across restarts.
 
 <ReleaseCommand product="docker-channel" />
 

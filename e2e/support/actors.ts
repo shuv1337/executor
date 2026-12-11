@@ -1,3 +1,4 @@
+import { setupToken } from "./setup-token.ts";
 import { Clock, Effect, Context, Layer, Schedule, Schema } from "effect";
 import { secret } from "./failure-text.ts";
 import { RequestFailed, SessionClients, body, type Session } from "./api.ts";
@@ -70,7 +71,7 @@ export const provisionSelfHostActors = Effect.gen(function* () {
       name: "Test Owner",
       email: "owner@example.test",
       password,
-      organizationName: "Evidence lab",
+      ...(fresh ? { setupToken, organizationName: "Evidence lab" } : {}),
     },
   );
   yield* ready(setup.status);

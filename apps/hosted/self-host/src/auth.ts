@@ -34,10 +34,38 @@ import {
   authEndpointTemplates,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
-import { Context, Effect, Layer, Option, Redacted, Schema } from "effect";
+import { ByteSize, Clock, Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { AuthDatabase } from "./contracts/database.ts";
-import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import { HttpIncomingMessage, HttpServerRequest, HttpServerResponse } from "effect/http";
+
+const registrationMetadata = Schema.fromJsonString(
+  Schema.Struct({
+    client_name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(256))),
+    redirect_uris: Schema.Array(Schema.String.check(Schema.isMaxLength(2048))).check(
+      Schema.isMaxLength(32),
+    ),
+  }),
+);
+
+const pruneRegistrations = (sql: SqlClient.SqlClient) =>
+  Effect.gen(function* () {
+    const cutoff = new Date((yield* Clock.currentTimeMillis) - 30 * 86_400_000);
+    yield* sql`delete from "oauthClient" where id in (
+      select id from (
+        select c.id, c."createdAt", row_number() over (order by c."createdAt" desc, c.id) as position
+        from "oauthClient" c
+        where c."userId" is null and c."referenceId" is null and c."clientDiscoveryId" is null
+          and c."createdAt" is not null
+          and not exists (select from "mcpGrant" g where g."clientId" = c."clientId")
+          and not exists (select from "oauthConsent" x where x."clientId" = c."clientId")
+          and not exists (select from "oauthAccessToken" a where a."clientId" = c."clientId")
+          and not exists (select from "oauthRefreshToken" r where r."clientId" = c."clientId")
+      ) unused
+      where "createdAt" < ${cutoff} or position > 10000
+      order by "createdAt", id limit 128
+    )`;
+  }).pipe(Effect.mapError(() => new AuthenticationUnavailable()));
 
 const rateLimitBody = Schema.fromJsonString(
   Schema.Struct({
@@ -62,7 +90,7 @@ export const selfHostAuth = Effect.gen(function* () {
     ...base,
     plugins: [
       ...base.plugins,
-      selfHostRegistration(settings),
+      selfHostRegistration(settings, yield* Config.Redacted("EXECUTOR_SETUP_TOKEN")),
       ...(departed === undefined ? [] : [selfHostMemberDeparture(departed)]),
     ],
     databaseHooks: selfHostUserHooks(settings),
@@ -173,8 +201,36 @@ export const selfHostAuth = Effect.gen(function* () {
   const handler = Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
     const incoming = yield* HttpServerRequest.toWeb(request);
-    yield* routes.record(new URL(incoming.url).pathname);
-    const web = new Request(incoming, { headers: new Headers(incoming.headers) });
+    const path = new URL(incoming.url).pathname;
+    yield* routes.record(path);
+    const registering =
+      incoming.method === "POST" && path.replace(/\/$/, "") === "/api/auth/oauth2/register";
+    let web: Request;
+    if (registering) {
+      const payload = yield* request.text.pipe(
+        Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.kibibytes(64)),
+        Effect.result,
+      );
+      if (
+        payload._tag === "Failure" ||
+        Option.isNone(Schema.decodeUnknownOption(registrationMetadata)(payload.success))
+      )
+        return HttpServerResponse.jsonUnsafe(
+          {
+            error: "invalid_client_metadata",
+            error_description:
+              "Use at most 64 KiB, 256 characters for client_name and 32 redirect URIs of at most 2048 characters each.",
+          },
+          { status: payload._tag === "Failure" ? 413 : 400 },
+        );
+      web = new Request(incoming.url, {
+        method: incoming.method,
+        headers: incoming.headers,
+        body: payload.success,
+      });
+    } else {
+      web = new Request(incoming, { headers: new Headers(incoming.headers) });
+    }
     web.headers.delete("x-executor-client-ip");
     if (Option.isSome(request.remoteAddress))
       web.headers.set("x-executor-client-ip", request.remoteAddress.value);
@@ -182,6 +238,7 @@ export const selfHostAuth = Effect.gen(function* () {
       try: () => auth.handler(web),
       catch: () => new AuthenticationUnavailable(),
     });
+    if (registering && response.status === 201) yield* pruneRegistrations(sql);
 
     if (response.status === 429 && oauthRateLimitPaths.has(new URL(web.url).pathname)) {
       const parsed = yield* Effect.tryPromise({

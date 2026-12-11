@@ -1,4 +1,5 @@
 import type { Fetcher } from "@cloudflare/workers-types";
+import { workerAuthorized } from "@executor-js/sdk/workerd/broker-credentials";
 import { HostPaths } from "@executor-js/apps-host/contracts/host-api";
 import { storesControlFetch } from "@executor-js/apps-host/stores/control";
 import { r2BuildStore, type R2BucketLike } from "@executor-js/apps-host/stores/r2";
@@ -53,8 +54,7 @@ const vendorReads = (store: R2BucketLike, assets: AssetsLike) => {
 
 export default {
   async fetch(request: Request, env: BuilderEnvironment): Promise<Response> {
-    if (request.headers.get("authorization") !== `Bearer ${env.AUTH}`)
-      return new Response(null, { status: 401 });
+    if (!workerAuthorized(request, env.AUTH)) return new Response(null, { status: 401 });
     const route = HostPaths.parse(new URL(request.url).pathname);
     if (route?.kind !== "build" || request.method !== "POST")
       return new Response(null, { status: 404 });

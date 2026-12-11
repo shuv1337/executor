@@ -5,7 +5,7 @@ export const feature: Feature = {
   id: "connections.authorize-client",
   title: "Connect to Executor",
   summary:
-    "When an MCP client signs in, choose what it can reach and how its approvals are answered, and allow it.",
+    "When an MCP client signs in, choose what it can reach and how its approvals are answered, and allow it. Self-host limits registration size and retires unused registrations.",
   reaches: [
     reach(
       "cloud-web",

@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { randomUUID } from "node:crypto";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -62,6 +63,8 @@ it.live("released image delivers operator feedback with analytics disabled", () 
           "--volume",
           `${id}:/app/data`,
           "--env",
+          `EXECUTOR_SETUP_TOKEN=${setupToken}`,
+          "--env",
           "BETTER_AUTH_URL=http://localhost:4400",
           "--env",
           "DO_NOT_TRACK=1",
@@ -112,7 +115,7 @@ try {
   assert.ok(healthy, "native product did not become healthy");
   const setup = await request("/api/auth/self-host/setup", {
     name: "Feedback Owner", email: "feedback@example.test",
-    password: "Synthetic-feedback-password-123!", organizationName: "Feedback lab"
+    password: "Synthetic-feedback-password-123!", setupToken: "a".repeat(64), organizationName: "Feedback lab"
   });
   assert.equal(setup.status, 200);
   const cookie = setup.headers.getSetCookie().map(part => part.split(";")[0]).join("; ");
@@ -258,6 +261,7 @@ for (const mode of ["explicit", "local", "railway"] as const)
           DO_NOT_TRACK: "1",
           PORT: String(containerPort),
           EXECUTOR_APP_UI_BASE_URL: origin,
+          EXECUTOR_SETUP_TOKEN: setupToken,
           ...(mode === "explicit"
             ? {
                 BETTER_AUTH_SECRET: secret,
@@ -347,6 +351,7 @@ for (const mode of ["explicit", "local", "railway"] as const)
           name: "Release Owner",
           email: "release@example.test",
           password: "Synthetic-release-password-123!",
+          setupToken,
           organizationName: "Release lab",
         });
         expect(setup.status).toBe(200);
@@ -1436,6 +1441,7 @@ it.live("released image keeps its collector out of apps' reach with private fetc
         DO_NOT_TRACK: "1",
         PORT: String(containerPort),
         BETTER_AUTH_URL: origin,
+        EXECUTOR_SETUP_TOKEN: setupToken,
         BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
         EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
         EXECUTOR_APPS_ALLOW_PRIVATE_FETCH: "true",
@@ -1484,6 +1490,7 @@ it.live("released image keeps its collector out of apps' reach with private fetc
         name: "Collector Owner",
         email: "collector@example.test",
         password: "Synthetic-collector-password-123!",
+        setupToken,
         organizationName: "Collector lab",
       });
       expect(setup.status).toBe(200);
@@ -1714,6 +1721,7 @@ it.live("released images that share a temporary directory keep separate collecto
           DO_NOT_TRACK: "1",
           PORT: "8080",
           BETTER_AUTH_URL: "http://localhost:8080",
+          EXECUTOR_SETUP_TOKEN: setupToken,
           BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
           EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
           TMPDIR: "/shared-tmp",
@@ -1866,6 +1874,7 @@ it.live("released image serves management tools at a tailnet origin with private
         DO_NOT_TRACK: "1",
         PORT: String(containerPort),
         BETTER_AUTH_URL: origin,
+        EXECUTOR_SETUP_TOKEN: setupToken,
         BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
         EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
       };
@@ -1980,6 +1989,7 @@ it.live("released image serves management tools at a tailnet origin with private
         name: "Tailnet Owner",
         email: "tailnet@example.test",
         password: "Synthetic-tailnet-password-123!",
+        setupToken,
         organizationName: "Tailnet lab",
       });
       expect(setup.status).toBe(200);
@@ -2160,6 +2170,7 @@ it.live(
               DO_NOT_TRACK: "1",
               PORT: String(containerPort),
               BETTER_AUTH_URL: origin,
+              EXECUTOR_SETUP_TOKEN: setupToken,
               BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
               EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
               ...(limit === undefined ? {} : { EXECUTOR_APP_WORKERS: limit }),
@@ -2232,6 +2243,7 @@ it.live(
               name: "Worker Limit Owner",
               email: "worker-limit@example.test",
               password: "Synthetic-worker-limit-password-123!",
+              setupToken,
               organizationName: "Worker limit lab",
             });
             expect(setup.status).toBe(200);
@@ -2415,6 +2427,7 @@ it.live(
           DO_NOT_TRACK: "1",
           PORT: "8080",
           BETTER_AUTH_URL: origin,
+          EXECUTOR_SETUP_TOKEN: setupToken,
           BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
           EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
         };
@@ -2564,6 +2577,7 @@ it.live(
           name: "Compression Owner",
           email: "compression@example.test",
           password: "Synthetic-compression-password-123!",
+          setupToken,
           organizationName: "Compression lab",
         });
         expect(setup.status).toBe(200);

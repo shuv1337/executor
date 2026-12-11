@@ -5,7 +5,7 @@ export const feature: Feature = {
   id: "sign-in.first-run-setup",
   title: "Set up Executor",
   summary:
-    "The first person to open a new self-hosted Executor creates the administrator account and the organization.",
+    "The operator uses the server's setup token to create the administrator account and the organization.",
   reaches: [
     reach(
       "self-host-web",
@@ -18,7 +18,7 @@ export const feature: Feature = {
       id: "create-administrator",
       outcome: "works",
       observed:
-        "Entering a name, organization name, email and password creates the administrator and the organization.",
+        "Entering the setup token, name, organization name, email and password creates the administrator and the organization.",
       proof:
         "The new organization's dashboard loads, and the administrator can sign in again with that password.",
     },

@@ -86,6 +86,7 @@ interface Environment {
   readonly COLLECTOR: HttpBinding;
   readonly SELF: HttpBinding;
   readonly APPS: Fetcher;
+  readonly APPS_AUTH: string;
   readonly APPS_HOST?: HttpBinding;
   readonly APPS_HOST_DATA?: HttpBinding;
   readonly APPS_HOST_SHIPPED?: HttpBinding;
@@ -200,7 +201,7 @@ const prepare = (state: DurableObjectState, env: Environment) =>
               Effect.gen(function* () {
                 const host = yield* bindingWorkerdApps({
                   binding: env.APPS,
-                  authorization: "service-binding",
+                  authorization: env.APPS_AUTH,
                   blobs,
                 });
                 return {
@@ -388,7 +389,11 @@ export class WorkflowCallbacks extends WorkerEntrypoint<Environment> {
 export class SelfOrigin extends WorkerEntrypoint<Environment> {
   async fetch(request: Request): Promise<Response> {
     const internal = new Request(request);
-    internal.headers.set("x-executor-client-ip", "127.0.0.1");
+    internal.headers.set(
+      "x-executor-client-ip",
+      internal.headers.get("x-executor-self-client") ?? "127.0.0.1",
+    );
+    internal.headers.delete("x-executor-self-client");
     internal.headers.delete(hostProbeHeader);
     return this.env.PRODUCT.getByName("product").fetch(internal);
   }

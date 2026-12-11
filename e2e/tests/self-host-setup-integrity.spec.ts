@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { password } from "../support/actors.ts";
@@ -28,6 +29,7 @@ const setup = (session: Session, index: number) =>
       name: `Racer ${index}`,
       email: `racer-${index}@example.test`,
       password,
+      setupToken,
       organizationName: `Race team ${index}`,
     }),
   );
@@ -40,6 +42,95 @@ const configuration = (session: Session) =>
   );
 
 layer(HostedLive, { excludeTestServices: true })("Self-host setup integrity", (it) => {
+  it.effect(scenarios.selfHostAdmission.title, (context) =>
+    withCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api;
+        const operator = yield* api.session();
+        const form = {
+          name: "Owner",
+          email: "owner@example.test",
+          password,
+          organizationName: "Team",
+        };
+        for (const token of [undefined, "b".repeat(64)]) {
+          const refused = yield* api.request(operator, "POST", "/api/auth/self-host/setup", {
+            ...form,
+            setupToken: token,
+          });
+          expect(refused.status).toBe(403);
+          expect((yield* configuration(operator)).setup).toBe(true);
+        }
+        expect((yield* setup(operator, 1)).status).toBe(200);
+        expect((yield* configuration(operator)).setup).toBe(false);
+        const visitor = yield* api.session();
+        for (const signal of ["logs", "traces"]) {
+          const url = `/api/telemetry/${signal}`;
+          const data = signal === "logs" ? { resourceLogs: [] } : { resourceSpans: [] };
+          expect((yield* api.request(visitor, "POST", url, data)).status).toBe(401);
+          expect((yield* api.request(operator, "POST", url, data)).status).toBe(202);
+        }
+      }),
+    ),
+  );
+
+  it.effect(scenarios.selfHostRegistrationRetention.title, (context) =>
+    withCase(
+      context,
+      Effect.gen(function* () {
+        const api = yield* Api;
+        const owner = yield* api.session();
+        expect((yield* setup(owner, 1)).status).toBe(200);
+        const client = yield* api.session();
+        const redirect = "https://client.example.test/callback";
+        const register = (metadata: Record<string, unknown>) =>
+          api.request(client, "POST", "/api/auth/oauth2/register", {
+            client_name: "Registration fixture",
+            redirect_uris: [redirect],
+            token_endpoint_auth_method: "none",
+            ...metadata,
+          });
+        for (const metadata of [
+          { client_name: "x".repeat(257) },
+          { redirect_uris: Array.from({ length: 33 }, (_, i) => `${redirect}/${i}`) },
+          { redirect_uris: [redirect + "x".repeat(2048)] },
+        ])
+          expect((yield* register(metadata)).status).toBe(400);
+        expect((yield* register({ client_name: "x".repeat(65536) })).status).toBe(413);
+        const create = (name: string) =>
+          Effect.gen(function* () {
+            const response = yield* register({ client_name: name });
+            expect(response.status).toBe(201);
+            return (yield* body(Schema.Struct({ client_id: Schema.String }), response)).client_id;
+          });
+        const read = (id: string) =>
+          api.request(
+            owner,
+            "GET",
+            `/api/auth/oauth2/public-client?client_id=${encodeURIComponent(id)}`,
+          );
+        const stale = yield* create("Abandoned");
+        const recent = yield* create("Recent");
+        const owned = yield* create("Managed");
+        expect((yield* read(stale)).status).toBe(200);
+        yield* legacyStorage([
+          {
+            sql: `update "oauthClient" set "createdAt" = '2000-01-01' where name in ('Abandoned', 'Managed')`,
+          },
+          {
+            sql: `update "oauthClient" set "userId" = (select id from "user") where name = 'Managed'`,
+          },
+        ]);
+        yield* serverControl("start");
+        yield* create("Next");
+        expect((yield* read(stale)).status).toBe(404);
+        expect((yield* read(recent)).status).toBe(200);
+        expect((yield* read(owned)).status).toBe(200);
+      }),
+    ),
+  );
+
   it.effect(scenarios.selfHostSetupRace.title, (context) =>
     withCase(
       context,

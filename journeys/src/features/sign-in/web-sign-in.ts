@@ -58,7 +58,7 @@ export const feature: Feature = {
       id: "sso-sign-in",
       outcome: "works",
       observed:
-        "Continue with SSO sends a work email to the company's identity provider and back signed in.",
+        "Continue with SSO sends a work email to the company's identity provider and back signed in. Self-host checks the provider's verified domain on connection and each new SSO sign-in.",
       proof: "The dashboard of the company's organization loads.",
       surfaces: ["cloud-web", "self-host-web"],
     },
