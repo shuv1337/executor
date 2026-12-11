@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Effect, FileSystem, Schedule, Schema } from "effect";
@@ -91,6 +92,8 @@ const imageRun = (setting: ReadonlyArray<string>, evidence: string) =>
           "--env",
           `BETTER_AUTH_URL=${origin}`,
           "--env",
+          `EXECUTOR_SETUP_TOKEN=${setupToken}`,
+          "--env",
           `BETTER_AUTH_SECRET=${randomBytes(32).toString("hex")}`,
           "--env",
           `EXECUTOR_ENCRYPTION_KEY=${randomBytes(32).toString("hex")}`,
@@ -143,6 +146,7 @@ const imageRun = (setting: ReadonlyArray<string>, evidence: string) =>
         name: "Switch Owner",
         email: "switch-owner@example.test",
         password: "Synthetic-release-password-123!",
+        setupToken,
         organizationName: "Switch lab",
       });
       expect(setup.status, JSON.stringify(setup.body)).toBe(200);

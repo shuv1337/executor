@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { expect, layer } from "@effect/vitest";
@@ -87,6 +88,7 @@ layer(TestLive, { excludeTestServices: true })("Self-host provisioning failure",
               name: "Provisioning Owner",
               email: "provisioning-owner@example.test",
               password: "Synthetic-provisioning-password-123!",
+              setupToken,
               organizationName: "Provisioning lab",
             })).status,
           ).toBe(200);

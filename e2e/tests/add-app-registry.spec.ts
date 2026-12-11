@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Api, body, SessionClients } from "../support/api.ts";
@@ -32,6 +33,7 @@ layer(TestLive, { excludeTestServices: true })("Add app and the public registry"
           (yield* api.request(owner, "POST", "/api/auth/self-host/setup", {
             ...account,
             name: "Registry Owner",
+            setupToken,
             organizationName: "Registry lab",
           })).status,
         ).toBe(200);

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Accept an anonymous same-origin report instead of refusing it with 401."
+}

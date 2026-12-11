@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { randomBytes, randomUUID } from "node:crypto";
 import { createServer } from "node:net";
 import { expect, it } from "@effect/vitest";
@@ -61,6 +62,7 @@ it.live(
           PORT: String(port),
           HOST: "127.0.0.1",
           BETTER_AUTH_URL: origin,
+          EXECUTOR_SETUP_TOKEN: setupToken,
           BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
           EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
           EXECUTOR_URL_ALLOW_LOOPBACK_HTTP: "true",
@@ -122,6 +124,7 @@ it.live(
           name: "Renewal Owner",
           email: "renewal@example.test",
           password: "Synthetic-renewal-password-123!",
+          setupToken,
           organizationName: "Renewal lab",
         });
         expect(setup.status, setup.text).toBe(200);

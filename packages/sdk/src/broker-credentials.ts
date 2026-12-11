@@ -1,3 +1,4 @@
+export { selfRequest, workerAuthorized } from "./implementation/worker-auth.ts";
 export {
   brokerCredentialKey,
   credentialFetch,

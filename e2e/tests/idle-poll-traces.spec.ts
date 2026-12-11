@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Clock, Effect, FileSystem, Layer, Schedule } from "effect";
 import { Api, SessionClients } from "../support/api.ts";
@@ -97,6 +98,7 @@ layer(TestLive, { excludeTestServices: true })("Idle poll traces", (it) => {
             name: "Idle Owner",
             email: "idle-owner@example.test",
             password: "Synthetic-idle-password-123!",
+            setupToken,
             organizationName: "Idle lab",
           })).status,
         ).toBe(200);

@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 /**
  * The self-host image admits only invited members through SSO. The synthetic OpenID provider runs
  * on the runner. A sidecar owns the container network: it publishes the product's port and
@@ -115,6 +116,7 @@ const ssoImage = Effect.gen(function* () {
     DO_NOT_TRACK: "1",
     PORT: "8080",
     BETTER_AUTH_URL: origin,
+    EXECUTOR_SETUP_TOKEN: setupToken,
     BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
     EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
     SSO_DISCOVERY_URL: idp.discoveryUrl,
@@ -164,6 +166,7 @@ const ssoImage = Effect.gen(function* () {
       name: "SSO Owner",
       email: "owner@sso.example.test",
       password,
+      setupToken,
       organizationName: "SSO root",
     })).status,
   ).toBe(200);

@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
@@ -134,7 +135,12 @@ layer(HostedLive, { excludeTestServices: true })("Invitation redemption", (it) =
         ).toBe(400);
         expect(yield* role(login)).toBe("admin");
         yield* spendLimit(
-          postAnonymously("setup", { email, password, organizationName: "Second organization" }),
+          postAnonymously("setup", {
+            email,
+            password,
+            setupToken,
+            organizationName: "Second organization",
+          }),
           403,
         );
       }),

@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Schema } from "effect";
 import type { Page } from "playwright";
@@ -54,13 +55,14 @@ const startSsoInstance = (mode: IdentityMode) =>
               name: "Synthetic Owner",
               email: "owner@sso.example.test",
               password: "Synthetic-e2e-password-2026",
+              setupToken,
               organizationName: "Synthetic SSO",
             },
           })
           .then((response) => response.status()),
       ),
     ).toBe(200);
-    return { idp, origin, log: `${instance.directory}/server.log` };
+    return { idp, origin, instance, log: `${instance.directory}/server.log` };
   });
 
 const session = (origin: string) =>
@@ -186,6 +188,64 @@ const expectUnavailableSso = (mode: IdentityMode, step: string, reason: string) 
   );
 
 layer(TestLive, { excludeTestServices: true })("Self-host SSO", (it) => {
+  it.effect(scenarios.selfHostSsoDomainChange.title, (context) =>
+    withCase(
+      context,
+      Effect.gen(function* () {
+        const browser = yield* Browser;
+        const { idp, origin, instance } = yield* startSsoInstance("valid");
+        const email = "member@sso.example.test";
+        yield* connectInvited(origin, idp, yield* invite(origin, email), email, "valid");
+        yield* Effect.gen(function* () {
+          yield* serverControl("stop");
+          yield* serverControl("environment", 200, { SSO_ALLOWED_DOMAINS: "example.test" });
+          yield* serverControl("start");
+        }).pipe(Effect.provideService(Target, instance));
+        expect((yield* session(origin))?.user.email).toBe(email);
+        const explanation =
+          "This email is not from a domain approved for SSO on this instance. Use an approved account or contact your administrator.";
+        yield* continueWithSso(origin, "The linked member signs in again");
+        yield* browser.use("Follow the provider back to sign-in or the dashboard", (page) =>
+          page.waitForURL(
+            (url) =>
+              url.origin === origin &&
+              (url.pathname.startsWith("/org/") ||
+                (url.pathname === "/login" && url.searchParams.has("error"))),
+          ),
+        );
+        expect(yield* session(origin)).toBeNull();
+        expect(
+          yield* browser.use("Read the sign-in refusal", (page) =>
+            page.getByRole("alert").textContent(),
+          ),
+        ).toBe(explanation);
+        const owner = "owner@sso.example.test";
+        expect(
+          yield* browser.use("Password sign-in remains available", (page) =>
+            page
+              .context()
+              .request.post(`${origin}/api/auth/sign-in/email`, {
+                headers: { origin },
+                data: { email: owner, password },
+              })
+              .then((response) => response.status()),
+          ),
+        ).toBe(200);
+        yield* idp.configure(owner, "valid");
+        yield* browser.use("Open Security", (page) => page.goto(`${origin}/account/security`));
+        yield* browser.use("Try linking a matching email on an unlisted domain", (page) =>
+          page.getByRole("button", { name: "Connect SSO", exact: true }).click(),
+        );
+        expect(
+          yield* browser.use("Read the domain refusal", (page) =>
+            page.getByRole("alert").textContent(),
+          ),
+        ).toBe(explanation);
+        expect((yield* session(origin))?.user.email).toBe(owner);
+      }),
+    ),
+  );
+
   it.effect(scenarios.selfHostSsoDiscoveryRedirect.title, (context) =>
     withCase(
       context,

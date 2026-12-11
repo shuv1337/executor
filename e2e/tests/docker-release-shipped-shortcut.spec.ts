@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Effect, FileSystem, Schedule, Schema } from "effect";
@@ -151,6 +152,8 @@ const shippedShortcut = Effect.scoped(
         "--env",
         `BETTER_AUTH_URL=${origin}`,
         "--env",
+        `EXECUTOR_SETUP_TOKEN=${setupToken}`,
+        "--env",
         `BETTER_AUTH_SECRET=${randomBytes(32).toString("hex")}`,
         "--env",
         `EXECUTOR_ENCRYPTION_KEY=${randomBytes(32).toString("hex")}`,
@@ -206,6 +209,7 @@ const shippedShortcut = Effect.scoped(
       name: "Shortcut Owner",
       email: "shortcut-owner@example.test",
       password: "Synthetic-release-password-123!",
+      setupToken,
       organizationName: "Shortcut lab",
     });
     expect(setup.status, JSON.stringify(setup.body)).toBe(200);

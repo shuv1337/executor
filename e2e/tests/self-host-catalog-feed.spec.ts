@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schedule, Schema } from "effect";
 import { createServer } from "node:http";
@@ -80,6 +81,9 @@ const setUp = (origin: string, email: string) =>
   Effect.gen(function* () {
     const browser = yield* Browser;
     yield* browser.use("Open first-run setup", (page) => page.goto(`${origin}/login`));
+    yield* browser.use("Enter setup token", (page) =>
+      page.getByLabel("Setup token", { exact: true }).fill(setupToken),
+    );
     yield* browser.use("Name the organization", (page) =>
       page.getByLabel("Organization name", { exact: true }).fill("Example Studio"),
     );

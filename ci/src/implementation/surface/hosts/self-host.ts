@@ -18,6 +18,7 @@ const recorder = recordRoutes();
 const config = recordConfigReads(root, {
   ...environment,
   EXECUTOR_DATA_DIR: directory,
+  EXECUTOR_SETUP_TOKEN: "a".repeat(64),
   BETTER_AUTH_URL: `http://${dashboardOrigin}`,
   EXECUTOR_INSTALL_ID: "00000000-0000-4000-8000-000000000000",
 });
@@ -85,6 +86,7 @@ const served = Effect.gen(function* () {
               email: "owner@surface.invalid",
               password: "surface-probe-password",
               organizationName: "Surface",
+              setupToken: "a".repeat(64),
             }),
           });
           const cookie = signedUp.headers

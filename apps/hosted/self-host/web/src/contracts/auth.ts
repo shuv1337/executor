@@ -68,6 +68,7 @@ export type SelfHostSignIn =
       readonly email: string;
       readonly password: string;
       readonly organizationName: string;
+      readonly setupToken: string;
     }
   | {
       readonly kind: "invite";

@@ -104,7 +104,12 @@ import {
 } from "../contracts/host-api.ts";
 import { isPrivateHostname } from "@executor-js/utils/url-policy";
 import { callerConnectionHeader } from "@executor-js/sdk/core";
-import { brokerCredentialKey, credentialFetch } from "@executor-js/sdk/workerd/broker-credentials";
+import {
+  brokerCredentialKey,
+  credentialFetch,
+  selfRequest,
+  workerAuthorized,
+} from "@executor-js/sdk/workerd/broker-credentials";
 import { appCredential, type BoundCredential } from "../contracts/broker-credential.ts";
 import {
   isNamedOwner,
@@ -731,9 +736,11 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
         broker: true,
         hostOrigins: origins,
         egress: { refusePrivateAddresses: !open && !exact, selfOrigin },
-        send: (sending) =>
+        send: async (sending) =>
           self && this.env.SELF !== undefined
-            ? (this.env.SELF.fetch(sending as never) as unknown as Promise<Response>)
+            ? (this.env.SELF.fetch(
+                (await selfRequest(sending, app)) as never,
+              ) as unknown as Promise<Response>)
             : open || exact || self
               ? fetch(sending)
               : (this.env.PUBLIC_FETCH.fetch(sending as never) as unknown as Promise<Response>),
@@ -5781,8 +5788,7 @@ const routeRequest = async <E extends Environment>(
   build: ((request: Request, env: E) => Promise<Response>) | undefined,
 ): Promise<Response> => {
   {
-    if (request.headers.get("authorization") !== `Bearer ${env.AUTH}`)
-      return new Response(null, { status: 401 });
+    if (!workerAuthorized(request, env.AUTH)) return new Response(null, { status: 401 });
     const url = new URL(request.url);
     const route = HostPaths.parse(url.pathname);
     if (route === undefined) return new Response(null, { status: 404 });

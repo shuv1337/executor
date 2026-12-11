@@ -8,7 +8,8 @@ import { APIError, createAuthEndpoint, isAPIError } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { inviterMayInvite } from "@executor-js/hosted-server";
 import { SsoRefusal } from "@executor-js/hosted-self-host-web/sso";
-import { Cause, Effect, Exit, Schema } from "effect";
+import { Cause, Effect, Exit, Redacted, Schema } from "effect";
+import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import type { selfHostAuthSettings } from "./auth-options.ts";
 import { rootModel, rootRecordId } from "./root-organization.ts";
@@ -66,24 +67,13 @@ export const selfHostUserHooks = (settings: Effect.Success<typeof selfHostAuthSe
   ({
     user: {
       create: {
-        before: (user, ctx) =>
+        before: (_user, ctx) =>
           run(
             Effect.gen(function* () {
               if (ctx?.path === "/self-host/setup" || ctx?.path === "/self-host/register") return;
               if (!ctx || !isSsoCallback(ctx) || settings.sso === null)
                 return yield* deny("Create the first account through setup, or use an invitation.");
 
-              if (!user.emailVerified)
-                return yield* refuseSso(
-                  SsoRefusal.emailUnverified,
-                  "The identity provider did not verify this email address.",
-                );
-              const domain = user.email.toLowerCase().split("@")[1];
-              if (!domain || !settings.sso.allowedDomains.includes(domain))
-                return yield* refuseSso(
-                  SsoRefusal.domainNotAllowed,
-                  "Use an account from an approved SSO domain.",
-                );
               const adapter = yield* adapterFor(ctx);
               if ((yield* call(() => adapter.count({ model: "organization" }))) === 0)
                 return yield* refuseSso(
@@ -246,7 +236,10 @@ const register = (
     ),
   );
 
-export const selfHostRegistration = (settings: Effect.Success<typeof selfHostAuthSettings>) =>
+export const selfHostRegistration = (
+  settings: Effect.Success<typeof selfHostAuthSettings>,
+  token: Redacted.Redacted<string>,
+) =>
   ({
     id: "executor-self-host-registration",
     endpoints: {
@@ -267,9 +260,24 @@ export const selfHostRegistration = (settings: Effect.Success<typeof selfHostAut
         "/self-host/setup",
         {
           method: "POST",
-          body: credentials.extend({ organizationName: z.string().trim().min(1).max(100) }),
+          body: credentials.extend({
+            organizationName: z.string().trim().min(1).max(100),
+            setupToken: z.string().optional(),
+          }),
         },
-        (ctx) => register(ctx, ctx.body, { organizationName: ctx.body.organizationName }),
+        (ctx) => {
+          const actual = new TextEncoder().encode(ctx.body.setupToken ?? "");
+          const expected = new TextEncoder().encode(Redacted.value(token));
+          if (
+            !actual.length ||
+            actual.length !== expected.length ||
+            !timingSafeEqual(actual, expected)
+          )
+            throw new APIError("FORBIDDEN", {
+              message: "Enter the setup token from the server's data directory.",
+            });
+          return register(ctx, ctx.body, { organizationName: ctx.body.organizationName });
+        },
       ),
       registerSelfHost: createAuthEndpoint(
         "/self-host/register",

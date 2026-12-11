@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Redacted, Schema } from "effect";
 import { randomUUID } from "node:crypto";
@@ -239,6 +240,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host organization creatio
             name: "Setup Owner",
             email,
             password,
+            setupToken,
             organizationName: "Root team",
           });
         expect((yield* setup(owner, "owner@example.test")).status).toBe(200);
