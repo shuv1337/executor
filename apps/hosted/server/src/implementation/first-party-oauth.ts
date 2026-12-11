@@ -193,6 +193,8 @@ export const firstPartyOAuthCredentialSettings = (id: string) => {
   return { clientId: `${prefix}_CLIENT_ID`, clientSecret: `${prefix}_CLIENT_SECRET` };
 };
 
+const testDefinitionsSetting = "EXECUTOR_TEST_OAUTH_CLIENT_DEFINITIONS";
+
 const invalid = (problems: ReadonlyArray<string>) =>
   new FirstPartyOAuthClientsInvalid({
     message: `The operator's OAuth client settings are invalid. ${problems.join(" ")}`,
@@ -206,6 +208,23 @@ const setting = (name: string) =>
   );
 
 const Definitions = Schema.Array(FirstPartyOAuthClientDefinition);
+
+const testDefinitions = (allowed: boolean) =>
+  Effect.gen(function* () {
+    const value = yield* setting(testDefinitionsSetting);
+    if (Option.isNone(value)) return [];
+    if (!allowed)
+      return yield* invalid([
+        `${testDefinitionsSetting} is set, but only E2E test hosts read it. Unset it.`,
+      ]);
+    return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Definitions))(
+      Redacted.value(value.value),
+    ).pipe(
+      Effect.mapError((error) =>
+        invalid([`${testDefinitionsSetting} is invalid: ${error.message}`]),
+      ),
+    );
+  });
 
 export type FirstPartyRegistrations = "executor" | "operator";
 
@@ -226,13 +245,18 @@ const forRegistrations = (
 
 export const firstPartyOAuthClients = (options: {
   readonly registrations: FirstPartyRegistrations;
+  readonly testDefinitions?: boolean;
 }) =>
   Effect.gen(function* () {
-    const definitions = yield* Schema.decodeUnknownEffect(Definitions)(
+    const reviewed = yield* Schema.decodeUnknownEffect(Definitions)(
       firstPartyOAuthClientDefinitions.map((definition) =>
         forRegistrations(definition, options.registrations),
       ),
     ).pipe(Effect.orDie);
+    const definitions =
+      options.testDefinitions === undefined
+        ? reviewed
+        : [...reviewed, ...(yield* testDefinitions(options.testDefinitions))];
     const seen = new Set<string>();
     const problems: string[] = [];
     const clients: FirstPartyOAuthClient[] = [];

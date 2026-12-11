@@ -112,6 +112,8 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
       });
       const firstPartyClients = yield* firstPartyOAuthClients({
         registrations: "operator",
+        testDefinitions:
+          (yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.withDefault(""))) === "e2e",
       });
       const storage = yield* makeExecutorStorage({ provider: "postgresql" });
       const evaluation = yield* declarationConfig;
