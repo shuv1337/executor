@@ -17,6 +17,7 @@ const listed = spawnSync(
     ".github/workflows/*.yml",
     ".github/workflows/*.yaml",
     ".github/actions/*/action.yml",
+    ".github/actions/*/action.yaml",
   ],
   { encoding: "utf8" },
 );
@@ -35,7 +36,7 @@ const usesOf = (value: unknown): ReadonlyArray<string> => {
   if (Array.isArray(value)) return value.flatMap(usesOf);
   if (!isRecord(value)) return [];
   return Object.entries(value).flatMap(([key, inner]) =>
-    key === "uses" && typeof inner === "string" ? [inner] : usesOf(inner),
+    key.toLowerCase() === "uses" && typeof inner === "string" ? [inner] : usesOf(inner),
   );
 };
 
@@ -52,10 +53,14 @@ const checkoutPaths = (value: unknown): ReadonlyArray<string> => {
   return [...own, ...Object.values(value).flatMap(checkoutPaths)];
 };
 
-const checkLocalUses = (file: string, document: unknown) => {
+const checkUses = (file: string, document: unknown) => {
   const checkouts = checkoutPaths(document);
   for (const uses of usesOf(document)) {
-    if (!uses.startsWith("./")) continue;
+    if (!uses.startsWith("./")) {
+      if (!/^[^@]+@[0-9a-f]{40}$/iu.test(uses))
+        problems.push(`${file}: pin ${uses} to a full 40-character commit SHA`);
+      continue;
+    }
     const inCheckout = checkouts.find((path) => uses.startsWith(`./${path}/`));
     const target = inCheckout === undefined ? uses.slice(2) : uses.slice(inCheckout.length + 3);
     const exists =
@@ -120,7 +125,7 @@ for (const file of files) {
     );
     continue;
   }
-  checkLocalUses(file, document);
+  checkUses(file, document);
   if (file.startsWith(".github/actions/")) continue;
   const result = new Validator(schema, "7", false).validate(document);
   if (!result.valid) {
@@ -150,7 +155,7 @@ for (const file of files) {
 }
 
 if (problems.length > 0) {
-  console.error("GitHub Actions files GitHub would refuse or run wrongly:");
+  console.error("GitHub Actions workflow and action checks failed:");
   for (const problem of problems) console.error(`  ${problem}`);
   console.error(
     "The schema is scripts/workflow-schema/github-workflow.json; scripts/workflow-schema/README.md says where it comes from.",
@@ -158,5 +163,5 @@ if (problems.length > 0) {
   process.exit(1);
 }
 console.log(
-  `${files.length} workflow and action files match GitHub's syntax and name only jobs and actions that exist.`,
+  `${files.length} workflow and action files passed syntax, reference and commit pin checks.`,
 );

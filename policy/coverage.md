@@ -378,7 +378,7 @@ Each step of `bun run check` and each custom lint rule, with the check test that
 - `test-policy/through-surface`: shown failing by `ci-lint-rules.through-surface`
 - `typecheck`: shown failing by `ci-check-steps.type-error`
 - `view-crossings`: not shown failing yet: it builds a TypeScript program over the product's app views by fixed path and proves itself on its own fixtures in scripts/check-view-crossings-fixtures.ts, not in a test; it came with Apps V2 from main
-- `workflows`: shown failing by `ci-check-steps.workflow-download-names-no-attempt`, `ci-check-steps.workflow-needs-unknown-job`, `ci-check-steps.workflow-unknown-key`
+- `workflows`: shown failing by `ci-check-steps.workflow-download-names-no-attempt`, `ci-check-steps.workflow-needs-unknown-job`, `ci-check-steps.workflow-unknown-key`, `ci-check-steps.workflow-unpinned-action`
 
 ## Known defects
 
