@@ -37,15 +37,18 @@ const setup = Effect.gen(function* () {
   const binds: Array<string> = [];
   const started: Array<string> = [];
   let beforeBind: Promise<void> | undefined;
+  const bound = { ok: true, value: null } as const;
+  let bindCompleted = Promise.resolve(bound);
   let beforePoll: Effect.Effect<void> = Effect.void;
   const clock = yield* Clock.Clock;
   const recorder = makeRecorder({
     now: () => clock.currentTimeMillisUnsafe(),
-    bindWorkflow: async (run) => {
+    bindWorkflow: (run) => {
       binds.push(run.executionId);
       scopes.add(run.executionId);
-      await beforeBind;
-      return { ok: true, value: null };
+      bindCompleted =
+        beforeBind === undefined ? Promise.resolve(bound) : beforeBind.then(() => bound);
+      return bindCompleted;
     },
   });
   const sqlLayer = Layer.succeedContext(
@@ -126,6 +129,7 @@ const setup = Effect.gen(function* () {
     answer,
     start,
     holdBind: (gate: Promise<void>) => void (beforeBind = gate),
+    bindCompleted: Effect.promise(() => bindCompleted),
     holdPoll: (gate: Effect.Effect<void>) => void (beforePoll = gate),
   };
 });
@@ -205,7 +209,8 @@ it.effect(
   "an interrupted start can leave while its outstanding host bind still excludes prune",
   () =>
     Effect.gen(function* () {
-      const { scopes, binds, started, executionId, prune, answer, start, holdBind } = yield* setup;
+      const { scopes, binds, started, executionId, prune, answer, start, holdBind, bindCompleted } =
+        yield* setup;
       let releaseBind!: () => void;
       const bound = new Promise<void>((resolve) => void (releaseBind = resolve));
       yield* Effect.addFinalizer(() => Effect.sync(releaseBind));
@@ -216,7 +221,9 @@ it.effect(
       answer();
       expect((yield* prune).removed).toEqual([]);
       releaseBind();
-      expect([...scopes]).toEqual([executionId]);
+      yield* bindCompleted;
+      expect((yield* prune).removed).toEqual([{ workflow: "Job", executionId }]);
+      expect([...scopes]).toEqual([]);
       expect(started).toEqual([]);
     }).pipe(Effect.scoped),
 );
@@ -249,7 +256,7 @@ it.effect("an admission completed while an ended-run selection is in flight stil
       yield* Deferred.await(release);
       return [run];
     });
-    const pass = recorder.prunePass(recorder.pruning(select, Effect.succeed));
+    const pass = recorder.prunePass(recorder.pruning(select, () => Effect.void));
     const pruning = yield* Effect.forkChild(pass);
     yield* Deferred.await(selected);
     yield* start;

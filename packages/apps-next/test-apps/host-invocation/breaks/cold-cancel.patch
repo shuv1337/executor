@@ -1,9 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1117,6 +1117,4 @@
-       parkedScanned = false;
+@@ -1111,6 +1111,4 @@
        // external: Effect can replay stored attempts during workflow registration.
--      for (const { workflow, execution_id } of yield* markedCancels)
+       cancelling.clear();
+-      for (const { workflow, execution_id } of yield* markedCancels.pipe(Effect.orDie))
 -        cancelling.add(`${workflow}:${execution_id}`);
        sharding = wrapSharding(yield* Sharding.Sharding);
        engine = wrapEngine(yield* WorkflowEngine.WorkflowEngine);

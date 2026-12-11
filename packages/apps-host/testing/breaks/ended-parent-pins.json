@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "A wake-started child gets the ended parent's account scope."
+  "why": "Binding the child without an account scope succeeds instead of refusing the ended parent, widening its external account access."
 }

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A pruned workflow leaves its restored cancel mark in memory, making a fresh same-key run end its binding on its first suspension."
+}

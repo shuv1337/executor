@@ -76,9 +76,18 @@ export const feature: Feature = {
       id: "resumed-workflow-pins",
       outcome: "works",
       observed:
-        "A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again. Cancel ends the binding; an earlier attempt cannot end the binding of a rerun.",
+        "A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.",
       proof:
-        "After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member. A cancelled run cannot obtain another attempt's credentials, and pruning skips a run whose restart is in progress.",
+        "After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "workflow-binding-lifecycle",
+      outcome: "works",
+      observed:
+        "Cancelling a new-format app workflow ends its credential binding; an earlier attempt cannot end the binding of a rerun, and retention cannot remove the scope of an in-progress restart.",
+      proof:
+        "A cancelled run cannot obtain credentials, the newer rerun keeps its binding, and an in-progress restart keeps its scope during retention.",
       surfaces: ["mcp"],
     },
     {

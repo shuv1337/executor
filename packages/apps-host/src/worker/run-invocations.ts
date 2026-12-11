@@ -54,7 +54,7 @@ const startsWorkflows = (hosted: HostedCall) =>
 
 export class RunInvocations {
   readonly #leases = new Map<string, Lease>();
-  readonly #pendingCancels = new Set<{ readonly run: WorkflowRunRef }>();
+  readonly #controls = new Map<string, Promise<unknown>>();
 
   constructor(
     private readonly scopes: () => WorkflowAccountScopes,
@@ -63,7 +63,6 @@ export class RunInvocations {
 
   clear(): void {
     this.#leases.clear();
-    this.#pendingCancels.clear();
   }
 
   #live(invocation: string): Lease | undefined {
@@ -113,9 +112,9 @@ export class RunInvocations {
         return refused("The invocation starting this workflow has ended.");
       return this.#pin(run, scopes.get(lease.run), true);
     }
-    const scope =
-      parent === undefined || scopes.runState(parent) === "ended" ? undefined : scopes.get(parent);
-    return this.#pin(run, scope, true);
+    if (parent !== undefined && scopes.runState(parent) === "ended")
+      return refused("Starting a workflow requires an active verified invocation.");
+    return this.#pin(run, parent === undefined ? undefined : scopes.get(parent), true);
   }
 
   #pin(run: WorkflowRunRef, scope: WorkflowAccountScope | undefined, record: boolean) {
@@ -178,22 +177,29 @@ export class RunInvocations {
     this.revoke(run);
   }
 
-  async cancel<A>(run: WorkflowRunRef, cancel: () => Promise<Result<A>>): Promise<Result<A>> {
-    const pending = { run };
-    this.#pendingCancels.add(pending);
-    try {
-      const answer = await cancel();
-      if (answer.ok && this.#pendingCancels.has(pending)) this.close(run);
+  async control<A>(
+    run: WorkflowRunRef,
+    operation: "cancel" | "rerun",
+    dispatch: () => Promise<Result<A>> | undefined,
+  ): Promise<Result<A> | undefined> {
+    const key = JSON.stringify([run.workflow, run.executionId]);
+    const apply = async () => {
+      const answer = await dispatch();
+      if (operation === "cancel" && answer?.ok) this.close(run);
       return answer;
+    };
+    const previous = this.#controls.get(key) ?? Promise.resolve();
+    const result = previous.then(apply, apply);
+    this.#controls.set(key, result);
+    try {
+      return await result;
     } finally {
-      this.#pendingCancels.delete(pending);
+      if (this.#controls.get(key) === result) this.#controls.delete(key);
     }
   }
 
   revoke(run: WorkflowRunRef): void {
     for (const [id, lease] of this.#leases) if (sameRun(lease.run, run)) this.#leases.delete(id);
-    for (const pending of this.#pendingCancels)
-      if (sameRun(pending.run, run)) this.#pendingCancels.delete(pending);
   }
 
   use(

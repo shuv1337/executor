@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the host bind never releases its reservation on settlement, a follow-up prune still skips the run and leaves its scope in place."
+}

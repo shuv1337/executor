@@ -1,9 +1,9 @@
 --- a/packages/apps-host/src/worker/run-invocations.ts
 +++ b/packages/apps-host/src/worker/run-invocations.ts
-@@ -185,5 +185,5 @@
+@@ -190,5 +190,5 @@
+     };
+     const previous = this.#controls.get(key) ?? Promise.resolve();
+-    const result = previous.then(apply, apply);
++    const result = Promise.resolve().then(apply);
+     this.#controls.set(key, result);
      try {
-       const answer = await cancel();
--      if (answer.ok && this.#pendingCancels.has(pending)) this.close(run);
-+      if (answer.ok) this.close(run);
-       return answer;
-     } finally {

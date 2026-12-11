@@ -207,10 +207,10 @@ export interface Recorder {
   /** Run one pruning pass at a time, from its selection to its last delete. */
   readonly prunePass: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   /** Select and reserve ended runs whose keys are not being started or rerun. */
-  readonly pruning: <A, E, R, E2, R2>(
+  readonly pruning: <E, R, E2, R2>(
     select: Effect.Effect<ReadonlyArray<WorkflowRunRef>, E, R>,
-    remove: (runs: ReadonlyArray<WorkflowRunRef>) => Effect.Effect<A, E2, R2>,
-  ) => Effect.Effect<A, E | E2, R | R2>;
+    remove: (run: WorkflowRunRef) => Effect.Effect<void, E2, R2>,
+  ) => Effect.Effect<ReadonlyArray<WorkflowRunRef>, E | E2, R | R2>;
   readonly stateCleared: (
     removed: ReadonlyArray<{ readonly workflow: string; readonly executionId: string }>,
   ) => void;
@@ -467,13 +467,7 @@ export const makeRecorder = (
         ),
       ),
     );
-  }).pipe(
-    Effect.catchCause(() =>
-      Effect.succeed(
-        [] as ReadonlyArray<{ readonly workflow: string; readonly execution_id: string }>,
-      ),
-    ),
-  );
+  });
 
   const isInterruption = (cause: Cause.Cause<unknown>) => {
     if (Cause.hasInterruptsOnly(cause)) return true;
@@ -537,7 +531,7 @@ export const makeRecorder = (
   const reconcile: Recorder["reconcile"] = Effect.gen(function* () {
     yield* reportParked;
     if (engine === undefined) return;
-    const marked = yield* markedCancels;
+    const marked = yield* markedCancels.pipe(Effect.catchCause(() => Effect.succeed([])));
     const keys = new Set([
       ...cancelling,
       ...marked.map((row) => `${row.workflow}:${row.execution_id}`),
@@ -1115,7 +1109,8 @@ export const makeRecorder = (
       tableReady = false;
       parkedScanned = false;
       // external: Effect can replay stored attempts during workflow registration.
-      for (const { workflow, execution_id } of yield* markedCancels)
+      cancelling.clear();
+      for (const { workflow, execution_id } of yield* markedCancels.pipe(Effect.orDie))
         cancelling.add(`${workflow}:${execution_id}`);
       sharding = wrapSharding(yield* Sharding.Sharding);
       engine = wrapEngine(yield* WorkflowEngine.WorkflowEngine);
@@ -1157,7 +1152,19 @@ export const makeRecorder = (
               reserved.push(key);
             }
             startingDuringSelection = undefined;
-            return remove(selected);
+            return Effect.as(
+              Effect.forEach(
+                selected,
+                (ref) =>
+                  Effect.uninterruptible(
+                    remove(ref).pipe(
+                      Effect.tap(() => Effect.sync(() => cancelling.delete(runKey(ref)))),
+                    ),
+                  ),
+                { discard: true },
+              ),
+              selected,
+            );
           }),
         ({ reserved }) =>
           Effect.sync(() => {

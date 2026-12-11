@@ -100,16 +100,11 @@ const pass = (
         if (workflowPruned !== undefined) yield* Effect.promise(() => workflowPruned(run));
         yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${executionId}`;
       });
-    const removed = yield* guard.pruning(select, (runs) =>
-      Effect.as(
-        Effect.forEach(runs, (run) => Effect.uninterruptible(remove(run)), { discard: true }),
-        runs.map(({ workflow, executionId }) => ({ workflow, executionId })),
-      ),
-    );
+    const removed = yield* guard.pruning(select, remove);
     return {
       scheduled,
       workflows: removed.length,
-      removed,
+      removed: removed.map(({ workflow, executionId }) => ({ workflow, executionId })),
     };
   });
 

@@ -1,7 +1,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import type { AccountRef, Result, RunRef, WorkflowRunRef } from "../../apps-next/src/contract.ts";
+import type { AccountRef, RunRef, WorkflowRunRef } from "../../apps-next/src/contract.ts";
 import {
   type HostedCall,
   RUN_INVOCATION_TTL_MS,
@@ -181,31 +181,56 @@ it("cancelling a run ends it at once: its leases, a wake and a child with no inv
   );
 });
 
-it("host cancel closes on the successful app response unless a rerun has reopened the binding", async () => {
+it("a refused host cancel leaves the run open", async () => {
   const { scopes, runs, lease } = host();
   const target = run("target");
   scopes.recordRun(target);
-  const ok = { ok: true, value: null } as const;
-  const refused = { ok: false, error: { reason: "RunEnded", message: "Already ended." } } as const;
-  expect(await runs.cancel(target, async () => refused)).toEqual(refused);
-  expect(scopes.runState(target)).toBe("open");
-
-  let answer!: (result: Result<null>) => void;
-  const pending = new Promise<Result<null>>((resolve) => void (answer = resolve));
-  const cancelling = runs.cancel(target, () => pending);
-  const rerun = { hosted: { name: "rerun", rerun: target } };
-  expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
   const current = lease(target);
-  answer(ok);
-  expect(await cancelling).toEqual(ok);
+  const refused = { ok: false, error: { reason: "RunEnded", message: "Already ended." } } as const;
+  expect(await runs.control(target, "cancel", async () => refused)).toEqual(refused);
   expect(runs.use(current, member("user-a"), target)).toMatchObject({ hostCall: "workflow" });
-
-  expect(await runs.cancel(target, async () => ok)).toEqual(ok);
-  expect(scopes.runState(target)).toBe("ended");
-  expect(runs.use(current, member("user-a"), target)).toBeUndefined();
 });
 
-it("a wake-started child inherits pins only while its parent has not ended", () => {
+it.each(["cancel", "rerun"] as const)(
+  "host dispatch serializes a %s with the other run control",
+  async (first) => {
+    const { scopes, runs, lease } = host();
+    const target = run("target");
+    scopes.recordRun(target);
+    const ok = { ok: true, value: null } as const;
+    const called: Array<string> = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => void (release = resolve));
+    const control = (operation: "cancel" | "rerun") =>
+      runs.control(target, operation, async () => {
+        called.push(operation);
+        if (first === operation) await held;
+        if (operation === "rerun") {
+          const hosted = { name: "rerun", rerun: target };
+          expect(message(runs.bind(target, "rerun", undefined, { hosted }))).toBe("ok");
+          lease(target);
+        } else {
+          expect(scopes.runState(target)).toBe("open");
+        }
+        return ok;
+      });
+
+    const second = first === "cancel" ? "rerun" : "cancel";
+    const firstAnswer = control(first);
+    const secondAnswer = control(second);
+    await Promise.resolve();
+    try {
+      expect(called).toEqual([first]);
+    } finally {
+      release();
+      await Promise.all([firstAnswer, secondAnswer]);
+    }
+    expect(called).toEqual([first, second]);
+    expect(scopes.runState(target)).toBe(second === "rerun" ? "open" : "ended");
+  },
+);
+
+it("a wake-started child is refused if its parent has ended", () => {
   const { scopes, runs } = host();
   const parent = run("parent");
   runs.bind(parent, "call", undefined, { call: { sharedListing: false, scope } });
@@ -215,8 +240,14 @@ it("a wake-started child inherits pins only while its parent has not ended", () 
   expect(message(runs.bind(before, "wake", parent, wake))).toBe("ok");
   expect(scopes.get(before)).toEqual(scope);
   runs.close(parent);
-  expect(message(runs.bind(after, "wake", parent, wake))).toBe("ok");
-  expect(scopes.get(after)).toBeUndefined();
+  expect(runs.bind(after, "wake", parent, wake)).toEqual({
+    ok: false,
+    error: {
+      reason: "Unavailable",
+      message: "Starting a workflow requires an active verified invocation.",
+    },
+  });
+  expect(scopes.runState(after)).toBe("absent");
 });
 
 it("cancelling a run bound before runs were recorded ends it too, so neither a wake nor a child with no invocation inherits its pins", () => {
