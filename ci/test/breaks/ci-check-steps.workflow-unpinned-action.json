@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Accepting abbreviated SHAs lets a short action reference through even though a tag in the same workflow still fails the check."
+}

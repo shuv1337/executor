@@ -1,0 +1,12 @@
+diff --git a/scripts/check-workflows.ts b/scripts/check-workflows.ts
+--- a/scripts/check-workflows.ts
++++ b/scripts/check-workflows.ts
+@@ -57,7 +57,7 @@
+   const checkouts = checkoutPaths(document);
+   for (const uses of usesOf(document)) {
+     if (!uses.startsWith("./")) {
+-      if (!/^[^@]+@[0-9a-f]{40}$/iu.test(uses))
++      if (!/^[^@]+@[0-9a-f]{7,40}$/iu.test(uses))
+         problems.push(`${file}: pin ${uses} to a full 40-character commit SHA`);
+       continue;
+     }
