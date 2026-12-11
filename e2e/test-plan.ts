@@ -35,6 +35,7 @@ export const TestPlan = Schema.Struct({
   legacyStorage: Schema.optional(Schema.Literal(true)),
   managementApps: Schema.optional(Schema.Array(Schema.Literals(["owner", "admin", "member"]))),
   provisioning: Schema.optional(Schema.Literal("observed")),
+  team: Schema.optional(Schema.Literal("onboarding")),
   sdkScenarios: Schema.optional(Schema.Array(Schema.NonEmptyString)),
   serverEnvironment: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   catalog: Schema.optional(Schema.Literal("new-format")),
@@ -9743,6 +9744,7 @@ export const scenarios = plan({
   teamInstallationFromRequest: {
     fixtures: "actors",
     provisioning: "observed",
+    team: "onboarding",
     file: "team-installation.spec.ts",
     title: "A new Cloud team's Executor app is installed with nothing left pending",
     targets: {
@@ -9753,6 +9755,7 @@ export const scenarios = plan({
   },
   teamInstallationConcurrent: {
     fixtures: "actors",
+    team: "onboarding",
     file: "team-installation.spec.ts",
     title:
       "Request and workflow attempts at one team leave one Executor app and one linked key each",

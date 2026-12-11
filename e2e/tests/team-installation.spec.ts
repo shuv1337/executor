@@ -17,13 +17,18 @@ layer(HostedLive, { excludeTestServices: true })("Team installation", (it) => {
         const api = yield* Api,
           actors = yield* Actors;
         const organization = actors.organization.id;
-        const { app } = yield* managementApp(actors.owner);
         const directory = yield* body(
           Directory,
           yield* api.request(actors.owner, "GET", `/api/organizations/${organization}/resources`),
         );
+        const inventory = yield* body(
+          Inventory,
+          yield* api.request(actors.owner, "GET", `/api/organizations/${organization}/inventory`),
+        );
+        const app = inventory.apps.find((item) => item.slug === "executor");
         expect(directory.pendingApp).toBe(false);
-        expect(app.name).toBe("Executor");
+        expect(app?.name).toBe("Executor");
+        expect(inventory.links.filter((link) => link.app === app?.id)).toHaveLength(1);
       }),
     ),
   );

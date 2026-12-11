@@ -56,6 +56,33 @@ export const testAccountAuth = (settings: {
   });
 };
 
+export const provisionTestUser = (
+  auth: ReturnType<typeof testAccountAuth>,
+  input: { readonly name: string; readonly displayName: string; readonly origin: string },
+) =>
+  Effect.tryPromise({
+    try: async () => {
+      const ctx = await auth.$context;
+      const test = ctx.test;
+      const email = `agent-${input.name}@example.test`;
+      if ((await ctx.internalAdapter.findUserByEmail(email)) !== null)
+        throw new Error("User already exists");
+      const user = await test.saveUser(
+        test.createUser({ email, name: input.displayName, emailVerified: true }),
+      );
+      const login = await test.login({ userId: user.id });
+      return Redacted.make({
+        origin: input.origin,
+        userId: user.id,
+        name: user.name,
+        email,
+        expiresAt: login.session.expiresAt.toISOString(),
+        cookies: login.cookies,
+      });
+    },
+    catch: () => new TestAccountFailed({ stage: "fixture" }),
+  });
+
 export const provisionTestAccount = (
   auth: ReturnType<typeof testAccountAuth>,
   input: {
