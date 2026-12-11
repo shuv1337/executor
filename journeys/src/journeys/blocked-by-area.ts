@@ -37,6 +37,11 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.",
   },
   {
+    behavior: "tools.find-and-call/workflow-binding-lifecycle",
+    surface: "mcp",
+    seam: "The deployed fixture cannot observe the host binding state or hold a host prune between selection and deletion. Deterministic tests exercise these boundaries in packages/apps-host/testing/workflow-run-invocations.test.ts, packages/apps-next/test-apps/host-invocation/cancel-replay.test.ts, and packages/apps-next/test-apps/prune-restart/index.test.ts.",
+  },
+  {
     behavior: "approvals.agent-approvals/question-authorization",
     surface: "mcp",
     seam: "The Lab MCP client cannot hold and reauthorize an active input request; the fork's self-host question reauthorization scenario uses an MCP model-mode client.",

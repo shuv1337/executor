@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating the failed SQLite read as an empty list lets a cold runner register and replay a cancelled attempt."
+}

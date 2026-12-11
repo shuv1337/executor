@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Interrupting the caller lets the prune in while the host bind can still write."
+}

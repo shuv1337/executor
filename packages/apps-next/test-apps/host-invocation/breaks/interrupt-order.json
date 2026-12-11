@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the engine interrupts the attempt before answering the cancel request, adding the mark after the answer makes the release non-terminal."
+}

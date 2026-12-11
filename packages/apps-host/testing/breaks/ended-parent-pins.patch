@@ -1,0 +1,9 @@
+--- a/packages/apps-host/src/worker/run-invocations.ts
++++ b/packages/apps-host/src/worker/run-invocations.ts
+@@ -114,5 +114,5 @@
+     }
+     if (parent !== undefined && scopes.runState(parent) === "ended")
+-      return refused("Starting a workflow requires an active verified invocation.");
++      return this.#pin(run, undefined, true);
+     return this.#pin(run, parent === undefined ? undefined : scopes.get(parent), true);
+   }

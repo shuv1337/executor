@@ -181,6 +181,107 @@ it("cancelling a run ends it at once: its leases, a wake and a child with no inv
   );
 });
 
+it("a refused host cancel leaves the run open", async () => {
+  const { scopes, runs, lease } = host();
+  const target = run("target");
+  scopes.recordRun(target);
+  const current = lease(target);
+  const refused = { ok: false, error: { reason: "RunEnded", message: "Already ended." } } as const;
+  expect(await runs.control(target, "cancel", async () => refused)).toEqual(refused);
+  expect(runs.use(current, member("user-a"), target)).toMatchObject({ hostCall: "workflow" });
+});
+
+it.each(["cancel", "rerun"] as const)(
+  "host dispatch serializes a %s with the other run control",
+  async (first) => {
+    const { scopes, runs, lease } = host();
+    const target = run("target");
+    scopes.recordRun(target);
+    const ok = { ok: true, value: null } as const;
+    const called: Array<string> = [];
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => void (release = resolve));
+    const control = (operation: "cancel" | "rerun") =>
+      runs.control(target, operation, async () => {
+        called.push(operation);
+        if (first === operation) await held;
+        if (operation === "rerun") {
+          const hosted = { name: "rerun", rerun: target };
+          expect(message(runs.bind(target, "rerun", undefined, { hosted }))).toBe("ok");
+          lease(target);
+        } else {
+          expect(scopes.runState(target)).toBe("open");
+        }
+        return ok;
+      });
+
+    const second = first === "cancel" ? "rerun" : "cancel";
+    const firstAnswer = control(first);
+    const secondAnswer = control(second);
+    await Promise.resolve();
+    try {
+      expect(called).toEqual([first]);
+    } finally {
+      release();
+      await Promise.all([firstAnswer, secondAnswer]);
+    }
+    expect(called).toEqual([first, second]);
+    expect(scopes.runState(target)).toBe(second === "rerun" ? "open" : "ended");
+  },
+);
+
+it.each(["after pruning", "without pruning"])(
+  "a late successful cancel does not close a binding made %s",
+  async (reuse) => {
+    const { scopes, runs, lease } = host();
+    const target = run("target");
+    const call = { call: { sharedListing: false, scope } };
+    expect(message(runs.bind(target, "original", undefined, call))).toBe("ok");
+
+    const ok = { ok: true, value: null } as const;
+    let called!: () => void;
+    const dispatched = new Promise<void>((resolve) => void (called = resolve));
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => void (answer = resolve));
+    const cancelling = runs.control(target, "cancel", async () => {
+      called();
+      await held;
+      return ok;
+    });
+    await dispatched;
+    if (reuse === "after pruning") {
+      scopes.delete(target);
+      runs.revoke(target);
+    }
+    expect(message(runs.bind(target, "replacement", undefined, call))).toBe("ok");
+    const current = lease(target);
+    answer();
+    expect(await cancelling).toEqual(ok);
+    expect(runs.use(current, member("user-a"), target)).toMatchObject({ hostCall: "workflow" });
+    expect(scopes.runState(target)).toBe("open");
+  },
+);
+
+it("a wake-started child is refused if its parent has ended", () => {
+  const { scopes, runs } = host();
+  const parent = run("parent");
+  runs.bind(parent, "call", undefined, { call: { sharedListing: false, scope } });
+  const wake = { hosted: { name: "wake" } };
+  const before = run("before");
+  const after = run("after");
+  expect(message(runs.bind(before, "wake", parent, wake))).toBe("ok");
+  expect(scopes.get(before)).toEqual(scope);
+  runs.close(parent);
+  expect(runs.bind(after, "wake", parent, wake)).toEqual({
+    ok: false,
+    error: {
+      reason: "Unavailable",
+      message: "Starting a workflow requires an active verified invocation.",
+    },
+  });
+  expect(scopes.runState(after)).toBe("absent");
+});
+
 it("cancelling a run bound before runs were recorded ends it too, so neither a wake nor a child with no invocation inherits its pins", () => {
   const database = new DatabaseSync(":memory:");
   database.exec(`CREATE TABLE workflow_account_scopes (
@@ -226,10 +327,12 @@ it("only a lease of a bound open run lives on with use: a scheduled job's or a r
 });
 
 it("a rerun supersedes the leases of the attempts before it, so none of them can end it", () => {
-  const { scopes, runs, lease } = host();
+  const { scopes, runs, lease, advance } = host();
   const target = run("target");
   runs.bind(target, "call", undefined, { call: { sharedListing: false, scope } });
   const orphaned = lease(target);
+  advance(RUN_INVOCATION_TTL_MS + 1);
+  expect(runs.use(orphaned, member("user-a"), target)).toBeNull();
   const rerun = { hosted: { name: "rerun", rerun: target } };
   expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
   runs.end(orphaned, true);
@@ -297,8 +400,8 @@ it("a scheduled job gets a lease in a wake, runJob or its own rerun, and a workf
   expect(runs.use("not-a-lease", member("user-b"), bound)).toBeUndefined();
 });
 
-it("a lease keeps its run's pins, and ends with the run, its pruning or its time", () => {
-  const { scopes, runs, lease, advance } = host();
+it("a lease keeps its run's pins and is revoked at terminal end or pruning", () => {
+  const { scopes, runs, lease } = host();
   const bound = run("bound");
   runs.bind(bound, "call", undefined, { call: { sharedListing: false, scope } });
   const first = lease(bound);
@@ -324,12 +427,16 @@ it("a lease keeps its run's pins, and ends with the run, its pruning or its time
   const kept = lease(pruned);
   runs.revoke(pruned);
   expect(runs.use(kept, member("user-a"), pruned)).toBeUndefined();
+});
 
+it("beginning another run does not discard an expired workflow's terminal release", () => {
+  const { scopes, runs, lease, advance } = host();
   const slow = run("slow");
   scopes.recordRun(slow);
   const late = lease(slow);
   advance(RUN_INVOCATION_TTL_MS + 1);
   expect(runs.use(late, member("user-a"), slow), "an expired lease").toBeNull();
-  lease(slow);
-  expect(runs.use(late, member("user-a"), slow), "a later lease sweeps it").toBeUndefined();
+  lease(scheduled, { name: "wake" });
+  runs.end(late, true);
+  expect(scopes.runState(slow)).toBe("ended");
 });

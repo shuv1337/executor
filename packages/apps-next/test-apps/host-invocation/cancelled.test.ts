@@ -56,3 +56,21 @@ it.effect(
       );
     }).pipe(Effect.scoped),
 );
+
+it.effect("a workflow with a persisted request still cancels without an apps_runs row", () =>
+  Effect.gen(function* () {
+    const { test, text } = yield* client;
+    yield* text("/start?name=legacy", "POST");
+    yield* test.settle;
+    yield* test.sql.unsafe("DELETE FROM apps_runs");
+    expect(yield* text("/lease?name=legacy", "GET")).toBe("ok");
+    expect(yield* text("/cancel?name=legacy", "POST")).toBe("cancelled");
+    expect(
+      yield* test.sql`SELECT cancel_requested_at IS NOT NULL AS marked FROM apps_runs`,
+    ).toEqual([{ marked: 1 }]);
+    yield* test.settle;
+    expect(yield* text("/lease?name=legacy", "GET")).toBe(
+      "Workflow run has no active host binding.",
+    );
+  }).pipe(Effect.scoped),
+);

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A runner rebuild keeps an in-memory cancel mark that no longer exists in SQLite and treats a suspension as terminal."
+}

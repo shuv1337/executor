@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -730,5 +730,5 @@
+               const bound = yield* Effect.promise(async () => {
+                 // external: Interrupting an Effect fiber does not stop a pending Worker RPC.
+-                const release = reserveStart(runKey(ref));
++                const release = () => {};
+                 try {
+                   return await bind(

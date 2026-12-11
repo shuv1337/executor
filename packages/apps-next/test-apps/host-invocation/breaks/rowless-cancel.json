@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without checking the stored engine request, cancelling a real workflow with no recorder row leaves no persisted cancellation mark."
+}

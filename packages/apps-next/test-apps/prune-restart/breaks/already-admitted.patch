@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1146,5 +1146,5 @@
+       Effect.acquireUseRelease(
+         Effect.sync(() => {
+-          const busy = new Set(startingRuns.keys());
++          const busy = new Set<string>();
+           startingDuringSelection = busy;
+           return { busy, reserved: [] as Array<string> };

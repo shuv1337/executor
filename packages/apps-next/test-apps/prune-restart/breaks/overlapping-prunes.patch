@@ -1,11 +1,11 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1054,7 +1054,7 @@
+@@ -1140,7 +1140,7 @@
      rerun,
      runJob,
      reconcile,
 -    prunePass: (effect) => prunePasses.withPermit(effect),
 +    prunePass: (effect) => effect,
-     pruning: (refs, effect) =>
+     pruning: (select, remove) =>
        Effect.acquireUseRelease(
          Effect.sync(() => {
