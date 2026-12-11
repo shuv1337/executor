@@ -127,6 +127,7 @@ layer(HostedLive, { excludeTestServices: true })("CLI grant choice", (it) => {
           organization,
           access: { kind: "connection", id: connection.id, name: connection.name, apps: 1 },
           mode: "model",
+          toolMode: "optimized",
         });
 
         const found = paths(yield* cli.executor(["search", word]));
