@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/widget.tsx"
+    ".": "./src/widget.tsx",
+    "./contracts": "./src/contracts.ts"
   },
   "dependencies": {
     "@effect/atom-react": "4.1.4",

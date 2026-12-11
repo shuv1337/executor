@@ -84,27 +84,30 @@ const fakeBackend = (): McpBackend<Error> => {
   const find = (app: string) =>
     Effect.map(Grant, (apps) => apps.find((candidate) => candidate.slug === slugOf(app)));
   const unused = Effect.die("not used by these tests");
+  const listAccounts: McpBackend<Error>["listAccounts"] = ({ app }) =>
+    Effect.map(find(app), (found) =>
+      found === undefined || found.accounts.length === 0
+        ? {}
+        : {
+            main: {
+              cardinality: "many" as const,
+              accounts: found.accounts.map((label, index) => ({
+                id: `acc_${index}` as AccountId,
+                label,
+                description: null,
+              })),
+            },
+          },
+    );
   return {
     listSkills: () => unused,
     bundleSkills: () => unused,
     readSkill: () => unused,
     authorizeElicitation: () => Effect.void,
     listApps: () => Effect.map(Grant, (apps) => [builtin, ...apps.map(listed)]),
-    listAccounts: ({ app }) =>
-      Effect.map(find(app), (found) =>
-        found === undefined || found.accounts.length === 0
-          ? {}
-          : {
-              main: {
-                cardinality: "many" as const,
-                accounts: found.accounts.map((label, index) => ({
-                  id: `acc_${index}` as AccountId,
-                  label,
-                  description: null,
-                })),
-              },
-            },
-      ),
+    listAccounts,
+    listAccountsEach: ({ apps }) =>
+      Effect.forEach(apps, (app) => listAccounts({ app }).pipe(Effect.result)),
     listTools: ({ app, accounts }) =>
       Effect.map(find(app), (found) => ({
         version: versionId(slugOf(app)),
@@ -119,6 +122,7 @@ const fakeBackend = (): McpBackend<Error> => {
         accounts: accounts ?? { app: {} },
         routers: [],
       }),
+    searchableKept: (inputs) => Effect.succeed(inputs.map(() => undefined)),
     searchTools: ({ targets, query, offset, limit }) =>
       Effect.map(Grant, (apps) => {
         const words = query

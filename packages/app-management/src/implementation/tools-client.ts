@@ -304,7 +304,9 @@ const relayRefusal = (failure: unknown) => {
   if (Schema.is(HostRequestFailed)(failure))
     return failure.reason === "network"
       ? "Executor did not answer. Check that it is running and reachable, then retry."
-      : `Executor answered HTTP ${failure.status}.${failure.diagnostic === undefined ? "" : ` The host said: ${failure.diagnostic}`}`;
+      : failure.reason === "response"
+        ? "Executor's answer could not be read; this CLI and Executor may be different releases."
+        : `Executor answered HTTP ${failure.status ?? "error"}.${failure.diagnostic === undefined ? "" : ` The host said: ${failure.diagnostic}`}`;
   return "Executor did not answer this request.";
 };
 

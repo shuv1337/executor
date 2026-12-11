@@ -50,6 +50,7 @@ EXECUTOR_TOOL_LISTING_MAX_AGE_SECONDS  read through Effect Config
 EXECUTOR_TOOL_LISTING_RENEW_SECONDS  read through Effect Config
 EXECUTOR_URL_ALLOW_HTTP_ORIGINS  read through Effect Config
 EXECUTOR_URL_ALLOW_LOOPBACK_HTTP  read through Effect Config
+EXECUTOR_WORKER_BUNDLE  read through Effect Config
 HOST  read through Effect Config
 NODE_ENV  read through Effect Config
 PORT  read through Effect Config
