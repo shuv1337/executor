@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 75
-- behaviors: 364
+- behaviors: 366
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1540,6 +1540,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `serve-host` proof: The client lists skills, search, describe, call, execute and resume.
 - behavior `local-by-default` works: Without a hosted sign-in, executor mcp serves the local Executor, starting it if needed.
 - behavior `local-by-default` proof: The client finds the local apps' tools.
+- behavior `host-error-detail` fails: When the host answers a request with an unexpected HTTP error, the MCP client sees the status and a short, cleaned excerpt when it can be shown safely.
+- behavior `host-error-detail` proof: The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered.
 - behavior `host-unreachable` fails: When the host cannot be reached, the command fails with a message instead of serving no tools.
 - behavior `host-unreachable` proof: The client reports the server failed to start.
 
@@ -2645,6 +2647,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `workflow-binding-lifecycle` works: Cancelling a new-format app workflow ends its credential binding; an earlier attempt cannot end the binding of a rerun, and retention cannot remove the scope of an in-progress restart.
 - behavior `workflow-binding-lifecycle` proof: A cancelled run cannot obtain credentials, the newer rerun keeps its binding, and an in-progress restart keeps its scope during retention.
 - behavior `workflow-binding-lifecycle` only on: `mcp`
+- behavior `late-account-refusal` works: An Apps v2 tool can use a replacement credential even if the service refused the previous credential just before the replacement.
+- behavior `late-account-refusal` proof: After releasing the old refusal, the next tool call uses the replacement without asking the account owner to reconnect.
+- behavior `late-account-refusal` only on: `mcp`
 - behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.
 - behavior `call-host-error-detail` proof: The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.
 - behavior `call-host-error-detail` only on: `cli`

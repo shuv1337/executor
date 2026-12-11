@@ -850,7 +850,13 @@ export const recordActivation = (row: {
         yield* sql`update apps_host_deployments set status = 'superseded'
           where app = ${row.app} and status = 'active' and id <> ${row.id}`;
         yield* sql`update apps_host_deployments set status = 'active',
-            description = ${JSON.stringify(row.description)}::jsonb, mcp_path = ${row.mcpPath},
+            description = ${JSON.stringify(row.description)}::jsonb || coalesce((
+              select jsonb_strip_nulls(jsonb_build_object('accountScopeBaseline',
+                coalesce(d.description -> 'accountScopeBaseline',
+                  case when d.id <> ${row.id} then d.description -> 'accounts' end)))
+              from apps_host_active a join apps_host_deployments d on a.deployment = d.id
+              where a.app = ${row.app}
+            ), '{}'::jsonb), mcp_path = ${row.mcpPath},
             tools = ${JSON.stringify(row.tools)}::jsonb, instructions = ${row.instructions},
             unavailable = ${unavailableJson(row.unavailable)}::jsonb,
             tools_ttl_ms = ${row.ttlMs}, listed_at = ${row.listedAt}, refreshed_at = null,

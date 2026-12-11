@@ -66,7 +66,7 @@ import {
   releaseFormat,
   type AppFormat,
 } from "./storage.ts";
-import { activeDescription, type Membership } from "./accounts.ts";
+import { activeDeclaration, activeDescription, type Membership } from "./accounts.ts";
 import { activeForRequest } from "./request-deployments.ts";
 import { accountCapabilityParts } from "./account-capabilities.ts";
 import { Digest, SecureRandom } from "effect/crypto";
@@ -395,7 +395,7 @@ const declaredAccounts = (sql: SqlClient.SqlClient, app: string) =>
     Effect.mapError(() => new StorageError()),
   );
 
-const accountsOf = (description: AppDescription | undefined) =>
+const accountsOf = (description: Pick<AppDescription, "accounts"> | undefined) =>
   Effect.gen(function* () {
     if (description === undefined) return undefined;
     const crypto = yield* webCryptoServices;
@@ -764,12 +764,16 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
       result: R,
     ) =>
       Effect.gen(function* () {
-        const description = yield* activeDescription(options.sql, result.app.id).pipe(
+        const active = yield* activeDeclaration(options.sql, result.app.id).pipe(
           Effect.mapError(() => new StorageError()),
         );
+        const description = active?.description;
         const after = (yield* accountsOf(description)) ?? {};
+        const baseline = description?.accountScopeBaseline;
+        const beforeScopes =
+          baseline === undefined ? before : yield* accountsOf({ accounts: baseline });
         const changed = Object.entries(after).flatMap(([name, requirement]) => {
-          const was = before?.[name];
+          const was = beforeScopes?.[name];
           return was !== undefined &&
             was.scope === requirement.scope &&
             was.provider !== requirement.provider
@@ -777,9 +781,17 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
             : [];
         });
         const outgrown =
-          accounts === undefined || changed.length === 0
+          accounts === undefined || active === undefined || changed.length === 0
             ? new Set<string>()
-            : yield* accounts.broker.outgrown(result.app.id, result.app.owner, changed);
+            : yield* accounts.broker
+                .outgrown(result.app.id, result.app.owner, active.deployment, changed)
+                .pipe(
+                  Effect.withSpan("apps-host.accounts.outgrown"),
+                  Effect.mapError(() => new StorageError()),
+                );
+        if (baseline !== undefined && active !== undefined)
+          yield* options.sql`update apps_host_deployments set description = description - 'accountScopeBaseline'
+            where id = ${active.deployment}`.pipe(Effect.mapError(() => new StorageError()));
         return {
           ...result,
           app: {

@@ -15,6 +15,7 @@ const keptOrderPage = "where s.id in (select value from json_array_elements_text
 const path = "/api/devtools/statement-hold";
 const Arm = Schema.Union([
   Schema.Struct({ app: Schema.NonEmptyString, toolCall: Schema.optional(Schema.Literal(true)) }),
+  Schema.Struct({ accountRejection: Schema.NonEmptyString }),
   Schema.Struct({
     after: Schema.Literals(["app-access", "account-access"]),
     id: Schema.NonEmptyString,
@@ -39,6 +40,7 @@ const inToolCall = Effect.map(Effect.currentParentSpan, (span) => {
 
 interface Hold {
   readonly app: string | undefined;
+  readonly accountRejection: string | undefined;
 
   readonly after:
     | { readonly check: keyof typeof answeredChecks; readonly id: string }
@@ -111,6 +113,21 @@ export const statementHoldFixture = Effect.gen(function* () {
           });
         }
         const text = strings.join("?");
+        if (hold.accountRejection !== undefined) {
+          const statement: Statement.Statement<unknown> = Reflect.apply(target, self, args);
+          const [query, bound] = statement.compile();
+          if (
+            !query.includes("insert into apps_host_account_checks") ||
+            !query.includes("status = 'rejected'") ||
+            !bound.includes(hold.accountRejection)
+          )
+            return statement;
+          return Effect.suspend(() => {
+            if (armed !== hold) return statement;
+            armed = undefined;
+            return held(hold, statement);
+          });
+        }
         if (hold.app !== undefined) {
           if (!text.includes(appAccess) || !params.includes(hold.app))
             return Reflect.apply(target, self, args);
@@ -140,6 +157,7 @@ export const statementHoldFixture = Effect.gen(function* () {
         yield* release;
         armed = current = {
           app: "app" in arm ? arm.app : undefined,
+          accountRejection: "accountRejection" in arm ? arm.accountRejection : undefined,
           after:
             "id" in arm
               ? { check: arm.after, id: arm.id }
@@ -162,6 +180,16 @@ export const statementHoldFixture = Effect.gen(function* () {
         return HttpServerResponse.jsonUnsafe({
           held: hold !== undefined && (yield* Deferred.isDone(hold.reached)),
         });
+      }),
+    ),
+    HttpRouter.add(
+      "GET",
+      `${path}/wait`,
+      Effect.gen(function* () {
+        const hold = current;
+        if (hold === undefined) return HttpServerResponse.empty({ status: 409 });
+        yield* Deferred.await(hold.reached);
+        return HttpServerResponse.jsonUnsafe({ held: true });
       }),
     ),
     HttpRouter.add(

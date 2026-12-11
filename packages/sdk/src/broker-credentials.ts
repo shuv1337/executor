@@ -4,6 +4,7 @@ export {
   credentialHandleSecret,
   credentialHostMatches,
   intersectCredentialHosts,
-  reportedBrokerValue,
+  readBrokerRefusal,
   sealBrokerAccount,
+  type CredentialIssuance,
 } from "./implementation/credential-handles.ts";

@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -191,9 +191,5 @@
+ ): Promise<Uint8Array<ArrayBuffer> | undefined> => {
+   const { done, value } = await reader.read();
+   if (done) return Buffer.concat(chunks);
+-  if (size + value.byteLength > answerLimit) {
+-    await reader.cancel();
+-    return undefined;
+-  }
+   chunks.push(value);
+   return readWithin(reader, chunks, size + value.byteLength);

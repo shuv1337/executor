@@ -1,0 +1,11 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -276,6 +276,6 @@
+   if (Schema.is(HostRequestFailed)(failure))
+     return failure.status === undefined
+       ? "Executor did not answer. Check that it is running and reachable, then retry."
+-      : `Executor answered HTTP ${failure.status}.${failure.diagnostic === undefined ? "" : ` The host said: ${failure.diagnostic}`}`;
++      : `Executor answered HTTP ${failure.status}.`;
+   return "Executor did not answer this request.";
+ };

@@ -23,7 +23,8 @@ from one run to the next. Tests and journeys import it; they never start a produ
   reach the internet are turned off in `lab/src/contracts/offline.ts`.
 - **The CLI against a stand-in** (`lab/src/implementation/test-cli.ts`): `openTestCli` runs the
   checkout's real `executor` in a home of its own, pointed at a host such as one from
-  `startFixedServer`. `packages/app-management/test/cli-host-failure.test.ts` is an example.
+  `startFixedServer`. Use `fixedAnswer` with `raw: true` to send a string body without JSON
+  encoding it. `packages/app-management/test/cli-host-failure.test.ts` is an example.
 - **Tripwires** (`lab/src/implementation/tripwires.ts`): timers and `Date` in test code throw; the
   product's own `Date` and `randomUUID` calls are reported with their call site.
 

@@ -1096,6 +1096,9 @@
 @executor-js/sdk  BrokeredAccounts.renewRejected{1}.app.id: string & Brand<"app">
 @executor-js/sdk  BrokeredAccounts.renewRejected{1}.app.owner: string & Brand<"OwnerId">
 @executor-js/sdk  BrokeredAccounts.renewRejected{1}.app: object
+@executor-js/sdk  BrokeredAccounts.renewRejected{1}.deployment: string
+@executor-js/sdk  BrokeredAccounts.renewRejected{1}.generation: number
+@executor-js/sdk  BrokeredAccounts.renewRejected{1}.isCurrent: (deployment: string) => Effect<boolean, StorageError, never>
 @executor-js/sdk  BrokeredAccounts.renewRejected{1}.rejected: Redacted<JsonObject>
 @executor-js/sdk  BrokeredAccounts.resolve: (input: {1}) => Effect<BrokeredCredential, BrokeredCredentialError, never>
 @executor-js/sdk  BrokeredAccounts.resolveForLink: (input: {1}) => Effect<BrokeredCredential, BrokeredCredentialError, never>
@@ -1108,6 +1111,7 @@
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app.id: string & Brand<"app">
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app.owner: string & Brand<"OwnerId">
 @executor-js/sdk  BrokeredAccounts.resolve{1}.app: object
+@executor-js/sdk  BrokeredAccounts.resolve{1}.readOnly?: true | undefined
 @executor-js/sdk  BrokeredAccounts.resolve{1}.requirement?: string | undefined
 @executor-js/sdk  BrokeredCredential  interface
 @executor-js/sdk  BrokeredCredential.account: string & Brand<"acc">

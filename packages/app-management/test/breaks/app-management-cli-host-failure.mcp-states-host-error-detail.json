@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "The relay's JSON-RPC refusal omits the safe diagnostic and returns only the status."
+}

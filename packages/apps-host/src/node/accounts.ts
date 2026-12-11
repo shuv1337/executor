@@ -37,7 +37,10 @@ import type {
   Result,
 } from "../../../apps-next/src/contract.ts";
 import { sha256Hex } from "./settings-cipher.ts";
-import { reportedBrokerValue } from "@executor-js/sdk/workerd/broker-credentials";
+import {
+  readBrokerRefusal,
+  type CredentialIssuance,
+} from "@executor-js/sdk/workerd/broker-credentials";
 import {
   appCredential,
   executorCredential,
@@ -100,20 +103,27 @@ const displayInfo = (info: Readonly<Record<string, string>>) =>
     }),
   );
 
-export interface CheckRun {
-  readonly generation: number;
-  readonly deployment: string;
-}
+export type CheckRun = CredentialIssuance;
 
-export const activeDescription = (sql: SqlClient.SqlClient, app: string) =>
+export const activeDeclaration = (sql: SqlClient.SqlClient, app: string) =>
   Effect.map(
-    sql`select d.description from apps_host_active a
+    sql`select a.deployment, d.description from apps_host_active a
       join apps_host_deployments d on d.id = a.deployment
       join executor_apps e on e.id = a.app and e.active_deployment is null
       where a.app = ${app}`,
     (rows) =>
-      rows[0] === undefined ? undefined : (json(rows[0]["description"]) as AppDescription),
+      rows[0] === undefined
+        ? undefined
+        : {
+            deployment: String(rows[0]["deployment"]),
+            description: json(rows[0]["description"]) as AppDescription & {
+              readonly accountScopeBaseline?: AppDescription["accounts"];
+            },
+          },
   );
+
+export const activeDescription = (sql: SqlClient.SqlClient, app: string) =>
+  Effect.map(activeDeclaration(sql, app), (active) => active?.description);
 
 export const declarationOf = (description: AppDescription, name: string) =>
   description.accounts.find((account) => account.name === name);
@@ -510,10 +520,10 @@ export const makeBroker = (options: {
   ) =>
     Effect.gen(function* () {
       const owner = yield* appOwner(app);
-      const description = yield* storage(activeDescription(sql, app));
-      if (owner === undefined || description === undefined)
+      const active = yield* storage(activeDeclaration(sql, app));
+      if (owner === undefined || active === undefined)
         return failure("Unavailable", `App ${app} is not deployed`);
-      const declaration = declarationOf(description, ref.name);
+      const declaration = declarationOf(active.description, ref.name);
       if (declaration === undefined || declaration.owner !== ref.owner.kind)
         return failure(
           "NotDeclared",
@@ -542,7 +552,14 @@ export const makeBroker = (options: {
           where c.app = ${app} and c.account = ${account}`,
       );
       if (check[0]?.["status"] === "rejected" && !checking) return yield* reconnect(app, ref);
-      return { ok: true as const, owner, account, declaration, label: link.label };
+      return {
+        ok: true as const,
+        owner,
+        account,
+        declaration,
+        deployment: active.deployment,
+        label: link.label,
+      };
     });
 
   const resolveError = (app: string, ref: AccountRef) => (error: { readonly _tag: string }) =>
@@ -557,24 +574,26 @@ export const makeBroker = (options: {
             ),
           );
 
-  const markRejected = (
-    app: string,
-    account: AccountId,
-    message: string,
-    checked?: CheckRun | undefined,
-  ) =>
-    storage(
-      sql`insert into apps_host_account_checks
+  const lockCurrentRun = (app: string, account: AccountId, checked: CheckRun) =>
+    sql`from executor_accounts a join apps_host_active v on v.app = ${app}
+      where a.id = ${account} and a.credential_generation = ${checked.generation}
+        and v.deployment = ${checked.deployment}
+      for no key update of a, v`;
+
+  const markRejected = (app: string, account: AccountId, message: string, checked: CheckRun) =>
+    Effect.map(
+      storage(sql`insert into apps_host_account_checks
           (app, account, generation, status, message, checked_at, rejected_recorded_at,
             rejected_deployment)
         select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now(), now(),
-          ${checked === undefined ? sql`(select deployment from apps_host_active where app = ${app})` : sql`${checked.deployment}::text`}
-        from executor_accounts a where a.id = ${account}
-          and ${checked === undefined ? sql`true` : sql`a.credential_generation = ${checked.generation}`}
+          ${checked.deployment}::text
+        ${lockCurrentRun(app, account, checked)}
         on conflict (app, account) do update set generation = excluded.generation,
           status = 'rejected', message = excluded.message, checked_at = excluded.checked_at,
           rejected_recorded_at = excluded.rejected_recorded_at,
-          rejected_deployment = excluded.rejected_deployment`,
+          rejected_deployment = excluded.rejected_deployment
+        returning 1`),
+      (rows) => rows.length > 0,
     );
 
   const prepareUse = (
@@ -656,6 +675,7 @@ export const makeBroker = (options: {
           confinement: brokered.value.confinement,
           credential,
           callerConnection: use.connectionId ?? null,
+          issuance: { generation: brokered.value.generation, deployment: prepared.deployment },
         },
         app,
         use.hostOrigins,
@@ -744,7 +764,7 @@ export const makeBroker = (options: {
         account: prepared.account,
         requirement: ref.name,
       };
-      const current = yield* executor.brokeredAccounts.resolve(target).pipe(
+      const current = yield* executor.brokeredAccounts.resolve({ ...target, readOnly: true }).pipe(
         Effect.map((value) => ({ value })),
         Effect.catch(resolveError(app, ref)),
       );
@@ -762,8 +782,8 @@ export const makeBroker = (options: {
       );
       if (held === undefined)
         return failure("Unavailable", `${ref.name}'s credential holds no token`);
-      const value = /^exsec2?_[0-9a-f]+_$/u.test(reported)
-        ? yield* reportedBrokerValue(
+      const refusal = /^exsec2?_[0-9a-f]+_$/u.test(reported)
+        ? yield* readBrokerRefusal(
             yield* options.key,
             reported,
             app,
@@ -771,24 +791,46 @@ export const makeBroker = (options: {
             current.value.provider,
             use.connectionId ?? null,
           )
-        : reported;
-      if (value === undefined) return failure("Unavailable", "Invalid credential handle.");
-      if (held.token !== value) return ok({ renewed: true });
+        : { value: reported, issuance: undefined };
+      if (refusal === undefined) return failure("Unavailable", "Invalid credential handle.");
+      const checked = refusal.issuance ?? {
+        generation: current.value.generation,
+        deployment: prepared.deployment,
+      };
+      if (
+        held.token !== refusal.value ||
+        current.value.generation !== checked.generation ||
+        checked.deployment !== prepared.deployment
+      )
+        return ok({ renewed: true });
       const check = yield* storage(
         sql`select renewed_hash from apps_host_account_checks
           where app = ${app} and account = ${prepared.account}
+          and generation = ${checked.generation}
           and checked_at > now() - ${JUST_RENEWED}::interval`,
       );
-      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(value))) {
+      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(refusal.value))) {
         yield* markRejected(
           app,
           prepared.account,
           "The service refused the token Executor had just renewed for it.",
+          checked,
         );
         return ok({ renewed: false });
       }
       const renewal = yield* executor.brokeredAccounts
-        .renewRejected({ ...target, rejected: current.value.fields })
+        .renewRejected({
+          ...target,
+          rejected: current.value.fields,
+          ...checked,
+          isCurrent: (deployment) =>
+            Effect.map(
+              storage(
+                sql`select 1 ${lockCurrentRun(app, prepared.account, { ...checked, deployment })}`,
+              ),
+              (rows) => rows.length > 0,
+            ),
+        })
         .pipe(
           Effect.map((value) => ({ value })),
           Effect.catchTag("OAuthReconnectRequired", () =>
@@ -805,7 +847,12 @@ export const makeBroker = (options: {
           Effect.catch(resolveError(app, ref)),
         );
       if ("reconnect" in renewal) {
-        yield* markRejected(app, prepared.account, "The service refused to renew the account.");
+        yield* markRejected(
+          app,
+          prepared.account,
+          "The service refused to renew the account.",
+          checked,
+        );
         return ok({ renewed: false });
       }
       if (!("value" in renewal)) return renewal;
@@ -821,9 +868,15 @@ export const makeBroker = (options: {
         } satisfies { ok: false; error: ContractError };
       if (outcome.outcome === "newer") return ok({ renewed: true });
       if (outcome.outcome === "unrenewable") {
-        yield* markRejected(app, prepared.account, "The service refused the account's credential.");
+        yield* markRejected(
+          app,
+          prepared.account,
+          "The service refused the account's credential.",
+          checked,
+        );
         return ok({ renewed: false });
       }
+      if (outcome.credential.generation !== checked.generation) return ok({ renewed: true });
       const fresh = credentialOf(
         prepared.declaration,
         outcome.credential.method,
@@ -835,7 +888,8 @@ export const makeBroker = (options: {
       const renewedHash = yield* sha256Hex(fresh.token);
       yield* storage(
         sql`insert into apps_host_account_checks (app, account, generation, status, renewed_hash)
-          values (${app}, ${prepared.account}, ${outcome.credential.generation}, 'ok', ${renewedHash})
+          select ${app}, a.id, a.credential_generation, 'ok', ${renewedHash}
+          ${lockCurrentRun(app, prepared.account, checked)}
           on conflict (app, account) do update set generation = excluded.generation,
             status = 'ok', renewed_hash = excluded.renewed_hash, checked_at = now()`,
       );
@@ -973,13 +1027,15 @@ export const makeBroker = (options: {
   const outgrown = (
     app: string,
     owner: OwnerId,
+    deployment: string,
     changed: ReadonlyArray<{ readonly name: string; readonly definition: unknown }>,
   ) =>
     Effect.gen(function* () {
       if (changed.length === 0) return new Set<string>();
       const declared = new Map(changed.map((entry) => [entry.name, entry.definition]));
       const rows = yield* storage(
-        sql`select l.name, l.account, p.definition from apps_host_account_links l
+        sql`select l.name, l.account, p.definition, a.credential_generation
+          from apps_host_account_links l
           join executor_accounts a on a.id = l.account
           join executor_providers p on p.id = a.provider
           where l.app = ${app} and l.state = 'linked' and l.name in ${sql.in([...declared.keys()])}`,
@@ -995,29 +1051,26 @@ export const makeBroker = (options: {
         const issuerMoved = now.issuers.some((issuer) => !asked.issuers.includes(issuer));
         const unasked = now.scopes.filter((scope) => !asked.scopes.includes(scope));
         if (!issuerMoved && unasked.length === 0) continue;
-        const granted = issuerMoved
-          ? []
-          : yield* executor.brokeredAccounts
-              .resolve({ app: { id: app as AppId, owner }, account })
-              .pipe(
-                Effect.map((resolved) => {
-                  const fields = Redacted.value(resolved.fields) as Record<string, unknown>;
-                  return typeof fields["scope"] === "string"
-                    ? fields["scope"].split(/[\s,]+/u).filter((scope) => scope !== "")
-                    : [];
-                }),
-                Effect.orElseSucceed((): ReadonlyArray<string> => []),
-              );
+        const held = issuerMoved
+          ? undefined
+          : yield* executor.brokeredAccounts.resolve({ app: { id: app as AppId, owner }, account });
+        const scope = held === undefined ? undefined : Redacted.value(held.fields)["scope"];
+        const granted =
+          typeof scope === "string" ? scope.split(/[\s,]+/u).filter((scope) => scope !== "") : [];
         const missing = unasked.filter((scope) => !granted.includes(scope));
         if (!issuerMoved && missing.length === 0) continue;
-        yield* markRejected(
+        const marked = yield* markRejected(
           app,
           account,
           issuerMoved
             ? "The app now signs this account in somewhere else. Link it again."
             : `The app now asks for ${missing.join(", ")}, which this account was not granted. Link it again.`,
+          {
+            generation: held?.generation ?? Number(row["credential_generation"]),
+            deployment,
+          },
         );
-        needing.add(name);
+        if (marked) needing.add(name);
       }
       return needing;
     });

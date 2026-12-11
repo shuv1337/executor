@@ -30,6 +30,17 @@ const failingHost = (
   });
 
 const appsCall = ["apps", "call", "--app", "app_lab", "--tool", "lab_tool"];
+const toolsCall = ["call", "tools.lab.ping"];
+const plainText = { raw: true, contentType: "text/plain" };
+const initialized = {
+  jsonrpc: "2.0",
+  id: 0,
+  result: {
+    protocolVersion: "2025-11-25",
+    serverInfo: { name: "lab", version: "1" },
+    capabilities: { tools: {} },
+  },
+};
 
 const unexpected = (path: string, diagnostic: string) => ({
   code: "UnexpectedStatus",
@@ -62,7 +73,7 @@ tests(declarations, {
     Effect.gen(function* () {
       const body = `\u001b[1;31mBad gateway\u001b[0m\r\n\tapp said:\u0000 retry with Bearer ${apiKey}\u0007 or ${apiKey}\u202e ${"x".repeat(2_000)}`;
       const { result, failure } = yield* failingHost(
-        fixedAnswer(502, body, { contentType: "text/plain; charset=utf-8" }),
+        fixedAnswer(502, body, { raw: true, contentType: "text/plain; charset=utf-8" }),
         appsCall,
       );
       const diagnostic = failure.details?.diagnostic ?? "";
@@ -80,7 +91,7 @@ tests(declarations, {
       expect(result.rawStdout).not.toContain(apiKey);
       expect(result.stderr).not.toContain(apiKey);
       const gateway = yield* failingHost(
-        fixedAnswer(502, "[GATEWAY] upstream connect error", { contentType: "text/plain" }),
+        fixedAnswer(502, "[GATEWAY] upstream connect error", plainText),
         appsCall,
       );
       expect(gateway.failure).toEqual(
@@ -167,13 +178,13 @@ tests(declarations, {
           id: 1,
           error: { code: -32603, message: `echoed ${apiKey.slice(0, 12)}\n${apiKey.slice(12)}` },
         }),
-        fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}\t${apiKey.slice(12)}`, {
-          contentType: "text/plain",
-        }),
-        fixedAnswer(502, `echoed ${apiKey.replaceAll("-", "%2D")}`, { contentType: "text/plain" }),
-        fixedAnswer(502, `echoed ${apiKey.replace("-", "&#45;").replace("-", "&#x2D;")}`, {
-          contentType: "text/plain",
-        }),
+        fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}\t${apiKey.slice(12)}`, plainText),
+        fixedAnswer(502, `echoed ${apiKey.replaceAll("-", "%2D")}`, plainText),
+        fixedAnswer(
+          502,
+          `echoed ${apiKey.replace("-", "&#45;").replace("-", "&#x2D;")}`,
+          plainText,
+        ),
       ];
       for (const answer of answers) {
         const { result, failure } = yield* failingHost(answer, appsCall);
@@ -199,9 +210,11 @@ tests(declarations, {
         "&#99999999;",
       ]) {
         const { result, failure } = yield* failingHost(
-          fixedAnswer(502, `echoed ${apiKey.slice(0, 12)}${separator}${apiKey.slice(12)}`, {
-            contentType: "text/plain",
-          }),
+          fixedAnswer(
+            502,
+            `echoed ${apiKey.slice(0, 12)}${separator}${apiKey.slice(12)}`,
+            plainText,
+          ),
           appsCall,
         );
         expect(failure).toEqual({
@@ -230,9 +243,11 @@ tests(declarations, {
   "apps-call-redacts-header-lines-and-quoted-fields": () =>
     Effect.gen(function* () {
       const cookie = yield* failingHost(
-        fixedAnswer(502, "upstream said Cookie: <redacted>session=s3cr3t-x\nstill failing", {
-          contentType: "text/plain",
-        }),
+        fixedAnswer(
+          502,
+          "upstream said Cookie: <redacted>session=s3cr3t-x\nstill failing",
+          plainText,
+        ),
         appsCall,
       );
       expect(cookie.failure).toEqual(
@@ -265,19 +280,81 @@ tests(declarations, {
             status: 502,
             detail: "The app's MCP server did not answer.",
           }),
-          { contentType: "application/problem+json" },
+          { raw: true, contentType: "application/problem+json" },
         ),
-        ["call", "tools.lab.ping"],
+        toolsCall,
       );
       expect(result.exitCode).toBe(1);
       expect(failure).toEqual(
         unexpected("/mcp", "Bad Gateway: The app's MCP server did not answer."),
       );
-      const notModified = yield* failingHost(fixedAnswer(304, ""), ["call", "tools.lab.ping"]);
+      const notModified = yield* failingHost(fixedAnswer(304, ""), toolsCall);
       expect(notModified.failure).toEqual({
         code: "UnexpectedStatus",
         status: 304,
         message: "The host answered POST /mcp with HTTP 304, which this command does not expect.",
       });
+    }),
+  "call-discards-oversized-chunked-answer": () =>
+    Effect.gen(function* () {
+      // external: Node uses chunked transfer when writeHead sends HTTP/1.1 headers before the body.
+      const bodyAtLimit = "the upstream failed".padEnd(65_536);
+      for (const [args, path] of [
+        [appsCall, "/v1/tools/call"],
+        [toolsCall, "/mcp"],
+      ] as const) {
+        const within = yield* failingHost(fixedAnswer(502, bodyAtLimit, plainText), args);
+        expect(within.failure).toEqual(unexpected(path, "the upstream failed"));
+        const oversized = yield* failingHost(fixedAnswer(502, `${bodyAtLimit}.`, plainText), args);
+        expect(oversized.result.exitCode).toBe(1);
+        expect(oversized.failure).toEqual({
+          code: "UnexpectedStatus",
+          status: 502,
+          message: `The host answered POST ${path} with HTTP 502, which this command does not expect.`,
+        });
+      }
+    }),
+  "mcp-states-host-error-detail": () =>
+    Effect.gen(function* () {
+      const host = yield* startFixedServer({ "/mcp": initialized });
+      const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(apiKey) });
+      const client = yield* cli.mcp(["mcp"]);
+      expect(client.connected).toBe(true);
+      yield* host.answer(
+        "/mcp",
+        fixedAnswer(502, `\u001b[31mUpstream failed\u001b[0m. Key was ${apiKey}.`, plainText),
+      );
+      const quoted = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(quoted.detail).toBe(
+        "MCP error -32603: Executor answered HTTP 502. The host said: Upstream failed. Key was <redacted>.",
+      );
+      yield* host.answer(
+        "/mcp",
+        fixedAnswer(502, `Upstream failed. Key was ${apiKey.replaceAll("-", "%2D")}.`, plainText),
+      );
+      const withheld = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(withheld.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+      yield* client.close;
+    }),
+  "mcp-withholds-excerpts-after-rotation": () =>
+    Effect.gen(function* () {
+      const host = yield* startFixedServer({ "/mcp": initialized });
+      const cli = yield* openTestCli({ host: host.url });
+      yield* cli.saveToolsSession(host.url, Redacted.make(apiKey));
+      const client = yield* cli.mcp(["mcp"]);
+      expect(client.connected).toBe(true);
+      yield* host.answer("/mcp", fixedAnswer(502, "Upstream failed.", plainText));
+      const before = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(before.detail).toBe(
+        "MCP error -32603: Executor answered HTTP 502. The host said: Upstream failed.",
+      );
+      yield* cli.saveToolsSession(host.url, Redacted.make("lab-replacement-key"));
+      yield* host.answer(
+        "/mcp",
+        fixedAnswer(502, `Upstream failed. Key was ${apiKey}.`, plainText),
+      );
+      const after = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(after.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+      yield* client.close;
     }),
 });

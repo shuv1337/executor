@@ -2,6 +2,7 @@ import {
   credentialHostMatches,
   intersectCredentialHosts,
   sealBrokerAccount,
+  type CredentialIssuance,
 } from "@executor-js/sdk/workerd/broker-credentials";
 import type { BrokeredCredential } from "@executor-js/sdk/core";
 import { Effect } from "effect";
@@ -13,6 +14,7 @@ export interface BoundCredential {
   readonly confinement: BrokeredCredential["confinement"];
   readonly credential: AccountCredential;
   readonly callerConnection: string | null;
+  readonly issuance?: CredentialIssuance;
 }
 
 export const executorCredential = (
@@ -100,6 +102,7 @@ export const appCredential = (
         provider: bound.provider,
         callerConnection: bound.callerConnection,
         expiresAt: credential.expiresAt ?? undefined,
+        ...(bound.issuance === undefined ? {} : { issuance: bound.issuance }),
       },
     );
     const fields = Object.fromEntries(
