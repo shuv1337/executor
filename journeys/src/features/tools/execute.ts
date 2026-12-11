@@ -19,6 +19,15 @@ export const feature: Feature = {
       proof: "The returned value reflects every call, and each call appears in the activity log.",
     },
     {
+      id: "role-change-write",
+      outcome: "works",
+      observed:
+        "An existing personal access token session applies the current organization role without repeating a permitted write.",
+      proof:
+        "After a role change, the first permitted mutation through the same MCP session records one receipt.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "pauses-for-approval",
       outcome: "works",
       observed:

@@ -32,6 +32,11 @@ const webhookStaysListed =
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
+    behavior: "tools.execute/role-change-write",
+    surface: "mcp",
+    seam: "The generic MCP journeys do not run the Cloud session's access hint path. The fork's managed Cloud PAT role-change E2E keeps the same session open across the role change and counts the resulting writes.",
+  },
+  {
     behavior: "tools.find-and-call/late-account-refusal",
     surface: "mcp",
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",

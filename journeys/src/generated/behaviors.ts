@@ -350,6 +350,7 @@ export const behaviorIds = [
   "tools.execute/limits",
   "tools.execute/pauses-for-approval",
   "tools.execute/program-error",
+  "tools.execute/role-change-write",
   "tools.executor-app/connection-link",
   "tools.executor-app/feedback-disabled",
   "tools.executor-app/manage-from-agent",

@@ -134,7 +134,9 @@ const RequestBackend = Context.Reference<McpBackend<RequestError>>("hosted/McpRe
     unsubscribeEvent: unavailable,
   }),
 });
-type AuthenticationError = Effect.Error<ReturnType<McpAuthentication["Service"]["authenticate"]>>;
+type AuthenticationError =
+  | Effect.Error<ReturnType<McpAuthentication["Service"]["authenticate"]>>
+  | GrantForbidden;
 interface Speculation {
   readonly authenticate: Effect.Effect<McpAccess, AuthenticationError>;
   readonly verified: () => boolean;
@@ -444,16 +446,17 @@ export const dispatchHostedMcp = <E, R>(
     const caller = callerSpanAttributes(access.access.organization, access.userId);
     yield* Effect.annotateCurrentSpan(caller);
 
-    const authenticate = Effect.annotateCurrentSpan(caller).pipe(
-      Effect.andThen(
-        authenticateMcpAddress(
-          authentication,
-          headers,
-          new URL(request.url, authentication.origin),
-          address,
-          access.access.organization,
-        ).pipe(Effect.annotateSpans(caller)),
-      ),
+    const verify =
+      speculation?.authenticate ??
+      authenticateMcpAddress(
+        authentication,
+        headers,
+        new URL(request.url, authentication.origin),
+        address,
+        access.access.organization,
+      );
+    const authenticate = verify.pipe(
+      Effect.annotateSpans(caller),
       Effect.filterOrFail(
         (fresh) => mcpSessionKey(fresh) === mcpSessionKey(access),
         () => new McpUnauthorized(),
@@ -874,9 +877,13 @@ export const rememberedMcp = <E, R, E2, R2>(
     const settle = (next: Verification) => {
       if (checked.outcome === undefined) checked.outcome = next;
     };
-    const authenticateFresh = auth
-      .authenticate(new Headers(request.headers), namedSettings(url), requestedMcpOrganization(url))
-      .pipe(Effect.provideService(BearerHashes, hashes));
+    const authenticateFresh = authenticateMcpAddress(
+      auth,
+      new Headers(request.headers),
+      url,
+      address,
+      requestedMcpOrganization(url),
+    ).pipe(Effect.provideService(BearerHashes, hashes));
     const live = Effect.suspend(() => {
       if (checked.outcome?._tag === "changed") return Effect.fail(new AuthenticationUnavailable());
       if (checked.outcome?._tag === "refused") return Effect.fail(checked.outcome.error);

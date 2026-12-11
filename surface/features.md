@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 372
+- behaviors: 373
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2640,6 +2640,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `mcp` 1 mcp-tool: `execute`
 - behavior `chained-calls` works: A program that calls several tools, passing one result into the next, returns the program's return value.
 - behavior `chained-calls` proof: The returned value reflects every call, and each call appears in the activity log.
+- behavior `role-change-write` works: An existing personal access token session applies the current organization role without repeating a permitted write.
+- behavior `role-change-write` proof: After a role change, the first permitted mutation through the same MCP session records one receipt.
+- behavior `role-change-write` only on: `mcp`
 - behavior `pauses-for-approval` works: When a call in the program needs approval or input, execute returns approval-required or input-required.
 - behavior `pauses-for-approval` proof: After resume, the same program continues from that call instead of starting again.
 - behavior `program-error` fails: A program that throws returns the error; calls that already completed are not rolled back.

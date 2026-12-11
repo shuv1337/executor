@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 56        | 5    | 44           | 0         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
-| `tools`         | 31        | 1    | 25           | 1         | 4       |
+| `tools`         | 32        | 1    | 25           | 1         | 5       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 372       | 8    | 240          | 6         | 118     |
+| all             | 373       | 8    | 240          | 6         | 119     |
 
 ## Entrypoints
 
@@ -655,6 +655,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.browse-tools/account-needs-reconnect` (fails; local-web, cloud-web, self-host-web): journey `browse-tools.reconnect (local-web)`
 - `tools.browse-tools/api-list` (works; local-api, cloud-api, self-host-api): journey `api-runtime.tools-cloud (cloud-api)`, `api-runtime.tools-local (local-api)`, `api-runtime.tools-self-host (self-host-api)`
 - `tools.execute/chained-calls` (works; cli, mcp): journey `execute.chained-cli (cli)`, `execute.chained-mcp (mcp)`
+- `tools.execute/role-change-write` (works; mcp): neither
 - `tools.execute/pauses-for-approval` (works; cli, mcp): journey `execute.pause-cli (cli)`, `execute.pause-mcp (mcp)`
 - `tools.execute/program-error` (fails; cli, mcp): journey `execute.error-cli (cli)`, `execute.error-mcp (mcp)`
 - `tools.execute/limits` (refuses; cli, mcp): journey `execute.limits-cli (cli)`, `execute.limits-mcp (mcp)`
