@@ -1117,6 +1117,28 @@ func newPublicServer(handler http.Handler) *http.Server {
 	}
 }
 
+// Match AppGitProtocol's owner and repository segments, including optional .git.
+const gitSegment = `[a-zA-Z0-9]([a-zA-Z0-9._-]{0,98}[a-zA-Z0-9])?`
+
+var gitPackPath = regexp.MustCompile(`^/git/` + gitSegment + `/` + gitSegment + `/git-(receive|upload)-pack$`)
+
+type gitPackBody struct {
+	io.ReadCloser
+	controller *http.ResponseController
+}
+
+func (b *gitPackBody) renew() {
+	_ = b.controller.SetReadDeadline(time.Now().Add(2 * time.Minute))
+}
+
+func (b *gitPackBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.renew()
+	}
+	return n, err
+}
+
 // publicHandler serves the public listener. fullDuplex sits outside the compressor so it reaches
 // the connection's own writer; Git's streamed requests and responses pass through unencoded.
 func publicHandler(proxy http.Handler) http.Handler {
@@ -1125,10 +1147,10 @@ func publicHandler(proxy http.Handler) http.Handler {
 		// Leave room for a 1 GB app's encoded public files. Git pack bodies
 		// are streamed, not buffered, and may be larger still.
 		const limit = 2 << 30
-		if strings.HasSuffix(r.URL.Path, "/git-receive-pack") || strings.HasSuffix(r.URL.Path, "/git-upload-pack") {
-			// Git can stream a pack and progress in both directions for longer
-			// than the ordinary request deadline. Headers were already bounded.
-			_ = http.NewResponseController(w).SetReadDeadline(time.Time{})
+		if r.Method == http.MethodPost && gitPackPath.MatchString(r.URL.Path) {
+			body := &gitPackBody{r.Body, http.NewResponseController(w)}
+			body.renew()
+			r.Body = body
 		} else {
 			if r.ContentLength > limit {
 				http.Error(w, "Request body too large", http.StatusRequestEntityTooLarge)

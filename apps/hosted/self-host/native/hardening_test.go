@@ -1,6 +1,9 @@
 package main
 
 import (
+	"errors"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -8,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -81,28 +85,98 @@ func TestWorkerCredentials(t *testing.T) {
 
 type deadlineRecorder struct {
 	*httptest.ResponseRecorder
-	cleared bool
+	conn     net.Conn
+	deadline time.Time
 }
 
 func (w *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
-	w.cleared = deadline.IsZero()
-	return nil
+	w.deadline = deadline
+	return w.conn.SetReadDeadline(deadline)
 }
 
 func TestGitPackReadDeadline(t *testing.T) {
-	handler := publicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	for path, exempt := range map[string]bool{
-		"/app.git/git-receive-pack": true,
-		"/app.git/git-upload-pack":  true,
-		"/mcp":                      false,
-		"/api/auth/oauth2/register": false,
+	for _, service := range []string{"git-receive-pack", "git-upload-pack"} {
+		t.Run(service, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				reader, sender := net.Pipe()
+				defer reader.Close()
+				defer sender.Close()
+				response := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), conn: reader}
+				req := httptest.NewRequest("POST", "/git/team/app.git/"+service, reader)
+				// Virtual time: one byte per minute for longer than the normal read timeout.
+				go func() {
+					tick := time.NewTicker(time.Minute)
+					defer tick.Stop()
+					for range 32 {
+						<-tick.C
+						if _, err := sender.Write([]byte{1}); err != nil {
+							return
+						}
+					}
+				}()
+				publicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					for range 32 {
+						before := response.deadline
+						if before.IsZero() || before != time.Now().Add(2*time.Minute) {
+							t.Fatalf("expected a two-minute idle deadline, got %v", before)
+						}
+						if _, err := io.ReadFull(r.Body, make([]byte, 1)); err != nil {
+							t.Fatal(err)
+						}
+						if !response.deadline.After(before) {
+							t.Fatal("read progress did not advance the deadline")
+						}
+					}
+				})).ServeHTTP(response, req)
+			})
+		})
+	}
+}
+
+func TestStalledGitPackTimesOut(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reader, sender := net.Pipe()
+		defer reader.Close()
+		defer sender.Close()
+		response := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), conn: reader}
+		start := time.Now()
+		response.SetReadDeadline(start.Add(30 * time.Minute))
+		req := httptest.NewRequest("POST", "/git/org/project/git-receive-pack", reader)
+		publicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if response.deadline.IsZero() {
+				t.Fatal("Git upload has no read deadline")
+			}
+			_, err := r.Body.Read(make([]byte, 1))
+			if !errors.Is(err, os.ErrDeadlineExceeded) || time.Since(start) != 2*time.Minute {
+				t.Fatalf("stalled Git read ended after %s with %v", time.Since(start), err)
+			}
+		})).ServeHTTP(response, req)
+	})
+}
+
+func TestNormalRequestKeepsDeadline(t *testing.T) {
+	for _, test := range []struct{ method, path string }{
+		{"GET", "/git/org/project/git-receive-pack"},
+		{"PUT", "/git/org/project/git-upload-pack"},
+		{"POST", "/api/auth/oauth2/register"},
+		{"POST", "/mcp"},
+		{"POST", "/other/org/project/git-upload-pack"},
+		{"POST", "/git/project/git-receive-pack"},
+		{"POST", "/git/org/project/extra/git-receive-pack"},
+		{"POST", "/git/org/../git-receive-pack"},
 	} {
-		response := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
-		handler.ServeHTTP(response, httptest.NewRequest("POST", path, strings.NewReader("body")))
-		if response.cleared != exempt {
-			t.Errorf("%s: cleared request deadline = %t, want %t", path, response.cleared, exempt)
+		reader, sender := net.Pipe()
+		response := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder(), conn: reader}
+		deadline := time.Now().Add(30 * time.Minute)
+		response.SetReadDeadline(deadline)
+		req := httptest.NewRequest(test.method, test.path, strings.NewReader("data"))
+		publicHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			io.Copy(io.Discard, r.Body)
+		})).ServeHTTP(response, req)
+		reader.Close()
+		sender.Close()
+		if response.deadline != deadline {
+			t.Errorf("%s %s changed the normal read deadline", test.method, test.path)
 		}
 	}
 }
@@ -122,7 +196,8 @@ func TestPublicListenerBounds(t *testing.T) {
 	}{
 		{"/api/auth/self-host/setup", 3 << 30, 413},
 		{"/api/organizations/test/apps/deploy", 1500 << 20, 202},
-		{"/test.git/git-receive-pack", 3 << 30, 202},
+		{"/git/org/test.git/git-receive-pack", 3 << 30, 202},
+		{"/test.git/git-receive-pack", 3 << 30, 413},
 		{"/mcp", 1024, 202},
 	} {
 		req := httptest.NewRequest("POST", test.path, nil)

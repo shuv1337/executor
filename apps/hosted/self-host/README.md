@@ -639,8 +639,8 @@ reads fail with "Could not reach the server".
 
 The public listener allows 10 seconds for headers, 30 minutes to read a request
 and 90 seconds between keep-alive requests. It does not impose a deadline on
-streaming responses. Git pack transfers are exempt from the 30-minute request
-deadline and the default 2 GiB body limit.
+streaming responses. Git pack POSTs on the app Git routes use a two-minute
+read idle timeout instead of the 30-minute deadline and have no 2 GiB body limit.
 OAuth client registration allows 64 KiB, 32 redirect URIs of up to 2,048 characters
 each and a 256-character name. Successful registrations retire up to 128 unused
 anonymous clients older than 30 days or beyond the newest 10,000. Clients with

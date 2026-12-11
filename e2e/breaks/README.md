@@ -15,6 +15,7 @@ as in [the native fixture instructions](../README.md) after applying or reversin
 | `workerAuthorization`           | `Native self-host separates each app`  | The old bearer passes the worker's HTTP authentication check.  |
 | `workerCredentials`             | `TestWorkerCredentials`                | Two bindings share a bearer.                                   |
 | `listenerBounds`                | `TestPublicListenerBounds`             | The listener has no explicit keep-alive timeout.               |
+| `stalledGitPack`                | `TestStalledGitPackTimesOut`           | A stalled upload lasts 30 virtual minutes instead of two.      |
 
 Run the first four with `bun run e2e:self-host --test-name '<check>' --workers 1`,
 the native scenarios with `bunx vitest run --config e2e/self-host-native.config.ts --maxWorkers 1 --testNamePattern '<check>'`,

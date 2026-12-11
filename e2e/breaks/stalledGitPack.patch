@@ -1,0 +1,7 @@
+diff --git a/apps/hosted/self-host/native/main.go b/apps/hosted/self-host/native/main.go
+--- a/apps/hosted/self-host/native/main.go
++++ b/apps/hosted/self-host/native/main.go
+@@ -1130,3 +1130,2 @@
+ func (b *gitPackBody) renew() {
+-	_ = b.controller.SetReadDeadline(time.Now().Add(2 * time.Minute))
+ }
