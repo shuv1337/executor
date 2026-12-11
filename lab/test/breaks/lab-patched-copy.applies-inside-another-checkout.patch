@@ -1,0 +1,12 @@
+diff --git a/lab/src/implementation/patched-copy.ts b/lab/src/implementation/patched-copy.ts
+--- a/lab/src/implementation/patched-copy.ts
++++ b/lab/src/implementation/patched-copy.ts
+@@ -103,7 +103,7 @@ export const applyCopyPatch = Effect.fnUntraced(function* (options: {
+   const path = yield* Path.Path;
+   const step = `applying ${options.label}`;
+   // external: Git accepts a missing explicit .git for apply and skips parent discovery.
+-  const args = ["--git-dir=.git", "apply", "--whitespace=nowarn"];
++  const args = ["apply", "--whitespace=nowarn"];
+   if (options.reverse) args.push("--reverse");
+   const apply = (flags: ReadonlyArray<string>) =>
+     runCommand("git", [...args, ...flags, "-"], {

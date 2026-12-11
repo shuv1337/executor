@@ -3,6 +3,9 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { applyCopyPatch } from "@executor-js/lab/patched-copy";
+import { Effect } from "effect";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -43,15 +46,20 @@ const checkout = join(out, "checkout");
 if (existsSync(out)) rmSync(out, { recursive: true, force: true });
 mkdirSync(checkout, { recursive: true });
 
+const apply = (patch: string, label: string) =>
+  Effect.runPromise(
+    applyCopyPatch({ directory: checkout, patch, label }).pipe(Effect.provide(NodeServices.layer)),
+  ).catch((error: unknown) => fail(String(error)));
+
 const timings: Record<string, number> = {};
-const timed = (step: string, work: () => void) => {
+const timed = async (step: string, work: () => void | Promise<void>) => {
   const started = performance.now();
-  work();
+  await work();
   timings[step] = Math.round(performance.now() - started);
   process.stdout.write(`journeys:base: ${step} took ${(timings[step] / 1000).toFixed(1)} s\n`);
 };
 
-timed("extract", () => {
+await timed("extract", () => {
   const archive = spawnSync("git", ["-C", root, "archive", "--format=tar", base], {
     maxBuffer: 2 ** 31,
   });
@@ -61,16 +69,10 @@ timed("extract", () => {
 });
 
 const overlays = values.overlay.map((commit) => run("git", ["-C", root, "rev-parse", commit]));
-timed("overlay", () => {
+await timed("overlay", async () => {
   for (const commit of overlays) {
     const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit]);
-    const applied = spawnSync("git", ["apply", "-p1", "-"], {
-      cwd: checkout,
-      input: `${patch}\n`,
-      encoding: "utf8",
-    });
-    if (applied.status !== 0)
-      fail(`overlay ${commit} does not apply to ${base}:\n${applied.stderr}`);
+    await apply(`${patch}\n`, `overlay ${commit} to ${base}`);
   }
 });
 
@@ -90,15 +92,9 @@ const retargeted = (text: string) =>
     text,
   );
 const patches = values.patch.map((file) => resolve(file));
-timed("patch", () => {
-  for (const file of patches) {
-    const applied = spawnSync("git", ["apply", "-p1", "-"], {
-      cwd: checkout,
-      input: retargeted(readFileSync(file, "utf8")),
-      encoding: "utf8",
-    });
-    if (applied.status !== 0) fail(`patch ${file} does not apply to ${base}:\n${applied.stderr}`);
-  }
+await timed("patch", async () => {
+  for (const file of patches)
+    await apply(retargeted(readFileSync(file, "utf8")), `patch ${file} to ${base}`);
 });
 
 const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
@@ -108,7 +104,9 @@ const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [
   ["web:build", ["run", "web:build"]],
 ];
 for (const [step, args] of steps)
-  timed(step, () => run("bun", args, { cwd: checkout, stdio: ["ignore", "ignore", "pipe"] }));
+  await timed(step, () => {
+    run("bun", args, { cwd: checkout, stdio: ["ignore", "ignore", "pipe"] });
+  });
 
 writeFileSync(
   join(out, "base.json"),

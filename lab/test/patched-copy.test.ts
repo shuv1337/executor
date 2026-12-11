@@ -1,8 +1,8 @@
 import { expect } from "@effect/vitest";
 import { property, settled, tests } from "@executor-js/lab";
+import { inCopy, offlineInstall, patchedCopy, runCommand } from "@executor-js/lab/patched-copy";
 import { Effect, FileSystem, Path, Schema } from "effect";
 import { NodeServices } from "@effect/platform-node";
-import { offlineInstall, runCommand } from "../src/implementation/patched-copy.ts";
 import declarations from "./patched-copy.verifies.ts";
 
 const postgres = `@embedded-postgres/${process.platform}-${process.arch}`;
@@ -53,6 +53,60 @@ const project = (fs: FileSystem.FileSystem, path: Path.Path, directory: string) 
   });
 
 tests(declarations, {
+  "applies-inside-another-checkout": property(
+    { text: Schema.Literals(["original", "unchanged"]) },
+    ({ text }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const fixture = yield* fs.makeTempDirectoryScoped({ prefix: "patch-in-checkout-" });
+        const root = path.join(fixture, "source");
+        const enclosing = path.join(fixture, "enclosing");
+        const scratchRoot = path.join(enclosing, "scratch");
+        for (const directory of [root, scratchRoot])
+          yield* fs.makeDirectory(directory, { recursive: true });
+        for (const directory of [root, enclosing])
+          yield* inCopy(directory, "initializing the fixture checkout", "git", ["init", "-q"]);
+        yield* fs.writeFileString(path.join(root, "package.json"), '{"name":"patch-fixture"}\n');
+        yield* fs.writeFileString(path.join(root, "target.txt"), `${text}\n`);
+        yield* fs.writeFileString(path.join(enclosing, "target.txt"), `${text}\n`);
+        yield* inCopy(root, "tracking the fixture files", "git", [
+          "add",
+          "--force",
+          "--",
+          "package.json",
+          "target.txt",
+        ]);
+
+        const patchFile = path.join(fixture, "change.patch");
+        const copyWith = (from: string, to: string) =>
+          Effect.gen(function* () {
+            yield* fs.writeFileString(
+              patchFile,
+              `diff --git a/target.txt b/target.txt\n--- a/target.txt\n+++ b/target.txt\n@@ -1 +1 @@\n-${from}\n+${to}\n`,
+            );
+            return yield* settled(patchedCopy({ root, patchFile, scratchRoot, label: "fixture" }));
+          });
+
+        const copy = yield* copyWith(text, "mutated");
+        expect(copy).toHaveProperty("directory");
+        if ("directory" in copy)
+          expect(yield* fs.readFileString(path.join(copy.directory, "target.txt"))).toBe(
+            "mutated\n",
+          );
+        for (const directory of [root, enclosing])
+          expect(yield* fs.readFileString(path.join(directory, "target.txt"))).toBe(`${text}\n`);
+        expect(yield* copyWith("missing preimage", "mutated")).toMatchObject({
+          _tag: "PatchedCopyFailed",
+          detail: expect.stringContaining("target.txt: patch does not apply"),
+        });
+        expect(yield* copyWith(text, text)).toMatchObject({
+          _tag: "PatchedCopyFailed",
+          detail: "The patch changed no files in the copy.",
+        });
+      }).pipe(Effect.provide(NodeServices.layer)),
+    { runs: 2 },
+  ),
   "installs-with-no-network": property(
     {
       downloaded: Schema.Literals(["bin/git", "libexec/git-core/git-remote-http", "etc/gitconfig"]),

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { JourneyResult } from "@executor-js/lab";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { offlineInstall } from "@executor-js/lab/patched-copy";
+import { applyCopyPatch, offlineInstall } from "@executor-js/lab/patched-copy";
 import { Effect, Schema } from "effect";
 import { journeys } from "../src/journeys/index.ts";
 import { allowedFailures, Break, breakFiles, patchedPaths } from "../src/implementation/breaks.ts";
@@ -39,6 +39,13 @@ const run = (command: string, args: ReadonlyArray<string>, options: SpawnSyncOpt
   return String(result.stdout ?? "");
 };
 
+const apply = (patch: string, label: string, reverse = false) =>
+  Effect.runPromise(
+    applyCopyPatch({ directory: checkout, patch, label, reverse }).pipe(
+      Effect.provide(NodeServices.layer),
+    ),
+  ).catch((error: unknown) => fail(String(error)));
+
 const selected =
   positionals.length === 0
     ? journeys
@@ -48,7 +55,7 @@ const selected =
 
 const head = run("git", ["-C", root, "rev-parse", "HEAD"]).trim();
 const working = run("git", ["-C", root, "diff", "HEAD", "--binary", "--", "apps", "packages"]);
-const source = `${head}\n${working}`;
+const source = `verified patches\n${head}\n${working}`;
 const marker = join(scratch, "source.txt");
 const build = (targets: ReadonlySet<string>) => {
   for (const target of ["apps:build", "telemetry:build", "web:build"])
@@ -74,7 +81,7 @@ if (!existsSync(marker) || readFileSync(marker, "utf8") !== source) {
   if (archive.status !== 0) fail("git archive failed");
   if (spawnSync("tar", ["-x", "-C", checkout], { input: archive.stdout }).status !== 0)
     fail("tar could not unpack the copy");
-  if (working !== "") run("git", ["apply", "--binary", "-"], { cwd: checkout, input: working });
+  if (working !== "") await apply(working, "the checkout's product changes");
   const installed = await Effect.runPromise(
     offlineInstall({ root, directory: checkout }).pipe(
       Effect.match({ onSuccess: () => undefined, onFailure: (error) => error.message }),
@@ -122,7 +129,7 @@ for (const journey of selected) {
   const testFile = join(root, "journeys", "test", `${journey.id.split(".")[0]}.journey.ts`);
   if (!existsSync(testFile)) fail(`${journey.id} has no ${testFile}`);
   const targets = touched(patch);
-  run("git", ["apply", "-"], { cwd: checkout, input: patch });
+  await apply(patch, patchFile);
   let detail = "";
   try {
     build(targets);
@@ -180,7 +187,7 @@ for (const journey of selected) {
         });
     }
   } finally {
-    run("git", ["apply", "-R", "-"], { cwd: checkout, input: patch });
+    await apply(patch, `the reverse of ${patchFile}`, true);
     build(targets);
   }
   if (detail !== "") outcomes.push({ journey: journey.id, verdict: "not proved", detail });

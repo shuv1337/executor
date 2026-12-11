@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { Effect, FileSystem, Option, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
@@ -18,7 +19,11 @@ export type CommandResult = {
 export const runCommand = (
   command: string,
   args: ReadonlyArray<string>,
-  options: { readonly cwd: string; readonly env?: Readonly<Record<string, string>> },
+  options: {
+    readonly cwd: string;
+    readonly env?: Readonly<Record<string, string>>;
+    readonly input?: string;
+  },
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -28,7 +33,10 @@ export const runCommand = (
           cwd: options.cwd,
           extendEnv: true,
           env: { ...options.env },
-          stdin: "ignore",
+          stdin:
+            options.input === undefined
+              ? "ignore"
+              : Stream.make(new TextEncoder().encode(options.input)),
         }),
       );
       const [output, exitCode] = yield* Effect.all(
@@ -68,6 +76,59 @@ export const inCopy = (
   runCommand(command, args, { cwd: directory, ...(env === undefined ? {} : { env }) }).pipe(
     Effect.flatMap((result) => must(step, result)),
   );
+
+const fileState = Effect.fnUntraced(function* (file: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const info = yield* fs.lstat(file).pipe(
+    Effect.catchIf(
+      (error) =>
+        error.reason._tag === "NotFound" ||
+        (error.reason.cause as NodeJS.ErrnoException | undefined)?.code === "ENOTDIR",
+      () => Effect.succeed(undefined),
+    ),
+  );
+  if (info === undefined) return undefined;
+  if (info.type === "SymbolicLink") return `link:${yield* fs.readLink(file)}`;
+  if (info.type !== "File") return info.type;
+  const contents = yield* fs.readFile(file);
+  return `${info.mode}:${Buffer.from(contents).toString("base64")}`;
+});
+
+export const applyCopyPatch = Effect.fnUntraced(function* (options: {
+  readonly directory: string;
+  readonly patch: string;
+  readonly label: string;
+  readonly reverse?: boolean;
+}) {
+  const path = yield* Path.Path;
+  const step = `applying ${options.label}`;
+  // external: Git accepts a missing explicit .git for apply and skips parent discovery.
+  const args = ["--git-dir=.git", "apply", "--whitespace=nowarn"];
+  if (options.reverse) args.push("--reverse");
+  const apply = (flags: ReadonlyArray<string>) =>
+    runCommand("git", [...args, ...flags, "-"], {
+      cwd: options.directory,
+      input: options.patch,
+    }).pipe(Effect.flatMap((result) => must(step, result)));
+
+  const checked = yield* apply(["--check", "--numstat", "-z"]);
+  const affectedPaths = [
+    ...checked.output.matchAll(/(?:^|(?<=[\n\0]))(?:\d+|-)\t(?:\d+|-)\t([^\0]+)\0/gu),
+  ].flatMap((match) => (match[1] === undefined ? [] : [path.join(options.directory, match[1])]));
+  if (affectedPaths.length === 0)
+    return yield* new PatchedCopyFailed({
+      step,
+      detail: "Git found no paths to patch in the copy.",
+    });
+  const before = yield* Effect.forEach(affectedPaths, fileState);
+  yield* apply([]);
+  const after = yield* Effect.forEach(affectedPaths, fileState);
+  if (before.every((state, index) => state === after[index]))
+    return yield* new PatchedCopyFailed({
+      step,
+      detail: "The patch changed no files in the copy.",
+    });
+});
 
 export const downloadedByInstallScripts = ["node_modules/dugite/git"] as const;
 
@@ -186,11 +247,11 @@ export const patchedCopy = (options: {
         }),
       { concurrency: 32, discard: true },
     );
-    yield* inCopy(directory, `applying ${options.patchFile}`, "git", [
-      "apply",
-      "--whitespace=nowarn",
-      options.patchFile,
-    ]);
+    yield* applyCopyPatch({
+      directory,
+      patch: yield* fs.readFileString(options.patchFile),
+      label: options.patchFile,
+    });
     yield* offlineInstall({ root: options.root, directory });
     return { directory, files: files.length };
   });
