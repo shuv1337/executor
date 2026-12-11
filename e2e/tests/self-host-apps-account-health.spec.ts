@@ -133,6 +133,7 @@ const replaceKey = (
   member: Session,
   app: string,
   account: string,
+  value = `health-${randomUUID()}`,
 ) =>
   Effect.gen(function* () {
     const reconnecting = yield* setup.api.request(
@@ -145,29 +146,50 @@ const replaceKey = (
     const replaced = yield* setup.submitKey(
       member,
       (yield* body(Connection, reconnecting)).id,
-      `health-${randomUUID()}`,
+      value,
     );
     expect(replaced.status, JSON.stringify(replaced.body)).toBe(200);
   });
 
 const useTimeRefusal = Effect.gen(function* () {
   const setup = yield* selfHostAppsHostSetup;
-  const { api, actors, deploy, linkKey, agent } = setup;
+  const { api, actors, deploy, redeploy, linkKey, agent } = setup;
   const service = yield* heldCheckService;
   const { owner } = actors;
   const open = yield* deploy(owner, "Use-time account health", files(service.origin, "use"));
-  const account = yield* linkKey(owner, open.id, "key", "synthetic-original-key");
+  const originalKey = "synthetic-original-key";
+  const account = yield* linkKey(owner, open.id, "key", originalKey);
   const client = yield* agent(owner, "use-time-health");
+  const call = { calls: { path: `tools[${JSON.stringify(open.slug)}].use_key`, input: {} } };
   const useKey = (step: string) =>
     client
-      .tool(
-        step,
-        "call",
-        { calls: { path: `tools[${JSON.stringify(open.slug)}].use_key`, input: {} } },
-        UseResult,
-      )
+      .tool(step, "call", call, UseResult)
       .pipe(Effect.map(({ execution }) => execution.value.value));
   expect(yield* useKey("Use the connected key")).toBe("used");
+  yield* service.answers(401);
+  const provider = yield* service.holdUse;
+  const lateResponse = yield* Effect.forkChild(useKey("Wait for the provider's original reply"));
+  yield* provider.entered;
+  yield* service.answers(200);
+  yield* replaceKey(setup, owner, open.id, account, originalKey);
+  yield* provider.release;
+  yield* Fiber.join(lateResponse);
+  expect(yield* useKey("Use the same-value replacement after the late provider reply")).toBe(
+    "used",
+  );
+
+  yield* service.answers(401);
+  const duringDeploy = yield* service.holdUse;
+  const oldCall = yield* Effect.forkChild(client.raw("Wait for the old deployment", "call", call));
+  yield* duringDeploy.entered;
+  yield* service.answers(200);
+  yield* redeploy(owner, open.id, files(service.origin, "use-redeployed"));
+  yield* duringDeploy.release;
+  expect((yield* Fiber.join(oldCall)).structuredContent).toMatchObject({
+    execution: { value: { error: { response: { code: "ToolCallFailed", retryable: false } } } },
+  });
+  expect(yield* useKey("Use the replacement on the new deployment")).toBe("used");
+
   const release = api.request(owner, "DELETE", holdPath);
   yield* Effect.addFinalizer(() => release.pipe(Effect.ignore));
   const armed = yield* api.request(owner, "POST", holdPath, { accountRejection: account });

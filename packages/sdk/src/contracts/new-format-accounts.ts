@@ -160,7 +160,8 @@ export interface BrokeredAccounts {
     readonly account: AccountId;
   }) => Effect.Effect<BrokeredCredential, BrokeredCredentialError>;
   /**
-   * The provider rejected `rejected` (the fields the app was handed). The outcome says what
+   * The provider rejected `rejected` (the fields the app was handed). A replacement generation
+   * counts as newer even when its fields match. The outcome says what
    * happened, so the caller can tell a rejection that needs a person from one that does not:
    *
    * - `renewed`: `rejected` was current, and a renewal it triggered produced `credential`.
@@ -181,6 +182,7 @@ export interface BrokeredAccounts {
     readonly app: { readonly id: AppId; readonly owner: OwnerId };
     readonly account: AccountId;
     readonly rejected: Redacted.Redacted<JsonObject>;
+    readonly generation: number;
   }) => Effect.Effect<BrokeredRenewal, BrokeredCredentialError>;
 }
 

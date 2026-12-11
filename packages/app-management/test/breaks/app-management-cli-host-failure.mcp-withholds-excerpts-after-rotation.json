@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Remembering only the latest token while continuing to quote can expose the previous token in an HTTP failure."
+}

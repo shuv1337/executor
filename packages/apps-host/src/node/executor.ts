@@ -780,12 +780,9 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
         const outgrown =
           accounts === undefined || active === undefined || changed.length === 0
             ? new Set<string>()
-            : yield* accounts.broker.outgrown(
-                result.app.id,
-                result.app.owner,
-                active.deployment,
-                changed,
-              );
+            : yield* accounts.broker
+                .outgrown(result.app.id, result.app.owner, active.deployment, changed)
+                .pipe(Effect.mapError(() => new StorageError()));
         return {
           ...result,
           app: {

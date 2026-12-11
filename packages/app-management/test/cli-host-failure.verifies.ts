@@ -69,5 +69,10 @@ export default {
         "the stdio MCP client sees the HTTP status and a cleaned host excerpt, or just the status if the credential can still be recovered",
       verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
     },
+    "mcp-withholds-excerpts-after-rotation": {
+      title:
+        "a running stdio relay shows only the status after rotating to a different sign-in token",
+      verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
+    },
   },
 } as const satisfies TestFile;

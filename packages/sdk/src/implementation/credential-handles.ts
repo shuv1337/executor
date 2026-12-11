@@ -40,6 +40,9 @@ export const credentialBodyLimit = 1024 * 1024;
 const handleSource = "exsec2?_[0-9a-f]+_";
 const handlePattern = new RegExp(handleSource, "gu");
 
+const Issuance = Schema.Struct({ generation: Schema.Number, deployment: Schema.String });
+export type CredentialIssuance = typeof Issuance.Type;
+
 const Sealed = Schema.Struct({
   app: Schema.String,
   account: Schema.String,
@@ -53,6 +56,7 @@ const Sealed = Schema.Struct({
   managed: Schema.optionalKey(Schema.Literal(true)),
 
   callerConnection: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  issuance: Schema.optionalKey(Issuance),
 });
 type Sealed = typeof Sealed.Type;
 
@@ -175,6 +179,7 @@ const sealAccount = (
     readonly expires: number;
     readonly callerConnection?: string | null;
     readonly brokerProvider?: string;
+    readonly issuance?: CredentialIssuance;
   },
 ): Effect.Effect<ResolvedAccount> =>
   Effect.gen(function* () {
@@ -198,6 +203,7 @@ const sealAccount = (
         ...(context.brokerProvider === undefined
           ? {}
           : { callerConnection: context.callerConnection ?? null }),
+        ...(context.issuance === undefined ? {} : { issuance: context.issuance }),
         ...(request === undefined
           ? {}
           : {
@@ -229,6 +235,7 @@ export const sealBrokerAccount = (
     readonly key: CryptoKey;
     readonly callerConnection: string | null;
     readonly expiresAt?: number | undefined;
+    readonly issuance?: CredentialIssuance;
   },
 ) =>
   Effect.flatMap(Clock.currentTimeMillis, (now) =>
@@ -239,7 +246,7 @@ export const sealBrokerAccount = (
     }),
   );
 
-export const reportedBrokerValue = (
+export const readBrokerRefusal = (
   key: CryptoKey,
   handle: string,
   app: string,
@@ -256,7 +263,7 @@ export const reportedBrokerValue = (
       value.account === account &&
       value.provider === provider &&
       value.expires > (yield* Clock.currentTimeMillis)
-      ? value.value
+      ? { value: value.value, issuance: value.issuance }
       : undefined;
   });
 

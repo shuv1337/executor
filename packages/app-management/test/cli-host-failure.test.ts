@@ -32,6 +32,15 @@ const failingHost = (
 const appsCall = ["apps", "call", "--app", "app_lab", "--tool", "lab_tool"];
 const toolsCall = ["call", "tools.lab.ping"];
 const plainText = { raw: true, contentType: "text/plain" };
+const initialized = {
+  jsonrpc: "2.0",
+  id: 0,
+  result: {
+    protocolVersion: "2025-11-25",
+    serverInfo: { name: "lab", version: "1" },
+    capabilities: { tools: {} },
+  },
+};
 
 const unexpected = (path: string, diagnostic: string) => ({
   code: "UnexpectedStatus",
@@ -307,17 +316,7 @@ tests(declarations, {
     }),
   "mcp-states-host-error-detail": () =>
     Effect.gen(function* () {
-      const host = yield* startFixedServer({
-        "/mcp": {
-          jsonrpc: "2.0",
-          id: 0,
-          result: {
-            protocolVersion: "2025-11-25",
-            serverInfo: { name: "lab", version: "1" },
-            capabilities: { tools: {} },
-          },
-        },
-      });
+      const host = yield* startFixedServer({ "/mcp": initialized });
       const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(apiKey) });
       const client = yield* cli.mcp(["mcp"]);
       expect(client.connected).toBe(true);
@@ -335,6 +334,27 @@ tests(declarations, {
       );
       const withheld = yield* client.call("ping", {}).pipe(Effect.flip);
       expect(withheld.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+      yield* client.close;
+    }),
+  "mcp-withholds-excerpts-after-rotation": () =>
+    Effect.gen(function* () {
+      const host = yield* startFixedServer({ "/mcp": initialized });
+      const cli = yield* openTestCli({ host: host.url });
+      yield* cli.saveToolsSession(host.url, Redacted.make(apiKey));
+      const client = yield* cli.mcp(["mcp"]);
+      expect(client.connected).toBe(true);
+      yield* host.answer("/mcp", fixedAnswer(502, "Upstream failed.", plainText));
+      const before = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(before.detail).toBe(
+        "MCP error -32603: Executor answered HTTP 502. The host said: Upstream failed.",
+      );
+      yield* cli.saveToolsSession(host.url, Redacted.make("lab-replacement-key"));
+      yield* host.answer(
+        "/mcp",
+        fixedAnswer(502, `Upstream failed. Key was ${apiKey}.`, plainText),
+      );
+      const after = yield* client.call("ping", {}).pipe(Effect.flip);
+      expect(after.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
       yield* client.close;
     }),
 });

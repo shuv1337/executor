@@ -37,7 +37,10 @@ import type {
   Result,
 } from "../../../apps-next/src/contract.ts";
 import { sha256Hex } from "./settings-cipher.ts";
-import { reportedBrokerValue } from "@executor-js/sdk/workerd/broker-credentials";
+import {
+  readBrokerRefusal,
+  type CredentialIssuance,
+} from "@executor-js/sdk/workerd/broker-credentials";
 import {
   appCredential,
   executorCredential,
@@ -100,10 +103,7 @@ const displayInfo = (info: Readonly<Record<string, string>>) =>
     }),
   );
 
-export interface CheckRun {
-  readonly generation: number;
-  readonly deployment: string;
-}
+export type CheckRun = CredentialIssuance;
 
 export const activeDeclaration = (sql: SqlClient.SqlClient, app: string) =>
   Effect.map(
@@ -141,6 +141,8 @@ const ownerKey = (owner: AccountRef["owner"]) => (owner.kind === "user" ? owner.
 const LinkRow = Schema.Struct({
   account: Schema.String,
   label: Schema.String,
+  provider: Schema.String,
+  generation: Schema.Number,
   owner_kind: Schema.Literals(["user", "app"]),
   user_id: Schema.NullOr(Schema.String),
   state: Schema.Literals(["linked", "unlinking"]),
@@ -450,7 +452,8 @@ export const makeBroker = (options: {
     Effect.flatMap(
       storage(
         sql`select apps_host_account_links.account, apps_host_account_links.owner_kind,
-            apps_host_account_links.user_id, apps_host_account_links.state, a.label
+            apps_host_account_links.user_id, apps_host_account_links.state, a.label,
+            a.provider, a.credential_generation as generation
           from apps_host_account_links
           join executor_accounts a on a.id = apps_host_account_links.account
           where apps_host_account_links.app = ${app} and apps_host_account_links.name = ${ref.name}
@@ -557,6 +560,8 @@ export const makeBroker = (options: {
         declaration,
         deployment: active.deployment,
         label: link.label,
+        provider: link.provider,
+        generation: link.generation,
       };
     });
 
@@ -572,9 +577,11 @@ export const makeBroker = (options: {
             ),
           );
 
-  const lockCurrentGeneration = (account: AccountId, generation: number) =>
-    sql`from executor_accounts a where a.id = ${account} and a.credential_generation = ${generation}
-      for no key update of a`;
+  const lockCurrentRun = (app: string, account: AccountId, checked: CheckRun) =>
+    sql`from executor_accounts a join apps_host_active v on v.app = ${app}
+      where a.id = ${account} and a.credential_generation = ${checked.generation}
+        and v.deployment = ${checked.deployment}
+      for no key update of a, v`;
 
   const markRejected = (app: string, account: AccountId, message: string, checked: CheckRun) =>
     Effect.map(
@@ -583,7 +590,7 @@ export const makeBroker = (options: {
             rejected_deployment)
         select ${app}, a.id, a.credential_generation, 'rejected', ${message}, now(), now(),
           ${checked.deployment}::text
-        ${lockCurrentGeneration(account, checked.generation)}
+        ${lockCurrentRun(app, account, checked)}
         on conflict (app, account) do update set generation = excluded.generation,
           status = 'rejected', message = excluded.message, checked_at = excluded.checked_at,
           rejected_recorded_at = excluded.rejected_recorded_at,
@@ -671,6 +678,7 @@ export const makeBroker = (options: {
           confinement: brokered.value.confinement,
           credential,
           callerConnection: use.connectionId ?? null,
+          issuance: { generation: brokered.value.generation, deployment: prepared.deployment },
         },
         app,
         use.hostOrigins,
@@ -754,6 +762,20 @@ export const makeBroker = (options: {
     Effect.gen(function* () {
       const prepared = yield* prepareUse(app, ref, use);
       if (!prepared.ok) return prepared;
+      if (!/^exsec2?_[0-9a-f]+_$/u.test(reported)) return ok({ renewed: false });
+      const refusal = yield* readBrokerRefusal(
+        yield* options.key,
+        reported,
+        app,
+        prepared.account,
+        prepared.provider,
+        use.connectionId ?? null,
+      );
+      if (refusal === undefined) return failure("Unavailable", "Invalid credential handle.");
+      const checked = refusal.issuance;
+      if (checked === undefined) return ok({ renewed: false });
+      if (checked.generation !== prepared.generation || checked.deployment !== prepared.deployment)
+        return ok({ renewed: true });
       const target = {
         app: { id: app as AppId, owner: prepared.owner },
         account: prepared.account,
@@ -777,26 +799,15 @@ export const makeBroker = (options: {
       );
       if (held === undefined)
         return failure("Unavailable", `${ref.name}'s credential holds no token`);
-      const value = /^exsec2?_[0-9a-f]+_$/u.test(reported)
-        ? yield* reportedBrokerValue(
-            yield* options.key,
-            reported,
-            app,
-            prepared.account,
-            current.value.provider,
-            use.connectionId ?? null,
-          )
-        : reported;
-      if (value === undefined) return failure("Unavailable", "Invalid credential handle.");
-      if (held.token !== value) return ok({ renewed: true });
-      const checked = { generation: current.value.generation, deployment: prepared.deployment };
+      if (held.token !== refusal.value || current.value.generation !== checked.generation)
+        return ok({ renewed: true });
       const check = yield* storage(
         sql`select renewed_hash from apps_host_account_checks
           where app = ${app} and account = ${prepared.account}
           and generation = ${checked.generation}
           and checked_at > now() - ${JUST_RENEWED}::interval`,
       );
-      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(value))) {
+      if (check[0]?.["renewed_hash"] === (yield* sha256Hex(refusal.value))) {
         yield* markRejected(
           app,
           prepared.account,
@@ -806,7 +817,11 @@ export const makeBroker = (options: {
         return ok({ renewed: false });
       }
       const renewal = yield* executor.brokeredAccounts
-        .renewRejected({ ...target, rejected: current.value.fields })
+        .renewRejected({
+          ...target,
+          rejected: current.value.fields,
+          generation: checked.generation,
+        })
         .pipe(
           Effect.map((value) => ({ value })),
           Effect.catchTag("OAuthReconnectRequired", () =>
@@ -852,6 +867,7 @@ export const makeBroker = (options: {
         );
         return ok({ renewed: false });
       }
+      if (outcome.credential.generation !== checked.generation) return ok({ renewed: true });
       const fresh = credentialOf(
         prepared.declaration,
         outcome.credential.method,
@@ -864,7 +880,7 @@ export const makeBroker = (options: {
       yield* storage(
         sql`insert into apps_host_account_checks (app, account, generation, status, renewed_hash)
           select ${app}, a.id, a.credential_generation, 'ok', ${renewedHash}
-          ${lockCurrentGeneration(prepared.account, outcome.credential.generation)}
+          ${lockCurrentRun(app, prepared.account, checked)}
           on conflict (app, account) do update set generation = excluded.generation,
             status = 'ok', renewed_hash = excluded.renewed_hash, checked_at = now()`,
       );
@@ -1028,9 +1044,7 @@ export const makeBroker = (options: {
         if (!issuerMoved && unasked.length === 0) continue;
         const held = issuerMoved
           ? undefined
-          : yield* executor.brokeredAccounts
-              .resolve({ app: { id: app as AppId, owner }, account })
-              .pipe(Effect.orElseSucceed(() => undefined));
+          : yield* executor.brokeredAccounts.resolve({ app: { id: app as AppId, owner }, account });
         const scope = held === undefined ? undefined : Redacted.value(held.fields)["scope"];
         const granted =
           typeof scope === "string" ? scope.split(/[\s,]+/u).filter((scope) => scope !== "") : [];

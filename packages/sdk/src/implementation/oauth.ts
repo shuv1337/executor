@@ -302,6 +302,7 @@ interface Rejection {
   readonly fields: JsonObject;
   readonly app?: { readonly id: AppId; readonly owner: OwnerId } | undefined;
   readonly windowed?: true;
+  readonly generation?: number;
 }
 const credentialAccess = (
   purpose: CredentialPurpose,
@@ -2568,14 +2569,21 @@ export const makeOAuth = (
         }
         const abandoned = claimed;
         const grant = yield* decrypt(account.id, row.encrypted, OAuthGrant);
-        const renewable = grant.grant === "client_credentials" || grant.refreshToken !== undefined;
-        const refused = rejected !== undefined && sameFields(grant.fields, rejected);
         const held = (fields: JsonObject, expiresAt: number | undefined): AccountCredential => ({
           fields: Redacted.make(fields),
           firstParty: isFirstPartyGrant(grant) ? grant.firstParty : undefined,
           generation: grant.generation ?? account.credentialGeneration,
           ...(expiresAt === undefined ? {} : { expiresAt }),
         });
+        if (
+          rejection?.generation !== undefined &&
+          (grant.generation ?? account.credentialGeneration) !== rejection.generation
+        ) {
+          resolution.renewal = "newer";
+          return held(grant.fields, grant.expiresAt);
+        }
+        const renewable = grant.grant === "client_credentials" || grant.refreshToken !== undefined;
+        const refused = rejected !== undefined && sameFields(grant.fields, rejected);
         if (rejected !== undefined && !refused) resolution.renewal = "newer";
         if (refused && !renewable) {
           resolution.renewal = "unrenewable";
@@ -3141,7 +3149,7 @@ export const makeOAuth = (
   };
   const brokered = (
     input: Parameters<BrokeredAccounts["resolve"]>[0],
-    rejected?: Redacted.Redacted<JsonObject>,
+    rejected?: { readonly fields: Redacted.Redacted<JsonObject>; readonly generation: number },
     forLink?: { readonly requirement: string },
   ) =>
     Effect.gen(function* () {
@@ -3181,7 +3189,13 @@ export const makeOAuth = (
         account,
         provider.definition,
         resolution,
-        rejected === undefined ? undefined : { fields: Redacted.value(rejected), windowed: true },
+        rejected === undefined
+          ? undefined
+          : {
+              fields: Redacted.value(rejected.fields),
+              generation: rejected.generation,
+              windowed: true,
+            },
       );
       if (resolution.contested) yield* linked;
       const bound = invocationAccount(
@@ -3208,14 +3222,16 @@ export const makeOAuth = (
     resolve: (input) => Effect.map(brokered(input), ({ credential }) => credential),
     resolveForLink: ({ requirement, ...input }) =>
       Effect.map(brokered(input, undefined, { requirement }), ({ credential }) => credential),
-    renewRejected: ({ rejected, ...input }) =>
-      Effect.map(brokered(input, rejected), ({ credential, resolution }): BrokeredRenewal =>
-        resolution.renewal === "deferred"
-          ? {
-              outcome: "deferred",
-              retryAfterMs: resolution.retryAfterMs ?? rejectionRenewalInterval,
-            }
-          : { outcome: resolution.renewal ?? "unrenewable", credential },
+    renewRejected: ({ rejected, generation, ...input }) =>
+      Effect.map(
+        brokered(input, { fields: rejected, generation }),
+        ({ credential, resolution }): BrokeredRenewal =>
+          resolution.renewal === "deferred"
+            ? {
+                outcome: "deferred",
+                retryAfterMs: resolution.retryAfterMs ?? rejectionRenewalInterval,
+              }
+            : { outcome: resolution.renewal ?? "unrenewable", credential },
       ),
   };
   /**

@@ -14478,7 +14478,9 @@ export const scenarios = plan({
     newFormat: true,
     title: "an Apps v2 tool can use a replacement key after a refusal of the old key is saved",
     targets: {
-      "self-host": scheduled,
+      "self-host": fromSourceOnly(
+        "Holds the refusal write through the /api/devtools statement fixture, which only the from-source test entry serves.",
+      ),
       local: na("Uses the self-host development statement fixture."),
       cloud: na("Uses the self-host development statement fixture."),
     },
