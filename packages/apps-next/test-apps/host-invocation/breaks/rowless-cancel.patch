@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -807,5 +807,5 @@
+           const key = runKey(ref);
+           const known = yield* knownRun(workflow._tag, executionId);
+-          if (!known && !(yield* hasWorkflowRequest(workflow, executionId)))
++          if (!known)
+             return yield* upstream.interrupt(workflow, executionId);
+           const marked = !cancelling.has(key);

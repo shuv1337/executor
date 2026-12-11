@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -273,5 +273,4 @@
+   const reserveStart = (key: string) => {
+     startingRuns.set(key, (startingRuns.get(key) ?? 0) + 1);
+-    startingDuringSelection?.add(key);
+     return () => {
+       const remaining = startingRuns.get(key)! - 1;

@@ -1,0 +1,9 @@
+--- a/packages/apps-host/src/worker/run-invocations.ts
++++ b/packages/apps-host/src/worker/run-invocations.ts
+@@ -141,5 +141,5 @@
+     const now = this.now();
+     for (const [id, lease] of this.#leases)
+-      if (lease.run.kind === "scheduled" && now - lease.usedAt > RUN_INVOCATION_TTL_MS)
++      if (now - lease.usedAt > RUN_INVOCATION_TTL_MS)
+         this.#leases.delete(id);
+     let hostCall: string;

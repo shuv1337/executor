@@ -1,15 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -664,12 +664,6 @@
-       execute: (workflow, executeOptions) =>
-         Effect.gen(function* () {
-           workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
--          if (pruningRuns.has(`${workflow._tag}:${executeOptions.executionId}`))
--            return yield* new WorkflowRunPruning({
--              workflow: workflow._tag,
--              executionId: executeOptions.executionId,
--              message: RUN_PRUNING,
--            });
-           const encoded = yield* encodePayload(workflow, executeOptions.payload);
-           const named = namedMember(workflow, executeOptions.payload);
-           const forUser = named === undefined ? yield* RunMember : named.member;
+@@ -285,5 +285,5 @@
+     const key = runKey(ref);
+     return Effect.acquireUseRelease(
+-      Effect.sync(() => (pruningRuns.has(key) ? undefined : reserveStart(key))),
++      Effect.sync(() => reserveStart(key)),
+       (release): Effect.Effect<A | B, E | E2, R> => (release === undefined ? busy : start),
+       (release) => Effect.sync(() => release?.()),

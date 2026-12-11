@@ -2639,8 +2639,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call` works: call runs one tool, or several independent ones concurrently, returning each result in order with ok and its value or error.
 - behavior `call` proof: The calls appear in the activity log with the same results.
 - behavior `call` only on: `mcp`, `cli`
-- behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.
-- behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
+- behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again. Cancel ends the binding; an earlier attempt cannot end the binding of a rerun.
+- behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member. A cancelled run cannot obtain another attempt's credentials, and pruning skips a run whose restart is in progress.
 - behavior `resumed-workflow-pins` only on: `mcp`
 - behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.
 - behavior `call-host-error-detail` proof: The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.

@@ -1,6 +1,7 @@
 import type {
   AccountRef,
   ContractError,
+  Result,
   RunRef,
   WorkflowRunRef,
 } from "../../../apps-next/src/contract.ts";
@@ -53,6 +54,7 @@ const startsWorkflows = (hosted: HostedCall) =>
 
 export class RunInvocations {
   readonly #leases = new Map<string, Lease>();
+  readonly #pendingCancels = new Set<{ readonly run: WorkflowRunRef }>();
 
   constructor(
     private readonly scopes: () => WorkflowAccountScopes,
@@ -61,6 +63,7 @@ export class RunInvocations {
 
   clear(): void {
     this.#leases.clear();
+    this.#pendingCancels.clear();
   }
 
   #live(invocation: string): Lease | undefined {
@@ -110,7 +113,9 @@ export class RunInvocations {
         return refused("The invocation starting this workflow has ended.");
       return this.#pin(run, scopes.get(lease.run), true);
     }
-    return this.#pin(run, parent === undefined ? undefined : scopes.get(parent), true);
+    const scope =
+      parent === undefined || scopes.runState(parent) === "ended" ? undefined : scopes.get(parent);
+    return this.#pin(run, scope, true);
   }
 
   #pin(run: WorkflowRunRef, scope: WorkflowAccountScope | undefined, record: boolean) {
@@ -134,7 +139,8 @@ export class RunInvocations {
   begin(run: RunRef, hosted: HostedCall | undefined): Answer<{ readonly invocation: string }> {
     const now = this.now();
     for (const [id, lease] of this.#leases)
-      if (now - lease.usedAt > RUN_INVOCATION_TTL_MS) this.#leases.delete(id);
+      if (lease.run.kind === "scheduled" && now - lease.usedAt > RUN_INVOCATION_TTL_MS)
+        this.#leases.delete(id);
     let hostCall: string;
     let sliding = false;
     if (run.kind === "workflow") {
@@ -172,8 +178,22 @@ export class RunInvocations {
     this.revoke(run);
   }
 
+  async cancel<A>(run: WorkflowRunRef, cancel: () => Promise<Result<A>>): Promise<Result<A>> {
+    const pending = { run };
+    this.#pendingCancels.add(pending);
+    try {
+      const answer = await cancel();
+      if (answer.ok && this.#pendingCancels.has(pending)) this.close(run);
+      return answer;
+    } finally {
+      this.#pendingCancels.delete(pending);
+    }
+  }
+
   revoke(run: WorkflowRunRef): void {
     for (const [id, lease] of this.#leases) if (sameRun(lease.run, run)) this.#leases.delete(id);
+    for (const pending of this.#pendingCancels)
+      if (sameRun(pending.run, run)) this.#pendingCancels.delete(pending);
   }
 
   use(

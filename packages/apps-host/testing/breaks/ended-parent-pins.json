@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A wake-started child gets the ended parent's account scope."
+}

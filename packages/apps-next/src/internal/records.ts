@@ -206,15 +206,11 @@ export interface Recorder {
   readonly reconcile: Effect.Effect<void>;
   /** Run one pruning pass at a time, from its selection to its last delete. */
   readonly prunePass: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
-  /**
-   * Refuse `execute` and `rerun` of these workflow runs with {@link WorkflowRunPruning} until
-   * `effect` ends, however it ends: retention is removing their state, and a run started meanwhile
-   * would lose its rows and account scope to it.
-   */
-  readonly pruning: <A, E, R>(
-    runs: ReadonlyArray<WorkflowRunRef>,
-    effect: Effect.Effect<A, E, R>,
-  ) => Effect.Effect<A, E, R>;
+  /** Select and reserve ended runs whose keys are not being started or rerun. */
+  readonly pruning: <A, E, R, E2, R2>(
+    select: Effect.Effect<ReadonlyArray<WorkflowRunRef>, E, R>,
+    remove: (runs: ReadonlyArray<WorkflowRunRef>) => Effect.Effect<A, E2, R2>,
+  ) => Effect.Effect<A, E | E2, R | R2>;
   readonly stateCleared: (
     removed: ReadonlyArray<{ readonly workflow: string; readonly executionId: string }>,
   ) => void;
@@ -270,7 +266,31 @@ export const makeRecorder = (
   const runKey = (ref: RunRef) =>
     ref.kind === "workflow" ? `${ref.workflow}:${ref.executionId}` : `${ref.job}@${ref.slot}`;
   const pruningRuns = new Set<string>();
+  const startingRuns = new Map<string, number>();
+  // external: Yielding for SQLite can leave the selection snapshot older than a concurrent admission.
+  let startingDuringSelection: Set<string> | undefined;
   const prunePasses = Semaphore.makeUnsafe(1);
+  const reserveStart = (key: string) => {
+    startingRuns.set(key, (startingRuns.get(key) ?? 0) + 1);
+    startingDuringSelection?.add(key);
+    return () => {
+      const remaining = startingRuns.get(key)! - 1;
+      if (remaining === 0) startingRuns.delete(key);
+      else startingRuns.set(key, remaining);
+    };
+  };
+  const withRunAdmission = <A, E, R, B, E2>(
+    ref: WorkflowRunRef,
+    busy: Effect.Effect<B, E2>,
+    start: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A | B, E | E2, R> => {
+    const key = runKey(ref);
+    return Effect.acquireUseRelease(
+      Effect.sync(() => (pruningRuns.has(key) ? undefined : reserveStart(key))),
+      (release): Effect.Effect<A | B, E | E2, R> => (release === undefined ? busy : start),
+      (release) => Effect.sync(() => release?.()),
+    );
+  };
   const workflows = new Map<string, AnyWorkflow>();
   const entities = new Map<string, AnyEntity>();
   let engine: WorkflowEngine.WorkflowEngine["Service"] | undefined;
@@ -418,8 +438,14 @@ export const makeRecorder = (
       return ensureTable.pipe(
         Effect.andThen(
           client.unsafe(
-            `UPDATE ${RUNS_TABLE} SET cancel_requested_at = ? WHERE workflow = ? AND execution_id = ?`,
-            [at, workflow, executionId],
+            at === null
+              ? `UPDATE ${RUNS_TABLE} SET cancel_requested_at = NULL WHERE workflow = ? AND execution_id = ?`
+              : `INSERT INTO ${RUNS_TABLE} (workflow, execution_id, payload, created_at, cancel_requested_at)
+                 VALUES (?, ?, ?, ?, ?) ON CONFLICT (workflow, execution_id)
+                 DO UPDATE SET cancel_requested_at = excluded.cancel_requested_at`,
+            at === null
+              ? [workflow, executionId]
+              : [workflow, executionId, UNKNOWN_PAYLOAD, at, at],
           ),
         ),
       );
@@ -679,36 +705,49 @@ export const makeRecorder = (
           }),
         );
       },
-      execute: (workflow, executeOptions) =>
-        Effect.gen(function* () {
-          workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
-          if (pruningRuns.has(`${workflow._tag}:${executeOptions.executionId}`))
-            return yield* new WorkflowRunPruning({
-              workflow: workflow._tag,
-              executionId: executeOptions.executionId,
-              message: RUN_PRUNING,
-            });
-          const encoded = yield* encodePayload(workflow, executeOptions.payload);
-          const named = namedMember(workflow, executeOptions.payload);
-          const forUser = named === undefined ? yield* RunMember : named.member;
-          const bind = options.bindWorkflow;
-          if (bind !== undefined) {
-            const invocation = yield* accountInvocation;
-            const parent = yield* Effect.serviceOption(WorkflowEngine.WorkflowInstance);
-            const bound = yield* Effect.promise(() =>
-              bind(
-                workflowRef(workflow, executeOptions.executionId),
-                invocation,
-                Option.isNone(parent)
-                  ? undefined
-                  : workflowRef(parent.value.workflow, parent.value.executionId),
-              ),
-            );
-            if (!bound.ok) return yield* Effect.die(new Error(bound.error.message));
-          }
-          yield* storePayload(workflow, executeOptions.executionId, encoded, forUser);
-          return yield* upstream.execute(workflow, executeOptions);
-        }) as never,
+      execute: (workflow, executeOptions) => {
+        const ref = workflowRef(workflow, executeOptions.executionId);
+        return withRunAdmission(
+          ref,
+          Effect.suspend(
+            () =>
+              new WorkflowRunPruning({
+                workflow: ref.workflow,
+                executionId: ref.executionId,
+                message: RUN_PRUNING,
+              }),
+          ),
+          Effect.gen(function* () {
+            workflows.set(workflow._tag, workflow as unknown as AnyWorkflow);
+            const encoded = yield* encodePayload(workflow, executeOptions.payload);
+            const named = namedMember(workflow, executeOptions.payload);
+            const forUser = named === undefined ? yield* RunMember : named.member;
+            const bind = options.bindWorkflow;
+            if (bind !== undefined) {
+              const invocation = yield* accountInvocation;
+              const parent = yield* Effect.serviceOption(WorkflowEngine.WorkflowInstance);
+              const bound = yield* Effect.promise(async () => {
+                // external: Interrupting an Effect fiber does not stop a pending Worker RPC.
+                const release = reserveStart(runKey(ref));
+                try {
+                  return await bind(
+                    ref,
+                    invocation,
+                    Option.isNone(parent)
+                      ? undefined
+                      : workflowRef(parent.value.workflow, parent.value.executionId),
+                  );
+                } finally {
+                  release();
+                }
+              });
+              if (!bound.ok) return yield* Effect.die(new Error(bound.error.message));
+            }
+            yield* storePayload(workflow, ref.executionId, encoded, forUser);
+            return yield* upstream.execute(workflow, executeOptions);
+          }),
+        ) as never;
+      },
       activityExecute: (activity, attempt) =>
         Effect.gen(function* () {
           const instance = yield* WorkflowEngine.WorkflowInstance;
@@ -765,7 +804,8 @@ export const makeRecorder = (
         Effect.gen(function* () {
           const ref = workflowRef(workflow, executionId);
           const key = runKey(ref);
-          if (!(yield* knownRun(workflow._tag, executionId)))
+          const known = yield* knownRun(workflow._tag, executionId);
+          if (!known && !(yield* hasWorkflowRequest(workflow, executionId)))
             return yield* upstream.interrupt(workflow, executionId);
           const marked = !cancelling.has(key);
           cancelling.add(key);
@@ -886,7 +926,7 @@ export const makeRecorder = (
   });
 
   const workflowAddresses = (
-    workflow: AnyWorkflow,
+    workflow: WorkflowLike,
     executionId: string,
     shards: Sharding.Sharding["Service"],
   ) => {
@@ -900,6 +940,16 @@ export const makeRecorder = (
       }),
     );
   };
+
+  const hasWorkflowRequest = (workflow: WorkflowLike, executionId: string) =>
+    Effect.suspend(() => {
+      if (sharding === undefined || storage === undefined) return Effect.succeed(false);
+      const [address] = workflowAddresses(workflow, executionId, sharding);
+      return storage.requestIdForPrimaryKey({ address: address!, tag: "run", id: "" }).pipe(
+        Effect.map(Option.isSome),
+        Effect.catchCause(() => Effect.succeed(false)),
+      );
+    });
 
   const notRunning = (what: string) =>
     failure("NotRunning", `${what} is not running yet: the app has not started its runner.`);
@@ -1008,48 +1058,55 @@ export const makeRecorder = (
       ),
     ) as Effect.Effect<Result<RunControlResult>>;
 
-  const rerun: Recorder["rerun"] = (ref) =>
-    Effect.gen(function* () {
-      if (ref.kind === "scheduled") return yield* runJob(ref.job);
-      if (pruningRuns.has(runKey(ref))) return failure("RunPruning", RUN_PRUNING);
-      if (engine === undefined || sharding === undefined) return notRunning("The engine");
-      const workflow = workflows.get(ref.workflow);
-      if (workflow === undefined)
-        return failure("UnknownWorkflow", `The app registers no workflow named ${ref.workflow}.`);
-      const result = yield* engine.poll(workflow, ref.executionId);
-      if (Option.isNone(result)) return failure("RunNotFound", "The app has no such run.");
-      const ended =
-        result.value._tag === "Complete" ||
-        (result.value as { readonly failed?: boolean }).failed === true;
-      if (!ended)
-        return failure("RunNotEnded", "The run has not ended. Cancel it first, then run it again.");
-      const encoded = yield* readPayload(workflow, ref.executionId);
-      if (encoded === undefined)
-        return failure(
-          "PayloadUnknown",
-          "The app has no stored payload for this run, so it cannot be started over.",
-        );
-      const payload = yield* Schema.decodeUnknownEffect(Schema.toCodecJson(workflow.payloadSchema))(
-        encoded,
-      );
-      if (storage === undefined) return notRunning("The message storage");
-      for (const address of workflowAddresses(workflow, ref.executionId, sharding))
-        yield* storage.clearAddress(address);
-      payloadSent.delete(`${workflow._tag}:${ref.executionId}`);
-      cancelling.delete(runKey(ref));
-      yield* markCancel(workflow._tag, ref.executionId, null);
-      yield* markEnded(workflow._tag, ref.executionId, null);
-      yield* engine.execute(workflow, {
-        executionId: ref.executionId,
-        payload: payload as object,
-        discard: true,
-      });
-      return { ok: true, value: { run: ref, action: "restarted" } } as const;
-    }).pipe(
+  const rerun: Recorder["rerun"] = (ref) => {
+    if (ref.kind === "scheduled") return runJob(ref.job);
+    return withRunAdmission(
+      ref,
+      Effect.succeed(failure("RunPruning", RUN_PRUNING)),
+      Effect.gen(function* () {
+        if (engine === undefined || sharding === undefined) return notRunning("The engine");
+        const workflow = workflows.get(ref.workflow);
+        if (workflow === undefined)
+          return failure("UnknownWorkflow", `The app registers no workflow named ${ref.workflow}.`);
+        const result = yield* engine.poll(workflow, ref.executionId);
+        if (Option.isNone(result)) return failure("RunNotFound", "The app has no such run.");
+        const ended =
+          result.value._tag === "Complete" ||
+          (result.value as { readonly failed?: boolean }).failed === true;
+        if (!ended)
+          return failure(
+            "RunNotEnded",
+            "The run has not ended. Cancel it first, then run it again.",
+          );
+        const encoded = yield* readPayload(workflow, ref.executionId);
+        if (encoded === undefined)
+          return failure(
+            "PayloadUnknown",
+            "The app has no stored payload for this run, so it cannot be started over.",
+          );
+        const payload = yield* Schema.decodeUnknownEffect(
+          Schema.toCodecJson(workflow.payloadSchema),
+        )(encoded);
+        if (storage === undefined) return notRunning("The message storage");
+        for (const address of workflowAddresses(workflow, ref.executionId, sharding))
+          yield* storage.clearAddress(address);
+        payloadSent.delete(`${workflow._tag}:${ref.executionId}`);
+        cancelling.delete(runKey(ref));
+        yield* markCancel(workflow._tag, ref.executionId, null);
+        yield* markEnded(workflow._tag, ref.executionId, null);
+        yield* engine.execute(workflow, {
+          executionId: ref.executionId,
+          payload: payload as object,
+          discard: true,
+        });
+        return { ok: true, value: { run: ref, action: "restarted" } } as const;
+      }),
+    ).pipe(
       Effect.catchCause((cause) =>
         Effect.succeed(failure("RerunFailed", causeError(cause).message)),
       ),
     ) as Effect.Effect<Result<RunControlResult>>;
+  };
 
   const layer: Recorder["layer"] = Layer.effectContext(
     Effect.gen(function* () {
@@ -1057,6 +1114,9 @@ export const makeRecorder = (
       storage = yield* MessageStorage.MessageStorage;
       tableReady = false;
       parkedScanned = false;
+      // external: Effect can replay stored attempts during workflow registration.
+      for (const { workflow, execution_id } of yield* markedCancels)
+        cancelling.add(`${workflow}:${execution_id}`);
       sharding = wrapSharding(yield* Sharding.Sharding);
       engine = wrapEngine(yield* WorkflowEngine.WorkflowEngine);
       return Context.make(WorkflowEngine.WorkflowEngine, engine).pipe(
@@ -1081,17 +1141,28 @@ export const makeRecorder = (
     runJob,
     reconcile,
     prunePass: (effect) => prunePasses.withPermit(effect),
-    pruning: (refs, effect) =>
+    pruning: (select, remove) =>
       Effect.acquireUseRelease(
         Effect.sync(() => {
-          const keys = refs.map(runKey);
-          for (const key of keys) pruningRuns.add(key);
-          return keys;
+          const busy = new Set(startingRuns.keys());
+          startingDuringSelection = busy;
+          return { busy, reserved: [] as Array<string> };
         }),
-        () => effect,
-        (keys) =>
+        ({ busy, reserved }) =>
+          Effect.flatMap(select, (refs) => {
+            const selected = refs.filter((ref) => !busy.has(runKey(ref)));
+            for (const ref of selected) {
+              const key = runKey(ref);
+              pruningRuns.add(key);
+              reserved.push(key);
+            }
+            startingDuringSelection = undefined;
+            return remove(selected);
+          }),
+        ({ reserved }) =>
           Effect.sync(() => {
-            for (const key of keys) pruningRuns.delete(key);
+            startingDuringSelection = undefined;
+            for (const key of reserved) pruningRuns.delete(key);
           }),
       ),
     stateCleared: (removed) => {

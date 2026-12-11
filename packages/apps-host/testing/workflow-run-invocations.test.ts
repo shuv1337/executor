@@ -1,7 +1,7 @@
 import type { SqlStorage } from "@cloudflare/workers-types";
 import { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
-import type { AccountRef, RunRef, WorkflowRunRef } from "../../apps-next/src/contract.ts";
+import type { AccountRef, Result, RunRef, WorkflowRunRef } from "../../apps-next/src/contract.ts";
 import {
   type HostedCall,
   RUN_INVOCATION_TTL_MS,
@@ -181,6 +181,44 @@ it("cancelling a run ends it at once: its leases, a wake and a child with no inv
   );
 });
 
+it("host cancel closes on the successful app response unless a rerun has reopened the binding", async () => {
+  const { scopes, runs, lease } = host();
+  const target = run("target");
+  scopes.recordRun(target);
+  const ok = { ok: true, value: null } as const;
+  const refused = { ok: false, error: { reason: "RunEnded", message: "Already ended." } } as const;
+  expect(await runs.cancel(target, async () => refused)).toEqual(refused);
+  expect(scopes.runState(target)).toBe("open");
+
+  let answer!: (result: Result<null>) => void;
+  const pending = new Promise<Result<null>>((resolve) => void (answer = resolve));
+  const cancelling = runs.cancel(target, () => pending);
+  const rerun = { hosted: { name: "rerun", rerun: target } };
+  expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
+  const current = lease(target);
+  answer(ok);
+  expect(await cancelling).toEqual(ok);
+  expect(runs.use(current, member("user-a"), target)).toMatchObject({ hostCall: "workflow" });
+
+  expect(await runs.cancel(target, async () => ok)).toEqual(ok);
+  expect(scopes.runState(target)).toBe("ended");
+  expect(runs.use(current, member("user-a"), target)).toBeUndefined();
+});
+
+it("a wake-started child inherits pins only while its parent has not ended", () => {
+  const { scopes, runs } = host();
+  const parent = run("parent");
+  runs.bind(parent, "call", undefined, { call: { sharedListing: false, scope } });
+  const wake = { hosted: { name: "wake" } };
+  const before = run("before");
+  const after = run("after");
+  expect(message(runs.bind(before, "wake", parent, wake))).toBe("ok");
+  expect(scopes.get(before)).toEqual(scope);
+  runs.close(parent);
+  expect(message(runs.bind(after, "wake", parent, wake))).toBe("ok");
+  expect(scopes.get(after)).toBeUndefined();
+});
+
 it("cancelling a run bound before runs were recorded ends it too, so neither a wake nor a child with no invocation inherits its pins", () => {
   const database = new DatabaseSync(":memory:");
   database.exec(`CREATE TABLE workflow_account_scopes (
@@ -226,10 +264,12 @@ it("only a lease of a bound open run lives on with use: a scheduled job's or a r
 });
 
 it("a rerun supersedes the leases of the attempts before it, so none of them can end it", () => {
-  const { scopes, runs, lease } = host();
+  const { scopes, runs, lease, advance } = host();
   const target = run("target");
   runs.bind(target, "call", undefined, { call: { sharedListing: false, scope } });
   const orphaned = lease(target);
+  advance(RUN_INVOCATION_TTL_MS + 1);
+  expect(runs.use(orphaned, member("user-a"), target)).toBeNull();
   const rerun = { hosted: { name: "rerun", rerun: target } };
   expect(message(runs.bind(target, "rerun", undefined, rerun))).toBe("ok");
   runs.end(orphaned, true);
@@ -297,8 +337,8 @@ it("a scheduled job gets a lease in a wake, runJob or its own rerun, and a workf
   expect(runs.use("not-a-lease", member("user-b"), bound)).toBeUndefined();
 });
 
-it("a lease keeps its run's pins, and ends with the run, its pruning or its time", () => {
-  const { scopes, runs, lease, advance } = host();
+it("a lease keeps its run's pins and is revoked at terminal end or pruning", () => {
+  const { scopes, runs, lease } = host();
   const bound = run("bound");
   runs.bind(bound, "call", undefined, { call: { sharedListing: false, scope } });
   const first = lease(bound);
@@ -324,12 +364,16 @@ it("a lease keeps its run's pins, and ends with the run, its pruning or its time
   const kept = lease(pruned);
   runs.revoke(pruned);
   expect(runs.use(kept, member("user-a"), pruned)).toBeUndefined();
+});
 
+it("beginning another run does not discard an expired workflow's terminal release", () => {
+  const { scopes, runs, lease, advance } = host();
   const slow = run("slow");
   scopes.recordRun(slow);
   const late = lease(slow);
   advance(RUN_INVOCATION_TTL_MS + 1);
   expect(runs.use(late, member("user-a"), slow), "an expired lease").toBeNull();
-  lease(slow);
-  expect(runs.use(late, member("user-a"), slow), "a later lease sweeps it").toBeUndefined();
+  lease(scheduled, { name: "wake" });
+  runs.end(late, true);
+  expect(scopes.runState(slow)).toBe("ended");
 });

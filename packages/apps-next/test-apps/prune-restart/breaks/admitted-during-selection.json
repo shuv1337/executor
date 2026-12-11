@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "An admission that starts and finishes during SQL selection slips through the snapshot and pruning reserves its stale row."
+}

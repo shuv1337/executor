@@ -1,0 +1,9 @@
+--- a/packages/apps-host/src/worker/run-invocations.ts
++++ b/packages/apps-host/src/worker/run-invocations.ts
+@@ -185,5 +185,5 @@
+     try {
+       const answer = await cancel();
+-      if (answer.ok && this.#pendingCancels.has(pending)) this.close(run);
++      if (answer.ok) this.close(run);
+       return answer;
+     } finally {

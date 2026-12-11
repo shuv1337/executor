@@ -1,0 +1,10 @@
+--- a/packages/apps-host/src/worker/run-invocations.ts
++++ b/packages/apps-host/src/worker/run-invocations.ts
+@@ -114,6 +114,5 @@
+       return this.#pin(run, scopes.get(lease.run), true);
+     }
+-    const scope =
+-      parent === undefined || scopes.runState(parent) === "ended" ? undefined : scopes.get(parent);
++    const scope = parent === undefined ? undefined : scopes.get(parent);
+     return this.#pin(run, scope, true);
+   }

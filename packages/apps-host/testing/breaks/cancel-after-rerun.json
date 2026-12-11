@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "An older successful cancel closes a reopened binding and revokes the newer rerun's live lease."
+}
