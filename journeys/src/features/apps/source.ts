@@ -83,6 +83,13 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "encoded-upload",
+      outcome: "fails",
+      observed: "The Git remote refuses a content-encoded upload-pack request.",
+      proof: "The authenticated request returns a protected-operation refusal.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "push-size-limit",
       outcome: "fails",
       observed: "Git refuses an app push whose pack exceeds the configured size limit.",

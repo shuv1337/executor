@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Passing the encoded request to Git instead of refusing it loses the protected-operation response."
+}

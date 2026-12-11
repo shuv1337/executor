@@ -131,10 +131,42 @@ const selectedFramework = (filesystem: InMemoryFileSystem) =>
     ),
   );
 
+type ReportStage = (stage: RuntimeBuildFailed["stage"]) => void;
+
+export const compileDeadline = () => {
+  let stage: RuntimeBuildFailed["stage"] = "source";
+  return {
+    report: (next: RuntimeBuildFailed["stage"]) => {
+      stage = next;
+    },
+    limit: Effect.timeoutOrElse({
+      duration: "4 minutes",
+      orElse: () =>
+        Effect.fail(
+          new RuntimeBuildFailed({
+            stage,
+            message: `The build exceeded its four-minute limit during the ${stage} stage.`,
+          }),
+        ),
+    }),
+  };
+};
+
 export const compileWorkerApp = (
   files: CodeFiles,
   host: WorkerHost,
   publicPaths: ReadonlyArray<string> = [],
+) =>
+  Effect.suspend(() => {
+    const deadline = compileDeadline();
+    return compileInDeadline(files, host, publicPaths, deadline.report).pipe(deadline.limit);
+  });
+
+export const compileInDeadline = (
+  files: CodeFiles,
+  host: WorkerHost,
+  publicPaths: ReadonlyArray<string>,
+  report: ReportStage,
 ) =>
   Effect.gen(function* () {
     const vendored = files.find((file) => file.path.split("/").includes("node_modules"));
@@ -150,10 +182,12 @@ export const compileWorkerApp = (
     );
     const controller = new AbortController();
     yield* Effect.addFinalizer(() => Effect.sync(() => controller.abort()));
-    const dependencies = yield* workerDependencies(filesystem, host, controller.signal);
+    report("dependencies");
+    const dependencies = yield* workerDependencies(filesystem, host, controller.signal, report);
     if (!(yield* dependencies.framework))
       return yield* new RuntimeAppsDependencyMissing({ version: apps.version });
     const selected = yield* selectedFramework(filesystem);
+    report("compile");
     const protocol = yield* appProtocol(selected.protocol);
     const entry = "__executor_worker.ts";
     filesystem.write(entry, protocol.workerEntry);
@@ -170,6 +204,7 @@ export const compileWorkerApp = (
     const compiled = yield* Effect.tryPromise({
       try: () =>
         createApp({
+          signal: controller.signal,
           files: filesystem,
           installDependencies: false,
           server: entry,
@@ -226,19 +261,4 @@ export const compileWorkerApp = (
       protocol: selected.protocol,
       sourceMap: map,
     };
-  }).pipe(
-    Effect.scoped,
-    Effect.timeoutOrElse({
-      duration: "4 minutes",
-      orElse: () =>
-        Effect.fail(
-          new RuntimeBuildFailed({
-            stage: "dependencies",
-            message:
-              "The build exceeded its four-minute limit while installing dependencies or compiling.",
-          }),
-        ),
-    }),
-    Effect.provide(Path.layer),
-    Effect.withSpan("runtime.cloud.compile"),
-  );
+  }).pipe(Effect.scoped, Effect.provide(Path.layer), Effect.withSpan("runtime.cloud.compile"));

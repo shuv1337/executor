@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 375
+- behaviors: 376
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1086,6 +1086,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cli` 2 cli: `executor apps commit`
 - reach `cli` 3: Configure executor apps credential as Git's credential helper › git clone, pull and push
 - reach `cli` 3 cli: `executor apps credential`
+- behavior `encoded-upload` fails: The Git remote refuses a content-encoded upload-pack request.
+- behavior `encoded-upload` proof: The authenticated request returns a protected-operation refusal.
+- behavior `encoded-upload` only on: `local-api`
 - behavior `push-size-limit` fails: Git refuses an app push whose pack exceeds the configured size limit.
 - behavior `push-size-limit` proof: Git reports the size limit and the remote still points to the last accepted commit.
 - behavior `push-size-limit` only on: `local-api`

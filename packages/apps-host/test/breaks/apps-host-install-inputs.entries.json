@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Resetting the entry count before each install lets a third archive fit despite the two-entry limit."
+}

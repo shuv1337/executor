@@ -145,8 +145,10 @@ export const protectGit = (backend: RepositoryBackend): RepositoryBackend => ({
   ...backend,
   request: (id, request) =>
     Effect.gen(function* () {
-      if (!new URL(request.url).pathname.endsWith("/git-receive-pack"))
-        return yield* backend.request(id, request);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/git-upload-pack") && request.headers.has("content-encoding"))
+        return yield* new SourceError({ reason: "protected" });
+      if (!path.endsWith("/git-receive-pack")) return yield* backend.request(id, request);
       if (request.headers.has("content-encoding") || request.body === null)
         return yield* new SourceError({ reason: "protected" });
       const reader = request.body.getReader();

@@ -42,7 +42,7 @@ import {
   type AppWorkerResidency,
 } from "./app-worker-residency.ts";
 import { defaultNpmRegistry } from "@executor-js/utils/release-version";
-import { compileWorkerApp } from "../workerd-build.ts";
+import { compileInDeadline, compileDeadline } from "./worker-build.ts";
 import { assembleWorkerBundle } from "./worker-build-storage.ts";
 import { declarationFailed } from "./worker-source-map.ts";
 import {
@@ -351,12 +351,14 @@ class AppApi extends RpcTarget {
     return readRegistry(this.#env, path);
   }
   async compile(input: string): Promise<string> {
+    const deadline = compileDeadline();
+    const encode = Schema.encodeEffect(Schema.fromJsonString(CompileWorkerResult));
     return this.#run(
       Effect.gen({ self: this }, function* () {
         const request = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(CompileWorkerApp))(
           input,
         ).pipe(Effect.mapError((cause) => buildFailed("source", cause)));
-        const compiled = yield* compileWorkerApp(
+        const compiled = yield* compileInDeadline(
           request.files,
           {
             ...(this.#env.NPM_REGISTRY === "" ? {} : { registry: this.#env.NPM_REGISTRY }),
@@ -367,8 +369,10 @@ class AppApi extends RpcTarget {
                 }),
           },
           request.public ?? [],
+          deadline.report,
         );
         const { bundle, framework, ui, sourceMap } = compiled;
+        deadline.report("declaration");
         const requirements = yield* runner(this.#env, this.#context)
           .declare({ ...assembleWorkerBundle(bundle, framework), protocol: compiled.protocol }, {})
           .pipe(
@@ -388,7 +392,7 @@ class AppApi extends RpcTarget {
               }),
             ),
           );
-        return {
+        return yield* encode({
           ok: true as const,
           value: {
             bundle,
@@ -397,10 +401,11 @@ class AppApi extends RpcTarget {
             requirements: json(yield* Schema.encodeEffect(DeclaredRequirements)(requirements)),
             ...(ui === undefined ? {} : { ui }),
           },
-        };
+        });
       }).pipe(
+        deadline.limit,
         Effect.catch((error) =>
-          Effect.succeed({
+          encode({
             ok: false as const,
             error:
               Schema.is(RuntimeBuildFailed)(error) ||
@@ -410,7 +415,6 @@ class AppApi extends RpcTarget {
                 : buildFailed("compile", error),
           }),
         ),
-        Effect.flatMap(Schema.encodeEffect(Schema.fromJsonString(CompileWorkerResult))),
       ),
     );
   }

@@ -1,0 +1,9 @@
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -147,5 +147,4 @@
+         {
+           onObjectProperty: check,
+-          onLiteralValue: check,
+           onError: () => {
+             invalid = true;

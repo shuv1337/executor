@@ -95,7 +95,8 @@ export const startFixedServer = (
               ]),
             );
             const body =
-              answer.raw === true && typeof answer.body === "string"
+              answer.raw === true &&
+              (typeof answer.body === "string" || answer.body instanceof Uint8Array)
                 ? answer.body
                 : JSON.stringify(answer.body);
             response.writeHead(answer.status, {

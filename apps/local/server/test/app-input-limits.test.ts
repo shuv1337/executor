@@ -68,6 +68,8 @@ tests(declarations, {
         "npm:example@1",
         "workspace:*",
         "owner/pkg",
+        "^1.0.0\r\n",
+        ">=1\t<2",
       ])
         yield* refused({ example: version }, "registry version range or dist-tag");
       yield* refused(
@@ -88,6 +90,21 @@ tests(declarations, {
       });
       yield* refused({ example: "next" }, "more than 1000 packages");
       expect(yield* registry.requested).toEqual(["GET /example"]);
+    }),
+  encoding: () =>
+    Effect.gen(function* () {
+      const { host, deploy } = yield* setup;
+      const { app } = yield* Schema.decodeUnknownEffect(
+        Schema.Struct({ app: Schema.Struct({ slug: Schema.String }) }),
+      )((yield* deploy({})).body);
+      const client = yield* host.http();
+      const request = HttpClientRequest.post(`/git/local/${app.slug}.git/git-upload-pack`).pipe(
+        HttpClientRequest.bodyText("0000", "application/x-git-upload-pack-request"),
+        HttpClientRequest.setHeader("content-encoding", "gzip"),
+      );
+      const response = yield* client.execute(request);
+      expect(response.status).toBe(403);
+      expect(yield* response.text).toContain("protected");
     }),
   push: () =>
     Effect.gen(function* () {

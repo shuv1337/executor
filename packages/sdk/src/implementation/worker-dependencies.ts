@@ -22,6 +22,7 @@ export const workerDependencies = (
   filesystem: InMemoryFileSystem,
   host: WorkerHost,
   signal: AbortSignal,
+  report: (stage: "dependencies" | "compile") => void,
 ) =>
   Effect.gen(function* () {
     const registry = host.registry?.replace(/\/+$/u, "");
@@ -44,13 +45,14 @@ export const workerDependencies = (
       if (problem !== undefined)
         return yield* invalid(`Invalid package.json dependency: ${problem}.`);
     }
-    const usage = { packages: 0, downloadBytes: 0, unpackedBytes: 0 };
+    const usage = { packages: 0, downloadBytes: 0, unpackedBytes: 0, entries: 0 };
     const installLock = yield* Semaphore.make(1);
     const { context } = yield* captureTelemetry;
     const install = (name: string, version: string, transitive = true) =>
       installLock.withPermits(1)(
         Effect.gen(function* () {
           if (filesystem.read(`node_modules/${name}/package.json`) !== null) return;
+          report("dependencies");
           const result = yield* Effect.tryPromise({
             try: () =>
               installDependencies(
@@ -83,6 +85,7 @@ export const workerDependencies = (
                 ),
               }),
           });
+          report("compile");
           if (
             result.warnings.length > 0 ||
             filesystem.read(`node_modules/${name}/package.json`) === null
@@ -114,6 +117,7 @@ export const workerDependencies = (
             }),
           ),
         ),
+        { signal },
       );
     const plugin: Plugin = {
       name: "executor-imported-dependencies",

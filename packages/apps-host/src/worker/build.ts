@@ -1,13 +1,13 @@
 import {
   InMemoryFileSystem,
   createApp,
-  installDependencies,
   registryDependencyProblem,
 } from "@cloudflare/worker-bundler";
 import { takesBuiltInBuild } from "../contracts/page-route.ts";
 import type { BuiltInPage, PageVendorSet } from "./page-built-in.ts";
 import type { BuildOutcome } from "../contracts/host-api.ts";
 import { defaultInstallLimits } from "../contracts/limits.ts";
+import { installForBuild } from "./install.ts";
 import { codeTooLarge } from "./code-size.ts";
 import { CompiledFileTooLarge, compiledFileSize } from "./compiled-file-size.ts";
 import type { Plugin } from "esbuild";
@@ -287,6 +287,7 @@ const inputDeadline = (
       );
     },
     done: () => {
+      controller.abort();
       clearTimeout(total);
       clearTimeout(timer);
       builder?.removeEventListener("abort", builderStopped);
@@ -482,9 +483,10 @@ const resolvedTree = async (
   while (pending.length > 0) {
     if (scheduled.size > defaultInstallLimits.packages)
       throw new Error(`The install needs more than ${defaultInstallLimits.packages} packages.`);
-    const next: Array<readonly [string, string]> = [];
+    const batch = pending.slice(0, 8);
+    const next = pending.slice(batch.length);
     const answers = await Promise.all(
-      pending.map(async ([name, range]) => {
+      batch.map(async ([name, range]) => {
         const problem = registryDependencyProblem(name, range);
         if (problem !== undefined) throw new Error(`Invalid dependency: ${problem}.`);
         const read = await registryRead(
@@ -811,7 +813,7 @@ export const buildApp = async (
   inputs.heard();
   const registry = options.registry === "" ? "https://registry.npmjs.org/" : options.registry;
   const packuments = packumentsFor(registry);
-  const usage = { packages: 0, downloadBytes: 0, unpackedBytes: 0 };
+  const install = installForBuild();
   try {
     const fileSystem = new InMemoryFileSystem(input);
     if (shipped !== undefined && Object.keys(others).length > 0) {
@@ -836,7 +838,8 @@ export const buildApp = async (
             .join(", ")}); the installer's own byte limits bound them`,
         );
       const limit = options.dependencyBytes ?? DEPENDENCY_BYTES;
-      if (tree !== undefined && total > limit)
+      if (tree !== undefined && total > limit) {
+        inputs.done();
         return failed(
           `The app's own dependencies unpack to ${megabytes(total)} against the ${megabytes(limit)} a build here may hold, before anything was fetched. The largest: ${[
             ...tree,
@@ -846,6 +849,7 @@ export const buildApp = async (
             .map((entry) => `${entry.name}@${entry.version} (${megabytes(entry.bytes ?? 0)})`)
             .join(", ")}. Effect and the SQL packages come from the host and do not count.`,
         );
+      }
     }
     inputs.installing();
     const installed =
@@ -853,10 +857,8 @@ export const buildApp = async (
         ? { warnings: [] }
         : await inputs.by(
             packuments.serving(inputs.signal, () =>
-              installDependencies(fileSystem, {
+              install(fileSystem, {
                 ...(options.registry === "" ? {} : { registry: options.registry }),
-                limits: defaultInstallLimits,
-                usage,
                 signal: inputs.signal,
               }),
             ),
@@ -1069,7 +1071,7 @@ export const buildApp = async (
         const pageBuild = (surface: boolean) =>
           buildBuiltInPage(fileSystem, files, {
             registry: options.registry,
-            usage,
+            install,
             signal: options.signal,
             effectVersion,
             effectInstalled: shipped === undefined,

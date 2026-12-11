@@ -128,13 +128,15 @@ const unsandboxedDevelopmentPageBuilder = (
             if (options.scratchDirectory !== undefined)
               yield* fs.makeDirectory(options.scratchDirectory, { recursive: true });
             yield* fs.makeDirectory(options.cacheDirectory, { recursive: true });
-            const directory = yield* fs.makeTempDirectoryScoped({
+            const root = yield* fs.makeTempDirectoryScoped({
               prefix: "executor-page-",
               ...(options.scratchDirectory === undefined
                 ? {}
                 : { directory: options.scratchDirectory }),
             });
-            const home = path.join(directory, ".home");
+            const directory = path.join(root, "app");
+            const home = path.join(root, "home");
+            yield* fs.makeDirectory(directory);
             yield* fs.makeDirectory(home);
             yield* writeSource(directory, source, options.appsPackage);
             const env: Record<string, string> = {

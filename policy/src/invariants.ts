@@ -1996,6 +1996,49 @@ export const invariants = {
       "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
     imports: ["../src/index.ts", "@executor-js/sdk/core"],
   },
+  "install-tar-bytes": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "Every byte from the decompressor counts against one install, including headers and padding across lazy imports.",
+    whyNoSurface:
+      "The deploy API offers no way to set a small byte budget or observe the archive framing that used it.",
+    imports: [
+      "@cloudflare/worker-bundler",
+      "../src/worker/install.ts",
+      "../testing/registry-fixtures.ts",
+    ],
+  },
+  "install-tar-entries": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "The last available archive entry belongs to the whole build, not to each package.",
+    whyNoSurface:
+      "The deploy API does not expose the installer's shared counters or choose a tiny archive entry limit.",
+    imports: [
+      "@cloudflare/worker-bundler",
+      "../src/worker/install.ts",
+      "../testing/registry-fixtures.ts",
+    ],
+  },
+  "page-builder-home": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "Bun's home is outside the source and app settings cannot redirect a scoped install.",
+    whyNoSurface:
+      "The development builder is absent in releases and the deploy result does not reveal its HOME or the registry requests.",
+    imports: ["../testing/registry-fixtures.ts"],
+  },
+  "page-builder-workspaces": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "A page's single manifest is the only manifest allowed to declare dependencies.",
+    whyNoSurface:
+      "Only the builder reports whether a workspace refusal happened before Bun contacted the registry; deploy combines page and server errors.",
+    imports: ["../testing/registry-fixtures.ts"],
+  },
+  "page-builder-locks": {
+    file: "packages/apps-host/test/install-inputs.test.ts",
+    rule: "The page builder checks decoded dependency sources before starting Bun, even with JSON escaping.",
+    whyNoSurface:
+      "The deploy response does not reveal whether a refused lockfile reached the installer or sent a registry request.",
+    imports: ["../testing/registry-fixtures.ts"],
+  },
   "apps-host-lists-through-host-fetch": {
     file: "packages/apps-host/test/host-fetch.test.ts",
     rule: "Every listing the control plane reads from an app (its MCP handshake and tools/list) goes through the app host's fetch for that app, never through a fetch or fetch client the surrounding runtime provides, whatever the app's MCP path.",

@@ -356,6 +356,10 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Invalid host request", 400)
 			return
 		}
+		if _, encoded := environment["HTTP_CONTENT_ENCODING"]; encoded || r.Header.Get("Content-Encoding") != "" {
+			http.Error(w, "Encoded Git requests are not supported", http.StatusUnsupportedMediaType)
+			return
+		}
 		command := exec.CommandContext(r.Context(), "git", "-c", "core.hooksPath=/dev/null",
 			"-c", "receive.maxInputSize="+strconv.FormatInt(b.gitPushBytes, 10), "http-backend")
 		if !b.gitEnvironment(command, environment) {

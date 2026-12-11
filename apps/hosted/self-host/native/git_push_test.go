@@ -13,6 +13,16 @@ import (
 	"testing"
 )
 
+func TestEncodedGitUploadPackRefused(t *testing.T) {
+	request := httptest.NewRequest("POST", "/git/http-backend", strings.NewReader("body"))
+	request.Header.Set("executor-git-environment", `{"PATH_INFO":"/app.git/git-upload-pack","HTTP_CONTENT_ENCODING":"gzip"}`)
+	response := httptest.NewRecorder()
+	(&bridge{gitPushBytes: 4096}).ServeHTTP(response, request)
+	if response.Code != http.StatusUnsupportedMediaType {
+		t.Fatalf("encoded Git upload status: %d", response.Code)
+	}
+}
+
 func TestGitPushLimitOnExistingRepository(t *testing.T) {
 	root := t.TempDir()
 	git := func(input string, args ...string) string {

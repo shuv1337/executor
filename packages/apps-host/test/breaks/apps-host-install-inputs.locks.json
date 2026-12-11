@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping decoded string values lets a Unicode-escaped off-registry source through to Bun."
+}

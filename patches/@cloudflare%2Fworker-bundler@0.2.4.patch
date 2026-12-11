@@ -21,19 +21,20 @@ index fa559109c179700e47dd94029abea7d76a00fb50..aa562a81a15e168b321e063ce668d85f
    list(prefix?: string): string[];
    flush(): Promise<void>;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..dccc94c53f2cef16d7889b4047adf47404c8ba42 100644
+index 53dd55f4cd0292a11050505c4824afe0cac15d33..6a92f2a540a572827b25754f2d51db931ac5fef6 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -331,6 +331,8 @@ declare function handleAssetRequest(
+@@ -331,6 +331,9 @@ declare function handleAssetRequest(
   * Options for createApp
   */
  interface CreateAppOptions {
++  signal?: AbortSignal;
 +  /** Set false when an import resolver owns dependency installation. */
 +  installDependencies?: boolean;
    /**
     * Input files — keys are paths relative to project root, values are file contents.
     * Accepts a plain object (which is wrapped in an InMemoryFileSystem automatically)
-@@ -495,10 +497,38 @@ interface InstallResult {
+@@ -495,10 +498,38 @@ interface InstallResult {
     * Warnings encountered during installation
     */
    warnings: string[];
@@ -56,24 +57,24 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..dccc94c53f2cef16d7889b4047adf474
 +  /** Cancel in-flight registry reads, including response bodies. */
 +  signal?: AbortSignal;
 +  /** Share these counters across lazy installs belonging to one build. */
-+  usage?: { packages: number; downloadBytes: number; unpackedBytes: number };
++  usage?: { packages: number; downloadBytes: number; unpackedBytes: number; entries: number };
 +  /**
-+   * What one install may use: packages installed, bytes downloaded, bytes unpacked, entries in
-+   * one tarball, and bytes of one package's metadata. A limit passed refuses the package that
++   * What one install may use: packages installed, bytes downloaded, bytes unpacked, entries across
++   * all tarballs, and bytes of one package's metadata. A limit passed refuses the package that
 +   * passed it, as a warning. Unset limits take the installer's defaults.
 +   */
 +  limits?: {
 +    readonly packages?: number;
 +    readonly downloadBytes?: number;
 +    readonly unpackedBytes?: number;
-+    readonly entriesPerTarball?: number;
++    readonly entries?: number;
 +    readonly metadataBytes?: number;
 +  };
    /**
     * Include devDependencies (default: false)
     */
 diff --git a/dist/index.js b/dist/index.js
-index 9ddcbac086bbd60fece6571299c86f92d33412a6..d1c247ed83002b7124fa676c4bd5b67fa4ea6437 100644
+index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88c889b73f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1,4 +1,5 @@
@@ -129,7 +130,34 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..d1c247ed83002b7124fa676c4bd5b67f
  						if (!result.external) return {
  							path: result.path,
  							namespace: "virtual"
-@@ -857,7 +879,12 @@ var InMemoryFileSystem = class {
+@@ -318,3 +340,3 @@ async function bundleWithEsbuild(options) {
+ 	const userPlugins = extraPlugins;
+-	const result = await esbuild.build({
++	const buildOptions = {
+ 		entryPoints: [entryPoint],
+@@ -337,3 +359,4 @@ async function bundleWithEsbuild(options) {
+ 		...conditions !== void 0 ? { conditions } : {}
+-	});
++	};
++	const result = options.signal ? await cancellableBuild(buildOptions, options.signal) : await esbuild.build(buildOptions);
+ 	const output = result.outputFiles?.[0];
+@@ -352,2 +375,15 @@ async function bundleWithEsbuild(options) {
+ }
++async function cancellableBuild(options, signal) {
++	signal.throwIfAborted();
++	const context = await esbuild.context(options);
++	const cancel = () => { context.cancel().catch(() => {}); };
++	try {
++		signal.throwIfAborted();
++		signal.addEventListener("abort", cancel, { once: true });
++		return await context.rebuild();
++	} finally {
++		signal.removeEventListener("abort", cancel);
++		await context.dispose();
++	}
++}
+ /**
+@@ -857,7 +893,12 @@ var InMemoryFileSystem = class {
  		this.files = files instanceof Map ? files : new Map(Object.entries(files));
  	}
  	read(path) {
@@ -143,7 +171,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..d1c247ed83002b7124fa676c4bd5b67f
  	}
  	write(path, content) {
  		this.files.set(path, content);
-@@ -1516,7 +1543,7 @@ async function createApp(options) {
+@@ -1516,7 +1557,7 @@ async function createApp(options) {
  	const wranglerConfig = parseWranglerConfig(fileSystem);
  	const nodejsCompat = hasNodejsCompat(wranglerConfig);
  	const installWarnings = [];
@@ -152,8 +180,16 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..d1c247ed83002b7124fa676c4bd5b67f
  		const installResult = await installDependencies(fileSystem, { ...registry ? { registry } : {} });
  		installWarnings.push(...installResult.warnings);
  	}
+@@ -1528,2 +1569,3 @@ async function createApp(options) {
+ 		const bundleModule = (await bundleWithEsbuild({
++			signal: options.signal,
+ 			files: fileSystem,
+@@ -1560,2 +1602,3 @@ async function createApp(options) {
+ 	if (bundle) serverResult = await bundleWithEsbuild({
++		signal: options.signal,
+ 		files: fileSystem,
 diff --git a/dist/installer-DDvaMqav.js b/dist/installer-DDvaMqav.js
-index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290180b1b05 100644
+index 5ed55da1726ab87d1c11932262f972cf39c3dd45..340e840b422f19b8a0f3b6f790c2c2b30e956c8f 100644
 --- a/dist/installer-DDvaMqav.js
 +++ b/dist/installer-DDvaMqav.js
 @@ -57,13 +57,62 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
@@ -222,23 +258,23 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
  //#endregion
  //#region src/installer-python.ts
  const PYODIDE_VERSION = "v0.27.5";
-@@ -380,8 +429,76 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -380,8 +429,77 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @param options - Installation options
  * @returns Metadata about the installation
  */
-+/** What one install may use: packages, downloaded bytes, unpacked bytes, entries in one tarball, and the bytes of one package's metadata. */
++/** What one install may use: packages, downloaded bytes, unpacked bytes, entries across tarballs, and the bytes of one package's metadata. */
 +const DEFAULT_INSTALL_LIMITS = {
 +	packages: 1e3,
 +	downloadBytes: 256 * 1024 * 1024,
 +	unpackedBytes: 512 * 1024 * 1024,
-+	entriesPerTarball: 5e4,
++	entries: 5e4,
 +	metadataBytes: 32 * 1024 * 1024
 +};
 +const PACKAGE_NAME = /^(?:@[a-z0-9-][a-z0-9._-]*\/[a-z0-9_-]|[a-z0-9-])[a-z0-9._-]*$/;
 +/** Validate before using a name as a path, even for cached or transitive dependencies. */
 +export function registryDependencyProblem(name, version) {
 +	if (name.length > 214 || name === "node_modules" || name === "favicon.ico" || !PACKAGE_NAME.test(name)) return "it is not a valid npm package name";
-+	if (typeof version !== "string" || !version.trim() || /[:/\\]|(?:\.tgz|\.tar\.gz)$/i.test(version) || !/^[a-z0-9][a-z0-9._-]*$/i.test(version) && semver.validRange(version) === null) return "use a registry version range or dist-tag";
++	if (typeof version !== "string" || !version.trim() || /[\x00-\x1f\x7f-\x9f:/\\]|(?:\.tgz|\.tar\.gz)$/i.test(version) || !/^[a-z0-9][a-z0-9._-]*$/i.test(version) && semver.validRange(version) === null) return "use a registry version range or dist-tag";
 +}
 +function spend(budget, kind, amount, what) {
 +	if (budget === void 0) return;
@@ -293,14 +329,15 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
 +			used: options.usage ?? {
 +				packages: 0,
 +				downloadBytes: 0,
-+				unpackedBytes: 0
++				unpackedBytes: 0,
++				entries: 0
 +			}
 +		}
 +	};
  	const result = {
  		installed: [],
  		warnings: []
-@@ -407,14 +524,28 @@ async function installDependencies(fileSystem, options = {}) {
+@@ -407,14 +525,28 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
 +		if (Object.keys(depsToInstall).length > network.budget.limits.packages) {
 +			result.warnings.push(`the install needs more than ${network.budget.limits.packages} packages`);
@@ -331,7 +368,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-@@ -422,28 +553,40 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -422,28 +554,40 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  	const existing = inProgress.get(name);
  	if (existing) return existing;
@@ -386,7 +423,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
  		}
  	})();
  	inProgress.set(name, installPromise);
-@@ -453,104 +596,131 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -453,104 +597,134 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  		inProgress.delete(name);
  	}
  }
@@ -538,8 +575,10 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
 -*/
 -function parseTar(data) {
 +async function extractTarball(body, keep, budget) {
-+	let entries = 0;
-+	const reader = body.pipeThrough(new DecompressionStream("gzip")).getReader();
++	const reader = body.pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TransformStream({ transform(chunk, controller) {
++		spend(budget, "unpackedBytes", chunk.byteLength, `the install unpacks more than ${budget?.limits.unpackedBytes} bytes`);
++		controller.enqueue(chunk);
++	} })).getReader();
 +	const queue = new TarByteQueue(reader);
  	const textDecoder = new TextDecoder();
  	const regularFilePaths = [];
@@ -563,16 +602,17 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
 +	try {
 +		while (await queue.fill(512)) {
 +			const header = queue.take(512);
-+			if (header.every((b) => b === 0)) break;
++			if (header.every((b) => b === 0)) {
++				while (!(await reader.read()).done) {}
++				break;
++			}
 +			const filePath = normalizeTarEntryPath(readTarEntryPath(header));
 +			const sizeStr = readString(header, 124, 12);
 +			const typeFlag = header[156];
 +			const size = parseInt(sizeStr.trim(), 8) || 0;
 +			if (size < 0) throw new InstallFailure("a tarball entry has an invalid size");
 +			const padded = Math.ceil(size / 512) * 512;
-+			entries += 1;
-+			if (budget !== void 0 && entries > budget.limits.entriesPerTarball) throw new InstallFailure(`a tarball holds more than ${budget.limits.entriesPerTarball} entries`);
-+			spend(budget, "unpackedBytes", size, `the install unpacks more than ${budget?.limits.unpackedBytes} bytes`);
++			spend(budget, "entries", 1, `the install holds more than ${budget?.limits.entries} entries`);
 +			const isRegularFile = typeFlag === 48 || typeFlag === 0;
 +			if (isRegularFile && filePath !== "") regularFilePaths.push(filePath);
 +			const wasm = isRegularFile && size > 0 && filePath.endsWith(".wasm");
@@ -593,7 +633,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..0250c7d834a3c8e86fcc0469e8271290
  	}
  	const archiveRoot = findSharedTarRootDirectory(regularFilePaths);
  	const files = {};
-@@ -560,6 +730,70 @@ function parseTar(data) {
+@@ -560,6 +734,70 @@ function parseTar(data) {
  	}
  	return files;
  }

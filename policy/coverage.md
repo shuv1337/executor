@@ -14,7 +14,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
-| `apps`          | 58        | 5    | 44           | 2         | 7       |
+| `apps`          | 59        | 5    | 44           | 3         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
 | `tools`         | 32        | 1    | 25           | 1         | 5       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 375       | 8    | 240          | 8         | 119     |
+| all             | 376       | 8    | 240          | 9         | 119     |
 
 ## Entrypoints
 
@@ -32,7 +32,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | ---------------- | ----------- | ---- | ------------ | --------- | ------- |
 | `cli`            | 42          | 5    | 36           | 0         | 1       |
 | `http cloud`     | 253         | 123  | 40           | 14        | 76      |
-| `http local`     | 266         | 100  | 116          | 4         | 46      |
+| `http local`     | 266         | 101  | 115          | 4         | 46      |
 | `http self-host` | 183         | 123  | 25           | 10        | 25      |
 | `ipc`            | 10          | 0    | 0            | 0         | 10      |
 | `mcp`            | 6           | 2    | 4            | 0         | 0       |
@@ -41,7 +41,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `web local`      | 19          | 0    | 18           | 0         | 1       |
 | `web marketing`  | 19          | 0    | 0            | 0         | 19      |
 | `web self-host`  | 33          | 0    | 30           | 0         | 3       |
-| all              | 973         | 353  | 303          | 28        | 289     |
+| all              | 973         | 354  | 302          | 28        | 289     |
 
 ## Invariants
 
@@ -244,6 +244,11 @@ The only tests that reach code without a public surface. Each states a rule over
 - `mcp-tool-surface-instructions-first-line` in `packages/mcp/test/tool-surface.test.ts`: Dynamic MCP instructions place connected app slugs on line 1 with no markdown heading, at most 245 characters including an accurate '+ N more' suffix when truncated, and keep total instruction text within 3,500 characters. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `mcp-tool-surface-calls-through-call` in `packages/mcp/test/tool-surface.test.ts`: Calling a per-app router tool without an operation searches its own app; explicit router operations (including a real list operation) and all-tools direct tools execute through the shared call pipeline with approval pause and resume; tools hidden from the active surface are refused as not found. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `mcp-tool-surface-follows-grant` in `packages/mcp/test/tool-surface.test.ts`: Two grants sharing one MCP server each see only their own authorized apps in tools/list, InitializeResult.instructions, and tools/call. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
+- `install-tar-bytes` in `packages/apps-host/test/install-inputs.test.ts`: Every byte from the decompressor counts against one install, including headers and padding across lazy imports. No surface shows it: The deploy API offers no way to set a small byte budget or observe the archive framing that used it.
+- `install-tar-entries` in `packages/apps-host/test/install-inputs.test.ts`: The last available archive entry belongs to the whole build, not to each package. No surface shows it: The deploy API does not expose the installer's shared counters or choose a tiny archive entry limit.
+- `page-builder-home` in `packages/apps-host/test/install-inputs.test.ts`: Bun's home is outside the source and app settings cannot redirect a scoped install. No surface shows it: The development builder is absent in releases and the deploy result does not reveal its HOME or the registry requests.
+- `page-builder-workspaces` in `packages/apps-host/test/install-inputs.test.ts`: A page's single manifest is the only manifest allowed to declare dependencies. No surface shows it: Only the builder reports whether a workspace refusal happened before Bun contacted the registry; deploy combines page and server errors.
+- `page-builder-locks` in `packages/apps-host/test/install-inputs.test.ts`: The page builder checks decoded dependency sources before starting Bun, even with JSON escaping. No surface shows it: The deploy response does not reveal whether a refused lockfile reached the installer or sent a registry request.
 - `apps-host-lists-through-host-fetch` in `packages/apps-host/test/host-fetch.test.ts`: Every listing the control plane reads from an app (its MCP handshake and tools/list) goes through the app host's fetch for that app, never through a fetch or fetch client the surrounding runtime provides, whatever the app's MCP path. No surface shows it: A different fetch reaches the listing only in a runtime that already provides one for something else (Cloud's telemetry, billing and analytics); the hosted surface's server provides none, so its listings pass either way.
 - `apps-host-calls-through-host-fetch` in `packages/apps-host/test/host-fetch.test.ts`: Every tool call the control plane sends into an app goes through the app host's fetch for that app, never through a fetch or fetch client the surrounding runtime provides, whatever the app's MCP path and the call's arguments. No surface shows it: A different fetch reaches the call only in a runtime that already provides one for something else (Cloud's telemetry, billing and analytics); the hosted surface's server provides none, so its tool calls pass either way.
 - `apps-host-app-code-no-subrequest-limit` in `packages/apps-host/test/app-code.test.ts`: The code the app host hands Worker Loader for an app sets no subrequest limit, whatever CPU limit, usage measurement and vendor set the app has, because Cloudflare counts a loaded app copy's subrequests over its whole life rather than per call. No surface shows it: Local workerd ignores a Worker Loader subrequest limit, so a surface sees every request succeed either way; only Executor Cloud enforces it, and only after an app copy has run long enough to spend it.
@@ -579,6 +584,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `apps.rename-app/rename` (works; local-web, cloud-web, self-host-web): journey `rename-app.rename (local-web)`
 - `apps.rename-app/name-taken` (refuses; local-web, cloud-web, self-host-web): journey `hosted-manage-app.name-taken-cloud (cloud-web)`, `hosted-manage-app.name-taken-self-host (self-host-web)`, `rename-app.name-taken (local-web)`
 - `apps.rename-app/api-rename` (works; local-api, cloud-api, self-host-api): journey `api-apps.rename-cloud (cloud-api)`, `api-apps.rename-local (local-api)`, `api-apps.rename-self-host (self-host-api)`; test `local-apps-model.agrees-with-model`
+- `apps.source/encoded-upload` (fails; local-api): test `local-app-input-limits.encoding`
 - `apps.source/push-size-limit` (fails; local-api): test `local-app-input-limits.push`
 - `apps.source/browse-files` (works; local-web, cloud-web, self-host-web, cli): journey `hosted-app.source-cloud (cloud-web)`, `hosted-app.source-self-host (self-host-web)`, `source.cli-files (cli)`, `source.web-files (local-web)`
 - `apps.source/history` (works; local-web, cloud-web, self-host-web, cli): journey `hosted-app.source-cloud (cloud-web)`, `hosted-app.source-self-host (self-host-web)`, `source.cli-history (cli)`, `source.web-history (local-web)`
@@ -1348,7 +1354,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http local POST /dashboard/api/telemetry/logs`: neither
 - `http local POST /dashboard/api/telemetry/traces`: neither
 - `http local POST /git/:owner/:repo/git-receive-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`; test `local-app-input-limits.push`
-- `http local POST /git/:owner/:repo/git-upload-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
+- `http local POST /git/:owner/:repo/git-upload-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`; test `local-app-input-limits.encoding`
 - `http local POST /v1/account-connections`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/account-connections/:connection/cancel`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/account-connections/oauth/complete`: feature journey `api-connect.oauth-cloud`, `api-connect.oauth-local`, `api-connect.oauth-self-host`, `connect-oauth.cancelled`, `connect-oauth.ended`, `connect-oauth.sign-in`, `hosted-account-link.other-user-cloud`, `hosted-account-link.other-user-self-host`, `hosted-connect-oauth.cancelled-cloud`, `hosted-connect-oauth.cancelled-self-host`, `hosted-connect-oauth.details-cloud`, `hosted-connect-oauth.details-self-host`, `hosted-connect-oauth.ended-cloud`, `hosted-connect-oauth.ended-self-host`, `hosted-oauth.sign-in-cloud`, `hosted-oauth.sign-in-self-host`; test `local-api-generated.declared-responses-only`

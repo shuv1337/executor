@@ -121,7 +121,7 @@ export interface InstallLimits {
   readonly packages: number;
   readonly downloadBytes: number;
   readonly unpackedBytes: number;
-  readonly entriesPerTarball: number;
+  readonly entries: number;
   readonly metadataBytes: number;
 }
 
@@ -129,7 +129,7 @@ export const defaultInstallLimits: InstallLimits = {
   packages: 1_000,
   downloadBytes: 256 * MiB,
   unpackedBytes: 512 * MiB,
-  entriesPerTarball: 50_000,
+  entries: 50_000,
   metadataBytes: 32 * MiB,
 };
 

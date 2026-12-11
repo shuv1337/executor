@@ -1,0 +1,20 @@
+diff --git a/packages/app-source/src/implementation/protected-git.ts b/packages/app-source/src/implementation/protected-git.ts
+--- a/packages/app-source/src/implementation/protected-git.ts
++++ b/packages/app-source/src/implementation/protected-git.ts
+@@ -147,6 +147,4 @@
+     Effect.gen(function* () {
+       const path = new URL(request.url).pathname;
+-      if (path.endsWith("/git-upload-pack") && request.headers.has("content-encoding"))
+-        return yield* new SourceError({ reason: "protected" });
+       if (!path.endsWith("/git-receive-pack")) return yield* backend.request(id, request);
+       if (request.headers.has("content-encoding") || request.body === null)
+diff --git a/packages/app-source/src/node.ts b/packages/app-source/src/node.ts
+--- a/packages/app-source/src/node.ts
++++ b/packages/app-source/src/node.ts
+@@ -92,6 +92,4 @@
+ ) =>
+   Effect.gen(function* () {
+-    if (environment.HTTP_CONTENT_ENCODING !== undefined)
+-      return yield* new SourceError({ reason: "protected" });
+     let remaining = maximum + 4 * 1024 ** 2;
+     const bounded = body?.pipeThrough(

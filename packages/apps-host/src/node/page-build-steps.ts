@@ -1,5 +1,6 @@
 import { Effect, FileSystem, Option, Path, Stream } from "effect";
 import { registryDependencyProblem } from "@cloudflare/worker-bundler";
+import { visit } from "jsonc-parser";
 import { defaultInstallLimits } from "../contracts/limits.ts";
 import {
   PAGE_LIMITS,
@@ -101,6 +102,7 @@ export const sourceProblem = (source: PageSource): string | undefined => {
 
 const REGISTRY_SETTINGS = new Set([
   "bunfig.toml",
+  ".bunfig.toml",
   ".npmrc",
   ".yarnrc",
   ".yarnrc.yml",
@@ -108,7 +110,7 @@ const REGISTRY_SETTINGS = new Set([
 ]);
 
 export const isRegistrySetting = (path: string) =>
-  REGISTRY_SETTINGS.has(path.slice(path.lastIndexOf("/") + 1));
+  REGISTRY_SETTINGS.has(path.slice(path.lastIndexOf("/") + 1).toLowerCase());
 
 const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -125,15 +127,34 @@ const offRegistry = (value: unknown, at: string): ReadonlyArray<string> => {
   return [];
 };
 
-const lockfileAddresses = (source: PageSource, registry: string) =>
-  LOCKFILES.flatMap((name) => {
-    const lockfile = source[name];
-    if (lockfile === undefined) return [];
+const lockfileProblems = (source: PageSource, registry: string) =>
+  Object.entries(source).flatMap(([path, lockfile]) => {
+    const name = path.toLowerCase();
+    if (!LOCKFILES.includes(name)) return [];
+    if (name === "bun.lockb") return ["replace binary bun.lockb with a text lockfile"];
     const text = typeof lockfile === "string" ? lockfile : new TextDecoder().decode(lockfile);
-    return [...text.matchAll(/(?:git\+|git:|github:|https?:\/\/)[^"'\s,]*/giu)]
-      .map((match) => match[0])
-      .filter((address) => !address.startsWith(registry))
-      .map((address) => `${name}: ${address}`);
+    let invalid = false;
+    const check = (value: unknown) => {
+      if (typeof value !== "string") return;
+      for (const [address] of value.matchAll(
+        /(?:file|link|portal|patch|ssh|npm|git[\w+.-]*|bitbucket|https?):[^\s"',]*/giu,
+      ))
+        if (!address.startsWith(registry)) invalid = true;
+    };
+    if (name === "bun.lock" || name === "package-lock.json")
+      visit(
+        text,
+        {
+          onObjectProperty: check,
+          onLiteralValue: check,
+          onError: () => {
+            invalid = true;
+          },
+        },
+        { allowTrailingComma: name === "bun.lock" },
+      );
+    else check(text);
+    return invalid ? [`${name} must contain only registry sources`] : [];
   });
 
 export const registryOnlyProblem = (source: PageSource, registry: string): string | undefined => {
@@ -142,7 +163,8 @@ export const registryOnlyProblem = (source: PageSource, registry: string): strin
   if (dependencies.length > defaultInstallLimits.packages)
     return `A page may declare at most ${defaultInstallLimits.packages} dependencies.`;
   const found = [
-    ...lockfileAddresses(source, registry.endsWith("/") ? registry : `${registry}/`),
+    ...(Object.hasOwn(manifest, "workspaces") ? ["workspaces are not supported"] : []),
+    ...lockfileProblems(source, registry.endsWith("/") ? registry : `${registry}/`),
     ...dependencies.flatMap(([name, specifier]) => {
       const problem = registryDependencyProblem(name, specifier);
       return problem === undefined ? [] : [problem];

@@ -1,6 +1,9 @@
 import { PAGE_API_DOCS } from "../contracts/page-vendor.ts";
-import { defaultInstallLimits } from "../contracts/limits.ts";
-import { createApp, installDependencies, InMemoryFileSystem } from "@cloudflare/worker-bundler";
+import {
+  createApp,
+  type installDependencies,
+  InMemoryFileSystem,
+} from "@cloudflare/worker-bundler";
 import { compileUiTailwind, type UiBuildFile } from "@executor-js/sdk/ui-build";
 import { Effect } from "effect";
 import type { Plugin } from "esbuild";
@@ -478,7 +481,7 @@ export const buildBuiltInPage = async (
   files: Readonly<Record<string, string>>,
   options: {
     readonly registry: string;
-    readonly usage: { packages: number; downloadBytes: number; unpackedBytes: number };
+    readonly install: typeof installDependencies;
     readonly signal: AbortSignal | undefined;
     readonly effectVersion: string;
     readonly effectInstalled: boolean;
@@ -511,7 +514,7 @@ export const buildBuiltInPage = async (
   const signal =
     options.signal === undefined ? deadline : AbortSignal.any([deadline, options.signal]);
   const install = async (name: string, version: string, transitive: boolean) => {
-    const installed = await installDependencies(
+    const installed = await options.install(
       {
         read: (path) =>
           path === "package.json"
@@ -524,8 +527,6 @@ export const buildBuiltInPage = async (
       },
       {
         transitive,
-        limits: defaultInstallLimits,
-        usage: options.usage,
         signal,
         ...(options.registry === "" ? {} : { registry: options.registry }),
       },

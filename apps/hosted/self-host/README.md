@@ -710,7 +710,8 @@ must stay on the configured registry's origin, including when using a private
 `EXECUTOR_NPM_REGISTRY`. Replace URL, Git, file, link and alias dependencies with
 registry versions before redeploying. A Worker install allows 1,000 packages,
 256 MiB downloaded, 512 MiB unpacked, 32 MiB of metadata per package and 50,000
-entries per archive. The original app format has a four-minute compile deadline.
+entries across all archives. Unpacked bytes include tar headers and padding.
+The original app format has a four-minute compile deadline including declaration.
 
 Git pushes to app repositories accept packs up to 1 GiB by default, enough for
 a full public-file tree plus source and Git overhead. Set

@@ -91,6 +91,8 @@ const httpBackend = (
   body: ReadableStream<Uint8Array> | null,
 ) =>
   Effect.gen(function* () {
+    if (environment.HTTP_CONTENT_ENCODING !== undefined)
+      return yield* new SourceError({ reason: "protected" });
     let remaining = maximum + 4 * 1024 ** 2;
     const bounded = body?.pipeThrough(
       new TransformStream<Uint8Array, Uint8Array>({
@@ -149,7 +151,11 @@ const httpBackend = (
     return yield* Stream.toReadableStreamEffect(
       process.stdout.pipe(Stream.onExit((exit) => Scope.close(scope, exit))),
     );
-  }).pipe(Effect.mapError(() => new SourceError({ reason: "git" })));
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof SourceError ? error : new SourceError({ reason: "git" }),
+    ),
+  );
 
 export const nativeRepositories = (
   directory: string,
