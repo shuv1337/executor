@@ -309,28 +309,34 @@ const make = Effect.gen(function* () {
   const origin = target.metadata.origin;
   const hosts = targetHosts(target);
   const issuer = `${target.metadata.target === "cloud" ? hosts.edge : origin}/api/auth`;
-  const exchange = (fields: Record<string, string>, tokenOrigin: string = hosts.browser) =>
+  const issuerUrl = new URL(issuer);
+  const endpointsBase = `${issuer}/oauth2`;
+  const post = (operation: string, request: HttpClientRequest.HttpClientRequest) =>
     Effect.scoped(
       Effect.gen(function* () {
         const traceId = randomBytes(16).toString("hex");
         const response = yield* http.execute(
-          HttpClientRequest.post(`${tokenOrigin}/api/auth/oauth2/token`).pipe(
+          request.pipe(
             HttpClientRequest.setHeaders({
               traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01`,
             }),
-            HttpClientRequest.bodyUrlParams(fields),
           ),
         );
-        const value = yield* response.json;
-        yield* evidence.json(`oauth-${fields.grant_type}-${response.status}.json`, {
-          status: response.status,
-        });
-        return { status: response.status, body: value, traceId };
+        return { status: response.status, body: yield* response.json, traceId };
       }),
     ).pipe(
       Effect.provideService(HttpClient.TracerPropagationEnabled, false),
       Effect.timeout("30 seconds"),
-      Effect.mapError(() => new OAuthFailed({ operation: "token exchange", status: 0 })),
+      Effect.mapError(() => new OAuthFailed({ operation, status: 0 })),
+    );
+  const exchange = (fields: Record<string, string>, tokenEndpoint: string) =>
+    post(
+      "token exchange",
+      HttpClientRequest.post(tokenEndpoint).pipe(HttpClientRequest.bodyUrlParams(fields)),
+    ).pipe(
+      Effect.tap(({ status }) =>
+        evidence.json(`oauth-${fields.grant_type}-${status}.json`, { status }),
+      ),
     );
   const refreshResponse = (grant: Grant, tokenOrigin?: string, scope?: string) =>
     exchange(
@@ -341,7 +347,7 @@ const make = Effect.gen(function* () {
         resource: grant.resource,
         ...(scope === undefined ? {} : { scope }),
       },
-      tokenOrigin,
+      tokenOrigin === undefined ? `${endpointsBase}/token` : `${tokenOrigin}/api/auth/oauth2/token`,
     );
   /**
    * `omitted` sends no RFC 8707 `resource` to the authorization or token endpoint, as some
@@ -389,7 +395,6 @@ const make = Effect.gen(function* () {
       if (metadata.resource !== resourceUrl || !metadata.authorization_servers.includes(issuer))
         return yield* new OAuthFailed({ operation: "resource metadata", status: resource.status });
       // RFC 8414: the issuer's path follows the well-known prefix, on the issuer's origin.
-      const issuerUrl = new URL(issuer);
       const discovery = yield* discoverAt(
         issuerUrl.origin,
         `/.well-known/oauth-authorization-server${issuerUrl.pathname}`,
@@ -406,9 +411,9 @@ const make = Effect.gen(function* () {
       );
       if (
         endpoints.issuer !== issuer ||
-        endpoints.authorization_endpoint !== `${hosts.browser}/api/auth/oauth2/authorize` ||
-        endpoints.token_endpoint !== `${hosts.browser}/api/auth/oauth2/token` ||
-        endpoints.registration_endpoint !== `${hosts.browser}/api/auth/oauth2/register`
+        endpoints.authorization_endpoint !== `${endpointsBase}/authorize` ||
+        endpoints.token_endpoint !== `${endpointsBase}/token` ||
+        endpoints.registration_endpoint !== `${endpointsBase}/register`
       )
         return yield* new OAuthFailed({
           operation: "authorization endpoints",
@@ -417,15 +422,20 @@ const make = Effect.gen(function* () {
       const state = randomBytes(24).toString("hex"),
         verifier = randomBytes(32).toString("base64url");
       const receiver = yield* oauthCallback(state);
-      const unregistered = yield* api.session();
-      const registered = yield* api.request(unregistered, "POST", "/api/auth/oauth2/register", {
-        client_name: client.name,
-        ...(client.logoUri === undefined ? {} : { logo_uri: client.logoUri }),
-        redirect_uris: [receiver.url],
-        token_endpoint_auth_method: "none",
-        grant_types: ["authorization_code", "refresh_token"],
-        response_types: ["code"],
-      });
+      const registered = yield* post(
+        "client registration",
+        HttpClientRequest.post(endpoints.registration_endpoint).pipe(
+          HttpClientRequest.setHeader("origin", hosts.browser),
+          HttpClientRequest.bodyJsonUnsafe({
+            client_name: client.name,
+            ...(client.logoUri === undefined ? {} : { logo_uri: client.logoUri }),
+            redirect_uris: [receiver.url],
+            token_endpoint_auth_method: "none",
+            grant_types: ["authorization_code", "refresh_token"],
+            response_types: ["code"],
+          }),
+        ),
+      );
       yield* ok("client registration", registered.status);
       const { client_id: clientId } = yield* body(
         Schema.Struct({ client_id: Schema.NonEmptyString }),
@@ -539,14 +549,17 @@ const make = Effect.gen(function* () {
       );
       if (callbackOrigin !== new URL(receiver.url).origin)
         return yield* new OAuthFailed({ operation: "callback origin", status: 0 });
-      const exchanged = yield* exchange({
-        grant_type: "authorization_code",
-        client_id: clientId,
-        code: reveal(code),
-        code_verifier: verifier,
-        redirect_uri: receiver.url,
-        ...resourceField,
-      });
+      const exchanged = yield* exchange(
+        {
+          grant_type: "authorization_code",
+          client_id: clientId,
+          code: reveal(code),
+          code_verifier: verifier,
+          redirect_uri: receiver.url,
+          ...resourceField,
+        },
+        endpoints.token_endpoint,
+      );
       yield* ok("code exchange", exchanged.status);
       const consents = yield* api.request(actor, "GET", "/api/auth/oauth2/get-consents");
       yield* ok("read consent", consents.status);
