@@ -283,9 +283,9 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
               audience: { kind: "everyone" },
             });
             expect(shared.status).toBe(200);
-            const inspect = `return await tools.executor.appManagement.source(${JSON.stringify({ path: { organization, app: app.id } })})`;
+            const inspect = `return await tools.executor.apps.versions(${JSON.stringify({ path: { organization, app: app.id } })})`;
             const before = yield* adminClient.use(
-              "An admin PAT can inspect app source",
+              "An admin PAT can inspect app versions",
               (client, signal) =>
                 client.callTool({ name: "execute", arguments: { code: inspect } }, undefined, {
                   signal,
