@@ -37,6 +37,11 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The generic MCP journeys do not run the Cloud session's access hint path. The fork's managed Cloud PAT role-change E2E keeps the same session open across the role change and counts the resulting writes.",
   },
   {
+    behavior: "tools.find-and-call/worker-restart",
+    surface: "self-host-api",
+    seam: "The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.",
+  },
+  {
     behavior: "tools.find-and-call/late-account-refusal",
     surface: "mcp",
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",

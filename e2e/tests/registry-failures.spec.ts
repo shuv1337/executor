@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Schedule, Schema } from "effect";
 import { Api, body, currentClient, releasedClient, SessionClients } from "../support/api.ts";
@@ -46,6 +47,7 @@ const registryCase = Effect.gen(function* () {
       name: "Registry Owner",
       email: "registry-owner@example.test",
       password: "Synthetic-registry-password-123!",
+      setupToken,
       organizationName: "Registry lab",
     })).status,
   ).toBe(200);

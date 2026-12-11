@@ -337,7 +337,7 @@ func TestGitPushesStreamBothWaysUnencoded(t *testing.T) {
 	pack, sender := io.Pipe()
 	// The transport reads the request body until it ends, even after the deadline cancels it.
 	context.AfterFunc(ctx, func() { sender.CloseWithError(ctx.Err()) })
-	request, err := http.NewRequestWithContext(ctx, "POST", front.URL+"/app.git/git-receive-pack", pack)
+	request, err := http.NewRequestWithContext(ctx, "POST", front.URL+"/git/team/app.git/git-receive-pack", pack)
 	if err != nil {
 		t.Fatal(err)
 	}

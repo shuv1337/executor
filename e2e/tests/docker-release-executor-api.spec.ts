@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Console, Effect, Exit, Schedule, Schema } from "effect";
@@ -80,6 +81,8 @@ const upgrade = (database: boolean) =>
           "--env",
           "PORT=8080",
           "--env",
+          `EXECUTOR_SETUP_TOKEN=${setupToken}`,
+          "--env",
           `EXECUTOR_APP_UI_BASE_URL=${origin}`,
           tag,
         ]);
@@ -149,6 +152,7 @@ const upgrade = (database: boolean) =>
         name: "Release Owner",
         email: "release-api@example.test",
         password: "Synthetic-release-password-123!",
+        setupToken,
         organizationName: "Release API lab",
       });
       expect(setup.status).toBe(200);

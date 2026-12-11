@@ -9,7 +9,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-web` | 194       | 115            | 74      | 5       |
 | `local-api`     | 27        | 19             | 7       | 1       |
 | `cloud-api`     | 30        | 19             | 5       | 6       |
-| `self-host-api` | 30        | 17             | 7       | 6       |
+| `self-host-api` | 31        | 17             | 8       | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
 | `mcp`           | 31        | 23             | 8       | 0       |
@@ -668,6 +668,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-self-host`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-self-host`
 - `tools.find-and-call/api-call` (works): journey `api-runtime.call-self-host`
+- `tools.find-and-call/worker-restart` (works): blocked: The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.
 
 ## `desktop`: Desktop app
 

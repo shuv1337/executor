@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Config, Effect, FileSystem, Option, Schedule } from "effect";
 import { createServer, type IncomingHttpHeaders } from "node:http";
@@ -158,6 +159,7 @@ const people = (origin: string) =>
       name: "Alex Owner",
       email: "owner@example.test",
       password,
+      setupToken,
       organizationName: "Example Studio",
     };
     expect((yield* send(origin, "POST", "/api/auth/self-host/setup", owner)).status).toBe(200);

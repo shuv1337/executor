@@ -32,4 +32,4 @@ const linkExplanations: Readonly<Record<string, string>> = {
 };
 
 export const ssoLinkRefusalExplanation = (code: string): string =>
-  linkExplanations[code] ?? "SSO could not be connected. Try again.";
+  linkExplanations[code] ?? explanations[code] ?? "SSO could not be connected. Try again.";

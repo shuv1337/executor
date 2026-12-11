@@ -613,6 +613,7 @@ export const startSelfHost = <E = never, R = never>(options: {
       });
     const environment = {
       BETTER_AUTH_URL: url,
+      EXECUTOR_SETUP_TOKEN: "a".repeat(64),
       ...(gateway === undefined ? {} : { EXECUTOR_TRUSTED_PROXIES: gateway }),
       ...offlineEnvironment,
       TZ: "UTC",

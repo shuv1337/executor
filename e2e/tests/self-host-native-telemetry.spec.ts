@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { randomBytes } from "node:crypto";
@@ -6,7 +7,7 @@ import { Config, Effect, Fiber, FileSystem, Path, Schedule, Schema, Stream } fro
 import { FetchHttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { appsManifest } from "../support/apps-release.ts";
-import { collectorRequest, nativeSelfHost } from "../support/native-self-host.ts";
+import { collectorRequest, nativeSelfHost, socketRequest } from "../support/native-self-host.ts";
 import { lockedNpmRegistry } from "../support/npm-registry.ts";
 import { driver } from "../support/platform.ts";
 import { freePort } from "../support/ports.ts";
@@ -446,6 +447,102 @@ const liveStream = (
     return stream;
   });
 
+it.live(scenarios.selfHostNativeAppLimits.title, () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const registry = yield* lockedNpmRegistry;
+      const host = yield* nativeSelfHost({
+        EXECUTOR_NPM_REGISTRY: `${registry.url}/`,
+        EXECUTOR_SETUP_TOKEN: "",
+      });
+      const fs = yield* FileSystem.FileSystem;
+      const token = yield* fs.readFileString(`${host.dataDirectory}/setup-token`);
+      const paths = yield* Path.Path;
+      const worker = paths.join(paths.dirname(host.collectorSocket), "apps.sock");
+      for (const authorization of ["Bearer service-binding", `Bearer ${"0".repeat(64)}`]) {
+        const refused = yield* socketRequest(worker, "/rpc", "{}", { authorization });
+        expect(refused.status).toBe(401);
+      }
+      const send = (options: NativeRequest) => nativeReply(host.origin, options);
+      const claim = () =>
+        send({
+          path: "/api/auth/self-host/setup",
+          headers: { origin: host.origin },
+          body: {
+            name: "Operator",
+            organizationName: "Auth limits",
+            email: "operator@example.test",
+            password: "Synthetic-owner-2026",
+            setupToken: token,
+          },
+        });
+      const setup = yield* claim();
+      expect(setup.response.statusCode).toBe(200);
+      expect((yield* claim()).response.statusCode).toBe(403);
+      const owner = { origin: host.origin, cookie: sessionCookies(setup.response.headers) };
+      expect((yield* host.register({})).status).toBe(201);
+      const id = Schema.Struct({ id: Schema.String });
+      const listed = yield* send({ path: "/api/auth/organization/list", headers: owner });
+      const [org] = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.NonEmptyArray(id)),
+      )(listed.text);
+      const apps = `/api/organizations/${org.id}/apps`;
+      const path = "/api/auth/self-host/register";
+      const deploy = (name: string) =>
+        Effect.gen(function* () {
+          const deployed = yield* send({
+            path: `${apps}/deploy`,
+            headers: owner,
+            body: {
+              name,
+              files: [
+                appsManifest,
+                {
+                  path: "index.ts",
+                  content: `
+import { defineApp, number, object, query, router } from "apps";
+export default defineApp({}, { tools: router({
+  check: query({ input: object({ count: number() }) }, async (_, input) => {
+    const codes = [];
+    for (let i = 0; i < input.count; i++) {
+      const reply = await fetch(${JSON.stringify(host.origin + path)}, {
+        method: "POST", headers: { "content-type": "application/json", "x-executor-self-client": "127.0.0.1" }, body: "{}",
+      });
+      codes.push(reply.status);
+    }
+    return codes;
+  }),
+}) });`,
+                },
+              ],
+            },
+          });
+          expect(deployed.response.statusCode).toBe(200);
+          return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(id))(deployed.text);
+        });
+      const first = yield* deploy("First");
+      const second = yield* deploy("Second");
+      const call = (app: string, count: number) =>
+        Effect.gen(function* () {
+          const reply = yield* send({
+            path: `${apps}/${app}/tools/call`,
+            headers: owner,
+            body: { tool: "check", kind: "query", input: { count } },
+          });
+          expect(reply.response.statusCode).toBe(200);
+          return yield* Schema.decodeUnknownEffect(
+            Schema.fromJsonString(Schema.Array(Schema.Number)),
+          )(reply.text);
+        });
+      expect(yield* call(first.id, 4)).toEqual([400, 400, 400, 429]);
+      expect(yield* call(second.id, 1)).toEqual([400]);
+      expect(
+        (yield* send({ path, headers: { origin: host.origin }, body: {} })).response.statusCode,
+      ).toBe(400);
+    }).pipe(Effect.provide(FetchHttpClient.layer), Effect.provide(NodeServices.layer)),
+  ),
+);
+
 it.live(scenarios.selfHostNativeGracefulShutdown.title, () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -467,6 +564,7 @@ it.live(scenarios.selfHostNativeGracefulShutdown.title, () =>
           name: "Shutdown Owner",
           email: "shutdown@example.test",
           password: "Synthetic-shutdown-password-123!",
+          setupToken,
           organizationName: "Shutdown lab",
         },
       });

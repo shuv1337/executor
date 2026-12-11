@@ -378,6 +378,13 @@ Worker, including its static asset rewrites and server-resolved entry pages.
 It does not start Vite's source development server. A runner-owned loopback process provisions Cloud
 fixtures. It keeps database and signing credentials in memory. Neither those
 credentials nor fixture endpoints are installed in the Worker.
+Its organizations and members are written to the database, not through the write
+routes that drain Cloud's provisioning outbox, so managed Cloud setup runs the
+Worker's minute cron once through `/cdn-cgi/handler/scheduled` before it waits
+for the team installation, instead of waiting for the next minute. A scenario that
+declares `team: "onboarding"` skips that cron: its owner creates the team through
+`POST /api/onboarding/create` and admits the admin and member through invitations,
+so only the product's own requests start its installation.
 The test plan declares `appOrigin: true` for scenarios that use private app URLs.
 Deployed preparation verifies those HTTPS origins before the scenario deadline;
 an origin that misses the infrastructure deadline produces a native setup failure

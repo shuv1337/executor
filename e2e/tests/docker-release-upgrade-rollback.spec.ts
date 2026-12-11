@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Config, Console, Effect, Exit, FileSystem, Schedule, Schema } from "effect";
@@ -187,6 +188,7 @@ const upgradeAndRollBack = Effect.scoped(
       EXECUTOR_APPS_PLATFORM: "true",
       PORT: String(port),
       BETTER_AUTH_URL: origin,
+      EXECUTOR_SETUP_TOKEN: setupToken,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
       EXECUTOR_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
     };
@@ -348,6 +350,7 @@ const upgradeAndRollBack = Effect.scoped(
       name: "Upgrade Owner",
       email: "upgrade-owner@example.test",
       password: "Synthetic-release-password-123!",
+      setupToken,
       organizationName: "Upgrade lab",
     });
     expect(setup.status, JSON.stringify(setup.body)).toBe(200);

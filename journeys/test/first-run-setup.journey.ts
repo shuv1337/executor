@@ -11,6 +11,7 @@ journey(create, ({ web, hosted }) =>
     );
     yield* web.checkpoint("form");
     yield* web.act("fill in the administrator and organization", async (page) => {
+      await page.getByLabel("Setup token", { exact: true }).fill("a".repeat(64));
       await page.getByRole("textbox", { name: "Organization name" }).fill("Acme");
       await page.getByRole("textbox", { name: "Your name" }).fill("Ada Lovelace");
       await page.getByRole("textbox", { name: "Email" }).fill(hosted.email);

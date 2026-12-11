@@ -1,7 +1,8 @@
 import { Clock, Effect, Schema } from "effect";
+import { FetchHttpClient, HttpClient } from "effect/http";
 import { Api, SessionClients, body, type RequestFailed, type Session } from "./api.ts";
 import { Inventory } from "./contracts.ts";
-import type { Response } from "./platform.ts";
+import type { Response, Target } from "./platform.ts";
 
 const budgetMs = 30_000;
 const Resources = Schema.Struct({ pendingApp: Schema.Boolean });
@@ -65,6 +66,32 @@ const settle = (
       yield* Effect.sleep("100 millis");
     }
   }).pipe(Effect.withSpan("e2e.settleOrganization", { attributes: { organizationId } }));
+
+// external: the Cloud fixture writes organizations and members straight to the database, not
+// through the write routes that drain the provisioning outbox (`provisioning-writes.ts`), so
+// only the minute cron starts their team installation. The local runtime's scheduled route
+// runs that cron now instead of at the next minute.
+export const startOrganizationProvisioning = (target: typeof Target.Service) =>
+  Effect.gen(function* () {
+    if (target.metadata.target !== "cloud" || target.metadata.mode !== "managed") return;
+    const http = yield* HttpClient.HttpClient;
+    const answer = yield* Effect.scoped(
+      http
+        .get(
+          `${target.metadata.origin}/cdn-cgi/handler/scheduled?cron=${encodeURIComponent("* * * * *")}`,
+        )
+        .pipe(
+          Effect.flatMap((response) =>
+            response.text.pipe(Effect.map((text) => ({ status: response.status, text }))),
+          ),
+          Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
+        ),
+    );
+    if (answer.status !== 200)
+      return yield* new ProvisioningUnsettled({
+        message: `Cloud's minute cron answered ${answer.status}: ${answer.text.slice(0, 500)}`,
+      });
+  }).pipe(Effect.withSpan("e2e.startOrganizationProvisioning"));
 
 export const settleOrganization = (
   organizationId: string,

@@ -1,3 +1,4 @@
+import { setupToken } from "./setup-token.ts";
 import { randomBytes } from "node:crypto";
 import { createServer, request as nodeRequest } from "node:http";
 import { Config, Effect, FileSystem, Option, Path, Schedule, Stream } from "effect";
@@ -54,7 +55,12 @@ export const nativeClientProxy = (upstream: string) =>
     return { first: `http://127.0.0.1:${port}/first`, second: `http://127.0.0.1:${port}/second` };
   });
 
-export const collectorRequest = (socketPath: string, requestPath: string, body?: string) =>
+export const socketRequest = (
+  socketPath: string,
+  requestPath: string,
+  body?: string,
+  headers: Readonly<Record<string, string>> = {},
+) =>
   Effect.tryPromise({
     try: () =>
       new Promise<{ readonly status: number; readonly text: string }>((resolve, reject) => {
@@ -65,8 +71,9 @@ export const collectorRequest = (socketPath: string, requestPath: string, body?:
             method: body === undefined ? "GET" : "POST",
             headers:
               body === undefined
-                ? {}
+                ? headers
                 : {
+                    ...headers,
                     "content-type": "application/json",
                     "content-length": Buffer.byteLength(body),
                   },
@@ -88,8 +95,10 @@ export const collectorRequest = (socketPath: string, requestPath: string, body?:
         if (body !== undefined) request.write(body);
         request.end();
       }),
-    catch: () => "The collector socket did not answer",
+    catch: () => "The native service socket did not answer",
   });
+
+export const collectorRequest = socketRequest;
 
 export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
   Effect.gen(function* () {
@@ -129,6 +138,7 @@ export const nativeSelfHost = (environment: Readonly<Record<string, string>>) =>
           HOST: "127.0.0.1",
           PORT: new URL(origin).port,
           BETTER_AUTH_URL: origin,
+          EXECUTOR_SETUP_TOKEN: setupToken,
           EXECUTOR_DATA_DIR: dataDirectory,
           EXECUTOR_MOTEL_DATA_DIR: motelDirectory,
           EXECUTOR_RUNTIME_DIR: runtime,

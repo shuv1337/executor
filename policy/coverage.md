@@ -17,23 +17,23 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 56        | 5    | 44           | 0         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 39        | 0    | 29           | 0         | 10      |
-| `tools`         | 32        | 1    | 25           | 1         | 5       |
+| `tools`         | 33        | 1    | 25           | 1         | 6       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 373       | 8    | 240          | 6         | 119     |
+| all             | 374       | 8    | 240          | 6         | 120     |
 
 ## Entrypoints
 
 | Scope            | Entrypoints | both | journey only | test only | neither |
 | ---------------- | ----------- | ---- | ------------ | --------- | ------- |
 | `cli`            | 42          | 5    | 36           | 0         | 1       |
-| `http cloud`     | 253         | 123  | 40           | 14        | 76      |
+| `http cloud`     | 253         | 123  | 40           | 16        | 74      |
 | `http local`     | 266         | 99   | 117          | 4         | 46      |
-| `http self-host` | 183         | 123  | 25           | 10        | 25      |
+| `http self-host` | 183         | 123  | 25           | 12        | 23      |
 | `ipc`            | 10          | 0    | 0            | 0         | 10      |
 | `mcp`            | 6           | 2    | 4            | 0         | 0       |
 | `web cloud`      | 37          | 0    | 34           | 0         | 3       |
@@ -41,7 +41,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `web local`      | 19          | 0    | 18           | 0         | 1       |
 | `web marketing`  | 19          | 0    | 0            | 0         | 19      |
 | `web self-host`  | 33          | 0    | 30           | 0         | 3       |
-| all              | 973         | 352  | 304          | 28        | 289     |
+| all              | 973         | 352  | 304          | 32        | 285     |
 
 ## Invariants
 
@@ -666,6 +666,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.executor-app/connection-link` (works; mcp): journey `executor-app.connection-link-mcp (mcp)`
 - `tools.executor-app/send-feedback` (works; mcp): neither
 - `tools.executor-app/feedback-disabled` (refuses; mcp): journey `executor-app.feedback-off (mcp)`
+- `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `tools.find-and-call/search-pages` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`
 - `tools.find-and-call/describe` (works; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`
@@ -1110,8 +1111,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http cloud POST /api/organizations/:organization/scheduled-runs/:run/approval`: feature journey `hosted-scheduled-approvals.decline-cloud`, `hosted-scheduled-approvals.waiting-list-cloud`, `scheduled-run-approvals.approve`, `scheduled-run-approvals.decline`, `scheduled-run-approvals.waiting-list`; test `hosted-api-conformance.declared-responses-only`
 - `http cloud POST /api/organizations/:organization/webhook-setup/:app/:subscription`: feature journey `hosted-webhook-setup.cancel-cloud`, `hosted-webhook-setup.cancel-self-host`, `hosted-webhook-setup.finish-cloud`, `hosted-webhook-setup.finish-self-host`, `hosted-webhook-setup.invalid-cloud`, `hosted-webhook-setup.invalid-self-host`, `webhook-setup.cancel`, `webhook-setup.finish`, `webhook-setup.invalid`; test `hosted-api-conformance.declared-responses-only`
 - `http cloud POST /api/organizations/:organization/webhook-setup/:app/:subscription/confirm-removal`: feature journey `hosted-webhook-setup.cancel-cloud`, `hosted-webhook-setup.cancel-self-host`, `hosted-webhook-setup.finish-cloud`, `hosted-webhook-setup.finish-self-host`, `hosted-webhook-setup.invalid-cloud`, `hosted-webhook-setup.invalid-self-host`, `webhook-setup.cancel`, `webhook-setup.finish`, `webhook-setup.invalid`; test `hosted-api-conformance.declared-responses-only`
-- `http cloud POST /api/telemetry/logs`: neither
-- `http cloud POST /api/telemetry/traces`: neither
+- `http cloud POST /api/telemetry/logs`: test `hosted-browser-telemetry.requires-session`
+- `http cloud POST /api/telemetry/traces`: test `hosted-browser-telemetry.requires-session`
 - `http cloud POST /git/:owner/:repo/git-receive-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `http cloud POST /git/:owner/:repo/git-upload-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `http cloud PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account`: feature journey `app-accounts.reconnect`, `app-accounts.unlink`, `hosted-app-accounts.editors-cloud`, `hosted-app-accounts.editors-self-host`, `hosted-app-accounts.reconnect-cloud`; test `hosted-api-conformance.declared-responses-only`
@@ -1565,8 +1566,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http self-host POST /api/organizations/:organization/scheduled-runs/:run/approval`: feature journey `hosted-scheduled-approvals.decline-cloud`, `hosted-scheduled-approvals.waiting-list-cloud`, `scheduled-run-approvals.approve`, `scheduled-run-approvals.decline`, `scheduled-run-approvals.waiting-list`; test `hosted-api-conformance.declared-responses-only`
 - `http self-host POST /api/organizations/:organization/webhook-setup/:app/:subscription`: feature journey `hosted-webhook-setup.cancel-cloud`, `hosted-webhook-setup.cancel-self-host`, `hosted-webhook-setup.finish-cloud`, `hosted-webhook-setup.finish-self-host`, `hosted-webhook-setup.invalid-cloud`, `hosted-webhook-setup.invalid-self-host`, `webhook-setup.cancel`, `webhook-setup.finish`, `webhook-setup.invalid`; test `hosted-api-conformance.declared-responses-only`
 - `http self-host POST /api/organizations/:organization/webhook-setup/:app/:subscription/confirm-removal`: feature journey `hosted-webhook-setup.cancel-cloud`, `hosted-webhook-setup.cancel-self-host`, `hosted-webhook-setup.finish-cloud`, `hosted-webhook-setup.finish-self-host`, `hosted-webhook-setup.invalid-cloud`, `hosted-webhook-setup.invalid-self-host`, `webhook-setup.cancel`, `webhook-setup.finish`, `webhook-setup.invalid`; test `hosted-api-conformance.declared-responses-only`
-- `http self-host POST /api/telemetry/logs`: neither
-- `http self-host POST /api/telemetry/traces`: neither
+- `http self-host POST /api/telemetry/logs`: test `hosted-browser-telemetry.requires-session`
+- `http self-host POST /api/telemetry/traces`: test `hosted-browser-telemetry.requires-session`
 - `http self-host POST /git/:owner/:repo/git-receive-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `http self-host POST /git/:owner/:repo/git-upload-pack`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `http self-host PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account`: feature journey `app-accounts.reconnect`, `app-accounts.unlink`, `hosted-app-accounts.editors-cloud`, `hosted-app-accounts.editors-self-host`, `hosted-app-accounts.reconnect-cloud`; test `hosted-api-conformance.declared-responses-only`

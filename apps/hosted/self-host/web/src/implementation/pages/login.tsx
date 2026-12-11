@@ -109,12 +109,25 @@ export function SelfHostLoginPage({ redirect, error: callbackError }: LoginProps
                 email,
                 password,
                 organizationName: String(data.get("organizationName")).trim(),
+                setupToken: String(data.get("setupToken")).trim(),
               });
             else if (joining && invitation)
               await complete({ kind: "invite", name, email, password, invitation });
             else await complete({ kind: "login", email, password });
           }}
         >
+          {setup && (
+            <label>
+              Setup token
+              <Input
+                name="setupToken"
+                type="password"
+                required
+                autoComplete="off"
+                placeholder="From setup-token in the server data directory"
+              />
+            </label>
+          )}
           {setup && (
             <label>
               Organization name

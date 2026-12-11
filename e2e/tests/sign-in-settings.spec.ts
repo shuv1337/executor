@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect } from "effect";
 import type { Page } from "playwright";
@@ -173,7 +174,7 @@ layer(TestLive, { excludeTestServices: true })("Sign-in settings", (it) => {
               .context()
               .request.post(`${origin}/api/auth/self-host/setup`, {
                 headers: { origin },
-                data: { ...owner, organizationName: "Synthetic SSO" },
+                data: { ...owner, setupToken, organizationName: "Synthetic SSO" },
               })
               .then((response) => response.status()),
           ),

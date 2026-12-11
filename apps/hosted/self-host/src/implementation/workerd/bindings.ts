@@ -166,8 +166,11 @@ export const bindingHttpClient = (
     const selfOrigin = new URL(self.origin).origin;
     const checkedFetch: typeof fetch = async (input, init) => {
       const url = input instanceof Request ? input.url : String(input);
-      if (URL.parse(url)?.origin === selfOrigin)
-        return self.binding.fetch(new Request(input, { ...init, redirect: "manual" }));
+      if (URL.parse(url)?.origin === selfOrigin) {
+        const internal = new Request(input, { ...init, redirect: "manual" });
+        internal.headers.delete("x-executor-self-client");
+        return self.binding.fetch(internal);
+      }
       const destination = parseDestination(url, policy);
       if (destination === undefined) throw new Error("Requested destination refused");
       const network =

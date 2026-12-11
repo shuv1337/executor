@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Schema } from "effect";
 import { Actors, password } from "../support/actors.ts";
@@ -192,6 +193,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host with several organiz
           name: "Intruder",
           email: "intruder@example.test",
           password,
+          setupToken,
           organizationName: "Takeover",
         });
         expect(setup.status).toBe(403);

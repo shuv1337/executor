@@ -1,0 +1,11 @@
+diff --git a/apps/hosted/server/src/implementation/telemetry.ts b/apps/hosted/server/src/implementation/telemetry.ts
+--- a/apps/hosted/server/src/implementation/telemetry.ts
++++ b/apps/hosted/server/src/implementation/telemetry.ts
+@@ -18,7 +18,6 @@
+       }
+       const principal = yield* auth.current(new Headers(request.headers)).pipe(Effect.result);
+       if (principal._tag === "Failure") return HttpServerResponse.empty({ status: 503 });
+-      if (principal.success === null) return HttpServerResponse.empty({ status: 401 });
+       return yield* receiveBrowserTelemetry(signal);
+     }),
+   );

@@ -1,3 +1,4 @@
+import { setupToken } from "./setup-token.ts";
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -177,6 +178,7 @@ export const startManagedServer = (
       EXECUTOR_DATA_DIR: `${target.directory}/data`,
       BETTER_AUTH_URL: target.metadata.origin,
       BETTER_AUTH_SECRET: randomBytes(32).toString("hex"),
+      EXECUTOR_SETUP_TOKEN: setupToken,
       ...(target.metadata.target === "self-host"
         ? {
             EXECUTOR_OAUTH_CALLBACK_URL: `http://account-picker.localhost:${port}/api/oauth/callback?tenant=fixture`,

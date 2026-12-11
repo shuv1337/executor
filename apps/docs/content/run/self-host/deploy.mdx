@@ -5,7 +5,7 @@ description: "Deploy self-hosted Executor on Railway, Tailscale, a LAN, without 
 
 Deploy self-hosted Executor behind your own domain or private network using Railway, Tailscale, plain HTTP on a LAN, a reverse proxy, a native Bun checkout, or Docker Compose from source (**Self-host** only).
 
-Set `BETTER_AUTH_URL` to the exact origin users open (scheme, host, and non-default port) for remote access. Keep every route to a new instance restricted to you until **Set up Executor** finishes. The first successful setup creates the organization and its owner without a pre-existing setup secret.
+Set `BETTER_AUTH_URL` to the exact origin users open (scheme, host, and non-default port) for remote access. Keep every route to a new instance restricted to you until **Set up Executor** finishes. Use the private `setup-token` file under `EXECUTOR_DATA_DIR` to create the organization and its owner. See [First-run setup](/docs/run/self-host/sign-in-and-sso#first-run-setup).
 
 **Prerequisites:** A Railway project and a restricted setup route for Railway. For Docker commands on a machine you administer, use Docker on Linux AMD64 or ARM64 (or Docker Desktop running Linux containers on macOS/Windows). To build with Compose, install Git and Docker Compose. To run without Docker, use a `2.0.0-beta.79` checkout with Bun, Node.js, and the telemetry build prerequisites (Rust/Cargo). On Tailscale, you need a connected Tailscale node with HTTPS enabled on the tailnet and host administrator rights for `tailscale serve`. Behind a reverse proxy, you need permission to configure routing and TLS.
 

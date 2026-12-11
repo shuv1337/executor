@@ -1,3 +1,4 @@
+import { setupToken } from "../support/setup-token.ts";
 import { expect, layer } from "@effect/vitest";
 import { Effect, Layer, Schema } from "effect";
 import { Api, body, SessionClients } from "../support/api.ts";
@@ -32,6 +33,7 @@ layer(TestLive, { excludeTestServices: true })("App UI without an app domain", (
             name: "Proxy Owner",
             email: "proxy-owner@example.test",
             password: "Synthetic-proxy-password-123!",
+            setupToken,
             organizationName: "Proxy lab",
           })).status,
         ).toBe(200);
