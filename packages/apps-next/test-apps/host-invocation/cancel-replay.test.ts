@@ -1,6 +1,6 @@
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
 import { expect, it } from "@effect/vitest";
-import { Cause, Context, Effect, Exit, Layer, Schema } from "effect";
+import { Cause, Context, Deferred, Effect, Exit, Fiber, Layer, Option, Schema } from "effect";
 import { Sharding, ShardingConfig, SqlMessageStorage } from "effect/cluster";
 import * as Digest from "effect/crypto/Digest";
 import { SqlClient } from "effect/sql";
@@ -30,7 +30,13 @@ const setup = Effect.gen(function* () {
     WorkflowEngine.WorkflowEngine,
   );
   const releases: Array<boolean> = [];
-  const runner = (replay: "registration" | "interrupt" | "held", failRead = false) => {
+  const runner = (
+    replay: "registration" | "interrupt" | "held",
+    options: {
+      readonly failRead?: boolean;
+      readonly poll?: WorkflowEngine.WorkflowEngine["Service"]["poll"];
+    } = {},
+  ) => {
     const recorder = makeRecorder({
       beginRun: () => ({ ok: true, value: { invocation: "lease" } }),
       endRun: (_lease, { terminal }) => void releases.push(terminal),
@@ -51,11 +57,12 @@ const setup = Effect.gen(function* () {
         ) as typeof attempt;
         return replay === "registration" ? attempt : Effect.void;
       },
-      execute: () =>
-        Effect.as(replay === "registration" ? attempt : Effect.void, executionId) as never,
+      execute: (_workflow, run) =>
+        Effect.as(replay === "registration" ? attempt : Effect.void, run.executionId) as never,
       interrupt: () => Effect.suspend(() => (replay === "interrupt" ? attempt : Effect.void)),
+      poll: options.poll ?? memory.poll,
     });
-    const recorderSql = failRead
+    const recorderSql = options.failRead
       ? new Proxy(sql, {
           get(target, key, receiver) {
             if (key !== "unsafe") return Reflect.get(target, key, receiver);
@@ -85,6 +92,8 @@ const setup = Effect.gen(function* () {
       prune: Retention.prune({ scheduledMs: 0, workflowMs: 0 }, undefined, recorder).pipe(
         Effect.provide(storage),
       ),
+      reconcile: recorder.reconcile,
+      attempt: Effect.suspend(() => attempt),
     };
   };
   const requestCancel = Effect.gen(function* () {
@@ -148,10 +157,51 @@ it.effect("a runner cannot replay when its persisted cancellation marks cannot b
   Effect.gen(function* () {
     const { releases, requestCancel, runner } = yield* setup;
     yield* requestCancel;
-    const startup = yield* Effect.exit(Layer.build(runner("registration", true).layer));
+    const startup = yield* Effect.exit(
+      Layer.build(runner("registration", { failRead: true }).layer),
+    );
     expect(startup._tag).toBe("Failure");
     if (Exit.isFailure(startup))
       expect(Cause.pretty(startup.cause)).toMatch(/missing_cancel_marks/u);
     expect(releases).toEqual([]);
   }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "reconciliation does not restore the cancel mark of a run pruned while another poll waits",
+  () =>
+    Effect.gen(function* () {
+      const { executionId, releases, runner, sql } = yield* setup;
+      const first = { key: "first" };
+      const firstId = yield* Job.executionId(first);
+      const pollingFirst = Deferred.makeUnsafe<void>();
+      const resumePoll = Deferred.makeUnsafe<void>();
+      const resident = runner("held", {
+        poll: (_workflow, id) =>
+          id === firstId
+            ? Deferred.succeed(pollingFirst, undefined).pipe(
+                Effect.andThen(Deferred.await(resumePoll)),
+                Effect.as(Option.none()),
+              )
+            : Effect.succeedNone,
+      });
+      const context = yield* Layer.build(resident.layer);
+      yield* Effect.gen(function* () {
+        yield* Job.execute(first, { discard: true });
+        yield* Job.interrupt(firstId);
+        yield* Job.execute(payload, { discard: true });
+        yield* Job.interrupt(executionId);
+      }).pipe(Effect.provideContext(context));
+      yield* sql`UPDATE ${sql(RUNS_TABLE)} SET ended_at = -1 WHERE execution_id = ${executionId}`;
+
+      const reconciling = yield* Effect.forkChild(resident.reconcile);
+      yield* Deferred.await(pollingFirst);
+      expect((yield* resident.prune).removed).toEqual([{ workflow: Job._tag, executionId }]);
+      yield* Deferred.succeed(resumePoll, undefined);
+      yield* Fiber.join(reconciling);
+
+      yield* Job.execute(payload, { discard: true }).pipe(Effect.provideContext(context));
+      yield* resident.attempt;
+      expect(releases).toEqual([false]);
+    }).pipe(Effect.scoped),
 );

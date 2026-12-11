@@ -531,20 +531,16 @@ export const makeRecorder = (
   const reconcile: Recorder["reconcile"] = Effect.gen(function* () {
     yield* reportParked;
     if (engine === undefined) return;
-    const marked = yield* markedCancels.pipe(Effect.catchCause(() => Effect.succeed([])));
-    const keys = new Set([
-      ...cancelling,
-      ...marked.map((row) => `${row.workflow}:${row.execution_id}`),
-    ]);
+    const keys = [...cancelling];
     for (const key of keys) {
       const split = key.indexOf(":");
       const name = key.slice(0, split);
       const executionId = key.slice(split + 1);
       const workflow = workflows.get(name);
-      if (workflow === undefined) continue;
-      cancelling.add(key);
+      if (workflow === undefined || !cancelling.has(key)) continue;
       const result = yield* engine.poll(workflow, executionId);
-      if (Option.isNone(result) || result.value._tag !== "Complete") continue;
+      if (!cancelling.has(key) || Option.isNone(result) || result.value._tag !== "Complete")
+        continue;
       const exit = (result.value as { readonly exit: Exit.Exit<unknown, unknown> }).exit;
       const ref = workflowRef(workflow, executionId);
       const time = now();

@@ -230,6 +230,38 @@ it.each(["cancel", "rerun"] as const)(
   },
 );
 
+it.each(["after pruning", "without pruning"])(
+  "a late successful cancel does not close a binding made %s",
+  async (reuse) => {
+    const { scopes, runs, lease } = host();
+    const target = run("target");
+    const call = { call: { sharedListing: false, scope } };
+    expect(message(runs.bind(target, "original", undefined, call))).toBe("ok");
+
+    const ok = { ok: true, value: null } as const;
+    let called!: () => void;
+    const dispatched = new Promise<void>((resolve) => void (called = resolve));
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => void (answer = resolve));
+    const cancelling = runs.control(target, "cancel", async () => {
+      called();
+      await held;
+      return ok;
+    });
+    await dispatched;
+    if (reuse === "after pruning") {
+      scopes.delete(target);
+      runs.revoke(target);
+    }
+    expect(message(runs.bind(target, "replacement", undefined, call))).toBe("ok");
+    const current = lease(target);
+    answer();
+    expect(await cancelling).toEqual(ok);
+    expect(runs.use(current, member("user-a"), target)).toMatchObject({ hostCall: "workflow" });
+    expect(scopes.runState(target)).toBe("open");
+  },
+);
+
 it("a wake-started child is refused if its parent has ended", () => {
   const { scopes, runs } = host();
   const parent = run("parent");

@@ -49,12 +49,15 @@ const sameRun = (run: RunRef, other: WorkflowRunRef | undefined) =>
   run.workflow === other.workflow &&
   run.executionId === other.executionId;
 
+const workflowKey = (run: WorkflowRunRef) => JSON.stringify([run.workflow, run.executionId]);
+
 const startsWorkflows = (hosted: HostedCall) =>
   ["wake", "runJob", "rerun"].includes(hosted.name) || hosted.name.startsWith("hook:");
 
 export class RunInvocations {
   readonly #leases = new Map<string, Lease>();
   readonly #controls = new Map<string, Promise<unknown>>();
+  readonly #pendingCloses = new Map<string, symbol>();
 
   constructor(
     private readonly scopes: () => WorkflowAccountScopes,
@@ -63,6 +66,7 @@ export class RunInvocations {
 
   clear(): void {
     this.#leases.clear();
+    this.#pendingCloses.clear();
   }
 
   #live(invocation: string): Lease | undefined {
@@ -132,6 +136,7 @@ export class RunInvocations {
     if (conflict) return refused("This workflow run already has a different account scope.");
     if (scope !== undefined) scopes.bind(run, scope);
     if (record) scopes.recordRun(run);
+    this.#pendingCloses.delete(workflowKey(run));
     return { ok: true, value: null } as const;
   }
 
@@ -182,11 +187,18 @@ export class RunInvocations {
     operation: "cancel" | "rerun",
     dispatch: () => Promise<Result<A>> | undefined,
   ): Promise<Result<A> | undefined> {
-    const key = JSON.stringify([run.workflow, run.executionId]);
+    const key = workflowKey(run);
     const apply = async () => {
-      const answer = await dispatch();
-      if (operation === "cancel" && answer?.ok) this.close(run);
-      return answer;
+      if (operation === "rerun") return dispatch();
+      const pending = Symbol();
+      this.#pendingCloses.set(key, pending);
+      try {
+        const answer = await dispatch();
+        if (answer?.ok && this.#pendingCloses.get(key) === pending) this.close(run);
+        return answer;
+      } finally {
+        if (this.#pendingCloses.get(key) === pending) this.#pendingCloses.delete(key);
+      }
     };
     const previous = this.#controls.get(key) ?? Promise.resolve();
     const result = previous.then(apply, apply);
@@ -200,6 +212,7 @@ export class RunInvocations {
 
   revoke(run: WorkflowRunRef): void {
     for (const [id, lease] of this.#leases) if (sameRun(lease.run, run)) this.#leases.delete(id);
+    this.#pendingCloses.delete(workflowKey(run));
   }
 
   use(
