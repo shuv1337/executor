@@ -1,4 +1,0 @@
-{
-  "fails": "assertion",
-  "why": "Allowing Git to discover the enclosing checkout makes it skip the patch paths, so the assertion that the copy was successfully patched fails."
-}

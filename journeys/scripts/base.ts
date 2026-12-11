@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -46,10 +47,13 @@ const checkout = join(out, "checkout");
 if (existsSync(out)) rmSync(out, { recursive: true, force: true });
 mkdirSync(checkout, { recursive: true });
 
-const apply = (patch: string, label: string) =>
+const apply = (patch: Uint8Array, label: string) =>
   Effect.runPromise(
-    applyCopyPatch({ directory: checkout, patch, label }).pipe(Effect.provide(NodeServices.layer)),
-  ).catch((error: unknown) => fail(String(error)));
+    applyCopyPatch({ directory: checkout, patch, label }).pipe(
+      Effect.match({ onFailure: (error) => fail(error.message), onSuccess: () => undefined }),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
 
 const timings: Record<string, number> = {};
 const timed = async (step: string, work: () => void | Promise<void>) => {
@@ -71,8 +75,10 @@ await timed("extract", () => {
 const overlays = values.overlay.map((commit) => run("git", ["-C", root, "rev-parse", commit]));
 await timed("overlay", async () => {
   for (const commit of overlays) {
-    const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit]);
-    await apply(`${patch}\n`, `overlay ${commit} to ${base}`);
+    const patch = run("git", ["-C", root, "format-patch", "-1", "--stdout", commit], {
+      encoding: "latin1",
+    });
+    await apply(Buffer.from(`${patch}\n`, "latin1"), `overlay ${commit} to ${base}`);
   }
 });
 
@@ -80,7 +86,7 @@ const retargets = values.retarget.map((entry) => {
   const [from, to] = entry.split("=");
   if (from === undefined || to === undefined || from === "" || to === "")
     fail(`--retarget takes <path in the patch>=<path in this checkout>, got ${entry}.`);
-  return { from: from!, to: to! };
+  return { from: Buffer.from(from!).toString("latin1"), to: Buffer.from(to!).toString("latin1") };
 });
 const retargeted = (text: string) =>
   retargets.reduce(
@@ -93,8 +99,12 @@ const retargeted = (text: string) =>
   );
 const patches = values.patch.map((file) => resolve(file));
 await timed("patch", async () => {
-  for (const file of patches)
-    await apply(retargeted(readFileSync(file, "utf8")), `patch ${file} to ${base}`);
+  for (const file of patches) {
+    const bytes = readFileSync(file);
+    const patch =
+      retargets.length === 0 ? bytes : Buffer.from(retargeted(bytes.toString("latin1")), "latin1");
+    await apply(patch, `patch ${file} to ${base}`);
+  }
 });
 
 const steps: ReadonlyArray<readonly [string, ReadonlyArray<string>]> = [

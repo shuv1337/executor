@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -39,12 +40,13 @@ const run = (command: string, args: ReadonlyArray<string>, options: SpawnSyncOpt
   return String(result.stdout ?? "");
 };
 
-const apply = (patch: string, label: string, reverse = false) =>
+const apply = (patch: Uint8Array, label: string, reverse = false) =>
   Effect.runPromise(
     applyCopyPatch({ directory: checkout, patch, label, reverse }).pipe(
+      Effect.match({ onFailure: (error) => fail(error.message), onSuccess: () => undefined }),
       Effect.provide(NodeServices.layer),
     ),
-  ).catch((error: unknown) => fail(String(error)));
+  );
 
 const selected =
   positionals.length === 0
@@ -54,7 +56,9 @@ const selected =
       );
 
 const head = run("git", ["-C", root, "rev-parse", "HEAD"]).trim();
-const working = run("git", ["-C", root, "diff", "HEAD", "--binary", "--", "apps", "packages"]);
+const working = run("git", ["-C", root, "diff", "HEAD", "--binary", "--", "apps", "packages"], {
+  encoding: "latin1",
+});
 const source = `verified patches\n${head}\n${working}`;
 const marker = join(scratch, "source.txt");
 const build = (targets: ReadonlySet<string>) => {
@@ -81,7 +85,7 @@ if (!existsSync(marker) || readFileSync(marker, "utf8") !== source) {
   if (archive.status !== 0) fail("git archive failed");
   if (spawnSync("tar", ["-x", "-C", checkout], { input: archive.stdout }).status !== 0)
     fail("tar could not unpack the copy");
-  if (working !== "") await apply(working, "the checkout's product changes");
+  if (working !== "") await apply(Buffer.from(working, "latin1"), "the checkout's product changes");
   const installed = await Effect.runPromise(
     offlineInstall({ root, directory: checkout }).pipe(
       Effect.match({ onSuccess: () => undefined, onFailure: (error) => error.message }),
@@ -122,13 +126,13 @@ for (const journey of selected) {
     });
     continue;
   }
-  const patch = readFileSync(patchFile, "utf8");
+  const patch = readFileSync(patchFile);
   const expected = Schema.decodeUnknownSync(Schema.fromJsonString(Break))(
     readFileSync(descriptionFile, "utf8"),
   );
   const testFile = join(root, "journeys", "test", `${journey.id.split(".")[0]}.journey.ts`);
   if (!existsSync(testFile)) fail(`${journey.id} has no ${testFile}`);
-  const targets = touched(patch);
+  const targets = touched(patch.toString("utf8"));
   await apply(patch, patchFile);
   let detail = "";
   try {

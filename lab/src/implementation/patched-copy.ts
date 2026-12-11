@@ -13,6 +13,8 @@ export class PatchedCopyFailed extends Schema.TaggedError<PatchedCopyFailed>()(
 
 export type CommandResult = {
   readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
   readonly output: string;
 };
 
@@ -22,7 +24,8 @@ export const runCommand = (
   options: {
     readonly cwd: string;
     readonly env?: Readonly<Record<string, string>>;
-    readonly input?: string;
+    readonly extendEnv?: boolean;
+    readonly input?: Uint8Array;
   },
 ) =>
   Effect.scoped(
@@ -31,19 +34,25 @@ export const runCommand = (
       const child = yield* spawner.spawn(
         ChildProcess.make(command, [...args], {
           cwd: options.cwd,
-          extendEnv: true,
+          extendEnv: options.extendEnv ?? true,
           env: { ...options.env },
-          stdin:
-            options.input === undefined
-              ? "ignore"
-              : Stream.make(new TextEncoder().encode(options.input)),
+          stdin: options.input === undefined ? "ignore" : Stream.make(options.input),
         }),
       );
-      const [output, exitCode] = yield* Effect.all(
-        [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+          child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+          child.exitCode,
+        ],
         { concurrency: "unbounded" },
       );
-      return { exitCode: Number(exitCode), output } satisfies CommandResult;
+      return {
+        exitCode: Number(exitCode),
+        stdout,
+        stderr,
+        output: stdout + stderr,
+      } satisfies CommandResult;
     }),
   );
 
@@ -51,6 +60,24 @@ const must = (step: string, result: CommandResult) =>
   result.exitCode === 0
     ? Effect.succeed(result)
     : Effect.fail(new PatchedCopyFailed({ step, detail: result.output.trimEnd() }));
+
+export const scratchGit = (
+  cwd: string,
+  step: string,
+  args: ReadonlyArray<string>,
+  input?: Uint8Array,
+) =>
+  runCommand("git", args, {
+    cwd,
+    extendEnv: false,
+    env: {
+      PATH: process.env.PATH ?? "/usr/bin:/bin",
+      LC_ALL: "C",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+    },
+    ...(input === undefined ? {} : { input }),
+  }).pipe(Effect.flatMap((result) => must(step, result)));
 
 export const patchedFiles = (patch: string): ReadonlyArray<string> => [
   ...new Set(
@@ -96,38 +123,57 @@ const fileState = Effect.fnUntraced(function* (file: string) {
 
 export const applyCopyPatch = Effect.fnUntraced(function* (options: {
   readonly directory: string;
-  readonly patch: string;
+  readonly patch: Uint8Array;
   readonly label: string;
   readonly reverse?: boolean;
 }) {
   const path = yield* Path.Path;
   const step = `applying ${options.label}`;
-  // external: Git accepts a missing explicit .git for apply and skips parent discovery.
-  const args = ["--git-dir=.git", "apply", "--whitespace=nowarn"];
-  if (options.reverse) args.push("--reverse");
-  const apply = (flags: ReadonlyArray<string>) =>
-    runCommand("git", [...args, ...flags, "-"], {
-      cwd: options.directory,
-      input: options.patch,
-    }).pipe(Effect.flatMap((result) => must(step, result)));
-
+  // external: Git apply accepts a non-repository git-dir and does not discover another one.
+  const args = ["--git-dir=/dev/null", "apply", "--whitespace=nowarn"];
+  const apply = (flags: ReadonlyArray<string>, reverse = options.reverse, input = options.patch) =>
+    scratchGit(
+      options.directory,
+      step,
+      [...args, ...(reverse ? ["--reverse"] : []), ...flags, "-"],
+      input,
+    );
+  const names = (stdout: string) =>
+    stdout.split("\0").flatMap((record) => {
+      const name = /^(?:\d+|-)\t(?:\d+|-)\t([\s\S]+)$/u.exec(record)?.[1];
+      return name === undefined ? [] : [name];
+    });
   const checked = yield* apply(["--check", "--numstat", "-z"]);
-  const affectedPaths = [
-    ...checked.output.matchAll(/(?:^|(?<=[\n\0]))(?:\d+|-)\t(?:\d+|-)\t([^\0]+)\0/gu),
-  ].flatMap((match) => (match[1] === undefined ? [] : [path.join(options.directory, match[1])]));
-  if (affectedPaths.length === 0)
+  const affected = new Set(names(checked.stdout));
+  // external: Git numstat only emits the destination, so query the other direction for renames.
+  const renames = Buffer.from(options.patch)
+    .toString("latin1")
+    .split(/^(?=diff --git )/mu)
+    .filter((entry) => entry.startsWith("diff --git ") && /^rename from /mu.test(entry));
+  if (renames.length > 0) {
+    const sources = yield* apply(
+      ["--numstat", "-z"],
+      !options.reverse,
+      Buffer.from(renames.join(""), "latin1"),
+    );
+    for (const name of names(sources.stdout)) affected.add(name);
+  }
+  if (affected.size === 0)
     return yield* new PatchedCopyFailed({
       step,
       detail: "Git found no paths to patch in the copy.",
     });
-  const before = yield* Effect.forEach(affectedPaths, fileState);
+  const readState = (name: string) => fileState(path.join(options.directory, name));
+  const before = yield* Effect.forEach(affected, (name) =>
+    Effect.map(readState(name), (state) => ({ name, state })),
+  );
   yield* apply([]);
-  const after = yield* Effect.forEach(affectedPaths, fileState);
-  if (before.every((state, index) => state === after[index]))
-    return yield* new PatchedCopyFailed({
-      step,
-      detail: "The patch changed no files in the copy.",
-    });
+  for (const { name, state } of before)
+    if (state === (yield* readState(name)))
+      return yield* new PatchedCopyFailed({
+        step,
+        detail: `The patch did not change ${name} in the copy.`,
+      });
 });
 
 export const downloadedByInstallScripts = ["node_modules/dugite/git"] as const;
@@ -226,13 +272,13 @@ export const patchedCopy = (options: {
       directory: options.scratchRoot,
       prefix: `break-${options.label}-`,
     });
-    const listed = yield* inCopy(options.root, "listing the checkout's files", "git", [
+    const listed = yield* scratchGit(options.root, "listing the checkout's files", [
       "ls-files",
       "-co",
       "--exclude-standard",
       "-z",
     ]);
-    const files = listed.output.split("\0").filter((file) => file !== "");
+    const files = listed.stdout.split("\0").filter((file) => file !== "");
     yield* Effect.forEach(
       files,
       (file) =>
@@ -249,7 +295,7 @@ export const patchedCopy = (options: {
     );
     yield* applyCopyPatch({
       directory,
-      patch: yield* fs.readFileString(options.patchFile),
+      patch: yield* fs.readFile(options.patchFile),
       label: options.patchFile,
     });
     yield* offlineInstall({ root: options.root, directory });

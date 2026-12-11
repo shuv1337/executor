@@ -162,6 +162,12 @@ export const checkSteps: ReadonlyArray<CheckStep> = [
     needsAppsBuild: false,
   },
   {
+    id: "patched-copy",
+    name: "scratch copy patching",
+    command: "node lab/test/fixtures/check-patched-copy.ts",
+    needsAppsBuild: false,
+  },
+  {
     id: "proof-contract",
     name: "proof contract",
     command: "node ci/scripts/check-proof-contract.ts",

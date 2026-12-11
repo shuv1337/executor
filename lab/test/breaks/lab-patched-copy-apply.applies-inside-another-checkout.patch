@@ -1,0 +1,11 @@
+diff --git a/lab/src/implementation/patched-copy.ts b/lab/src/implementation/patched-copy.ts
+--- a/lab/src/implementation/patched-copy.ts
++++ b/lab/src/implementation/patched-copy.ts
+@@ -125,6 +125,6 @@ export const applyCopyPatch = Effect.fnUntraced(function* (options: {
+   const path = yield* Path.Path;
+   const step = `applying ${options.label}`;
+   // external: Git apply accepts a non-repository git-dir and does not discover another one.
+-  const args = ["--git-dir=/dev/null", "apply", "--whitespace=nowarn"];
++  const args = ["apply", "--whitespace=nowarn"];
+   const apply = (flags: ReadonlyArray<string>, reverse = options.reverse, input = options.patch) =>
+     scratchGit(

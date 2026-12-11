@@ -50,6 +50,7 @@ export const checkIds = [
   "lint",
   "lint-rule-fixtures",
   "lockfile",
+  "patched-copy",
   "plan-loads",
   "proof-contract",
   "public-export",

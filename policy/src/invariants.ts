@@ -1151,13 +1151,6 @@ export const invariants = {
       "The provider stands in for a third party; a sign-in journey shows the one path the product took, never that the stand-in would have refused a wrong redirect, a wrong secret or a replayed code.",
     imports: ["../src/implementation/stand-ins.ts"],
   },
-  "patched-copy-applies-inside-another-checkout": {
-    file: "lab/test/patched-copy.test.ts",
-    rule: "A patched copy applies the patch under its own root even inside an unrelated Git checkout, leaves both source checkouts unchanged, and reports failure when the patch will not apply or leaves no changes.",
-    whyNoSurface:
-      "The copy and its patch result are lab tooling. No Executor product surface returns either.",
-    imports: ["@executor-js/lab/patched-copy", "@effect/platform-node"],
-  },
   "patched-copy-installs-with-no-network": {
     file: "lab/test/patched-copy.test.ts",
     rule: "A patched copy installs its dependencies without running their install scripts, which would reach the network (dugite downloads git from GitHub), and carries over from the checkout what those scripts downloaded there, and then runs the install scripts that download nothing (embedded Postgres's, which links its libraries) so that the copy's Postgres starts, so a break can be proven where nothing reaches beyond loopback.",
