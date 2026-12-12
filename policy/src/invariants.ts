@@ -2390,6 +2390,13 @@ export const invariants = {
       "A surface sees an invalid document fail to load either way; only the collected text shows whether escaping turned it into JSON that parses to something the document does not say.",
     imports: ["../src/implementation/document-text.ts"],
   },
+  "local-mcp-discovery-capabilities": {
+    file: "apps/local/server/test/mcp-discovery.test.ts",
+    rule: "Local request and snapshot discovery expose the same capabilities for each Apps setting, without account resolution, host account selection or slug hints.",
+    whyNoSurface:
+      "An MCP client can observe attempted tool calls but cannot inspect the discovery methods a Local backend exposes.",
+    imports: ["../src/implementation/mcp.ts"],
+  },
   "hosted-mcp-discovery-access": {
     file: "apps/hosted/server/test/mcp-start-authority.test.ts",
     rule: "Initial discovery consumes the first verified hosted access once, pairing its restricted listing with its revision. A live check always discards that access and authenticates again.",

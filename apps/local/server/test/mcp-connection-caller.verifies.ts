@@ -14,6 +14,16 @@ export default {
         "http local GET /dashboard/api/mcp/connections",
       ],
     },
+    discovery: {
+      title:
+        "A Local program sees the request's tool listing and only dispatches listed tools with their kind",
+      verifies: [
+        "tools.find-and-call/local-connection-listing",
+        "mcp describe",
+        "mcp execute",
+        "http local GET /dashboard/api/tool-calls",
+      ],
+    },
     "scoped-workflow": {
       title:
         "Local refuses a scoped tool's workflow start without saving a run and allows the administrator to start it",

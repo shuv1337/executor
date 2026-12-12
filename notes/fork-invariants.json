@@ -182,7 +182,7 @@
       "apps/hosted/server/src/{app-management,implementation/api}.ts",
       "apps/hosted/cloud/src/{implementation/{oauth-proxy-guard,v1-legacy-mcp},infrastructure/{mcp-auth,mcp-session}}.ts",
       "apps/hosted/self-host/src/{auth,contracts/config,implementation/auth-options}.ts",
-      "apps/local/server/src/implementation/{auth,mcp,mcp-approvals,server}.ts",
+      "apps/local/server/src/implementation/{auth,mcp,mcp-approvals,mcp-oauth,server}.ts",
       "packages/sdk/src/implementation/{workerd-apps,workerd-entry}.ts",
       "e2e/tests/{local-mcp-connections,local-mcp-tool-listing-connections,local-app-account-app-links,local-apps-host-3}.spec.ts",
       "e2e/tests/{mcp-connections,mcp-tool-listing-connections,mcp-direct-calls,resource-access,resource-isolation,self-host-sso,bearer-auth-refusals,cli-sign-in,cli-grant-choice}.spec.ts"

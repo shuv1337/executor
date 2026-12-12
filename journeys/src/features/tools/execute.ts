@@ -25,7 +25,7 @@ export const feature: Feature = {
       observed:
         "If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.",
       proof:
-        "The response identifies the failed call and includes the non-retryable write warning. A discovery miss has no failed call.",
+        "The response identifies the failed call and includes the non-retryable write warning. A discovery miss returned as UnknownTool has no failed call.",
       surfaces: ["mcp"],
     },
     {

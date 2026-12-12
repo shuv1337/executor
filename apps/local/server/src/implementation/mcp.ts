@@ -27,6 +27,7 @@ import {
   makeMcp,
   refusedMcpRequest,
   type McpBackend,
+  type McpDiscoveryBackend,
   type McpLimits,
 } from "@executor-js/mcp";
 import { recordCallDetails, type ToolCallCaller } from "@executor-js/sdk/tool-call-log";
@@ -355,6 +356,29 @@ const composeBackend = <G extends Error>(
   });
 };
 
+export const localDiscoveryBackend = (
+  source: Effect.Effect<McpBackend<Error>>,
+  appsPlatform: boolean,
+): McpDiscoveryBackend<Error> => ({
+  listApps: (input) => Effect.flatMap(source, (b) => b.listApps(input)),
+  listAccounts: (input) => Effect.flatMap(source, (b) => b.listAccounts(input)),
+  listAccountsEach: (input) => Effect.flatMap(source, (b) => b.listAccountsEach(input)),
+  listTools: (input, options) => Effect.flatMap(source, (b) => b.listTools(input, options)),
+  searchableTools: (input, options) =>
+    Effect.flatMap(source, (b) => b.searchableTools(input, options)),
+  searchableKept: (inputs) => Effect.flatMap(source, (b) => b.searchableKept(inputs)),
+  searchTools: (input) => Effect.flatMap(source, (b) => b.searchTools(input)),
+  ...(appsPlatform
+    ? {
+        describeTool: (input: Parameters<NonNullable<McpBackend<Error>["describeTool"]>>[0]) =>
+          Effect.flatMap(source, (b) => b.describeTool?.(input) ?? Effect.succeed(undefined)),
+        acceptsUnlistedTools: (
+          app: Parameters<NonNullable<McpBackend<Error>["acceptsUnlistedTools"]>>[0],
+        ) => Effect.flatMap(source, (b) => b.acceptsUnlistedTools?.(app) ?? Effect.succeed(false)),
+      }
+    : {}),
+});
+
 type LocalBackend = McpBackend<Error> &
   Required<Pick<McpBackend<Error>, "startDiscovery" | "discoveryAuthority">>;
 
@@ -363,17 +387,27 @@ export const localMcpBackend = <G extends Error>(
   executor: Executor,
   initial: LocalMcpAccess,
   current: Effect.Effect<LocalMcpAccess, G>,
-  origin?: string,
-  log?: LocalToolCallLog,
-): LocalBackend => ({
-  ...composeBackend(sql, executor, initial, current, origin, log),
-  startDiscovery: () =>
-    Effect.map(current, (access) => ({
-      authority: access.connectionRevision,
-      discovery: composeBackend(sql, executor, access, Effect.succeed(access), origin, log),
-    })),
-  discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
-});
+  request?: {
+    readonly origin: string;
+    readonly log: LocalToolCallLog;
+    readonly appsPlatform: boolean;
+  },
+): LocalBackend => {
+  const backend = (access: LocalMcpAccess, source: Effect.Effect<LocalMcpAccess, G>) =>
+    composeBackend(sql, executor, access, source, request?.origin, request?.log);
+  return {
+    ...backend(initial, current),
+    startDiscovery: () =>
+      Effect.map(current, (access) => ({
+        authority: access.connectionRevision,
+        discovery: localDiscoveryBackend(
+          Effect.succeed(backend(access, Effect.succeed(access))),
+          request?.appsPlatform ?? false,
+        ),
+      })),
+    discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
+  };
+};
 
 export const localMcp = (
   sql: SqlClient.SqlClient,
@@ -450,34 +484,11 @@ export const localMcp = (
         bundleSkills: (input, options) =>
           Effect.flatMap(RequestBackend, (b) => b.bundleSkills(input, options)),
         readSkill: (input) => Effect.flatMap(RequestBackend, (b) => b.readSkill(input)),
-        listApps: (input) => Effect.flatMap(RequestBackend, (b) => b.listApps(input)),
-        listAccounts: (input) => Effect.flatMap(RequestBackend, (b) => b.listAccounts(input)),
-        listAccountsEach: (input) =>
-          Effect.flatMap(RequestBackend, (b) => b.listAccountsEach(input)),
-        listTools: (input, options) =>
-          Effect.flatMap(RequestBackend, (b) => b.listTools(input, options)),
-        searchableTools: (input, options) =>
-          Effect.flatMap(RequestBackend, (b) => b.searchableTools(input, options)),
-        searchableKept: (inputs) => Effect.flatMap(RequestBackend, (b) => b.searchableKept(inputs)),
-        searchTools: (input) => Effect.flatMap(RequestBackend, (b) => b.searchTools(input)),
+        ...localDiscoveryBackend(RequestBackend, appsPlatform),
         eventDefinitions: () =>
           Effect.flatMap(RequestBackend, (b) => b.eventDefinitions?.() ?? Effect.succeed([])),
         ...(appsPlatform
           ? {
-              describeTool: (
-                input: Parameters<NonNullable<McpBackend<Error>["describeTool"]>>[0],
-              ) =>
-                Effect.flatMap(
-                  RequestBackend,
-                  (b) => b.describeTool?.(input) ?? Effect.succeed(undefined),
-                ),
-              acceptsUnlistedTools: (
-                app: Parameters<NonNullable<McpBackend<Error>["acceptsUnlistedTools"]>>[0],
-              ) =>
-                Effect.flatMap(
-                  RequestBackend,
-                  (b) => b.acceptsUnlistedTools?.(app) ?? Effect.succeed(false),
-                ),
               nativeApps: {
                 declared: Effect.flatMap(
                   RequestBackend,
@@ -611,14 +622,11 @@ export const localMcp = (
       );
       const access = yield* current;
       const { grant } = access;
-      const backend = localMcpBackend(
-        sql,
-        executor,
-        access,
-        current,
-        oauth.origin,
-        yield* logFor(grant.id),
-      );
+      const backend = localMcpBackend(sql, executor, access, current, {
+        origin: oauth.origin,
+        log: yield* logFor(grant.id),
+        appsPlatform,
+      });
       return yield* host.http.pipe(
         withAccess(access),
         appsPlatform ? withRequestLookups : (effect) => effect,

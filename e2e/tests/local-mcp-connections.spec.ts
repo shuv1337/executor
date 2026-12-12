@@ -231,7 +231,7 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
             );
             expect(malformed.status).toBe(400);
             expect(malformed.body).toEqual({
-              error: "Unsupported elicitation_mode or connection.",
+              error: "Unsupported elicitation_mode, connection or tool_mode.",
             });
           }),
         );

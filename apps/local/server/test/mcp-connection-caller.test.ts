@@ -45,7 +45,6 @@ const fixture = Effect.gen(function* () {
     Schema.Struct({ authenticated: Schema.Literal(true) }),
   );
 
-  // RFC 7636 Appendix B. The consent response returns the redirect as JSON.
   const signIn = (resource: string) =>
     Effect.gen(function* () {
       const redirect = "http://127.0.0.1:9/callback";
@@ -228,6 +227,44 @@ tests(declarations, {
         expect((yield* send(client, request)).status).toBe(200);
         expect((yield* send(client, bound(request))).status).toBe(403);
       }
+    }),
+  discovery: () =>
+    Effect.gen(function* () {
+      const { browser, deploy } = yield* fixture;
+      const { app, call } = yield* deploy(`import { defineApp, object, query, router } from "apps";
+export default defineApp({}, { tools: router({
+  read: query({ input: object({}), description: "Read the listing" }, async () => "listed"),
+}) });`);
+      const path = `tools[${JSON.stringify(app.slug)}]`;
+      const paths = [`${path}.read`, `${path}.raed`];
+      const described = yield* call("describe", { paths });
+      expect(described).toMatchObject({
+        items: [{ path: expect.stringMatching(/\.read$/u), description: "Read the listing" }],
+        missing: [{ path: paths[1] }],
+      });
+      const execute = (code: string) => call("execute", { code });
+      expect(
+        yield* execute(`return await tools.search.describe({ paths: ${JSON.stringify(paths)} })`),
+      ).toMatchObject({ execution: { ok: true, value: described } });
+      expect(yield* execute(`return await ${path}.raed({})`)).toMatchObject({
+        execution: { ok: false, error: { kind: "UnknownTool" }, toolCalls: [] },
+      });
+      expect(yield* execute(`return await ${path}.read({})`)).toMatchObject({
+        execution: { ok: true, value: "listed" },
+      });
+      const log = yield* json(
+        browser,
+        HttpClientRequest.get(`/dashboard/api/tool-calls?app=${app.id}`),
+        Schema.Struct({
+          items: Schema.Array(
+            Schema.Struct({
+              tool: Schema.NullOr(Schema.String),
+              kind: Schema.NullOr(Schema.String),
+            }),
+          ),
+        }),
+      );
+      expect(log.items).toEqual([{ tool: "read", kind: "query" }]);
     }),
   "scoped-workflow": () =>
     Effect.gen(function* () {
