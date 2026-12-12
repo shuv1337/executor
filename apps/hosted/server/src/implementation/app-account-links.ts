@@ -11,10 +11,10 @@ import {
   StorageError,
   StorageHost,
   type Account,
-  AccountId,
+  type AccountId,
   type AccountScope,
   type App,
-  AppId,
+  type AppId,
   type Executor,
   type OwnerId,
 } from "@executor-js/sdk/core";
@@ -59,6 +59,21 @@ const caller = Effect.gen(function* () {
   const user = yield* CurrentUserId;
   if (user === undefined) return yield* new OrganizationForbidden();
   return user;
+});
+
+const requirePermittedAccount = Effect.fnUntraced(function* (app: AppId, account: AccountId) {
+  const pinned = permittedTargets((yield* CurrentPolicy).tools, app);
+  if (pinned !== undefined && !pinned.accounts.has(account))
+    return yield* new OrganizationForbidden();
+});
+
+const permittedOwnedAccounts = Effect.fnUntraced(function* (
+  app: AppId,
+  accounts: readonly Account[],
+) {
+  const pinned = permittedTargets((yield* CurrentPolicy).tools, app);
+  const owned = yield* visibleAccounts(accounts);
+  return pinned === undefined ? owned : owned.filter((account) => pinned.accounts.has(account.id));
 });
 
 const LinkRecord = Schema.Struct({
@@ -187,7 +202,7 @@ const requirementView = (
 
     const candidates = yield* scope === "app"
       ? appLinkableAccounts(app.id, all)
-      : visibleAccounts(all);
+      : permittedOwnedAccounts(app.id, all);
     const usable = candidates.filter((account) => !linkedIds.has(account.id));
     return {
       requirement,
@@ -220,24 +235,19 @@ const agentLinks = (
 const stillUsable = (
   executor: Executor,
   owner: OwnerId,
-  app: string,
+  app: AppId,
   links: ReadonlyArray<AgentLink>,
 ) =>
   Effect.gen(function* () {
     if (links.length === 0) return links;
     const wanted = new Set(links.map((link) => link.account));
     const usable = new Set(
-      (yield* visibleAccounts(
+      (yield* permittedOwnedAccounts(
+        app,
         (yield* executor.accounts.list({ owner })).filter((account) => wanted.has(account.id)),
       )).map((account) => account.id as string),
     );
-    const policy = yield* CurrentPolicy;
-    const pinned = permittedTargets(policy.tools, AppId.make(app));
-    return links.filter(
-      (link) =>
-        usable.has(link.account) &&
-        (pinned === undefined || pinned.accounts.has(AccountId.make(link.account))),
-    );
+    return links.filter((link) => usable.has(link.account));
   });
 
 const newFormatLinkViews = (
@@ -283,7 +293,9 @@ const newFormatRequirementView = (
       return account === undefined ? [] : [account];
     });
     const linkedIds = new Set(linkedAccounts.map((account) => account.id));
-    const usable = (yield* visibleAccounts(all)).filter((account) => !linkedIds.has(account.id));
+    const usable = (yield* permittedOwnedAccounts(app.id, all)).filter(
+      (account) => !linkedIds.has(account.id),
+    );
     return {
       requirement,
       scope,
@@ -324,6 +336,7 @@ const newFormatLink = (
   params: { readonly requirement: string; readonly account: AccountId },
 ) =>
   Effect.gen(function* () {
+    yield* requirePermittedAccount(app.id, params.account);
     const links = appsHostAgentAccounts(executor);
     if (links === undefined) return yield* new StorageError();
     const need = accountNeeds(app).find(
@@ -456,6 +469,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           const app = yield* executor.apps.get({ owner, app: params.app });
           resolved = app.id;
           if (isNewFormat(executor, app)) {
+            yield* requirePermittedAccount(app.id, params.account);
             yield* requireAccountOwner(params.account);
             const view = yield* newFormatLink(executor, owner, app, "app", user, params);
             return { authority: "owner", changed: undefined, view };
@@ -697,13 +711,10 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           const owner = yield* currentOwner;
           const executor = yield* Effect.flatten(HostedExecutor);
           const app = yield* usableApp(executor, owner, params.app);
+          yield* requirePermittedAccount(app.id, params.account);
           yield* requireAccountOwner(params.account);
-          if (isNewFormat(executor, app)) {
-            const pinned = permittedTargets((yield* CurrentPolicy).tools, app.id);
-            if (pinned !== undefined && !pinned.accounts.has(params.account))
-              return yield* new OrganizationForbidden();
+          if (isNewFormat(executor, app))
             return yield* newFormatLink(executor, owner, app, "user", user, params);
-          }
           yield* executor.accounts.get({ owner, account: params.account });
           const changed = yield* lockedChange(
             executor,
@@ -734,6 +745,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           const owner = yield* currentOwner;
           const executor = yield* Effect.flatten(HostedExecutor);
           const app = yield* executor.apps.get({ owner, app: params.app });
+          yield* requirePermittedAccount(app.id, params.account);
           if (isNewFormat(executor, app))
             return yield* newFormatUnlink(executor, app, { kind: "user", userId: user }, params);
           const sql = yield* policyDatabase;

@@ -4,6 +4,12 @@ import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
 import { Api, SessionClients, body, type Session } from "../support/api.ts";
+import {
+  accountLinks,
+  linkAccountResponse,
+  unlinkAccountResponse,
+} from "../support/app-accounts.ts";
+import { LinkRequirement, ok, okBody, refused } from "../support/app-links.ts";
 import { HostedLive, withCase, withHostedCase } from "../support/case.ts";
 import { Organization } from "../support/contracts.ts";
 import { fakeOAuthService } from "../support/fake-oauth-service.ts";
@@ -20,7 +26,11 @@ import {
 import { Target } from "../support/platform.ts";
 import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
 
-const files = (service: string, marker: string, scopes?: readonly string[]) => [
+const files = (
+  service: string,
+  marker: string,
+  { scopes, appOnly }: { scopes?: readonly string[]; appOnly?: boolean } = {},
+) => [
   {
     path: "package.json",
     content: JSON.stringify({
@@ -62,7 +72,11 @@ ${
   scopes: ${JSON.stringify(scopes)},
 })`
 }
-export const accounts = Accounts.declare({ user: { key: Checked, other: Checked${scopes === undefined ? "" : ", mail: Mail"} }, app: { shared: Unchecked } })
+export const accounts = Accounts.declare(${
+      appOnly
+        ? "{ app: { shared: Checked } }"
+        : `{ user: { key: Checked, other: Checked${scopes === undefined ? "" : ", mail: Mail"} }, app: { shared: Unchecked, checked: Checked } }`
+    })
 
 const Noop = Tool.make("noop", { success: Schema.String }).annotate(Tool.Readonly, true)
 const UseKey = Tool.make("use_key", { success: Schema.String }).annotate(Tool.Readonly, true)
@@ -72,7 +86,7 @@ export const app = McpServer.toolkit(Tools).pipe(
   Layer.provide(Tools.toLayer({
     noop: () => Effect.succeed("ok"),
     use_key: () => Effect.gen(function* () {
-      const account = yield* accounts.user.key.mine
+      const account = yield* ${appOnly ? "accounts.app.shared" : "accounts.user.key.mine"}
       yield* account.http.get(${JSON.stringify(service)} + "/use")
       return "used"
     }).pipe(Effect.catch((error) => Effect.succeed(error._tag))),
@@ -256,6 +270,62 @@ const AccountsPage = Schema.Struct({
   ),
 });
 const Connection = Schema.Struct({ id: Schema.String });
+const pinnedConnection = (
+  setup: Effect.Success<typeof selfHostAppsHostSetup>,
+  actor: Session,
+  app: string,
+  target: { kind: "account"; id: string } | { kind: "app" },
+) =>
+  Effect.gen(function* () {
+    const { api, prefix } = setup;
+    const executor = yield* managementApp(actor);
+    const created = yield* api.request(actor, "POST", `${prefix}/mcp-connections`, {
+      id: randomUUID(),
+      name: `Health ${randomUUID().slice(0, 8)}`,
+      apps: [
+        {
+          app: executor.app.id,
+          runsAs: [{ kind: "account", id: executor.account }],
+          tools: { kind: "all" },
+        },
+        { app, runsAs: [target], tools: { kind: "all" } },
+      ],
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(200);
+    const connection = yield* body(ConnectionView, created);
+    setup.cleanups.push(
+      api.request(actor, "POST", `${prefix}/mcp-connections/${connection.id}/revoke`),
+    );
+    const consent = yield* consentTo(actor, connection.url);
+    yield* revokeClientGrants(actor, () => [consent.clientId]);
+    const client = yield* (yield* McpClient).connect(yield* consent.tokens, "pinned health", {
+      connection: connection.id,
+    });
+    const scoped: Session = {
+      cookies: actor.cookies,
+      send: (method, path, data, headers, wait) =>
+        actor.send(
+          method,
+          path,
+          data,
+          { ...headers, "x-executor-caller-connection": connection.id },
+          wait,
+        ),
+    };
+    const execute = (step: string, code: string) =>
+      client
+        .use(step, (session, signal) =>
+          session.callTool({ name: "execute", arguments: { code } }, undefined, { signal }),
+        )
+        .pipe(
+          Effect.flatMap((result) =>
+            Schema.decodeUnknownEffect(Execution)(result.structuredContent),
+          ),
+          Effect.map((read) => read.execution.value),
+        );
+    return { scoped, execute };
+  });
+
 const inspectPinned = (
   setup: Effect.Success<typeof selfHostAppsHostSetup>,
   app: string,
@@ -273,25 +343,9 @@ const inspectPinned = (
     expect(
       (yield* api.request(member, "POST", `${prefix}/accounts/${other}/health`)).body,
     ).toMatchObject({ info: { displayName: "Checked by open" } });
-    const executor = yield* managementApp(member);
-    const created = yield* api.request(member, "POST", `${prefix}/mcp-connections`, {
-      id: randomUUID(),
-      name: `Health ${randomUUID().slice(0, 8)}`,
-      apps: [
-        {
-          app: executor.app.id,
-          runsAs: [{ kind: "account", id: executor.account }],
-          tools: { kind: "all" },
-        },
-        { app, runsAs: [{ kind: "account", id: account }], tools: { kind: "all" } },
-      ],
-    });
-    expect(created.status, JSON.stringify(created.body)).toBe(200);
-    const connection = yield* body(ConnectionView, created);
-    const consent = yield* consentTo(member, connection.url);
-    yield* revokeClientGrants(member, () => [consent.clientId]);
-    const client = yield* (yield* McpClient).connect(yield* consent.tokens, "pinned health", {
-      connection: connection.id,
+    const { execute } = yield* pinnedConnection(setup, member, app, {
+      kind: "account",
+      id: account,
     });
     const request = (id: string, action: "get" | "check" | "userLink") => {
       const operation = action === "userLink" ? "appAccounts.userLink" : `accounts.${action}`;
@@ -299,28 +353,13 @@ const inspectPinned = (
         action === "userLink"
           ? { app, account: id, requirement: id === account ? "key" : "other" }
           : { account: id };
-      return client
-        .use(`Account ${action} through the scoped connection`, (session, signal) =>
-          session.callTool(
-            {
-              name: "execute",
-              arguments: {
-                code: `try {
-        const result = await tools[${JSON.stringify(executor.app.slug)}].${operation}({ path: ${JSON.stringify(path)} });
+      return execute(
+        `Account ${action} through the scoped connection`,
+        `try {
+        const result = await tools.executor.${operation}({ path: ${JSON.stringify(path)} });
         return { canManage: result.canManage, health: result.health };
       } catch (error) { return JSON.parse(error.message) }`,
-              },
-            },
-            undefined,
-            { signal },
-          ),
-        )
-        .pipe(
-          Effect.flatMap((result) =>
-            Schema.decodeUnknownEffect(Execution)(result.structuredContent),
-          ),
-          Effect.map((read) => read.execution.value),
-        );
+      );
     };
     expect(
       yield* request(account, "get"),
@@ -350,6 +389,117 @@ const inspectPinned = (
       before + 1,
     );
   });
+
+const inspectAppPins = (
+  setup: Effect.Success<typeof selfHostAppsHostSetup>,
+  app: string,
+  service: Effect.Success<typeof heldCheckService>,
+) =>
+  Effect.gen(function* () {
+    const {
+      api,
+      actors: { owner },
+      prefix,
+      linkKey,
+      deploy,
+    } = setup;
+    const path = `${prefix}/apps/${app}`;
+    const pinned = yield* linkKey(owner, app, "key", `selected-${randomUUID()}`);
+    const { scoped, execute } = yield* pinnedConnection(setup, owner, app, {
+      kind: "account",
+      id: pinned,
+    });
+    const other = yield* linkKey(owner, app, "other", `unselected-${randomUUID()}`);
+    expect(
+      (yield* api.request(owner, "POST", `${prefix}/accounts/${other}/health`)).body,
+    ).toMatchObject({
+      info: { displayName: "Checked by open" },
+    });
+    const choices = (actor: Session, appPath: string, requirement: string) =>
+      api.request(actor, "GET", `${appPath}/accounts/${requirement}`).pipe(
+        Effect.flatMap((response) => okBody(LinkRequirement, response)),
+        Effect.map((read) => read.accounts.map(({ account, linked }) => [account.id, linked])),
+      );
+    const noIdentity = (result: unknown) => {
+      expect(result).not.toHaveProperty("health");
+      expect(result).not.toHaveProperty("check");
+      expect(JSON.stringify(result)).not.toContain("Checked by");
+    };
+    expect(yield* choices(owner, path, "app/checked")).toContainEqual([other, false]);
+    expect(yield* choices(scoped, path, "app/checked")).toEqual([[pinned, false]]);
+    expect(yield* choices(scoped, path, "user/other")).toEqual([[pinned, false]]);
+    const before = yield* service.preflights;
+    const existing = yield* accountLinks(scoped, path, "app");
+    const params = { app, requirement: "checked", account: other };
+    const denied = yield* execute(
+      "Link an unselected personal account for everyone",
+      `try { return await tools.executor.appAccounts.appLink({ path: ${JSON.stringify(params)} }) }
+       catch (error) { return JSON.parse(error.message) }`,
+    );
+    expect(
+      yield* service.preflights,
+      "an unpinned app link cannot call the provider through MCP",
+    ).toBe(before);
+    expect(denied).toMatchObject({ status: 403, code: "OrganizationForbidden" });
+    noIdentity(denied);
+    const direct = yield* linkAccountResponse(scoped, path, "checked", other, "app");
+    yield* refused(direct, 403, "OrganizationForbidden");
+    noIdentity(direct.body);
+    expect(yield* service.preflights, "an unpinned HTTP app link cannot call the provider").toBe(
+      before,
+    );
+    expect(yield* accountLinks(owner, path, "app")).toEqual(existing);
+    yield* refused(
+      yield* unlinkAccountResponse(scoped, path, "other", other),
+      403,
+      "OrganizationForbidden",
+    );
+    expect(yield* accountLinks(owner, path)).toContainEqual(["other", other]);
+
+    yield* ok(yield* linkAccountResponse(scoped, path, "checked", pinned, "app"));
+    expect(yield* service.preflights).toBe(before + 1);
+    expect(yield* accountLinks(scoped, path, "app")).toContainEqual(["checked", pinned]);
+
+    const shared = yield* deploy(
+      owner,
+      `Shared health ${randomUUID().slice(0, 8)}`,
+      files(service.origin, "shared", { appOnly: true }),
+    );
+    const sharedPath = `${prefix}/apps/${shared.id}`;
+    yield* ok(yield* linkAccountResponse(owner, sharedPath, "shared", pinned, "app"));
+    const appOnly = yield* pinnedConnection(setup, owner, shared.id, { kind: "app" });
+    const linked = yield* service.preflights;
+    expect(yield* choices(appOnly.scoped, sharedPath, "app/shared")).toEqual([[pinned, true]]);
+    yield* refused(
+      yield* linkAccountResponse(appOnly.scoped, sharedPath, "shared", other, "app"),
+      403,
+      "OrganizationForbidden",
+    );
+    expect(
+      yield* service.preflights,
+      "running as the app cannot preflight a personal account",
+    ).toBe(linked);
+    expect(yield* accountLinks(appOnly.scoped, sharedPath, "app")).toEqual([["shared", pinned]]);
+    expect(
+      yield* appOnly.execute(
+        "Use the existing shared account",
+        `return await tools[${JSON.stringify(shared.slug)}].use_key({})`,
+      ),
+    ).toBe("used");
+    yield* ok(yield* unlinkAccountResponse(appOnly.scoped, sharedPath, "shared", pinned, "app"));
+    expect(yield* accountLinks(owner, sharedPath, "app")).toEqual([]);
+
+    yield* ok(yield* linkAccountResponse(owner, path, "checked", other, "app"));
+    expect(yield* service.preflights).toBe(linked + 1);
+    expect(yield* accountLinks(scoped, path, "app")).toContainEqual(["checked", other]);
+    expect(yield* choices(scoped, path, "app/checked")).toEqual([
+      [other, true],
+      [pinned, false],
+    ]);
+    yield* ok(yield* unlinkAccountResponse(owner, path, "checked", other, "app"));
+    expect(yield* accountLinks(owner, path, "app")).toEqual(existing);
+  });
+
 const UseResult = Schema.Struct({
   execution: Schema.Struct({ value: Schema.Struct({ value: Schema.String }) }),
 });
@@ -469,7 +619,7 @@ const retryOutgrown = Effect.gen(function* () {
   const app = yield* deploy(
     owner,
     "Retry a scope change",
-    files(provider.origin, "scope", ["read"]),
+    files(provider.origin, "scope", { scopes: ["read"] }),
   );
   const { connection } = yield* startConnection(owner, app.id, "mail");
   const oauth = `${prefix}/connections/${connection}/oauth`;
@@ -502,7 +652,7 @@ const retryOutgrown = Effect.gen(function* () {
     })).status,
   ).toBe(200);
   const redeploy = api.request(owner, "POST", `${prefix}/apps/${app.id}/deploy`, {
-    files: files(provider.origin, "scope", ["read", "write"]),
+    files: files(provider.origin, "scope", { scopes: ["read", "write"] }),
   });
   expect((yield* redeploy).status).toBe(500);
   expect(
@@ -831,6 +981,7 @@ layer(HostedLive, { excludeTestServices: true })(
             "the member can check both apps before pinning",
           ).toEqual(both(healthy));
           yield* inspectPinned(setup, open.id, account, service);
+          yield* inspectAppPins(setup, open.id, service);
           yield* verifyHookIdentity(setup);
         }).pipe(Effect.provide(McpClient.layer)),
       ),

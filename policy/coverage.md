@@ -16,7 +16,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
 | `apps`          | 60        | 5    | 44           | 4         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
-| `accounts`      | 40        | 0    | 29           | 0         | 11      |
+| `accounts`      | 42        | 0    | 29           | 0         | 13      |
 | `tools`         | 34        | 1    | 25           | 1         | 7       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 380       | 8    | 240          | 10        | 122     |
+| all             | 382       | 8    | 240          | 10        | 124     |
 
 ## Entrypoints
 
@@ -624,7 +624,9 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 
 ### `accounts`
 
+- `accounts.app-accounts/connection-account-pins` (refuses; cloud-api, self-host-api, mcp): neither
 - `accounts.app-accounts/link-existing` (works; local-web, cloud-web, self-host-web): neither
+- `accounts.app-accounts/hook-failure-text` (fails; local-web, cloud-web, self-host-web): neither
 - `accounts.app-accounts/refused-account` (works; local-web, cloud-web, self-host-web): journey `app-accounts.reconnect (local-web)`, `hosted-app-accounts.reconnect-cloud (cloud-web)`
 - `accounts.app-accounts/reconnect-refused-account` (works; local-web, cloud-web, self-host-web): journey `app-accounts.reconnect (local-web)`, `hosted-app-accounts.reconnect-cloud (cloud-web)`
 - `accounts.app-accounts/replace-link` (works; local-web, cloud-web, self-host-web): neither
@@ -1609,7 +1611,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 
 - `mcp call`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.call-cloud`, `api-runtime.call-self-host`, `api-runtime.resume-local`, `cli-sign-in.browser-approve-cloud`, `executor-app.connection-link-mcp`, `executor-app.feedback-off`, `executor-app.manage`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`
 - `mcp describe`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`
-- `mcp execute`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.resume-local`, `cli-sign-in.browser-approve-cloud`, `execute.chained-cli`, `execute.chained-mcp`, `execute.error-cli`, `execute.error-mcp`, `execute.limits-cli`, `execute.limits-mcp`, `execute.pause-cli`, `execute.pause-mcp`, `executor-app.connection-link-mcp`, `executor-app.feedback-off`, `executor-app.manage`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`
+- `mcp execute`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.resume-local`, `app-accounts.reconnect`, `app-accounts.unlink`, `cli-sign-in.browser-approve-cloud`, `execute.chained-cli`, `execute.chained-mcp`, `execute.error-cli`, `execute.error-mcp`, `execute.limits-cli`, `execute.limits-mcp`, `execute.pause-cli`, `execute.pause-mcp`, `executor-app.connection-link-mcp`, `executor-app.feedback-off`, `executor-app.manage`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`, `hosted-app-accounts.editors-cloud`, `hosted-app-accounts.editors-self-host`, `hosted-app-accounts.reconnect-cloud`
 - `mcp resume`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.resume-local`, `cli-sign-in.browser-approve-cloud`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`
 - `mcp search`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `executor-app.connection-link-mcp`, `executor-app.feedback-off`, `executor-app.manage`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `mcp skills`: feature journey `api-runtime.skills-cloud`, `api-runtime.skills-local`, `api-runtime.skills-self-host`, `hosted-skills.no-version-cloud`, `hosted-skills.no-version-self-host`, `hosted-skills.read-cloud`, `hosted-skills.read-self-host`, `read-skills.cli`, `read-skills.mcp`, `read-skills.web`; test `hosted-mcp.lists-tools-then-skills`, `local-mcp.lists-tools-then-skills`

@@ -1,0 +1,16 @@
+diff --git a/apps/hosted/server/src/implementation/app-account-links.ts b/apps/hosted/server/src/implementation/app-account-links.ts
+--- a/apps/hosted/server/src/implementation/app-account-links.ts
++++ b/apps/hosted/server/src/implementation/app-account-links.ts
+@@ -337,5 +337,5 @@
+ ) =>
+   Effect.gen(function* () {
+-    yield* requirePermittedAccount(app.id, params.account);
++    if (scope === "user") yield* requirePermittedAccount(app.id, params.account);
+     const links = appsHostAgentAccounts(executor);
+     if (links === undefined) return yield* new StorageError();
+@@ -470,5 +470,4 @@
+           resolved = app.id;
+           if (isNewFormat(executor, app)) {
+-            yield* requirePermittedAccount(app.id, params.account);
+             yield* requireAccountOwner(params.account);
+             const view = yield* newFormatLink(executor, owner, app, "app", user, params);
