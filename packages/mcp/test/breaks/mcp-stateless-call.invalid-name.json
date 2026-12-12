@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Rewriting the header without checking the public name turns missing and mismatched names into valid app calls."
+}

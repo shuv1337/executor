@@ -34,6 +34,23 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "stateless-tool-name",
+      outcome: "works",
+      observed:
+        "An MCP 2026-07-28 client can call an app router or direct tool using its public name in the request and Mcp-Name header.",
+      proof:
+        "Plain and encoded names reach the requested operation once, with or without a mirrored operation header.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "stateless-tool-name-invalid",
+      outcome: "refuses",
+      observed:
+        "Executor rejects a missing, malformed or mismatched Mcp-Name header on a stateless app tool call.",
+      proof: "The client receives HTTP 400 with error code -32020 and the app receives no calls.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-inventory",
       outcome: "works",
       observed:
