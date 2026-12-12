@@ -372,7 +372,7 @@ which the runner cannot stop, and seeded rows would reach every case.
 
 Each case owns its fixtures. Self-host runs signup and invitations against a new
 process and PGlite directory. Local uses its own process, database and pairing key.
-Cloud shares one Worker and database while each case owns a random organization
+Cloud normally shares one Worker and database while each case owns a random organization
 and three synthetic identities. Managed Cloud serves the built site through that
 Worker, including its static asset rewrites and server-resolved entry pages.
 It does not start Vite's source development server. A runner-owned loopback process provisions Cloud
@@ -381,10 +381,37 @@ credentials nor fixture endpoints are installed in the Worker.
 Its organizations and members are written to the database, not through the write
 routes that drain Cloud's provisioning outbox, so managed Cloud setup runs the
 Worker's minute cron once through `/cdn-cgi/handler/scheduled` before it waits
-for the team installation, instead of waiting for the next minute. A scenario that
-declares `team: "onboarding"` skips that cron: its owner creates the team through
-`POST /api/onboarding/create` and admits the admin and member through invitations,
-so only the product's own requests start its installation.
+for the team installation.
+
+The two team installation cases declare `isolatedCloud: true` and
+`provisioning: "observed"`. Before Vitest starts, each gets a private managed
+Cloud stage, Postgres outbox, fixture service and loopback collector. They share
+built artifacts. The dev-only `apps/hosted/cloud/testing/team-installation-stack.ts`
+removes the API Worker's cron registrations and fails startup if the provisioning
+schedule is missing. Neither case prepares actors or runs the settlement helper.
+
+```bash
+bun run e2e:cloud --test-name "^A new Cloud team's Executor app|^Request and workflow attempts" --workers 1
+```
+
+The collector starts observing successful `hosted.provision` spans before the
+owner calls `POST /api/onboarding/create`. The first case reads resources and
+inventory once, before any invitation or telemetry wait. It checks the request
+runner against the create trace and the exact `team-<organization id>` job.
+The second case requires both runners for that job and at least one successful
+claim. A losing runner can report `claimed=false` without an organization
+attribute. Only then does the owner invite the admin. Two distinct completed
+member jobs signal when to read each manager's inventory once. The collector
+wakes waiters on delivery. The timeout only diagnoses missing evidence.
+
+To check the proof locally, apply each break separately and restore it before
+the next run. In Cloud's `src/infrastructure/provisioning-writes.ts`, remove
+the onboarding create entry and expect the first case to report a pending app.
+In `src/main.ts`, use workflow-only dispatch for `startJobs` and expect the
+second case to miss the request span. In `src/infrastructure/provisioning.ts`,
+skip the workflow's `provision` call for team jobs and expect the second case
+to miss the background span. Restore all three files and run both cases again.
+
 The test plan declares `appOrigin: true` for scenarios that use private app URLs.
 Deployed preparation verifies those HTTPS origins before the scenario deadline;
 an origin that misses the infrastructure deadline produces a native setup failure
