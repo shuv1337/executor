@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 395
+- behaviors: 396
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2771,8 +2771,11 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call` proof: The calls appear in the activity log with the same results.
 - behavior `call` only on: `mcp`, `cli`
 - behavior `local-connection-listing` works: Local MCP lists, searches and approves tools as the signed-in connection. A program waiting for approval stops if the connection changes.
-- behavior `local-connection-listing` proof: Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo creates no call record. A program parked before a connection edit cannot resume under the new access.
+- behavior `local-connection-listing` proof: Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo on an Apps v1 tool creates no call record. A program parked before a connection edit cannot resume under the new access.
 - behavior `local-connection-listing` only on: `mcp`
+- behavior `local-connection-revision-unavailable` fails: Local MCP returns HTTP 503 when a scoped grant lacks its connection revision or the revision cannot be computed.
+- behavior `local-connection-revision-unavailable` proof: Both failures stop the request before discovery and return HTTP 503 without a sign-in challenge.
+- behavior `local-connection-revision-unavailable` only on: `mcp`
 - behavior `connection-cache-scope` works: An app sees current access after a connection policy edit. A dashboard approval without a verified revision can reuse cached data only within that invocation.
 - behavior `connection-cache-scope` proof: Ordinary and SQL-backed tools reuse cached values and worker state for one revision, refresh both after an edit and keep approval writes out of later calls while retaining database rows.
 - behavior `connection-cache-scope` only on: `mcp`, `self-host-api`

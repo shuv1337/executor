@@ -86,7 +86,16 @@ export const feature: Feature = {
       observed:
         "Local MCP lists, searches and approves tools as the signed-in connection. A program waiting for approval stops if the connection changes.",
       proof:
-        "Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo creates no call record. A program parked before a connection edit cannot resume under the new access.",
+        "Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo on an Apps v1 tool creates no call record. A program parked before a connection edit cannot resume under the new access.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "local-connection-revision-unavailable",
+      outcome: "fails",
+      observed:
+        "Local MCP returns HTTP 503 when a scoped grant lacks its connection revision or the revision cannot be computed.",
+      proof:
+        "Both failures stop the request before discovery and return HTTP 503 without a sign-in challenge.",
       surfaces: ["mcp"],
     },
     {

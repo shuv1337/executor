@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 62        | 5    | 44           | 5         | 8       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 38        | 1    | 25           | 5         | 7       |
+| `tools`         | 39        | 1    | 25           | 5         | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 395       | 8    | 240          | 19        | 128     |
+| all             | 396       | 8    | 240          | 19        | 129     |
 
 ## Entrypoints
 
@@ -299,7 +299,7 @@ The only tests that reach code without a public surface. Each states a rule over
 - `openapi-json-text-ascii-and-same-value` in `packages/apps/test/document-text.test.ts`: A document collected from its decoded chunks, however its bytes were split, is JSON exactly when its own text starts with `{` after whitespace; a JSON document whose non-ASCII characters are few enough that escaping them shrinks its text below two bytes per character is collected as ASCII text that parses to exactly the value its own text parses to, and any other document is collected unchanged. No surface shows it: A surface sees only the tools compiled from the parsed document, which are the same whether its text was held at one byte per character or two; the difference is the app's memory while it lists its tools, which no surface measures.
 - `openapi-json-text-invalid-stays-invalid` in `packages/apps/test/document-text.test.ts`: A JSON document whose text has a non-ASCII character right after an escaping backslash is rejected, so escaping never turns invalid JSON into JSON that parses. No surface shows it: A surface sees an invalid document fail to load either way; only the collected text shows whether escaping turned it into JSON that parses to something the document does not say.
 - `local-mcp-discovery-capabilities` in `apps/local/server/test/mcp-discovery.test.ts`: Local request and snapshot discovery expose the same capabilities for each Apps setting, without account resolution, host account selection or slug hints. No surface shows it: An MCP client can observe attempted tool calls but cannot inspect the discovery methods a Local backend exposes.
-- `hosted-mcp-discovery-access` in `apps/hosted/server/test/mcp-start-authority.test.ts`: Initial discovery consumes the first verified hosted access once, pairing its restricted listing with its revision. A live check always discards that access and authenticates again. No surface shows it: Clients cannot control a revision change between HTTP authentication and the first backend read, or observe which access served each lookup.
+- `hosted-mcp-discovery-access` in `apps/hosted/server/test/mcp-start-authority.test.ts`: Without a request backend, hosted discovery and live checks both refuse access. Initial discovery consumes the first verified hosted access once, pairing its restricted listing with its revision. A live check always discards that access and authenticates again. No surface shows it: Hosted dispatch always supplies a request backend. Clients cannot control a revision change between HTTP authentication and the first backend read, or observe which access served each lookup.
 - `api-key-hash-matches-better-auth` in `apps/hosted/server/test/api-key-hash.test.ts`: Executor hashes any API key, empty, non-ASCII or thousands of characters long, to exactly the string Better Auth's api-key plugin stores for it: the unpadded base64url SHA-256 of the key's UTF-8 bytes. No surface shows it: Bearer checks and Executor's own minted keys look up rows that Better Auth's plugin wrote by this hash. A key made in the dashboard and used once proves one hash agrees; a key whose hash differs is refused as unknown, which a surface cannot tell from a revoked key, and no test can enumerate the keys people paste.
 - `activity-list-names-only-set-filters` in `apps/hosted/server/test/tool-call-log-matching.test.ts`: An Activity list read's SQL names only the filters, search, cursor and own-calls restriction its request sets, each compared with a bound value: an unset one adds no predicate, no `is null` guard and no value, and the SQL text depends only on which are set, never on the values. No surface shows it: The list returns the same rows whichever SQL selects them; what differs is the plan Postgres caches for a statement shared by every filter combination, which shows only as timeouts on an organization with millions of calls, a size no test can build.
 - `package-bundles-content-addressed` in `packages/app-atproto/test/package-registry.test.ts`: A package bundle packed from the same files in any order has the same bytes, CID and sha256 integrity, and changing any single byte of a bundle makes it fail verification against its CID and integrity. No surface shows it: Packing and hashing are pure functions of the files; the registry's HTTP answers show one bundle's hash, not that every ordering of every file set gives the same one or that every possible byte flip is caught.
@@ -702,6 +702,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/describe-unknown-path` (refuses; cli, mcp): journey `find-and-call.describe-cli (cli)`, `find-and-call.describe-mcp (mcp)`
 - `tools.find-and-call/call` (works; cli, mcp): journey `find-and-call.call-cli (cli)`, `find-and-call.call-mcp (mcp)`
 - `tools.find-and-call/local-connection-listing` (works; mcp): test `local-mcp-connection.calling-connection`, `local-mcp-connection.discovery`, `local-mcp-connection.parked-edit`
+- `tools.find-and-call/local-connection-revision-unavailable` (fails; mcp): neither
 - `tools.find-and-call/connection-cache-scope` (works; self-host-api, mcp): neither
 - `tools.find-and-call/resumed-workflow-pins` (works; mcp): neither
 - `tools.find-and-call/workflow-binding-lifecycle` (works; mcp): neither
