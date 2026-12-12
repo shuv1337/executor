@@ -126,8 +126,6 @@ const repository = Effect.gen(function* () {
     yield* fs.makeDirectory(path.dirname(path.join(repo, file)), { recursive: true });
     yield* fs.writeFileString(path.join(repo, file), text);
   }
-  yield* fs.makeDirectory(path.join(repo, "scripts"), { recursive: true });
-  yield* fs.copyFile("scripts/e2e-prepare.ts", path.join(repo, "scripts/e2e-prepare.ts"));
   yield* processes.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd: repo }));
   const cache = path.join(yield* fs.makeTempDirectoryScoped({ prefix: "executor-prepare-" }), "c");
   return { repo, cache };
@@ -135,35 +133,62 @@ const repository = Effect.gen(function* () {
 
 type Repository = Effect.Success<typeof repository>;
 
-const prepare = (
-  input: Repository,
-  options: { readonly env?: Record<string, string>; readonly args?: ReadonlyArray<string> } = {},
-) =>
+const stub = (input: Repository, name: string, body: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const file = path.join(input.repo, name);
+    yield* fs.writeFileString(file, `#!/bin/sh\nset -eu\n${body}\n`);
+    yield* fs.chmod(file, 0o755);
+    return { PATH: `${input.repo}:${process.env.PATH ?? ""}` };
+  });
+
+type RunOptions = {
+  readonly env?: Record<string, string>;
+  readonly args?: ReadonlyArray<string>;
+  readonly nodeVersion?: string;
+};
+
+const runScript = (input: Repository, script: string, options: RunOptions = {}) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     const state = yield* fs.makeTempDirectoryScoped({ prefix: "executor-prepare-state-" });
+    const preload =
+      options.nodeVersion === undefined
+        ? []
+        : [
+            "--import",
+            `data:text/javascript,Object.defineProperty(process,"version",{value:"${options.nodeVersion}"})`,
+          ];
     const child = yield* processes.spawn(
-      ChildProcess.make("node", ["scripts/e2e-prepare.ts", ...(options.args ?? [])], {
-        cwd: input.repo,
-        env: { CI: "", EXECUTOR_E2E_CACHE: input.cache, FAKE_STATE: state, ...options.env },
-        extendEnv: true,
-      }),
+      ChildProcess.make(
+        process.execPath,
+        [...preload, path.resolve(script), ...(options.args ?? [])],
+        {
+          cwd: input.repo,
+          env: { CI: "", EXECUTOR_E2E_CACHE: input.cache, FAKE_STATE: state, ...options.env },
+          extendEnv: true,
+        },
+      ),
     );
-    const [stdout, exitCode] = yield* Effect.all(
+    const [stdout, exitCode, stderr] = yield* Effect.all(
       [
         child.stdout.pipe(Stream.decodeText(), Stream.mkString),
         child.exitCode,
-        child.stderr.pipe(Stream.runDrain),
+        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
       ],
       { concurrency: "unbounded" },
     );
     const ran = yield* fs
       .readFileString(path.join(state, "ran"))
       .pipe(Effect.orElseSucceed(() => ""));
-    return { stdout, exitCode, ran: ran.split("\n").filter(Boolean) };
+    return { stdout, stderr, exitCode, ran: ran.split("\n").filter(Boolean) };
   }).pipe(Effect.scoped);
+
+const prepare = (input: Repository, options?: RunOptions) =>
+  runScript(input, "scripts/e2e-prepare.ts", options);
 
 const read = (input: Repository, file: string) =>
   Effect.gen(function* () {
@@ -183,6 +208,134 @@ const append = (input: Repository, file: string) =>
   });
 
 layer(NodeServices.layer, { excludeTestServices: true })("Cached e2e:prepare", (it) => {
+  it.effect("prepare and the runner reject unsupported tools before starting work", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* stub(input, "bun", 'test "$1" = --version && echo 1.3.9');
+      for (const script of ["scripts/e2e-prepare.ts", "e2e/run.ts"]) {
+        const args = script === "e2e/run.ts" ? ["--part", "2/1"] : ["--no-cache"];
+        const node = yield* runScript(input, script, { args, env, nodeVersion: "v26.0.0" });
+        expect(node.exitCode).not.toBe(0);
+        expect(node.stdout + node.stderr).toMatch(/Node v26\.0\.0.*Node 24\.x/u);
+        expect(node.ran).toEqual([]);
+        const bun = yield* runScript(input, script, { args, env, nodeVersion: "v24.0.0" });
+        expect(bun.exitCode).not.toBe(0);
+        expect(bun.stdout + bun.stderr).toMatch(/Bun 1\.3\.9.*Bun 1\.4\.x.*1\.4\.4/u);
+        expect(bun.ran).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a failed Bun probe stops preparation even if it prints a supported version", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* stub(input, "bun", "echo 1.4.4; exit 9");
+      const run = yield* prepare(input, { env });
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stderr).toContain("bun --version exited 9");
+      expect(run.ran).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("listing outputs and runner help do not require a working toolchain", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const options = { nodeVersion: "v26.0.0", env: yield* stub(input, "bun", "exit 1") };
+      const listing = yield* prepare(input, { ...options, args: ["--outputs"] });
+      expect(listing.exitCode).toBe(0);
+      expect(listing.stdout).toContain(outputs["e2e:apps"]);
+      expect(listing.ran).toEqual([]);
+      const help = yield* runScript(input, "e2e/run.ts", { ...options, args: ["--help"] });
+      expect(help.exitCode).toBe(0);
+      expect(help.stdout).toContain("--test-name");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("Node 24 and Bun 1.4 can prepare without the cache", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* stub(
+        input,
+        "bun",
+        `if [ "$1" = --version ]; then echo 1.4.0; else exec node build.mjs "$2"; fi`,
+      );
+      const run = yield* prepare(input, { args: ["--no-cache"], env, nodeVersion: "v24.22.2" });
+      expect(run.exitCode, run.stderr).toBe(0);
+      expect(run.ran).toEqual(steps);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "npm pack failure reports the staged package, exit code and stderr even with valid JSON",
+    () =>
+      Effect.gen(function* () {
+        const input = yield* repository;
+        const env = yield* stub(
+          input,
+          "npm",
+          `echo '[{"filename":"unused.tgz"}]'
+echo "cannot write archive" >&2
+exit 17`,
+        );
+        const run = yield* runScript(input, "scripts/pack-test-apps.ts", { env });
+        expect(run.exitCode).not.toBe(0);
+        const error = run.stdout + run.stderr;
+        expect(error).toContain("npm pack --json for packages/apps/dist exited with code 17");
+        expect(error).toContain("stderr: cannot write archive");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("npm pack rejects non-JSON and wrong shapes with a bounded stdout preview", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* stub(input, "npm", 'echo "npm notice" >&2; echo "$PACK_OUTPUT"');
+      for (const output of [
+        "unexpected banner" + "x".repeat(500) + "omitted",
+        "[]",
+        '[{"filename":42}]',
+      ]) {
+        const run = yield* runScript(input, "scripts/pack-test-apps.ts", {
+          env: { ...env, PACK_OUTPUT: output },
+        });
+        expect(run.exitCode).not.toBe(0);
+        const error = run.stdout + run.stderr;
+        expect(error).toContain("npm pack --json for packages/apps/dist");
+        expect(error).toContain("non-empty JSON array");
+        expect(error).toContain("stderr: npm notice");
+        expect(error).toContain(`stdout preview: ${output.slice(0, 20)}`);
+        expect(error).not.toContain("omitted");
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("npm pack accepts valid JSON with notices on stderr and copies both archives", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const input = yield* repository;
+      const stage = path.join(input.repo, "packages/apps-next/scripts/stage.mjs");
+      yield* fs.makeDirectory(path.dirname(stage), { recursive: true });
+      yield* fs.writeFileString(stage, "");
+      const env = yield* stub(
+        input,
+        "npm",
+        `test "$1" = pack
+test "$3" = --json
+test "$4" = --ignore-scripts
+test "$5" = --pack-destination
+printf %s "$2" > "$6/archive.tgz"
+echo "npm notice" >&2
+echo '[{"filename":"archive.tgz","size":100}]'`,
+      );
+      const run = yield* runScript(input, "scripts/pack-test-apps.ts", { env });
+      expect(run.exitCode, run.stdout + run.stderr).toBe(0);
+      expect(yield* read(input, ".local/test-runtime/apps.tgz")).toBe("packages/apps/dist");
+      expect(yield* read(input, ".local/test-runtime/apps-next.tgz")).toBe(
+        "packages/apps-next/dist",
+      );
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a second run restores every step without building", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

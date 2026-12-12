@@ -1,9 +1,15 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-const Packed = Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }));
+class PackFailed extends Schema.TaggedError<PackFailed>()("PackFailed", {
+  message: Schema.String,
+}) {}
+
+const decodePacked = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }))),
+);
 
 NodeRuntime.runMain(
   Effect.gen(function* () {
@@ -20,23 +26,43 @@ NodeRuntime.runMain(
         : { command: "npm", prefix: [] };
     const pack = (staged: string, archive: string) =>
       Effect.gen(function* () {
-        const packed = yield* processes
-          .string(
-            ChildProcess.make(
-              npm.command,
-              [
-                ...npm.prefix,
-                "pack",
-                staged,
-                "--json",
-                "--ignore-scripts",
-                "--pack-destination",
-                directory,
-              ],
-              { stdout: "pipe", stderr: "ignore" },
+        const child = yield* processes.spawn(
+          ChildProcess.make(npm.command, [
+            ...npm.prefix,
+            "pack",
+            staged,
+            "--json",
+            "--ignore-scripts",
+            "--pack-destination",
+            directory,
+          ]),
+        );
+        const [stdout, stderr, code] = yield* Effect.all(
+          [
+            child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+            child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+            child.exitCode,
+          ],
+          { concurrency: "unbounded" },
+        );
+        const failure = (reason: string) =>
+          new PackFailed({
+            message:
+              `npm pack --json for ${staged} ${reason}\n` +
+              `stderr: ${stderr.trim() || "(empty)"}\n` +
+              `stdout preview: ${stdout.trim().slice(0, 500) || "(empty)"}`,
+          });
+        if (code !== 0)
+          return yield* failure(
+            `exited with code ${code}. Check the staged directory and npm output below.`,
+          );
+        const packed = yield* decodePacked(stdout).pipe(
+          Effect.mapError(() =>
+            failure(
+              "returned unexpected output. Expected a non-empty JSON array with a string filename for each archive. Check npm --version and remove any extra output on stdout.",
             ),
-          )
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Packed))));
+          ),
+        );
         yield* fs.copyFile(path.join(directory, packed[0].filename), archive);
       });
     yield* fs.makeDirectory(".local/test-runtime", { recursive: true });
