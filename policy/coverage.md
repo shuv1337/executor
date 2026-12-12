@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 62        | 5    | 44           | 5         | 8       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 37        | 1    | 25           | 4         | 7       |
+| `tools`         | 38        | 1    | 25           | 5         | 7       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 393       | 8    | 240          | 18        | 127     |
+| all             | 394       | 8    | 240          | 19        | 127     |
 
 ## Entrypoints
 
@@ -682,6 +682,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.browse-tools/account-needs-reconnect` (fails; local-web, cloud-web, self-host-web): journey `browse-tools.reconnect (local-web)`
 - `tools.browse-tools/api-list` (works; local-api, cloud-api, self-host-api): journey `api-runtime.tools-cloud (cloud-api)`, `api-runtime.tools-local (local-api)`, `api-runtime.tools-self-host (self-host-api)`
 - `tools.execute/verified-discovery` (works; mcp): test `mcp-execution-authority.paired-start`
+- `tools.execute/write-failure` (fails; mcp): test `mcp-execution-authority.write-failure`
 - `tools.execute/unverified-start` (refuses; mcp): test `mcp-execution-authority.unverified-start`
 - `tools.execute/chained-calls` (works; cli, mcp): journey `execute.chained-cli (cli)`, `execute.chained-mcp (mcp)`
 - `tools.execute/role-change-write` (works; mcp): neither

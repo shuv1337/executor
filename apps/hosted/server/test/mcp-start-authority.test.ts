@@ -87,6 +87,7 @@ tests(declarations, {
           Effect.gen(function* () {
             const initial = yield* start;
             expect(initial.authority).toBe(r1);
+            expect(initial.discovery.resolvesCallAccounts).toBeUndefined();
             yield* initial.discovery.listApps();
             expect(reads).toBe(0);
             const next = yield* start;

@@ -9,6 +9,10 @@ export default {
       title: "initial discovery and its revision stay paired while tool calls use live access",
       verifies: ["tools.execute/verified-discovery"],
     },
+    "write-failure": {
+      title: "execute and call keep the write warning when an app reports a missing tool",
+      verifies: ["tools.execute/write-failure"],
+    },
     "unverified-start": {
       title: "execute and call reject unverified access before starting work",
       verifies: ["tools.execute/unverified-start"],

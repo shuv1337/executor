@@ -268,6 +268,9 @@ type Entry = {
   readonly speculative?: true;
 };
 
+const isSpeculativeMiss = (error: unknown) =>
+  Schema.is(ToolNotFound)(error) && error.mayHaveWritten !== true;
+
 const isJsonValue = (value: unknown, seen?: Set<object>): value is Json => {
   if (value === null) return true;
   const kind = typeof value;
@@ -1187,7 +1190,7 @@ function catalog(
                     Effect.provideService(RecordApprovalKind, entry.exact === true),
                     Effect.tapError((error) =>
                       entry.speculative === true &&
-                      Schema.is(ToolNotFound)(error) &&
+                      isSpeculativeMiss(error) &&
                       onSpeculativeNotFound !== undefined
                         ? onSpeculativeNotFound(entry.path, diagnostic(error, site("call")))
                         : Effect.void,
@@ -2172,7 +2175,7 @@ function runProgram(
                             return yield* fb.call(found)(input);
                           }
                           const errorMessage = diagnostic(error, site("call"));
-                          if (Schema.is(ToolNotFound)(error)) {
+                          if (isSpeculativeMiss(error)) {
                             const unlisted =
                               tools.acceptsUnlistedTools === undefined
                                 ? false
@@ -2660,7 +2663,7 @@ export function callTools(input: typeof CallInput.Type): Program {
                       }),
                     );
                 }
-                if (Schema.is(ToolNotFound)(error)) {
+                if (isSpeculativeMiss(error)) {
                   const unlisted =
                     backend.acceptsUnlistedTools === undefined
                       ? false

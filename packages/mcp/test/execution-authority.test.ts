@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { approvalBackend, inProcessMcp, tests } from "@executor-js/lab";
+import { approvalBackend, inProcessMcp, missingToolBackend, tests } from "@executor-js/lab";
 import { Effect, Schema } from "effect";
 import declarations from "./execution-authority.verifies.ts";
 
@@ -64,6 +64,38 @@ tests(declarations, {
       const { requestId } = yield* Schema.decodeUnknownEffect(pending)(result.structuredContent);
       expect(yield* resume(client, requestId)).toMatchObject(ended);
       expect(client.programs()).toBe(0);
+    }),
+  "write-failure": () =>
+    Effect.gen(function* () {
+      for (const hinted of [false, true]) {
+        for (const mayHaveWritten of [true, false]) {
+          const client = yield* inProcessMcp({
+            backend: yield* missingToolBackend(hinted, mayHaveWritten),
+          });
+          const error = mayHaveWritten
+            ? {
+                kind: "ToolFailure",
+                response: {
+                  code: "ToolNotFound",
+                  status: 404,
+                  retryable: false,
+                  recovery: { action: expect.stringContaining("Do not automatically repeat") },
+                },
+              }
+            : { kind: "UnknownTool" };
+          const toolCalls = mayHaveWritten ? [{ outcome: "failure" }] : [];
+          const executed = yield* client.call("execute", {
+            code: "return await tools.lab.review({})",
+          });
+          expect(executed.structuredContent).toMatchObject({
+            execution: { ok: false, error, toolCalls },
+          });
+          const called = yield* client.call("call", review);
+          expect(called.structuredContent).toMatchObject({
+            execution: { ok: true, value: { ok: false, error }, toolCalls },
+          });
+        }
+      }
     }),
   "unverified-start": () =>
     Effect.gen(function* () {
