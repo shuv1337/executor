@@ -1001,10 +1001,17 @@ export const makeBroker = (options: {
       return secretValues(Redacted.value(fields), confinement.provider.auth[method]?.plain);
     });
 
-  const redactHookError = (app: string, account: string, message: string, ran?: CheckRun) =>
-    Effect.map(heldValues(app, account, ran?.generation), (values) =>
-      values === undefined ? undefined : withoutCredentials(message, values),
-    );
+  const redactHookError = (
+    app: string,
+    account: string,
+    message: string,
+    generation: number | undefined,
+  ) =>
+    generation === undefined
+      ? Effect.succeed(undefined)
+      : Effect.map(heldValues(app, account, generation), (values) =>
+          values === undefined ? undefined : withoutCredentials(message, values),
+        );
 
   const checkRun = (app: string, account: string) =>
     Effect.map(
@@ -1035,7 +1042,7 @@ export const makeBroker = (options: {
       const values =
         profile.status === "ok" && Object.keys(profile.info).length === 0
           ? []
-          : yield* heldValues(app, account);
+          : yield* heldValues(app, account, ran?.generation);
       const info =
         profile.status === "ok" && values !== undefined ? displayInfo(profile.info, values) : null;
       const message =

@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/account-events.ts b/packages/apps-host/src/node/account-events.ts
+--- a/packages/apps-host/src/node/account-events.ts
++++ b/packages/apps-host/src/node/account-events.ts
+@@ -501,5 +501,5 @@
+             claim,
+             outcome.error.message,
+-            ran?.generation ?? unlinkGeneration,
++            ran?.generation,
+           );
+       const withheld =

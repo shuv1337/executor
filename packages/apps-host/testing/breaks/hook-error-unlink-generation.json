@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the unlink generation discards a useful redacted diagnostic even when the account still holds the credential the hook saw."
+}

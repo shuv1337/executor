@@ -28,6 +28,7 @@ import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-
 import {
   beginUnlink,
   departedCredentialWithheld,
+  type EventStart,
   makeAccountEvents,
   recordEvent,
 } from "../src/node/account-events.ts";
@@ -506,9 +507,10 @@ const failedHook = (
   id: string,
   message: string,
   reason = "HookFailed",
+  claim?: EventStart,
 ) =>
   Effect.gen(function* () {
-    const started = yield* events.start(app, id, "build");
+    const started = claim ?? (yield* events.start(app, id, "build"));
     if (!started.deliver) return yield* Effect.die("The hook was not claimed");
     yield* events.result(
       app,
@@ -516,6 +518,7 @@ const failedHook = (
       { ok: false, error: { reason, message } },
       started.claim,
       started.ran,
+      started.unlinkGeneration,
     );
     const [stored] =
       yield* sql`select state, last_error from apps_host_account_events where id = ${id}`;
@@ -587,6 +590,78 @@ it.effect("failed hooks discard their text if the held credential is unavailable
     }
   }).pipe(Effect.provide(pgliteLayer())),
 );
+
+it.effect(
+  "failed hooks without a verified generation discard the message without reading credentials",
+  () =>
+    Effect.gen(function* () {
+      const { sql, make } = yield* linkedAccount;
+      let reads = 0;
+      const events = hookEvents(
+        sql,
+        make({
+          resolve: () => {
+            reads++;
+            return Effect.succeed(credential(1, "replacement"));
+          },
+        }),
+        [],
+      );
+      for (const build of [undefined, "retired-build", "build"]) {
+        const id = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause: "link" });
+        const started = yield* events.start(app, id, build);
+        if (!started.deliver) return yield* Effect.die("The hook was not claimed");
+        expect(started.ran !== undefined).toBe(build === "build");
+        expect(started.unlinkGeneration).toBeUndefined();
+        const omittedRun = { deliver: true as const, claim: started.claim };
+        expect(
+          yield* failedHook(
+            sql,
+            events,
+            id,
+            "Denied synthetic-access",
+            "HookFailed",
+            build === "build" ? omittedRun : started,
+          ),
+        ).toEqual({
+          state: "failed",
+          last_error: "The account hook failed.",
+        });
+      }
+      expect(reads).toBe(0);
+    }).pipe(Effect.provide(pgliteLayer())),
+);
+
+for (const rotated of [false, true]) {
+  it.effect(
+    `an unlink hook stores a safe error with a ${rotated ? "replaced" : "matching"} credential generation`,
+    () =>
+      Effect.gen(function* () {
+        const { sql, make, replaceCredential } = yield* linkedAccount;
+        let held = credential(0);
+        const events = hookEvents(sql, make({ resolve: () => Effect.succeed(held) }));
+        const id = yield* beginUnlink(sql, { ...ref, app, account, cause: "unlink" });
+        if (id === undefined) return yield* Effect.die("The unlink hook was not scheduled");
+        const started = yield* events.start(app, id, "build");
+        expect(started).toEqual({
+          deliver: true,
+          claim: expect.any(String),
+          remainingMs: expect.any(Number),
+          unlinkGeneration: 0,
+        });
+        if (rotated) {
+          yield* replaceCredential;
+          held = credential(1, "replacement");
+        }
+        expect(
+          yield* failedHook(sql, events, id, "Denied synthetic-access", "HookFailed", started),
+        ).toEqual({
+          state: "failed",
+          last_error: rotated ? "The account hook failed." : "Denied [credential]",
+        });
+      }).pipe(Effect.provide(pgliteLayer())),
+  );
+}
 
 for (const withheld of [false, true]) {
   it.effect(

@@ -1,9 +1,8 @@
 diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
 --- a/packages/apps-host/src/node/accounts.ts
 +++ b/packages/apps-host/src/node/accounts.ts
-@@ -1004,4 +1004,4 @@
-   const redactHookError = (app: string, account: string, message: string, ran?: CheckRun) =>
-     Effect.map(heldValues(app, account, ran?.generation), (values) =>
--      values === undefined ? undefined : withoutCredentials(message, values),
-+      values === undefined ? message : withoutCredentials(message, values),
-     );
+@@ -1012,3 +1012,3 @@
+       : Effect.map(heldValues(app, account, generation), (values) =>
+-          values === undefined ? undefined : withoutCredentials(message, values),
++          values === undefined ? message : withoutCredentials(message, values),
+         );
