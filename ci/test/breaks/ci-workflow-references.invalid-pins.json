@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Checking only the SHA suffix accepts malformed owner, repository and path components."
+}

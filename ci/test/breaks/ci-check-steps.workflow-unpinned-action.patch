@@ -1,12 +1,8 @@
 diff --git a/scripts/check-workflows.ts b/scripts/check-workflows.ts
 --- a/scripts/check-workflows.ts
 +++ b/scripts/check-workflows.ts
-@@ -57,7 +57,7 @@
-   const checkouts = checkoutPaths(document);
-   for (const uses of usesOf(document)) {
-     if (!uses.startsWith("./")) {
--      if (!/^[^@]+@[0-9a-f]{40}$/iu.test(uses))
-+      if (!/^[^@]+@[0-9a-f]{7,40}$/iu.test(uses))
-         problems.push(`${file}: pin ${uses} to a full 40-character commit SHA`);
-       continue;
-     }
+@@ -42,3 +42,3 @@
+ const commitPin =
+-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/(?!\.{1,2}(?:\/|@))[a-z0-9_.-]+)+@[0-9a-f]{40}$/iu;
++  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/(?!\.{1,2}(?:\/|@))[a-z0-9_.-]+)+@[0-9a-f]{7,40}$/iu;
+ const digestPin = /^docker:\/\/[^\s@/]+(?:\/[^\s@/]+)*@sha256:[0-9a-fA-F]{64}$/u;

@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { isAbsolute, join, relative, sep } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { parse } from "yaml";
 
@@ -25,49 +25,67 @@ if (listed.status !== 0) {
   console.error(`git ls-files failed: ${listed.error?.message ?? listed.stderr}`);
   process.exit(2);
 }
-const files = listed.stdout.split("\0").filter((file) => file !== "");
+
+type Kind = "workflow" | "action";
+const fileQueue: Array<{ file: string; kind: Kind }> = [];
+for (const file of listed.stdout.split("\0")) {
+  if (file !== "")
+    fileQueue.push({ file, kind: file.startsWith(".github/actions/") ? "action" : "workflow" });
+}
+const visited = new Set<string>();
 
 const problems: Array<string> = [];
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const usesOf = (value: unknown): ReadonlyArray<string> => {
-  if (Array.isArray(value)) return value.flatMap(usesOf);
-  if (!isRecord(value)) return [];
-  return Object.entries(value).flatMap(([key, inner]) =>
-    key.toLowerCase() === "uses" && typeof inner === "string" ? [inner] : usesOf(inner),
+const commitPin =
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/(?!\.{1,2}(?:\/|@))[a-z0-9_.-]+)+@[0-9a-f]{40}$/iu;
+const digestPin = /^docker:\/\/[^\s@/]+(?:\/[^\s@/]+)*@sha256:[0-9a-fA-F]{64}$/u;
+
+const checkUses = (
+  file: string,
+  uses: string,
+  kind: Kind,
+  checkouts: ReadonlyArray<string> = [],
+) => {
+  if (kind === "action" && uses.startsWith("docker://")) {
+    if (!digestPin.test(uses)) problems.push(`${file}: pin ${uses} to a full SHA-256 image digest`);
+    return;
+  }
+  if (!uses.startsWith("./")) {
+    if (!commitPin.test(uses))
+      problems.push(`${file}: pin ${uses} to a full 40-character commit SHA`);
+    return;
+  }
+
+  const inCheckout = checkouts.find((path) => uses.startsWith(`./${path}/`));
+  const target = inCheckout === undefined ? uses.slice(2) : uses.slice(inCheckout.length + 3);
+  if (isAbsolute(target) || uses.includes("\\") || uses.split("/").includes("..")) {
+    problems.push(`${file}: uses ${uses}, which must stay inside the repository`);
+    return;
+  }
+  const candidates =
+    kind === "workflow" ? [target] : [join(target, "action.yml"), join(target, "action.yaml")];
+  const manifest = candidates.find(existsSync);
+  if (manifest === undefined)
+    problems.push(`${file}: uses ${uses}, which is not in the repository`);
+  else fileQueue.push({ file: manifest, kind });
+};
+
+const checkSteps = (file: string, body: Record<string, unknown>) => {
+  if (!Array.isArray(body.steps)) return;
+  const steps = body.steps.filter(isRecord);
+  const checkouts = steps.flatMap((step) =>
+    typeof step.uses === "string" &&
+    step.uses.startsWith("actions/checkout@") &&
+    isRecord(step.with) &&
+    typeof step.with.path === "string"
+      ? [step.with.path.replace(/^\.\//u, "").replace(/\/$/u, "")]
+      : [],
   );
-};
-
-const checkoutPaths = (value: unknown): ReadonlyArray<string> => {
-  if (Array.isArray(value)) return value.flatMap(checkoutPaths);
-  if (!isRecord(value)) return [];
-  const own =
-    typeof value.uses === "string" &&
-    value.uses.startsWith("actions/checkout@") &&
-    isRecord(value.with) &&
-    typeof value.with.path === "string"
-      ? [value.with.path.replace(/^\.\//u, "").replace(/\/$/u, "")]
-      : [];
-  return [...own, ...Object.values(value).flatMap(checkoutPaths)];
-};
-
-const checkUses = (file: string, document: unknown) => {
-  const checkouts = checkoutPaths(document);
-  for (const uses of usesOf(document)) {
-    if (!uses.startsWith("./")) {
-      if (!/^[^@]+@[0-9a-f]{40}$/iu.test(uses))
-        problems.push(`${file}: pin ${uses} to a full 40-character commit SHA`);
-      continue;
-    }
-    const inCheckout = checkouts.find((path) => uses.startsWith(`./${path}/`));
-    const target = inCheckout === undefined ? uses.slice(2) : uses.slice(inCheckout.length + 3);
-    const exists =
-      target.endsWith(".yml") || target.endsWith(".yaml")
-        ? existsSync(target)
-        : existsSync(join(target, "action.yml")) || existsSync(join(target, "action.yaml"));
-    if (!exists) problems.push(`${file}: uses ${uses}, which is not in the repository`);
+  for (const step of steps) {
+    if (typeof step.uses === "string") checkUses(file, step.uses, "action", checkouts);
   }
 };
 
@@ -115,9 +133,17 @@ const checkArtifactAttempts = (file: string, jobs: Record<string, unknown>) => {
   }
 };
 
-for (const file of files) {
+for (const { file, kind } of fileQueue) {
   let document: unknown;
   try {
+    const path = relative(process.cwd(), realpathSync(file));
+    if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+      problems.push(`${file}: must stay inside the repository`);
+      continue;
+    }
+    const key = `${kind}:${path}`;
+    if (visited.has(key)) continue;
+    visited.add(key);
     document = parse(readFileSync(file, "utf8"));
   } catch (error) {
     problems.push(
@@ -125,8 +151,10 @@ for (const file of files) {
     );
     continue;
   }
-  checkUses(file, document);
-  if (file.startsWith(".github/actions/")) continue;
+  if (kind === "action") {
+    if (isRecord(document) && isRecord(document.runs)) checkSteps(file, document.runs);
+    continue;
+  }
   const result = new Validator(schema, "7", false).validate(document);
   if (!result.valid) {
     const locations = result.errors.map((error) => error.instanceLocation);
@@ -147,7 +175,10 @@ for (const file of files) {
   const jobs = isRecord(document) && isRecord(document.jobs) ? document.jobs : {};
   checkArtifactAttempts(file, jobs);
   for (const [name, job] of Object.entries(jobs)) {
-    const needs = isRecord(job) ? job.needs : undefined;
+    if (!isRecord(job)) continue;
+    if (typeof job.uses === "string") checkUses(file, job.uses, "workflow");
+    checkSteps(file, job);
+    const needs = job.needs;
     for (const needed of typeof needs === "string" ? [needs] : Array.isArray(needs) ? needs : [])
       if (typeof needed === "string" && !Object.hasOwn(jobs, needed))
         problems.push(`${file}: job ${name} needs ${needed}, which is not a job of this workflow`);
@@ -162,6 +193,4 @@ if (problems.length > 0) {
   );
   process.exit(1);
 }
-console.log(
-  `${files.length} workflow and action files passed syntax, reference and commit pin checks.`,
-);
+console.log(`${visited.size} workflow and action files passed syntax, reference and pin checks.`);
