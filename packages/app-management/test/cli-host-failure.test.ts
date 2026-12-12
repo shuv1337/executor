@@ -226,6 +226,46 @@ tests(declarations, {
         expect(result.stderr).not.toContain(apiKey.slice(12));
       }
     }),
+  "calls-withhold-ambiguous-encodings": () =>
+    Effect.gen(function* () {
+      const key = `${apiKey}?x`;
+      for (const [args, path] of [
+        [appsCall, "/v1/tools/call"],
+        [toolsCall, "/mcp"],
+      ] as const) {
+        for (const echo of [
+          key.replace("?", "&quest;"),
+          key.replace("-", "\\u002D"),
+          key.replace("-", "%252D"),
+          "bGFiLWtleS01ZjBjMmQ5ZTdhNDE/eA==",
+          "bGFiLWtleS01ZjBjMmQ5ZTdhNDE_eA",
+        ]) {
+          const { result, failure } = yield* failingHost(
+            fixedAnswer(502, `upstream echoed ${echo}`, plainText),
+            args,
+            key,
+          );
+          expect(result.exitCode).toBe(1);
+          expect(failure).toEqual({
+            code: "UnexpectedStatus",
+            status: 502,
+            message: `The host answered POST ${path} with HTTP 502, which this command does not expect.`,
+          });
+          expect(result.stderr).toContain("HTTP 502");
+          expect(result.stderr).not.toContain("upstream echoed");
+        }
+        const title = "R&D &amp; 75% busy! &lt;retry&gt; &quot;now&quot; &apos;ok&apos; %20 YWJj";
+        const { failure } = yield* failingHost(
+          fixedAnswer(502, `<html><title>${title}</title></html>`, {
+            raw: true,
+            contentType: "text/html",
+          }),
+          args,
+          key,
+        );
+        expect(failure).toEqual(unexpected(path, title));
+      }
+    }),
   "apps-call-classifies-json-before-masking": () =>
     Effect.gen(function* () {
       const { failure } = yield* failingHost(
@@ -328,12 +368,14 @@ tests(declarations, {
       expect(quoted.detail).toBe(
         "MCP error -32603: Executor answered HTTP 502. The host said: Upstream failed. Key was <redacted>.",
       );
-      yield* host.answer(
-        "/mcp",
-        fixedAnswer(502, `Upstream failed. Key was ${apiKey.replaceAll("-", "%2D")}.`, plainText),
-      );
-      const withheld = yield* client.call("ping", {}).pipe(Effect.flip);
-      expect(withheld.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+      for (const escape of ["%2D", "%252D"]) {
+        yield* host.answer(
+          "/mcp",
+          fixedAnswer(502, `Upstream failed. Key was ${apiKey.replaceAll("-", escape)}.`, plainText),
+        );
+        const withheld = yield* client.call("ping", {}).pipe(Effect.flip);
+        expect(withheld.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+      }
       yield* client.close;
     }),
   "mcp-withholds-excerpts-after-rotation": () =>

@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "If the probe no longer decodes UTF-8 percent-encoding or deletes unknown named character references, a separator spelled that way keeps the key's halves apart and the excerpt shows them."
+  "why": "If the probe keeps format characters after decoding, a percent-encoded zero-width space separates the two halves of the sent key and the CLI shows them."
 }

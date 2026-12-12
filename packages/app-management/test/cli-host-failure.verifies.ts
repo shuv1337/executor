@@ -40,6 +40,15 @@ export default {
         "a sent key split by a UTF-8 percent-encoded or named-character-reference separator still fails the excerpt closed",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
+    "calls-withhold-ambiguous-encodings": {
+      title:
+        "both call commands keep the HTTP status but withhold ambiguous encodings and Base64 echoes of the sent key, while ordinary HTML titles remain useful",
+      verifies: [
+        "tools.find-and-call/call-host-error-detail",
+        "cli executor apps call",
+        "cli executor call",
+      ],
+    },
     "apps-call-classifies-json-before-masking": {
       title:
         "a JSON answer is classified before the CLI's key is masked, so an unrecognised JSON value shows nothing even when masking would break its syntax",

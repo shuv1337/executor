@@ -35,7 +35,7 @@ export const feature: Feature = {
       observed:
         "When the host answers a request with an unexpected HTTP error, the MCP client sees the status and a short, cleaned excerpt when it can be shown safely.",
       proof:
-        "The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered.",
+        "The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered or the encoding is ambiguous.",
     },
     {
       id: "host-unreachable",
