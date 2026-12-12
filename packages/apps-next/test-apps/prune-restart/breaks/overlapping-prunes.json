@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "Without one pruning pass at a time, a second pass selects the run the first is still removing and removes it again. The overlap test fails where it expects the second pass to remove nothing. Manual: tests:check does not read test-apps breaks. Prove with git apply packages/apps-next/test-apps/prune-restart/breaks/overlapping-prunes.patch, then bun run --cwd packages/apps-next test test-apps/prune-restart."
+  "why": "Without the pass permit a second pass enters while the first is still waiting on a host deletion. The queued pass must still be waiting."
 }

@@ -1,11 +1,8 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1158,7 +1158,5 @@
-                 (ref) =>
-                   Effect.uninterruptible(
--                    remove(ref).pipe(
--                      Effect.tap(() => Effect.sync(() => cancelling.delete(runKey(ref)))),
--                    ),
-+                    remove(ref),
-                   ),
-                 { discard: true },
+@@ -1195,5 +1195,4 @@
+                       const key = runKey(ref);
+                       hostDeletes.delete(key);
+-                      cancelling.delete(key);
+                     }
+                     return done;

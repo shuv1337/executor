@@ -12,7 +12,7 @@ import {
   Option,
   Schema,
 } from "effect";
-import { ShardId, Sharding, ShardingConfig, SqlMessageStorage } from "effect/cluster";
+import { ShardId, Sharding, ShardingConfig, Snowflake, SqlMessageStorage } from "effect/cluster";
 import * as Digest from "effect/crypto/Digest";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -75,12 +75,14 @@ const setup = Effect.gen(function* () {
     Layer.merge(below, recorder.layer.pipe(Layer.provide(below))),
   ).pipe(Effect.orDie);
   const executionId = "run-1";
-  const start = Context.get(context, WorkflowEngine.WorkflowEngine).execute(Job, {
-    executionId,
-    payload: { key: "k" },
-    discard: true,
-  });
+  const execute = (executionId: string) =>
+    Context.get(context, WorkflowEngine.WorkflowEngine).execute(Job, {
+      executionId,
+      payload: { key: "k" },
+      discard: true,
+    });
 
+  const start = execute(executionId);
   yield* start;
   const sql = Context.get(context, SqlClient.SqlClient);
   yield* sql`UPDATE ${sql(RUNS_TABLE)} SET ended_at = 0 WHERE execution_id = ${executionId}`.pipe(
@@ -94,26 +96,46 @@ const setup = Effect.gen(function* () {
   ]);
 
   let answer!: () => void;
-  const answered = new Promise<void>((resolve) => {
+  let reject!: () => void;
+  const answered = new Promise<void>((resolve, fail) => {
     answer = resolve;
+    reject = () => fail(new Error("host refused the old invocation"));
   });
-  yield* Effect.addFinalizer(() => Effect.sync(() => answer()));
+  yield* Effect.addFinalizer(() => Effect.sync(answer));
   const asked: Array<string> = [];
   const askedOnce = Deferred.makeUnsafe<void>();
-  const prune = Retention.prune(
-    { scheduledMs: Duration.toMillis(Retention.SCHEDULED_RUN_RETENTION), workflowMs: 0 },
-    async (run) => {
-      asked.push(run.executionId);
+  const periods = {
+    scheduledMs: Duration.toMillis(Retention.SCHEDULED_RUN_RETENTION),
+    workflowMs: 0,
+  };
+  let firstDelete!: Promise<void>;
+  const request = (run: { readonly executionId: string }) => {
+    asked.push(run.executionId);
+    if (asked.length === 1) {
+      firstDelete = answered.then(() => void scopes.delete(run.executionId));
       Deferred.doneUnsafe(askedOnce, Exit.void);
-      await answered;
-      scopes.delete(run.executionId);
-    },
-    recorder,
-  ).pipe(Effect.provide(context));
+      return firstDelete;
+    }
+    scopes.delete(run.executionId);
+    return Promise.resolve();
+  };
+  const prune = Retention.prune(periods, request, recorder).pipe(Effect.provide(context));
   const startPrune = Effect.gen(function* () {
-    const pruning = yield* Effect.forkChild(prune);
+    const until = (yield* Clock.currentTimeMillis) + 25;
+    const pruning = yield* Effect.forkChild(
+      Retention.prune(periods, request, recorder, until).pipe(Effect.provide(context)),
+    );
     yield* Deferred.await(askedOnce);
     return pruning;
+  });
+  const settled = Effect.promise(() => firstDelete.catch(() => undefined));
+  const rows = sql`SELECT execution_id, ended_at IS NULL AS active FROM ${sql(RUNS_TABLE)} ORDER BY execution_id`;
+  const endOther = Effect.gen(function* () {
+    yield* execute("run-2");
+    yield* sql`UPDATE ${sql(RUNS_TABLE)} SET ended_at = 0 WHERE execution_id = 'run-2'`;
+    yield* sql`INSERT INTO cluster_messages
+      (id, shard_id, entity_type, entity_id, kind, processed, request_id, last_reply_id)
+      VALUES (1, 'default:1', 'ClusterCron/Example', 'slot', 0, 1, 1, 1)`;
   });
   const run = { kind: "workflow", workflow: "Job", executionId } as const;
   return {
@@ -126,6 +148,11 @@ const setup = Effect.gen(function* () {
     run,
     prune,
     startPrune,
+    rows,
+    endOther,
+    settled,
+    reject,
+    withoutInvocation: Retention.prune(periods, undefined, recorder).pipe(Effect.provide(context)),
     answer,
     start,
     holdBind: (gate: Promise<void>) => void (beforeBind = gate),
@@ -161,23 +188,125 @@ it.effect(
   "a prune interrupted while the host answers keeps refusing the run until the host's delete has landed",
   () =>
     Effect.gen(function* () {
-      const { scopes, binds, started, executionId, startPrune, answer, start } = yield* setup;
+      const {
+        scopes,
+        binds,
+        started,
+        executionId,
+        startPrune,
+        answer,
+        start,
+        prune,
+        settled,
+        asked,
+      } = yield* setup;
       const pruning = yield* startPrune;
-      const interrupted = yield* Effect.forkChild(Fiber.interrupt(pruning), {
-        startImmediately: true,
-      });
+      yield* Fiber.interrupt(pruning);
       expect(yield* Effect.result(start)).toMatchObject({ _tag: "Failure", failure: refusal });
+      expect((yield* prune).removed).toEqual([]);
       answer();
-      yield* Fiber.join(interrupted);
+      yield* settled;
+      expect((yield* prune).removed).toEqual([{ workflow: "Job", executionId }]);
+      expect(asked).toEqual([executionId]);
       yield* start;
       expect([binds, started, [...scopes]]).toEqual([[executionId], [executionId], [executionId]]);
     }).pipe(Effect.scoped),
 );
 
+it.effect("the caller deadline frees the pass for another workflow and scheduled cleanup", () =>
+  Effect.gen(function* () {
+    const { startPrune, endOther, prune, asked, rows, executionId } = yield* setup;
+    yield* TestClock.setTime(
+      Snowflake.constEpochMillis + Duration.toMillis(Retention.SCHEDULED_RUN_RETENTION) + 1,
+    );
+    const pruning = yield* startPrune;
+    yield* endOther;
+    yield* TestClock.adjust(25);
+    expect(pruning.pollUnsafe(), "prune returned at the caller deadline").toBeDefined();
+    expect(yield* Fiber.join(pruning)).toEqual({ scheduled: 0, workflows: 0, removed: [] });
+    expect(yield* prune).toEqual({
+      scheduled: 1,
+      workflows: 1,
+      removed: [{ workflow: "Job", executionId: "run-2" }],
+    });
+    expect(asked).toEqual([executionId, "run-2"]);
+    expect(yield* rows).toEqual([{ execution_id: executionId, active: 0 }]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a timed-out key refuses execute and rerun until late success is reconciled once", () =>
+  Effect.gen(function* () {
+    const {
+      startPrune,
+      prune,
+      start,
+      recorder,
+      run,
+      answer,
+      settled,
+      asked,
+      scopes,
+      rows,
+      executionId,
+    } = yield* setup;
+    const pruning = yield* startPrune;
+    yield* TestClock.adjust(25);
+    yield* Fiber.join(pruning);
+    expect(yield* Effect.result(start)).toMatchObject({ _tag: "Failure", failure: refusal });
+    expect(yield* recorder.rerun(run)).toMatchObject({
+      ok: false,
+      error: { reason: "RunPruning" },
+    });
+    expect((yield* prune).removed).toEqual([]);
+    expect(asked).toEqual([executionId]);
+    answer();
+    yield* settled;
+    expect(yield* Effect.result(start)).toMatchObject({ _tag: "Failure", failure: refusal });
+    expect((yield* prune).removed).toEqual([{ workflow: "Job", executionId }]);
+    expect(yield* rows).toEqual([]);
+    yield* start;
+    expect((yield* prune).removed).toEqual([]);
+    expect(yield* rows).toEqual([{ execution_id: executionId, active: 1 }]);
+    expect([...scopes]).toEqual([executionId]);
+    expect(asked).toEqual([executionId]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a late host rejection leaves the row for a fresh authorized wake", () =>
+  Effect.gen(function* () {
+    const {
+      startPrune,
+      prune,
+      reject,
+      settled,
+      withoutInvocation,
+      asked,
+      rows,
+      executionId,
+      scopes,
+    } = yield* setup;
+    const pruning = yield* startPrune;
+    yield* TestClock.adjust(25);
+    yield* Fiber.join(pruning);
+    reject();
+    yield* settled;
+    expect((yield* withoutInvocation).removed).toEqual([]);
+    expect(asked).toEqual([executionId]);
+    expect(yield* rows).toEqual([{ execution_id: executionId, active: 0 }]);
+    expect((yield* prune).removed).toEqual([{ workflow: "Job", executionId }]);
+    expect(asked).toEqual([executionId, executionId]);
+    expect([...scopes]).toEqual([]);
+  }).pipe(Effect.scoped),
+);
+
 it.effect("a second prune waits for the one in flight and asks the host about no run twice", () =>
   Effect.gen(function* () {
-    const { asked, executionId, prune, startPrune, answer } = yield* setup;
+    const { asked, executionId, prune, startPrune, answer, recorder } = yield* setup;
     const pruning = yield* startPrune;
+    const queued = yield* Effect.forkChild(recorder.prunePass(Effect.void), {
+      startImmediately: true,
+    });
+    expect(queued.pollUnsafe()).toBeUndefined();
     const second = yield* Effect.forkChild(prune, { startImmediately: true });
     answer();
     yield* Fiber.join(pruning);
@@ -256,7 +385,13 @@ it.effect("an admission completed while an ended-run selection is in flight stil
       yield* Deferred.await(release);
       return [run];
     });
-    const pass = recorder.prunePass(recorder.pruning(select, () => Effect.void));
+    const pass = recorder.prunePass(
+      recorder.pruning(
+        1,
+        () => select,
+        () => Effect.succeed(true),
+      ),
+    );
     const pruning = yield* Effect.forkChild(pass);
     yield* Deferred.await(selected);
     yield* start;

@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1162,5 +1162,5 @@
+             throw cause;
+           }
+-        }).pipe(Effect.timeoutOption(remaining), Effect.interruptible);
++        }).pipe(Effect.asSome, Effect.interruptible);
+         return Option.isSome(answer);
+       }),

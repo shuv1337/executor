@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1159,5 +1159,4 @@
+             hostDeletes.set(key, "acknowledged");
+           } catch (cause) {
+-            hostDeletes.delete(key);
+             throw cause;
+           }

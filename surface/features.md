@@ -2739,8 +2739,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.
 - behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
 - behavior `resumed-workflow-pins` only on: `mcp`
-- behavior `workflow-binding-lifecycle` works: Cancelling a new-format app workflow ends its credential binding; an earlier attempt cannot end the binding of a rerun, and retention cannot remove the scope of an in-progress restart.
-- behavior `workflow-binding-lifecycle` proof: A cancelled run cannot obtain credentials, the newer rerun keeps its binding, and an in-progress restart keeps its scope during retention.
+- behavior `workflow-binding-lifecycle` works: Cancelling a new-format app workflow ends its credential binding. An earlier attempt cannot end a rerun’s binding. Retention protects in-progress restarts and keeps cleaning other runs while one host deletion is pending.
+- behavior `workflow-binding-lifecycle` proof: A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key until reconciled, while another workflow and a scheduled run are pruned.
 - behavior `workflow-binding-lifecycle` only on: `mcp`
 - behavior `late-account-refusal` works: An Apps v2 tool can use a replacement credential even if the service refused the previous credential just before the replacement.
 - behavior `late-account-refusal` proof: After releasing the old refusal, the next tool call uses the replacement without asking the account owner to reconnect.

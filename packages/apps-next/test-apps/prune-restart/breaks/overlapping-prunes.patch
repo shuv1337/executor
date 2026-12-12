@@ -1,11 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1140,7 +1140,7 @@
-     rerun,
+@@ -1143,5 +1143,5 @@
      runJob,
      reconcile,
 -    prunePass: (effect) => prunePasses.withPermit(effect),
 +    prunePass: (effect) => effect,
-     pruning: (select, remove) =>
-       Effect.acquireUseRelease(
-         Effect.sync(() => {
+     awaitHostDelete: (run, request, until) =>
+       Effect.gen(function* () {

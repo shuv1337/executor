@@ -102,9 +102,9 @@ export const feature: Feature = {
       id: "workflow-binding-lifecycle",
       outcome: "works",
       observed:
-        "Cancelling a new-format app workflow ends its credential binding; an earlier attempt cannot end the binding of a rerun, and retention cannot remove the scope of an in-progress restart.",
+        "Cancelling a new-format app workflow ends its credential binding. An earlier attempt cannot end a rerun’s binding. Retention protects in-progress restarts and keeps cleaning other runs while one host deletion is pending.",
       proof:
-        "A cancelled run cannot obtain credentials, the newer rerun keeps its binding, and an in-progress restart keeps its scope during retention.",
+        "A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key until reconciled, while another workflow and a scheduled run are pruned.",
       surfaces: ["mcp"],
     },
     {

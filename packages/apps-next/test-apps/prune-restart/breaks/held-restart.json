@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "Without the check in the recorder's execute, a run restarted under a key retention is pruning is not refused: it binds its account scope while the host's workflowPruned is in flight, and the host's delete then removes it. The first two tests fail where they expect the restart to be refused as WorkflowRunPruning. Manual: tests:check does not read test-apps breaks. Prove with git apply packages/apps-next/test-apps/prune-restart/breaks/held-restart.patch, then bun run --cwd packages/apps-next test test-apps/prune-restart."
+  "why": "Bypassing both reservations lets execute bind a replacement while the host is deleting its predecessor. The restart must be refused."
 }
