@@ -21,6 +21,7 @@ as in [the native fixture instructions](../README.md) after applying or reversin
 | `selfHostHookPass`              | `on self-host, an account linked only to new-format apps` | A blocked hook's invented identity replaces the provider's refusal.              |
 | `selfHostShortSecret`           | `on self-host, an account linked only to new-format apps` | A three-character secret appears in the account's display name.                  |
 | `selfHostPlainIdentity`         | `on self-host, an account linked only to new-format apps` | A plain tenant ID is redacted from the verified identity.                        |
+| `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings mask the plain tenant ID.                    |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                        |
 
 Run the first four with `bun run e2e:self-host --test-name '<check>' --workers 1`,

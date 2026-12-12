@@ -121,8 +121,9 @@ const Identity = Provider.apiKey({
     const credential = yield* account.credential
     const secret = Redacted.value(credential.token)
     const tenant = Redacted.value(credential.fields.tenant)
+    if (account.id === undefined) return yield* Provider.fail("rate_limited", "Tenant " + tenant + " limited " + secret)
     const response = yield* Effect.promise(() => fetch(origin + "/use"))
-    if (account.id && response.status === 401) return yield* Provider.fail("unauthorized", tenant + " rejected " + secret)
+    if (response.status === 401) return yield* Provider.fail("unauthorized", tenant + " rejected " + secret)
     return { externalId: tenant, displayName: tenant + " with " + secret }
   }).pipe(Effect.catchTag("NeedsReconnection", () =>
     Effect.succeed({ externalId: "invented", displayName: "false pass" })))
@@ -145,10 +146,11 @@ export const app = Layer.empty
       {
         method: "key",
         label: "Tenant",
-        fields: { tenant: "north-star", api_key: "x!7" },
+        fields: { tenant: "Q", api_key: "x!7" },
       },
     );
     expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+    const completed = yield* api.request(owner, "GET", `${prefix}/connections/${connection}`);
     const account = (yield* body(Connection, submitted)).id;
     const detail = `${prefix}/accounts/${account}`;
     const user = `${prefix}/apps/${app.id}/accounts/user`;
@@ -160,9 +162,9 @@ export const app = Layer.empty
           "the next hook starts after the previous result is recorded",
         ).toBe(`link:${name}`);
       });
-    expect(yield* service.nextHook).toEqual({ name: "link:primary", externalId: "north-star" });
+    expect(yield* service.nextHook).toEqual({ name: "link:primary", externalId: "Q" });
     yield* afterHook("ready");
-    const identity = { externalId: "north-star", displayName: "north-star with [credential]" };
+    const identity = { externalId: "Q", displayName: "Q with [credential]" };
     expect(
       (yield* api.request(owner, "GET", detail)).body,
       "a link hook hides the short secret and keeps the declared plain identity",
@@ -175,7 +177,7 @@ export const app = Layer.empty
           check: {
             status: "credentials_rejected",
             current: true,
-            message: "north-star rejected [credential]",
+            message: "Q rejected [credential]",
           },
         },
       ],
@@ -183,6 +185,14 @@ export const app = Layer.empty
     expect((yield* api.request(owner, "POST", `${detail}/health`)).body).toMatchObject(rejected);
     const alias = yield* api.request(owner, "PUT", `${user}/alias/${account}`);
     expect(alias.status, JSON.stringify(alias.body)).toBe(200);
+    const warning = { kind: "rate_limited", message: "Tenant Q limited [credential]" };
+    expect(
+      { submitted: completed.body, saved: alias.body },
+      "both link preflights preserve the plain tenant and redact the short key",
+    ).toMatchObject({
+      submitted: { state: { status: "completed", check: warning } },
+      saved: { check: warning },
+    });
     expect(yield* service.nextHook).toEqual({ name: "link:alias", externalId: "invented" });
     yield* afterHook("done");
     expect(
@@ -192,7 +202,7 @@ export const app = Layer.empty
     expect((yield* api.request(owner, "DELETE", `${user}/primary/${account}`)).status).toBe(200);
     expect(yield* service.nextHook, "unlink receives the original plain tenant id").toEqual({
       name: "unlink:primary",
-      externalId: "north-star",
+      externalId: "Q",
     });
   });
 

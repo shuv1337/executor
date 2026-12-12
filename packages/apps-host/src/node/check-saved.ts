@@ -1,4 +1,4 @@
-import { Effect, Redacted } from "effect";
+import { Effect } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
   StorageError,
@@ -48,7 +48,6 @@ export const makeCheckSaved =
       if (resolved._tag === "None") return couldNotRun;
       const credential = credentialOf(declaration, resolved.value.method, "", resolved.value);
       if (credential === undefined) return couldNotRun;
-      const raw = Redacted.value(resolved.value.fields) as Record<string, unknown>;
       return yield* checkOnce(
         options.doorbell,
         {
@@ -63,6 +62,5 @@ export const makeCheckSaved =
           confinement: resolved.value.confinement,
           credential,
         },
-        Object.values(raw).filter((value): value is string => typeof value === "string"),
       );
     });

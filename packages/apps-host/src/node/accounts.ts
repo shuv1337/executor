@@ -186,6 +186,11 @@ export const credentialOf = (
   };
 };
 
+const secretValues = (fields: Readonly<Record<string, unknown>>, plain: readonly string[] = []) =>
+  Object.entries(fields).flatMap(([name, value]) =>
+    typeof value === "string" && !plain.includes(name) ? [value] : [],
+  );
+
 export const checkOnce = (
   doorbell: Doorbell,
   input: {
@@ -194,7 +199,6 @@ export const checkOnce = (
     readonly owner: AccountRef["owner"];
   },
   bound: Omit<BoundCredential, "callerConnection">,
-  values: ReadonlyArray<string>,
 ) =>
   Effect.gen(function* () {
     const check = doorbell.check;
@@ -211,6 +215,8 @@ export const checkOnce = (
       } satisfies AccountCheckWarning;
     const profile = answered.value.value;
     if (profile.status !== "failed") return undefined;
+    const { fields, method } = bound.credential;
+    const values = secretValues(fields, bound.confinement.provider.auth[method]?.plain);
     const message = displayText(withoutCredentials(profile.message, values), 500);
     if (profile.kind !== "unauthorized" && profile.kind !== "forbidden")
       return { kind: profile.kind, message } satisfies AccountCheckWarning;
@@ -266,7 +272,6 @@ export const makeNewFormatAccounts = (options: {
             confinement: input.confinement,
             credential,
           },
-          Object.values(input.fields),
         );
       });
     const link = (input: {
@@ -992,10 +997,7 @@ export const makeBroker = (options: {
         .pipe(Effect.option);
       if (resolved._tag === "None") return undefined;
       const { fields, confinement, method } = resolved.value;
-      const plain = new Set(confinement.provider.auth[method]?.plain);
-      return Object.entries(Redacted.value(fields)).flatMap(([name, value]) =>
-        typeof value === "string" && !plain.has(name) ? [value] : [],
-      );
+      return secretValues(Redacted.value(fields), confinement.provider.auth[method]?.plain);
     });
 
   const checkRun = (app: string, account: string) =>
