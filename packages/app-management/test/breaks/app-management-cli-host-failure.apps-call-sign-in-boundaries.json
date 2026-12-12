@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating HTTP 403 like HTTP 401 replaces the forbidden call's status and diagnostic with a credential rejection."
+}

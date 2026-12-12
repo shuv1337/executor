@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -285,7 +285,7 @@
+   HttpClientError.isHttpClientError(error) || Schema.isSchemaError(error);
+ const refusedCallCredential = (error: unknown) =>
+   HttpClientError.isHttpClientError(error) &&
+-  error.response?.status === 401 &&
++  (error.response?.status === 401 || error.response?.status === 403) &&
+   error.request.headers["authorization"] !== undefined;
+ const hostedToolsApi = HttpApi.make("hostedTools").add(
+   HttpApiGroup.make("tools").add(
