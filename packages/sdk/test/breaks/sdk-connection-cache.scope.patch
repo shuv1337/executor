@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -415,7 +415,7 @@
+           ? { kind: "unscoped" as const, identity: selectionId, namespace: base }
+           : {
+               kind: "revision-bound" as const,
+-              identity: `${selectionId}:${connection}:${revision}`,
++              identity: `${selectionId}:${connection}`,
+               namespace: `${base}:connection:${connection}:${revision}`,
+             };
+       return { ...scope, mode, connection, name: `${invocation.app}:${scope.identity}` };

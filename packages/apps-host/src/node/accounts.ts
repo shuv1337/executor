@@ -984,7 +984,7 @@ export const makeBroker = (options: {
             },
     );
 
-  const heldValues = (app: string, account: string) =>
+  const heldValues = (app: string, account: string, generation?: number) =>
     Effect.gen(function* () {
       const owner = yield* appOwner(app);
       if (owner === undefined) return undefined;
@@ -996,9 +996,22 @@ export const makeBroker = (options: {
         })
         .pipe(Effect.option);
       if (resolved._tag === "None") return undefined;
+      if (generation !== undefined && resolved.value.generation !== generation) return undefined;
       const { fields, confinement, method } = resolved.value;
       return secretValues(Redacted.value(fields), confinement.provider.auth[method]?.plain);
     });
+
+  const redactHookError = (
+    app: string,
+    account: string,
+    message: string,
+    generation: number | undefined,
+  ) =>
+    generation === undefined
+      ? Effect.succeed(undefined)
+      : Effect.map(heldValues(app, account, generation), (values) =>
+          values === undefined ? undefined : withoutCredentials(message, values),
+        );
 
   const checkRun = (app: string, account: string) =>
     Effect.map(
@@ -1235,6 +1248,7 @@ export const makeBroker = (options: {
     rejected,
     linkRef,
     checkRun,
+    redactHookError,
     recordProfile,
     claimCheck,
     unlink,

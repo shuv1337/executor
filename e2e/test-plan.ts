@@ -35,7 +35,7 @@ export const TestPlan = Schema.Struct({
   legacyStorage: Schema.optional(Schema.Literal(true)),
   managementApps: Schema.optional(Schema.Array(Schema.Literals(["owner", "admin", "member"]))),
   provisioning: Schema.optional(Schema.Literal("observed")),
-  team: Schema.optional(Schema.Literal("onboarding")),
+  isolatedCloud: Schema.optional(Schema.Literal(true)),
   sdkScenarios: Schema.optional(Schema.Array(Schema.NonEmptyString)),
   serverEnvironment: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   catalog: Schema.optional(Schema.Literal("new-format")),
@@ -9742,9 +9742,8 @@ export const scenarios = plan({
     },
   },
   teamInstallationFromRequest: {
-    fixtures: "actors",
+    isolatedCloud: true,
     provisioning: "observed",
-    team: "onboarding",
     file: "team-installation.spec.ts",
     title: "A new Cloud team's Executor app is installed with nothing left pending",
     targets: {
@@ -9754,8 +9753,8 @@ export const scenarios = plan({
     },
   },
   teamInstallationConcurrent: {
-    fixtures: "actors",
-    team: "onboarding",
+    isolatedCloud: true,
+    provisioning: "observed",
     file: "team-installation.spec.ts",
     title:
       "Request and workflow attempts at one team leave one Executor app and one linked key each",
@@ -9869,6 +9868,19 @@ export const scenarios = plan({
       "self-host": scheduled,
       cloud: scheduled,
       local: na("Local connections are covered by the local scoped connection scenario."),
+    },
+  },
+  connectionSaveLinks: {
+    fixtures: "actors",
+    file: "connection-save-links.spec.ts",
+    newFormat: true,
+    title: "a failed connection save leaves both legacy and checked Apps v2 account links intact",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "Self-host exercises the shared connection handlers with a loopback check provider.",
+      ),
+      local: na("Hosted member accounts and authorization."),
     },
   },
   connectionAccountUnlinkedMany: {

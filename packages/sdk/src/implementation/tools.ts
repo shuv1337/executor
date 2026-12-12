@@ -286,13 +286,16 @@ export const callerContext = (
       }
     : {};
 
-export const boundCallerConnection = (caller: Caller | undefined, revision: string | undefined) => {
+export const boundCallerConnection = (
+  caller: Caller | undefined,
+  revision: string | undefined,
+): { readonly callerConnection?: string; readonly callerConnectionRevision?: string } => {
   const connection = caller?.provenance?.connectionId;
   return connection === undefined
     ? {}
     : {
         callerConnection: connection,
-        ...(revision === undefined ? {} : { callerConnectionRevision: revision }),
+        ...(revision ? { callerConnectionRevision: revision } : {}),
       };
 };
 
@@ -304,7 +307,7 @@ export const listingConnection = (state: {
   const id = state.caller?.provenance?.connectionId;
   return id === undefined || state.selections.every(({ accounts }) => accounts.length === 0)
     ? undefined
-    : { id, revision: state.connectionRevision };
+    : { id, revision: state.connectionRevision || undefined };
 };
 
 const withOrganization = <C extends Caller>(caller: C, owner: string): C =>
@@ -1665,9 +1668,10 @@ export const makeTools = (
           Effect.mapError(() => new RequestInvalid()),
         );
         const hintKey = cacheHintKey(parsed.app, parsed.accounts, parsed.tool);
-        const hintBook = yield* CacheHintBook;
+        const scoped = (yield* CurrentCaller)?.provenance?.connectionId !== undefined;
+        const hintBook = scoped ? undefined : yield* CacheHintBook;
         const prefetcher = yield* CachePrefetcher;
-        const existingPrefetch = yield* InFlightCachePrefetch;
+        const existingPrefetch = scoped ? undefined : yield* InFlightCachePrefetch;
         const remembered = existingPrefetch === undefined ? hintBook?.recall(hintKey) : undefined;
         const prefetching =
           existingPrefetch ??

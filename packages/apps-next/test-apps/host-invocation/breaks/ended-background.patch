@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/testing.ts
++++ b/packages/apps-next/src/testing.ts
+@@ -518,5 +518,4 @@
+     }
+     const bound = workflow === undefined ? undefined : boundRuns.get(runKey(workflow));
+-    if (bound?.state === "ended") return undefined;
+     const run = runInvocations.get(invocation);
+     if (run === undefined) {

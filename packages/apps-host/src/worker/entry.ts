@@ -3244,6 +3244,7 @@ export class AppHost extends DurableObject<Environment> {
       readonly claim?: unknown;
       readonly remainingMs?: unknown;
       readonly ran?: unknown;
+      readonly unlinkGeneration?: unknown;
     }>(this.env, CapabilityPaths.events(app, "start"), { id: event.id, build });
     if (started.deliver !== true) return { next: undefined };
     const claim = typeof started.claim === "string" ? started.claim : undefined;
@@ -3359,7 +3360,13 @@ export class AppHost extends DurableObject<Environment> {
       CapabilityPaths.events(app, "result"),
       claim === undefined
         ? { id: event.id, result }
-        : { id: event.id, claim, ran: started.ran, result },
+        : {
+            id: event.id,
+            claim,
+            ran: started.ran,
+            unlinkGeneration: started.unlinkGeneration,
+            result,
+          },
     );
     return { next: recorded.next };
   }

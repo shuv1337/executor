@@ -41,6 +41,7 @@ export const accountCapabilityParts = (options: AccountCapabilitiesOptions) => {
   });
   const events = makeAccountEvents({
     sql: options.sql,
+    redactHookError: broker.redactHookError,
     recordProfile: broker.recordProfile,
     retryAfterMs: options.hookRetryAfterMs,
     overdueAfterMs: options.overdueAfterMs,

@@ -455,6 +455,7 @@ const program = Effect.gen(function* () {
   });
   const quick = makeAccountEvents({
     sql,
+    redactHookError: parts.broker.redactHookError,
     recordProfile: parts.broker.recordProfile,
     retryAfterMs: [0],
   });

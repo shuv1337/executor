@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Applying links before create replaces the working connection's account even when the ID is taken."
+}

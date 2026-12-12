@@ -1,0 +1,12 @@
+diff --git a/packages/app-data/src/implementation/invocation-cache.ts b/packages/app-data/src/implementation/invocation-cache.ts
+--- a/packages/app-data/src/implementation/invocation-cache.ts
++++ b/packages/app-data/src/implementation/invocation-cache.ts
+@@ -108,7 +108,7 @@
+         return reads === undefined ? { entry, lease } : { entry, lease, reads };
+       }
+       case "publish":
+-        if (!leased || row?.lease?.id !== command.lease) return false;
++        if (!leased) return false;
+         write([command]);
+         return true;
+       case "renew":

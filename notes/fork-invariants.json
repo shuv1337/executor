@@ -166,6 +166,8 @@
       "packages/{authorization,mcp-auth}/**",
       "packages/mcp/src/implementation/{server,session-store}.ts",
       "packages/sdk/src/implementation/oauth.ts",
+      "packages/app-data/src/{cloudflare,implementation/invocation-cache}.ts",
+      "packages/sdk/src/implementation/{app-runner,app-runtime,skills}.ts",
       "packages/sdk/src/implementation/{declarations,listings,tool-search,tools}.ts",
       "packages/mcp/src/implementation/executions.ts",
       "packages/mcp/src/implementation/{native-elicitation,server}.ts",

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Publishing with a different lease replaces a value the caller does not own."
+}

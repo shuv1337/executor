@@ -57,6 +57,7 @@ const EventResult = Schema.Struct({
   id: Schema.String,
   claim: Schema.String,
   ran: Schema.optionalKey(Schema.Struct({ generation: Schema.Int, deployment: Schema.String })),
+  unlinkGeneration: Schema.optionalKey(Schema.Int),
   result: Schema.Union([
     Schema.Struct({ ok: Schema.Literal(true), profile: Schema.optionalKey(Profile) }),
     Schema.Struct({
@@ -134,7 +135,14 @@ export const capabilityRoute = (options: {
           }
           if (match[4] === "result") {
             const call = yield* Schema.decodeUnknownEffect(EventResult)(body);
-            return yield* options.events.result(app, call.id, call.result, call.claim, call.ran);
+            return yield* options.events.result(
+              app,
+              call.id,
+              call.result,
+              call.claim,
+              call.ran,
+              call.unlinkGeneration,
+            );
           }
           return yield* options.settings.read(app);
       }

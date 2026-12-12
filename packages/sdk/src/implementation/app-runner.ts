@@ -28,6 +28,7 @@ import {
 import { AppDatabaseError } from "@executor-js/app-data/contracts";
 import {
   facetIdentity,
+  invocationCache,
   failedColdStart,
   FacetResult,
   loadWorker,
@@ -385,6 +386,7 @@ export const appWorker = (
     | "accounts"
     | "hostApi"
     | "callerConnection"
+    | "callerConnectionRevision"
     | "caller"
   >,
 ) =>
@@ -393,28 +395,37 @@ export const appWorker = (
     invocation.sharedRuntime === true ? {} : Object.fromEntries(scopedSlots(invocation.accounts)),
   ).pipe(
     Effect.map((selection) => {
-      const calling = invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
-      const identity = [selection, invocation.hostApi?.revision, calling]
-        .filter((part) => part !== undefined && part !== "")
-        .join(":");
-      return {
-        identity,
-        mode: runsInFacet(invocation) ? ("facet" as const) : ("worker" as const),
-        name: `${invocation.app}:${identity}`,
-      };
+      const mode = runsInFacet(invocation) ? ("facet" as const) : ("worker" as const);
+      const connection = invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
+      const revision = invocation.callerConnectionRevision;
+      if (connection !== undefined && !revision)
+        return {
+          kind: "revisionless" as const,
+          mode,
+          connection,
+          identity: null,
+          name: null,
+          namespace: undefined,
+        };
+
+      const base = appCacheNamespace(invocation.build, invocation.hostApi);
+      const selectionId = [selection, invocation.hostApi?.revision].filter(Boolean).join(":");
+      const scope =
+        connection === undefined
+          ? { kind: "unscoped" as const, identity: selectionId, namespace: base }
+          : {
+              kind: "revision-bound" as const,
+              identity: `${selectionId}:${connection}:${revision}`,
+              namespace: `${base}:connection:${connection}:${revision}`,
+            };
+      return { ...scope, mode, connection, name: `${invocation.app}:${scope.identity}` };
     }),
   );
 
 export const runsInFacet = (invocation: Pick<AppInvocation, "database" | "command">) =>
   invocation.database && dataOperations.has(invocation.command.operation);
 
-const invocationCache = (invocation: AppInvocation) => {
-  const base = appCacheNamespace(invocation.build, invocation.hostApi);
-  const connection = invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
-  return connection === undefined
-    ? base
-    : `${base}:connection:${connection}:${invocation.callerConnectionRevision ?? ""}`;
-};
+type AppWorker = Effect.Success<ReturnType<typeof appWorker>>;
 
 const bundleAccounts = (
   protocol: AppProtocol,
@@ -590,8 +601,12 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                 Schema.encodeSync(ElicitationReply)(
                   Schema.decodeUnknownSync(ElicitationReply)(await elicit(input)),
                 );
-        const cache = options.cache === null ? undefined : yield* options.cache;
-        const closeCache = cache?.close ?? Effect.void;
+        const cache =
+          options.cache === null
+            ? undefined
+            : yield* Effect.acquireRelease(options.cache, (session) =>
+                held ? Effect.void : session.close,
+              );
         const call = yield* Effect.acquireRelease(
           Effect.tryPromise({
             try: (signal) => {
@@ -619,10 +634,9 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               ),
             ),
             Effect.withSpan("runtime.app.rpc.start"),
-            Effect.onError(() => closeCache),
           ),
           (call, exit) => {
-            if (name === null && Exit.isFailure(exit))
+            if (name === null && cache === undefined && Exit.isFailure(exit))
               return Effect.sync(() => call[Symbol.dispose]());
             let released: Promise<void> | undefined;
             const release = attempt(
@@ -649,7 +663,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               Effect.withSpan("runtime.app.rpc.release"),
               Effect.catchCause(() => Effect.void),
             );
-            if (Exit.isFailure(exit)) return release.pipe(Effect.ensuring(closeCache));
+            if (Exit.isFailure(exit)) return release;
             held = true;
             const settled = Effect.promise(
               () => released?.catch(() => undefined) ?? Promise.resolve(),
@@ -661,7 +675,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                     Effect.runPromiseWith(services)(
                       release.pipe(
                         Effect.ensuring(settled),
-                        Effect.ensuring(closeCache),
+                        Effect.ensuring(cache?.close ?? Effect.void),
                         Effect.ensuring(unhold),
                       ),
                     ),
@@ -693,7 +707,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
   const facet = (
     target: AppDataHost,
     invocation: AppInvocation,
-    identity: string,
+    worker: AppWorker,
     capabilities: AppCapabilities,
     protocol: AppProtocol,
     load: () => Promise<LoadedWorkerBuild>,
@@ -703,15 +717,15 @@ export const makeAppRunner = (host: AppRunnerHost) => {
     Effect.gen(function* () {
       const id = crypto.randomUUID();
       const { command } = invocation;
-      const callerConnection =
-        invocation.callerConnection ?? invocation.caller?.provenance?.connectionId;
+      const callerConnection = worker.connection;
       const result = yield* target
         .invoke(
           {
             id,
             app: invocation.app,
-            identity,
-            cacheNamespace: invocationCache(invocation),
+            ...(worker.kind === "revisionless"
+              ? { identity: id, ephemeral: true as const }
+              : { identity: worker.identity, cacheNamespace: worker.namespace }),
             ...(invocation.hostApi === undefined ? {} : { hostApi: invocation.hostApi }),
             ...(callerConnection === undefined ? {} : { callerConnection }),
             body,
@@ -775,12 +789,11 @@ export const makeAppRunner = (host: AppRunnerHost) => {
             return yield* failed("internal");
           }
         }
-        const { identity, mode, name } = yield* appWorker(invocation).pipe(
-          Effect.catch(() => failed("internal")),
-        );
+        const worker = yield* appWorker(invocation).pipe(Effect.catch(() => failed("internal")));
+        const { identity, mode, name, namespace } = worker;
         yield* Effect.annotateCurrentSpan({
           "executor.runtime.mode": mode,
-          "executor.worker.identity": name,
+          "executor.worker.identity": name ?? "anonymous",
         });
         const data = host.data(invocation.app);
         const services = yield* Effect.context<never>();
@@ -806,13 +819,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const refused = protocol.refuse(invocation.command);
         if (refused !== undefined) return { ok: false, error: refused };
         const accountsFor = (resolved: HostAccounts) =>
-          bundleAccounts(
-            protocol,
-            invocation.app,
-            host.credentialKey,
-            resolved,
-            invocation.callerConnection ?? invocation.caller?.provenance?.connectionId,
-          );
+          bundleAccounts(protocol, invocation.app, host.credentialKey, resolved, worker.connection);
         const accounts = yield* accountsFor(invocation.accounts);
         const body = protocol.invocation({
           command: invocation.command,
@@ -830,7 +837,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           return yield* Effect.scoped(
             Effect.gen(function* () {
               const unloadFacet = host.unloadFacet;
-              if (host.residency !== undefined && unloadFacet !== undefined) {
+              if (identity !== null && host.residency !== undefined && unloadFacet !== undefined) {
                 const hold = host.residency.hold(
                   `data:${name}`,
                   {
@@ -846,7 +853,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               return yield* facet(
                 data,
                 invocation,
-                identity,
+                worker,
                 capabilities,
                 protocol,
                 load,
@@ -856,14 +863,16 @@ export const makeAppRunner = (host: AppRunnerHost) => {
             }),
           );
         let cacheChanged = false;
-        const namespace = invocationCache(invocation);
-        const prefetchSession = makePrefetchSession(capabilities.prefetch, namespace);
+        const prefetchSession =
+          worker.kind === "unscoped"
+            ? makePrefetchSession(capabilities.prefetch, worker.namespace)
+            : undefined;
         const store =
-          (lanes: Semaphore.Semaphore): CacheTransport =>
+          (namespace: string, lanes: Semaphore.Semaphore): CacheTransport =>
           (command) =>
             Clock.currentTimeMillis.pipe(
               Effect.flatMap((now) => {
-                const hit = prefetchSession.tryServe(command, now);
+                const hit = prefetchSession?.tryServe(command, now);
                 if (hit !== undefined) return Effect.succeed(hit);
                 return lanes
                   .withPermits(1)(data.cache(namespace, command))
@@ -877,7 +886,9 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               }),
             );
         const cache = Effect.suspend(() =>
-          holdLeases(store(Semaphore.makeUnsafe(cacheLanes))),
+          namespace === undefined
+            ? invocationCache
+            : holdLeases(store(namespace, Semaphore.makeUnsafe(cacheLanes))),
         ).pipe(
           Effect.map((leases): CacheSession => ({
             callback: (command) =>
@@ -887,7 +898,8 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                   Effect.flatMap(leases.transport),
                   Effect.tap(() =>
                     Effect.sync(() => {
-                      if (discardsEvaluated(command)) cacheChanged = true;
+                      if (namespace !== undefined && discardsEvaluated(command))
+                        cacheChanged = true;
                     }),
                   ),
                   Effect.match({
@@ -911,11 +923,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const reply = yield* start(name, load, {
           body,
           headers: grouped,
-          globalOutbound: host.outbound(
-            invocation.app,
-            invocation.hostApi,
-            invocation.callerConnection ?? invocation.caller?.provenance?.connectionId,
-          ),
+          globalOutbound: host.outbound(invocation.app, invocation.hostApi, worker.connection),
           elicit: capabilities.elicit,
           controls: capabilities.controls,
           ...(capabilities.workflow === undefined
@@ -933,7 +941,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           }),
           Effect.ensuring(
             Effect.sync(() => {
-              const hint = prefetchSession.hintToEmit();
+              const hint = prefetchSession?.hintToEmit();
               if (hint !== undefined) capabilities.onCacheAcquireHint?.(hint);
             }),
           ),

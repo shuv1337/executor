@@ -1,8 +1,20 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Clock, Config, Effect, Exit, FileSystem, Layer, Option, Path, Scope } from "effect";
+import {
+  Clock,
+  Config,
+  Effect,
+  Exit,
+  FileSystem,
+  Layer,
+  Option,
+  Path,
+  Schema,
+  Scope,
+} from "effect";
 import { randomBytes } from "node:crypto";
 import { afterAll, beforeEach, type TestContext } from "vitest";
 import { prepareScenario, startScenario } from "../sdk/scenario.ts";
+import { FixtureControl } from "../sdk/fixtures.ts";
 import { createScenario } from "../sdk/session.ts";
 import { RuntimeLive, Target } from "./platform.ts";
 import { Actors } from "./actors.ts";
@@ -47,6 +59,34 @@ export const scenarioLifetime = (context: TestContext) => {
     throw new Error("Executor scenarios require the E2E lifecycle setup file");
   return context.executorScenario;
 };
+
+const PrivateTargets = Schema.fromJsonString(
+  Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      directory: Schema.String,
+      origin: Schema.String,
+      fixtures: Schema.fromJsonString(FixtureControl),
+    }),
+  ),
+);
+
+const privateCloudTarget = (run: typeof Target.Service, title: string) =>
+  Effect.gen(function* () {
+    const targets = yield* Schema.decodeUnknownEffect(PrivateTargets)(
+      yield* Config.String("E2E_ISOLATED_CLOUD"),
+    );
+    const stack = targets[title];
+    if (!stack)
+      return yield* Effect.die(new Error(`Missing private Cloud environment for ${title}`));
+    return Target.of({
+      ...run,
+      metadata: { ...run.metadata, origin: stack.origin },
+      directory: stack.directory,
+      evidenceDirectory: run.directory,
+      fixtures: stack.fixtures,
+    });
+  });
 
 /* oxlint-disable executor/no-manual-effect-runtime-in-tests */
 export const installScenarioLifecycle = () =>
@@ -102,10 +142,14 @@ export const installScenarioLifecycle = () =>
       Effect.gen(function* () {
         const runtime = yield* Layer.buildWithScope(RuntimeLive, scope);
         yield* Effect.gen(function* () {
-          const base = yield* Target;
+          const plan: typeof TestPlan.Type | undefined = Object.values(scenarios).find(
+            (scenario) => scenario.title === context.task.name,
+          );
+          const run = yield* Target;
+          const base = plan?.isolatedCloud ? yield* privateCloudTarget(run, plan.title) : run;
           const fs = yield* FileSystem.FileSystem;
           const paths = yield* Path.Path;
-          const directory = `${base.directory}/report/lifecycle`;
+          const directory = `${run.directory}/report/lifecycle`;
           yield* fs.makeDirectory(directory, { recursive: true });
           configureLostConnections({
             origins: Object.values(targetHosts(base)),
@@ -113,7 +157,7 @@ export const installScenarioLifecycle = () =>
               finished || context.task.timeout <= 0 ? undefined : startedAt + context.task.timeout,
           });
           save = (finishedAt) =>
-            saveLostRequests(base.directory, context.task.id, takeLostRequests(context.task.name))
+            saveLostRequests(run.directory, context.task.id, takeLostRequests(context.task.name))
               .pipe(
                 Effect.provideService(FileSystem.FileSystem, fs),
                 Effect.provideService(Path.Path, paths),
@@ -146,9 +190,6 @@ export const installScenarioLifecycle = () =>
                     .pipe(Effect.orDie),
                 ),
               );
-          const plan: typeof TestPlan.Type | undefined = Object.values(scenarios).find(
-            (scenario) => scenario.title === context.task.name,
-          );
           const primary = Effect.gen(function* () {
             const catalogs = yield* Config.NonEmptyString("E2E_PUBLIC_CATALOGS").pipe(
               Config.option,
@@ -169,7 +210,7 @@ export const installScenarioLifecycle = () =>
               : startScenario(base, context.task.name, undefined, serverEnvironment);
             if (plan?.fixtures !== "actors") return { target, actors: undefined };
             const fixtures = yield* Layer.buildWithScope(
-              Actors.layerFor(plan.team ?? "fixture").pipe(
+              Actors.layer.pipe(
                 Layer.provideMerge(SessionClients.layer),
                 Layer.provide(Layer.succeed(Target, target)),
               ),
@@ -178,7 +219,7 @@ export const installScenarioLifecycle = () =>
             const actors = yield* Actors.pipe(Effect.provideContext(fixtures));
             if (plan.provisioning !== "observed") {
               const settling = yield* Clock.currentTimeMillis;
-              if (plan.team !== "onboarding") yield* startOrganizationProvisioning(target);
+              yield* startOrganizationProvisioning(target);
               yield* prepareOrganization(actors.organization.id, {
                 owner: actors.owner,
                 admin: actors.admin,

@@ -7,6 +7,7 @@ export const heldCheckService = Effect.gen(function* () {
   const state = { status: 200, held: undefined as Deferred.Deferred<void> | undefined, waiting: 0 };
   let heldUse: { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined;
   const checks: Array<{ readonly app: string; readonly account: string }> = [];
+  const nextAnswers: number[] = [];
   const hooks = yield* Queue.unbounded<{ name: string; externalId: string | null }>();
   let preflights = 0;
   const check = HttpRouter.add(
@@ -16,7 +17,7 @@ export const heldCheckService = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const query = new URL(request.url, "http://check.internal").searchParams;
       const account = query.get("account") ?? "";
-      const answered = account === "" ? 200 : state.status;
+      const answered = account === "" ? 200 : (nextAnswers.shift() ?? state.status);
       if (account === "") preflights++;
       else {
         checks.push({ app: query.get("app") ?? "", account });
@@ -74,6 +75,7 @@ export const heldCheckService = Effect.gen(function* () {
   yield* Effect.addFinalizer(() => release);
   return {
     origin: `http://127.0.0.1:${server.address.port}`,
+    answerNext: (status: number) => Effect.sync(() => nextAnswers.push(status)),
     answers: (status: number) =>
       Effect.sync(() => {
         state.status = status;

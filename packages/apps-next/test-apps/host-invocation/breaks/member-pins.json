@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring member pins lets a caller use and reject an unselected linked account."
+}

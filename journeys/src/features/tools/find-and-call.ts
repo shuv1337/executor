@@ -81,6 +81,15 @@ export const feature: Feature = {
       surfaces: ["mcp", "cli"],
     },
     {
+      id: "connection-cache-scope",
+      outcome: "works",
+      observed:
+        "An app sees current access after a connection policy edit. A dashboard approval without a verified revision can reuse cached data only within that invocation.",
+      proof:
+        "Ordinary and SQL-backed tools reuse cached values and worker state for one revision, refresh both after an edit and keep approval writes out of later calls while retaining database rows.",
+      surfaces: ["mcp", "self-host-api"],
+    },
+    {
       id: "resumed-workflow-pins",
       outcome: "works",
       observed:

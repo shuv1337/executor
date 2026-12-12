@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Using the original message when the broker cannot read the hook's credential exposes the failed deployment's secret."
+}

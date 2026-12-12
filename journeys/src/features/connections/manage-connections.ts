@@ -60,6 +60,15 @@ export const feature: Feature = {
       proof: "A client authorized with it finds tools only from the selected apps.",
     },
     {
+      id: "failed-save-keeps-links",
+      outcome: "refuses",
+      observed:
+        "An invalid app or a conflicting connection ID leaves the accounts linked to each app unchanged.",
+      proof:
+        "The original connection still runs with its account after a refused save. An identical create succeeds again, including after revocation and recreation with a new tool mode. A different mode conflicts on a live connection, and a valid edit switches accounts.",
+      surfaces: ["cloud-api", "self-host-api"],
+    },
+    {
       id: "choose-tools",
       outcome: "works",
       observed:

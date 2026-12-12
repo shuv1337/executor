@@ -134,6 +134,8 @@ jobs:
         run: |
           bun run e2e:self-host --test-name '^executor login signs in to the host.s MCP resource|^client commands use --host, then EXECUTOR_HOST|^a CLI sign-in approved for one connection searches' --workers 1
           bun run e2e:cloud --test-name '^MCP and API bearer authentication refuses every stored state' --workers 1
+      - name: Cloud team installation from onboarding and workflow
+        run: bun run e2e:cloud --test-name "^A new Cloud team's Executor app|^Request and workflow attempts" --workers 1
       - name: Cloud MCP write across a role change
         run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1
       - name: Background account and question scope
@@ -154,8 +156,10 @@ jobs:
       # The desktop's browser hand-off is refused with a typed code (#139).
       - name: Desktop hand-off refusal scenario
         run: bun run e2e:self-host --test-name 'a desktop token asking for a browser session link gets a typed refusal' --workers 1
-      - name: Reused app account scenario
-        run: bun run e2e:self-host --test-name '^a reused hosted app account (stops serving|refuses a call)' --workers 1
+      - name: Reused app account scenarios
+        run: bun run e2e:self-host --test-name '^a hosted administrator links for everyone an account they do not own|^a reused hosted app account (stops serving|refuses a call)' --workers 1
+      - name: Refused connection save preserves linked accounts
+        run: bun run e2e:self-host --test-name '^a failed connection save leaves' --workers 1
       # An account's page lists its new-format apps and their checks, never an app its owner cannot see (#170).
       - name: New-format account health scenario
         run: bun run e2e:self-host --test-name '^on self-host, an account linked only to new-format apps lists those apps|^an Apps v2 tool can use a replacement key' --workers 1
