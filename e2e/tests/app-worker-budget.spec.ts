@@ -1,5 +1,15 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Fiber, FileSystem, Redacted, Schedule, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { randomUUID } from "node:crypto";
 import { Actors } from "../support/actors.ts";
 import { Api, body, type Session } from "../support/api.ts";
@@ -34,11 +44,22 @@ const retirementLogged = (reason: "idle" | "capacity") =>
   Effect.gen(function* () {
     const target = yield* Target,
       fs = yield* FileSystem.FileSystem;
-    const log = yield* fs.readFileString(`${target.directory}/server.log`);
-    const entries = log
-      .split("\n")
-      .filter((line) => line.includes(retirementMessage))
-      .map((line) => Schema.decodeUnknownSync(Retirement)(line));
+    const path = `${target.directory}/server.log`;
+    const ready = yield* Deferred.make<void>();
+    const changes = fs.watch(path, { onReady: () => Deferred.doneUnsafe(ready, Effect.void) });
+    const entries = yield* Stream.merge(changes, Stream.fromEffect(Deferred.await(ready))).pipe(
+      Stream.mapEffect(() => fs.readFileString(path)),
+      Stream.map((log) =>
+        log
+          .split("\n")
+          .slice(0, -1)
+          .filter((line) => line.includes(JSON.stringify(retirementMessage)))
+          .map((line) => Schema.decodeUnknownSync(Retirement)(line)),
+      ),
+      Stream.filter((rows) => rows.length > 0),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
     expect(entries.length, `the host logged ${reason} retirement attempts`).toBeGreaterThan(0);
     for (const { annotations } of entries) {
       expect(annotations).toEqual({ reason, attempts: expect.any(Number) });

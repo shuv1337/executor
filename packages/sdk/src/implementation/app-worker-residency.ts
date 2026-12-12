@@ -95,8 +95,12 @@ export const makeAppWorkerResidency = ({
     waitUntil: WaitUntil,
   ) => {
     if (unloads.length === 0) return Effect.void;
+    let registered = false;
     try {
-      waitUntil(report(reason, unloads.length));
+      waitUntil(
+        Promise.resolve().then(() => (registered ? report(reason, unloads.length) : undefined)),
+      );
+      registered = true;
     } catch {
       // external: a closed workerd context can refuse background logging
     }
