@@ -45,6 +45,11 @@ checks. See the [self-host runbook](apps/hosted/self-host/README.md#single-insta
 
 The fork also keeps its E2E harness in `e2e/` and native Go regression tests. Run only named E2E scenarios locally; fork CI runs the security lanes.
 
+Use `bun run fork:breaks --list` to find a fork break and `bun run fork:breaks --check`
+to check coverage and patch applicability. Prove one by name, for example
+`bun run fork:breaks hook-run`. See [fork break prerequisites](e2e/breaks/README.md).
+Keep `bun run tests:break` for declared policy tests.
+
 ### Fork checks and tests
 
 `bun run remote` is upstream-only. It talks to `boat.dev` with `BOAT_API_KEY`; when
