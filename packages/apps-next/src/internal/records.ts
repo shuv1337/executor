@@ -278,7 +278,7 @@ export const makeRecorder = (
   const runKey = (ref: RunRef) =>
     ref.kind === "workflow" ? `${ref.workflow}:${ref.executionId}` : `${ref.job}@${ref.slot}`;
   const pruningRuns = new Set<string>();
-  const hostDeletes = new Map<string, "pending" | "acknowledged">();
+  const hostDeletes = new Map<string, { state: "pending" | "acknowledged"; run: WorkflowRunRef }>();
   const startingRuns = new Map<string, number>();
   // external: Yielding for SQLite can leave the selection snapshot older than a concurrent admission.
   let startingDuringSelection: Set<string> | undefined;
@@ -1165,16 +1165,16 @@ export const makeRecorder = (
         const key = runKey(run);
         const remaining = until - (yield* Clock.currentTimeMillis);
         if (remaining <= 0) return false;
-        if (hostDeletes.get(key) === "acknowledged") return true;
+        if (hostDeletes.get(key)?.state === "acknowledged") return true;
         if (request === undefined) return options.bindWorkflow === undefined;
         if (hostDeletes.size >= MAX_PENDING_HOST_DELETES) return false;
         // external: A Worker RPC outlives an interrupted wait. Only its settlement can
         // authorize the local delete or allow a new invocation to retry the request.
         const answer = yield* Effect.promise(async () => {
-          hostDeletes.set(key, "pending");
+          hostDeletes.set(key, { state: "pending", run });
           try {
             await request(run);
-            hostDeletes.set(key, "acknowledged");
+            hostDeletes.set(key, { state: "acknowledged", run });
             return true;
           } catch {
             hostDeletes.delete(key);
@@ -1194,13 +1194,13 @@ export const makeRecorder = (
           Effect.gen(function* () {
             const refs = yield* select(limit + hostDeletes.size);
             const acknowledged: Array<WorkflowRunRef> = [];
-            const fresh: Array<WorkflowRunRef> = [];
-            for (const ref of refs) {
-              const key = runKey(ref);
-              if (busy.has(key) || hostDeletes.get(key) === "pending") continue;
-              if (hostDeletes.get(key) === "acknowledged") acknowledged.push(ref);
-              else fresh.push(ref);
+            for (const [key, { state, run }] of hostDeletes) {
+              if (state === "acknowledged" && !busy.has(key)) acknowledged.push(run);
             }
+            const fresh = refs.filter((ref) => {
+              const key = runKey(ref);
+              return !busy.has(key) && !hostDeletes.has(key);
+            });
             const selected = acknowledged.concat(fresh).slice(0, limit);
             for (const ref of selected) {
               const key = runKey(ref);

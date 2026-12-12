@@ -144,7 +144,10 @@ const setup = Effect.gen(function* () {
     return pruning;
   });
   const settled = Effect.promise(() => firstDelete.catch(() => undefined));
-  const rows = sql`SELECT execution_id, ended_at IS NULL AS active FROM ${sql(RUNS_TABLE)} ORDER BY execution_id`;
+  const rows = sql<{
+    execution_id: string;
+    active: number;
+  }>`SELECT execution_id, ended_at IS NULL AS active FROM ${sql(RUNS_TABLE)} ORDER BY execution_id`;
   const endOther = Effect.gen(function* () {
     yield* execute("run-2");
     yield* sql`UPDATE ${sql(RUNS_TABLE)} SET ended_at = 0 WHERE execution_id = 'run-2'`;
@@ -516,6 +519,7 @@ it.effect("a cancellation poll cannot postpone a pending or acknowledged deletio
     answer();
     yield* settled;
     yield* recorder.reconcile;
+    expect(recorder.take()?.runs.map((update) => update.status)).toEqual(["cancelling"]);
     expect((yield* prune).removed).toEqual([{ workflow: "Job", executionId }]);
     expect(yield* messages).toEqual([]);
   }).pipe(Effect.scoped),
@@ -544,9 +548,9 @@ it.effect("a later host rejection preserves earlier removals and stateCleared re
   }).pipe(Effect.scoped),
 );
 
-it.effect("pending host deletes stay capped while scheduled and acknowledged work proceeds", () =>
+const fillHostDeletes = () =>
   Effect.gen(function* () {
-    const { sql, endOther, pruneWith } = yield* setup;
+    const { sql, endOther, pruneWith, rows } = yield* setup;
     yield* TestClock.setTime(
       Snowflake.constEpochMillis + Duration.toMillis(Retention.SCHEDULED_RUN_RETENTION) + 1,
     );
@@ -583,6 +587,12 @@ it.effect("pending host deletes stay capped while scheduled and acknowledged wor
       expect((yield* Fiber.join(fiber)).removed).toEqual([]);
     }
     expect(new Set(held.map((call) => call.id)).size).toBe(MAX_PENDING_HOST_DELETES);
+    return { held, endOther, pruneWith, sql, rows };
+  });
+
+it.effect("pending host deletes stay capped while scheduled and acknowledged work proceeds", () =>
+  Effect.gen(function* () {
+    const { held, endOther, pruneWith } = yield* fillHostDeletes();
     yield* endOther;
     const fresh: Array<string> = [];
     const next = pruneWith(({ executionId }) => {
@@ -598,5 +608,35 @@ it.effect("pending host deletes stay capped while scheduled and acknowledged wor
     yield* Effect.promise(() => Promise.allSettled([first.result, last.result]));
     expect((yield* next).removed).toEqual([{ workflow: "Job", executionId: last.id }]);
     expect(fresh).toEqual([first.id]);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("a full recorder drains acknowledgements outside the SQL selection window", () =>
+  Effect.gen(function* () {
+    const { held, sql, rows, pruneWith } = yield* fillHostDeletes();
+    const earlier = Retention.PRUNE_LIMIT + MAX_PENDING_HOST_DELETES + 1;
+    for (let i = 1; i <= earlier; i++) {
+      yield* sql`INSERT INTO ${sql(RUNS_TABLE)} (rowid, workflow, execution_id, payload, created_at, ended_at)
+        VALUES (${-i}, 'Job', ${"earlier-" + i}, '{}', 0, 0)`;
+    }
+    const total = (yield* rows).length;
+    const calls = held.map((call) => call.id);
+    const acknowledged = new Set(calls);
+    for (const call of held) call.answer();
+    yield* Effect.promise(() => Promise.all(held.map((call) => call.result)));
+    const prune = pruneWith(({ executionId }) => {
+      calls.push(executionId);
+      return Promise.resolve();
+    });
+    const first = yield* prune;
+    expect(first.workflows).toBe(Retention.PRUNE_LIMIT);
+    expect(new Set(first.removed.slice(0, held.length).map((run) => run.executionId))).toEqual(
+      acknowledged,
+    );
+    expect((yield* rows).some((row) => acknowledged.has(row.execution_id))).toBe(false);
+    expect(calls).toHaveLength(Retention.PRUNE_LIMIT);
+    expect((yield* prune).workflows).toBe(total - Retention.PRUNE_LIMIT);
+    expect(yield* rows).toEqual([]);
+    expect(new Set(calls).size).toBe(calls.length);
   }).pipe(Effect.scoped),
 );
