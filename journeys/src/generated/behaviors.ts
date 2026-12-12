@@ -382,6 +382,7 @@ export const behaviorIds = [
   "tools.find-and-call/describe-unknown-path",
   "tools.find-and-call/late-account-refusal",
   "tools.find-and-call/local-connection-listing",
+  "tools.find-and-call/local-connection-revision-unavailable",
   "tools.find-and-call/resumed-workflow-pins",
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
