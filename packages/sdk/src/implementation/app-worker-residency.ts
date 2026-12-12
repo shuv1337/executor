@@ -33,22 +33,27 @@ export const namedWorker = (loader: Pick<WorkerLoader, "get">, name: string): Un
   abandon: () => replaceWorker(name),
 });
 
+type WaitUntil = (task: Promise<unknown>) => void;
+type RetirementReason = "idle" | "capacity";
+
 export interface AppWorkerResidency {
   readonly hold: (
     name: string,
     unload: Unload,
-    waitUntil: (task: Promise<unknown>) => void,
+    waitUntil: WaitUntil,
   ) => Effect.Effect<Effect.Effect<void>, RuntimeProtocolFailed>;
 }
 
 export interface AppWorkerResidencyOptions {
   readonly limit: number;
   readonly idleSeconds: number;
+  readonly report: (reason: RetirementReason, attempts: number) => Promise<void>;
 }
 
 export const makeAppWorkerResidency = ({
   limit,
   idleSeconds,
+  report,
 }: AppWorkerResidencyOptions): AppWorkerResidency => {
   if (!Number.isSafeInteger(limit) || limit < 1)
     throw new RangeError("The app Worker limit must be a positive integer");
@@ -83,7 +88,22 @@ export const makeAppWorkerResidency = ({
       ),
     );
 
-  const trim = () =>
+  // external: aborting the isolate can make workerd's retire RPC throw even on an expected unload
+  const finishBatch = (
+    unloads: Array<Promise<void>>,
+    reason: RetirementReason,
+    waitUntil: WaitUntil,
+  ) => {
+    if (unloads.length === 0) return Effect.void;
+    try {
+      waitUntil(report(reason, unloads.length));
+    } catch {
+      // external: a closed workerd context can refuse background logging
+    }
+    return Effect.promise(() => Promise.all(unloads));
+  };
+
+  const trim = (waitUntil: WaitUntil) =>
     Effect.contextWith((services: Context.Context<never>) => {
       let loaded = 0;
       const idle: Array<[string, Resident]> = [];
@@ -101,10 +121,10 @@ export const makeAppWorkerResidency = ({
         resident.unloading = unloading;
         unloads.push(unloading);
       }
-      return unloads.length === 0 ? Effect.void : Effect.promise(() => Promise.all(unloads));
+      return finishBatch(unloads, "capacity", waitUntil);
     });
 
-  const expire = (now: number) =>
+  const expire = (now: number, waitUntil: WaitUntil) =>
     Effect.contextWith((services: Context.Context<never>) => {
       const unloads: Array<Promise<void>> = [];
       for (const [name, resident] of residents) {
@@ -114,7 +134,7 @@ export const makeAppWorkerResidency = ({
         resident.unloading = unloading;
         unloads.push(unloading);
       }
-      return unloads.length === 0 ? Effect.void : Effect.promise(() => Promise.all(unloads));
+      return finishBatch(unloads, "idle", waitUntil);
     });
 
   const nextExpiry = () => {
@@ -127,7 +147,7 @@ export const makeAppWorkerResidency = ({
     return next;
   };
 
-  const arm = (now: number, waitUntil: (task: Promise<unknown>) => void) =>
+  const arm = (now: number, waitUntil: WaitUntil) =>
     Effect.gen(function* () {
       if (idleMillis === 0 || (sweepAt !== undefined && sweepAt >= now)) return;
       const first = nextExpiry();
@@ -137,7 +157,7 @@ export const makeAppWorkerResidency = ({
           sweepAt = at;
           yield* Effect.sleep(Math.max(0, at - (yield* Clock.currentTimeMillis)));
           if (sweepAt !== at) return;
-          yield* expire(yield* Clock.currentTimeMillis);
+          yield* expire(yield* Clock.currentTimeMillis, waitUntil);
           if (sweepAt !== at) return;
           sweepAt = undefined;
           const next = nextExpiry();
@@ -155,7 +175,7 @@ export const makeAppWorkerResidency = ({
       );
     });
 
-  const hold = (name: string, unload: Unload, waitUntil: (task: Promise<unknown>) => void) =>
+  const hold = (name: string, unload: Unload, waitUntil: WaitUntil) =>
     Effect.gen(function* () {
       let resident: Resident | undefined;
       while (resident === undefined) {
@@ -181,7 +201,7 @@ export const makeAppWorkerResidency = ({
         residents.set(name, resident);
       }
       const held = resident;
-      yield* trim();
+      yield* trim(waitUntil);
       let released = false;
       return Clock.currentTimeMillis.pipe(
         Effect.flatMap((now) =>
@@ -190,7 +210,7 @@ export const makeAppWorkerResidency = ({
             released = true;
             held.active--;
             held.lastUsed = now;
-            return trim().pipe(Effect.andThen(arm(now, waitUntil)));
+            return trim(waitUntil).pipe(Effect.andThen(arm(now, waitUntil)));
           }),
         ),
       );

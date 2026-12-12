@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Fiber, Redacted, Schedule, Schema } from "effect";
+import { Effect, Fiber, FileSystem, Redacted, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { Actors } from "../support/actors.ts";
 import { Api, body, type Session } from "../support/api.ts";
@@ -20,6 +20,31 @@ import { appWorkerBudgetLimit as limit, appWorkerIdleSeconds, scenarios } from "
 const beyondLimit = { apps: 2, accountsPerApp: 3, database: false };
 const facetsBeyondLimit = { apps: limit + 2, accountsPerApp: 1, database: true };
 const facetCallWorkers = 1;
+
+const retirementMessage = "App worker retirement attempted";
+const Retirement = Schema.fromJsonString(
+  Schema.Struct({
+    message: Schema.Literal(retirementMessage),
+    annotations: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+);
+
+const retirementLogged = (reason: "idle" | "capacity") =>
+  Effect.gen(function* () {
+    const target = yield* Target,
+      fs = yield* FileSystem.FileSystem;
+    const log = yield* fs.readFileString(`${target.directory}/server.log`);
+    const entries = log
+      .split("\n")
+      .filter((line) => line.includes(retirementMessage))
+      .map((line) => Schema.decodeUnknownSync(Retirement)(line));
+    expect(entries.length, `the host logged ${reason} retirement attempts`).toBeGreaterThan(0);
+    for (const { annotations } of entries) {
+      expect(annotations).toEqual({ reason, attempts: expect.any(Number) });
+      expect(Number.isSafeInteger(annotations.attempts)).toBe(true);
+      expect(annotations.attempts).toBeGreaterThan(0);
+    }
+  });
 
 const Observation = Schema.Struct({
   isolate: Schema.String,
@@ -550,6 +575,7 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
           const workers = yield* hostedSelections(idleWorkers);
           const facets = yield* hostedSelections(idleFacet);
           yield* idleUnloaded(workers, facets);
+          yield* retirementLogged("idle");
         }),
       ),
     { timeout: 120_000 },
@@ -557,7 +583,10 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
   it.effect(scenarios.appWorkerBudget.title, (context) =>
     withHostedCase(
       context,
-      hostedSelections(beyondLimit).pipe(Effect.flatMap(boundedByConfiguration)),
+      hostedSelections(beyondLimit).pipe(
+        Effect.flatMap(boundedByConfiguration),
+        Effect.andThen(retirementLogged("capacity")),
+      ),
     ),
   );
   it.effect(scenarios.appWorkerBudgetInFlight.title, (context) =>

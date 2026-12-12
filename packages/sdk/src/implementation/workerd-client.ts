@@ -15,7 +15,7 @@ import {
 import {
   CompileWorkerApp,
   CompileWorkerResult,
-  WorkflowHostCommand,
+  WorkerdHostCommand,
   type AppHostCallbacks,
   type WorkerdAppApi,
   WorkerInvocation,
@@ -93,8 +93,14 @@ export const workerdHostHandler = (options: {
     const provideBlobs = Effect.provideService(BlobStore, options.blobs);
 
     const unprogressed = new Map<string, number>();
-    const hostOperation = (command: WorkflowHostCommand) =>
+    const hostOperation = (command: WorkerdHostCommand) =>
       Effect.gen(function* () {
+        if (command.operation === "worker-retirement") {
+          yield* Effect.logInfo("App worker retirement attempted").pipe(
+            Effect.annotateLogs({ reason: command.reason, attempts: command.attempts }),
+          );
+          return null;
+        }
         const executor = yield* options.executor,
           host = executor[WorkflowHost];
         switch (command.operation) {
@@ -185,7 +191,7 @@ export const workerdHostHandler = (options: {
     return Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const command = yield* request.json.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(WorkflowHostCommand)),
+        Effect.flatMap(Schema.decodeUnknownEffect(WorkerdHostCommand)),
       );
       return yield* hostOperation(command).pipe(Effect.provideContext(services));
     }).pipe(
