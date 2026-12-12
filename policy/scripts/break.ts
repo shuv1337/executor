@@ -24,6 +24,15 @@ const ownerGone = (pid: number) => {
 const pruneCopies = Effect.fnUntraced(function* (cache: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const root = yield* fs.lstat(cache);
+  if (
+    root.type !== "Directory" ||
+    Option.getOrUndefined(root.uid) !== uid ||
+    (yield* fs.realPath(cache)) !== cache
+  )
+    return;
   const cutoff = (yield* Clock.currentTimeMillis) - 24 * 60 * 60 * 1000;
   let remaining = 3;
   for (const name of yield* fs.readDirectory(cache)) {
@@ -33,6 +42,7 @@ const pruneCopies = Effect.fnUntraced(function* (cache: string) {
     const info = yield* fs.lstat(directory).pipe(Effect.orElseSucceed(() => undefined));
     if (
       info?.type !== "Directory" ||
+      Option.getOrUndefined(info.uid) !== uid ||
       Option.isNone(info.mtime) ||
       info.mtime.value.getTime() >= cutoff
     )

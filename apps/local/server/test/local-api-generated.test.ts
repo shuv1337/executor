@@ -1,3 +1,4 @@
+import { expect } from "@effect/vitest";
 import {
   endpointShapes,
   fixedAnswer,
@@ -21,10 +22,10 @@ const seed = 20261125;
 const shapes = endpointShapes(LocalExecutorApi);
 const byName = new Map(shapes.map((shape) => [shape.name, shape]));
 const known = { app: 1, account: 1, owner: 1 };
-const requests = shapes.map(
-  (shape, position) => requestArbitrary(shape, { seed: seed + position, known }).arbitrary,
+const requests = shapes.map((shape, position) =>
+  requestArbitrary(shape, { seed: seed + position, known }),
 );
-const [first, ...rest] = requests;
+const [first, ...rest] = requests.map(({ arbitrary }) => arbitrary);
 const request = first === undefined ? Arbitrary.Constant(undefined) : oneOf(first, rest);
 
 const Listed = Schema.Array(Schema.Struct({ id: Schema.String }));
@@ -130,6 +131,9 @@ const knownDefects: Readonly<
 };
 
 const setup = Effect.gen(function* () {
+  expect(shapes.map(({ method, path }) => `http local ${method} ${path}`).toSorted()).toEqual(
+    declarations.tests["declared-responses-only"].verifies.toSorted(),
+  );
   const registry = yield* startFixedServer(
     {},
     { otherwise: fixedAnswer(503, { error: "registry unavailable" }) },
@@ -170,6 +174,7 @@ tests(declarations, {
           outcome: answer.outcome ?? "undeclared",
           body: host.normaliser.text(answer.body.slice(0, 4000)),
         });
+        if (answer.status === 0) return;
         context.reached(`http local ${route}`);
         const found = verdict(answer);
         if (found === undefined) {
@@ -183,7 +188,7 @@ tests(declarations, {
         return yield* new Violation({ message: `${route}: ${found}` });
       }),
     {
-      initialCases: requests.map((request) => Arbitrary.all({ request })),
+      initialCases: requests.map(({ sendable }) => Arbitrary.all({ request: sendable })),
       runs: 10 * shapes.length,
       seed,
       setup,
