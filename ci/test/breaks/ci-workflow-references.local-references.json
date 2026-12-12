@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Checking only that local actions exist hides unpinned references inside nested composite actions."
+}
