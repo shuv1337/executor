@@ -1,10 +1,16 @@
 diff --git a/apps/hosted/server/src/implementation/app-account-links.ts b/apps/hosted/server/src/implementation/app-account-links.ts
 --- a/apps/hosted/server/src/implementation/app-account-links.ts
 +++ b/apps/hosted/server/src/implementation/app-account-links.ts
-@@ -701,5 +701,5 @@
-           if (isNewFormat(executor, app)) {
-             const pinned = permittedTargets((yield* CurrentPolicy).tools, app.id);
--            if (pinned !== undefined && !pinned.accounts.has(params.account))
-+            if (false)
-               return yield* new OrganizationForbidden();
-             return yield* newFormatLink(executor, owner, app, "user", user, params);
+@@ -337,5 +337,5 @@
+ ) =>
+   Effect.gen(function* () {
+-    yield* requirePermittedAccount(app.id, params.account);
++    if (scope === "app") yield* requirePermittedAccount(app.id, params.account);
+     const links = appsHostAgentAccounts(executor);
+     if (links === undefined) return yield* new StorageError();
+@@ -712,5 +712,4 @@
+           const executor = yield* Effect.flatten(HostedExecutor);
+           const app = yield* usableApp(executor, owner, params.app);
+-          yield* requirePermittedAccount(app.id, params.account);
+           yield* requireAccountOwner(params.account);
+           if (isNewFormat(executor, app))
