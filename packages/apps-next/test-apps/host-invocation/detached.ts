@@ -101,7 +101,16 @@ const ParentLive = Parent.toLayer(({ name, member }) =>
   Effect.asVoid(Detached.execute({ name: `${name}/child`, member }, { discard: true })),
 );
 
-Accounts.hooks(accounts, {
+const run = { kind: "workflow", workflow: Detached._tag, executionId: "ended" } as const;
+
+const inRun = () =>
+  Effect.provideService(
+    WorkflowEngine.WorkflowInstance,
+    WorkflowEngine.WorkflowInstance.initial(Detached, run.executionId),
+  );
+
+Accounts.hooks<HttpClient.HttpClient | WorkflowEngine.WorkflowEngine>(accounts, {
+  onUnlink: () => probe("background", "u2").pipe(inRun(), Effect.asVoid),
   onLink: (event) =>
     event.account.owner.kind === "user"
       ? Effect.asVoid(
@@ -182,6 +191,19 @@ const ForkFromRequest = HttpRouter.add(
   }),
 );
 
+const Bind = HttpRouter.add(
+  "POST",
+  "/bind",
+  Effect.gen(function* () {
+    const host = (yield* Host).capabilities?.accounts;
+    const call = yield* accountInvocation;
+    if (!host?.bindWorkflow || call === null) return HttpServerResponse.text("no host");
+    return HttpServerResponse.jsonUnsafe(
+      yield* Effect.promise(() => host.bindWorkflow!(run, call)),
+    );
+  }),
+);
+
 const Ended = HttpRouter.add(
   "GET",
   "/ended",
@@ -190,7 +212,6 @@ const Ended = HttpRouter.add(
     const call = yield* accountInvocation;
     if (!host?.bindWorkflow || !host.beginRun || !host.endRun || call === null)
       return HttpServerResponse.text("no host");
-    const run = { kind: "workflow", workflow: Detached._tag, executionId: "ended" } as const;
     const bound = yield* Effect.promise(() => host.bindWorkflow!(run, call));
     if (!bound.ok) return HttpServerResponse.text(bound.error.message);
     const begun = yield* Effect.promise(() => host.beginRun!(run, null));
@@ -199,10 +220,7 @@ const Ended = HttpRouter.add(
     yield* Effect.promise(() => host.endRun!(lease, { terminal: true }));
     const as = (invocation: string) =>
       Effect.flatMap(accounts.user.service.of("u1"), check).pipe(
-        Effect.provideService(
-          WorkflowEngine.WorkflowInstance,
-          WorkflowEngine.WorkflowInstance.initial(Detached, run.executionId),
-        ),
+        inRun(),
         Effect.provideService(HostInvocation, invocation),
       );
     return HttpServerResponse.jsonUnsafe({
@@ -215,6 +233,7 @@ const Ended = HttpRouter.add(
 export const app = Layer.mergeAll(
   Mail,
   ForkFromRequest,
+  Bind,
   Ended,
   DetachedLive,
   ParentLive,

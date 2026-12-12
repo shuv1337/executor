@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the scope check, a caller can bind an open or ended workflow key under different account pins."
+}

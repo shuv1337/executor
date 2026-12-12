@@ -177,7 +177,79 @@ it.effect(
         background: refusal,
         foreground: allowed.member,
       });
+      openGate("background");
+      yield* test.unlink("service:u2");
+      const hook = yield* Effect.promise(() => probed("background"));
+      expect(hook, "a live hook referencing the ended run").toEqual({
+        member: refusal,
+        shared: refusal,
+      });
     }).pipe(Effect.scoped),
+);
+
+const bind = (test: Testing.TestApp, options: Testing.CallOptions) =>
+  Effect.flatMap(test.fetch("/bind", { ...options, init: { method: "POST" } }), (response) =>
+    Effect.promise(() => response.json()),
+  );
+
+const pinned = {
+  as: "u1",
+  connection: "connection",
+  pins: { by: "grant", accounts: ["work", "home"] },
+};
+const conflict = {
+  ok: false,
+  error: {
+    reason: "Unavailable",
+    message: "This workflow run already has a different account scope.",
+  },
+};
+
+it.effect.each(["open", "ended"])(
+  "an %s workflow key only accepts its original account scope",
+  (state) =>
+    Effect.gen(function* () {
+      const test = yield* make;
+      const ok = { ok: true, value: null };
+      expect(yield* bind(test, pinned)).toEqual(ok);
+      if (state === "ended") {
+        const response = yield* test.fetch("/ended", pinned);
+        expect(yield* Effect.promise(() => response.json())).toEqual({
+          background: refusal,
+          foreground: unlinked,
+        });
+      }
+      for (const change of [
+        { as: "u2" },
+        { connection: "other" },
+        { pins: undefined },
+        { pins: { ...pinned.pins, by: "other" } },
+        { pins: { ...pinned.pins, accounts: ["work", "other"] } },
+        { pins: { ...pinned.pins, accounts: ["work", "home", "other"] } },
+      ]) {
+        expect(yield* bind(test, { ...pinned, ...change }), JSON.stringify(change)).toEqual(
+          conflict,
+        );
+      }
+      expect(yield* bind(test, pinned)).toEqual(ok);
+      expect(
+        yield* bind(test, { ...pinned, pins: { ...pinned.pins, accounts: ["home", "work"] } }),
+      ).toEqual(ok);
+      if (state === "ended") {
+        const response = yield* test.fetch("/ended", pinned);
+        expect(yield* Effect.promise(() => response.text())).toBe(
+          "Workflow run has no active host binding.",
+        );
+      }
+    }).pipe(Effect.scoped),
+);
+
+it.effect("an unpinned workflow refuses a later pinned binding", () =>
+  Effect.gen(function* () {
+    const test = yield* make;
+    expect(yield* bind(test, { as: "u1" })).toEqual({ ok: true, value: null });
+    expect(yield* bind(test, pinned)).toEqual(conflict);
+  }).pipe(Effect.scoped),
 );
 
 it.effect.each(["completion", "cancellation", "error", "empty"])(

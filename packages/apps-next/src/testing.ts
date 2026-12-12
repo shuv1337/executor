@@ -11,9 +11,6 @@
  * the point: it is what catches replay mistakes, such as reading the clock
  * outside an activity.
  *
- * `TestApp.fetch` keeps the call active until the response body finishes, errors or is
- * cancelled. Read or cancel it to retire the invocation. A null body retires it immediately.
- *
  * ```ts
  * import { it, expect } from "@effect/vitest"
  * import * as Testing from "apps/testing"
@@ -240,15 +237,16 @@ export interface CallOptions {
    */
   readonly as?: string | undefined;
   readonly connection?: string | undefined;
-}
-
-export interface CallOptions {
   /** Restrict member credentials to these account ids, in order. A single slot uses `test:<slot>:<userId>`. */
   readonly pins?: { readonly by: string; readonly accounts: ReadonlyArray<string> } | undefined;
 }
 
 export interface TestApp {
-  /** An HTTP request to the app, as `as`. */
+  /**
+   * An HTTP request to the app, as `as`. The invocation stays active until the response body
+   * finishes, errors or is cancelled. Read or cancel the body to retire the invocation.
+   * A null body retires it immediately.
+   */
   readonly fetch: (
     input: string | Request,
     options?: CallOptions & { readonly init?: RequestInit | undefined },
@@ -474,6 +472,19 @@ const runKey = (run: WorkflowRunRef) => `${run.workflow}\u0000${run.executionId}
 const sameRun = (a: WorkflowRunRef, b: WorkflowRunRef | undefined) =>
   b !== undefined && a.workflow === b.workflow && a.executionId === b.executionId;
 
+const sameScope = (existing: CallOptions, next: CallOptions) => {
+  const before = existing.pins;
+  const after = next.pins;
+  if (before === undefined || after === undefined) return before === after;
+  return (
+    existing.as === next.as &&
+    existing.connection === next.connection &&
+    before.by === after.by &&
+    before.accounts.length === after.accounts.length &&
+    before.accounts.every((id) => after.accounts.includes(id))
+  );
+};
+
 /**
  * The host's record of which invocations are live, as the app host keeps it: a request lives until
  * its response's body has been read, a hook or check while it runs, a wake while the test settles,
@@ -536,12 +547,19 @@ const makeInvocations = () => {
     if (started?.kind === "workflow" && !sameRun(started, parent))
       return fail("Unavailable", "The invocation starting this workflow has ended.");
     const call = openCalls.get(invocation);
-    const inherited = parent === undefined ? undefined : boundRuns.get(runKey(parent));
+    const inherited =
+      parent === undefined || started?.kind === "scheduled"
+        ? undefined
+        : boundRuns.get(runKey(parent));
     if (call === undefined && inherited?.state === "ended")
       return fail("Unavailable", "Starting a workflow requires an active verified invocation.");
-    const scope = call ?? inherited?.scope;
-    if (!boundRuns.has(runKey(run)))
-      boundRuns.set(runKey(run), { state: "open", scope: scope?.pins === undefined ? {} : scope });
+    const scope = call ?? inherited?.scope ?? {};
+    const key = runKey(run);
+    const existing = boundRuns.get(key);
+    if (existing !== undefined && !sameScope(existing.scope, scope))
+      return fail("Unavailable", "This workflow run already has a different account scope.");
+    if (existing === undefined)
+      boundRuns.set(key, { state: "open", scope: scope.pins === undefined ? {} : scope });
     return ok(null);
   };
   const beginRun = (
@@ -570,7 +588,8 @@ const makeInvocations = () => {
     if (run === undefined) return;
     runInvocations.delete(invocation);
     if (endOptions?.terminal !== true || run.kind !== "workflow") return;
-    boundRuns.set(runKey(run), { state: "ended", scope: {} });
+    const key = runKey(run);
+    boundRuns.set(key, { state: "ended", scope: boundRuns.get(key)?.scope ?? {} });
     for (const [id, other] of runInvocations)
       if (other.kind === "workflow" && sameRun(other, run)) runInvocations.delete(id);
   };

@@ -1,6 +1,6 @@
 --- a/packages/apps-next/src/testing.ts
 +++ b/packages/apps-next/src/testing.ts
-@@ -671,13 +671,4 @@
+@@ -690,13 +690,4 @@
    const key = (account: AccountRef, scope: CallOptions) => {
      const owned = ownerKey(account);
 -    if (account.owner.kind === "user" && scope.pins !== undefined) {
