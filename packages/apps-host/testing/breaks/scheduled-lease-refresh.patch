@@ -1,0 +1,9 @@
+--- a/packages/apps-host/src/worker/run-invocations.ts
++++ b/packages/apps-host/src/worker/run-invocations.ts
+@@ -147,5 +147,5 @@
+         this.#leases.delete(id);
+     let hostCall: string;
+-    let sliding = false;
++    let sliding = run.kind === "scheduled";
+     if (run.kind === "workflow") {
+       const state = this.scopes().runState(run);

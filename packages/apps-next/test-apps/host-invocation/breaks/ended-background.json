@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the ended-state check, a live hook naming the ended workflow can still use and reject credentials."
+}

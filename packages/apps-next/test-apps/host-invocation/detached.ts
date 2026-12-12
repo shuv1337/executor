@@ -9,11 +9,12 @@ import { Effect, Layer, Redacted, Schema } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpClient, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { Activity, Workflow, WorkflowEngine } from "effect/workflow";
+import { accountInvocation, Host, HostInvocation } from "../../src/internal/host.ts";
 
 const Service = Provider.apiKey({ name: "Detached service", label: "Key" });
 
 export const accounts = Accounts.declare({
-  user: { service: Service },
+  user: { service: Service, mail: Provider.many(Service) },
   app: { shared: Provider.apiKey({ name: "Detached shared service", label: "Key" }) },
 });
 
@@ -100,7 +101,16 @@ const ParentLive = Parent.toLayer(({ name, member }) =>
   Effect.asVoid(Detached.execute({ name: `${name}/child`, member }, { discard: true })),
 );
 
-Accounts.hooks(accounts, {
+const run = { kind: "workflow", workflow: Detached._tag, executionId: "ended" } as const;
+
+const inRun = () =>
+  Effect.provideService(
+    WorkflowEngine.WorkflowInstance,
+    WorkflowEngine.WorkflowInstance.initial(Detached, run.executionId),
+  );
+
+Accounts.hooks<HttpClient.HttpClient | WorkflowEngine.WorkflowEngine>(accounts, {
+  onUnlink: () => probe("background", "u2").pipe(inRun(), Effect.asVoid),
   onLink: (event) =>
     event.account.owner.kind === "user"
       ? Effect.asVoid(
@@ -140,15 +150,91 @@ const Route = HttpRouter.add(
   Effect.gen(function* () {
     const params = new URL((yield* HttpServerRequest.HttpServerRequest).url, "http://app")
       .searchParams;
-    yield* Detached.execute(
-      { name: params.get("name") ?? "", member: params.get("member") ?? "" },
-      { discard: true },
-    );
+    const payload = { name: params.get("name") ?? "", member: params.get("member") ?? "" };
+    if (params.has("child")) yield* Parent.execute(payload, { discard: true });
+    else yield* Detached.execute(payload, { discard: true });
     return HttpServerResponse.text("started");
   }),
 );
 
+const Mail = HttpRouter.add(
+  "GET",
+  "/mail",
+  Effect.gen(function* () {
+    const linked = yield* accounts.user.mail.of("u1").pipe(Effect.orDie);
+    const checked = yield* Effect.forEach(linked, (account) =>
+      Effect.map(check(account), (result) => ({ id: account.id, ...result })),
+    );
+    return HttpServerResponse.jsonUnsafe(checked);
+  }),
+);
+
+const ForkFromRequest = HttpRouter.add(
+  "GET",
+  "/body",
+  Effect.gen(function* () {
+    const params = new URL((yield* HttpServerRequest.HttpServerRequest).url, "http://app")
+      .searchParams;
+    const name = params.get("name") ?? "body";
+    yield* Effect.forkDetach(probe(name, "u1"));
+    if (params.has("empty")) return HttpServerResponse.empty();
+    if (params.has("error"))
+      return HttpServerResponse.raw(
+        new ReadableStream({
+          async pull(controller) {
+            await signal(gates, "error").done;
+            controller.error(new Error("body failed"));
+          },
+        }),
+      );
+    return HttpServerResponse.text("body");
+  }),
+);
+
+const Bind = HttpRouter.add(
+  "POST",
+  "/bind",
+  Effect.gen(function* () {
+    const host = (yield* Host).capabilities?.accounts;
+    const call = yield* accountInvocation;
+    if (!host?.bindWorkflow || call === null) return HttpServerResponse.text("no host");
+    return HttpServerResponse.jsonUnsafe(
+      yield* Effect.promise(() => host.bindWorkflow!(run, call)),
+    );
+  }),
+);
+
+const Ended = HttpRouter.add(
+  "GET",
+  "/ended",
+  Effect.gen(function* () {
+    const host = (yield* Host).capabilities?.accounts;
+    const call = yield* accountInvocation;
+    if (!host?.bindWorkflow || !host.beginRun || !host.endRun || call === null)
+      return HttpServerResponse.text("no host");
+    const bound = yield* Effect.promise(() => host.bindWorkflow!(run, call));
+    if (!bound.ok) return HttpServerResponse.text(bound.error.message);
+    const begun = yield* Effect.promise(() => host.beginRun!(run, null));
+    if (!begun.ok) return HttpServerResponse.text(begun.error.message);
+    const lease = begun.value.invocation;
+    yield* Effect.promise(() => host.endRun!(lease, { terminal: true }));
+    const as = (invocation: string) =>
+      Effect.flatMap(accounts.user.service.of("u1"), check).pipe(
+        inRun(),
+        Effect.provideService(HostInvocation, invocation),
+      );
+    return HttpServerResponse.jsonUnsafe({
+      background: yield* as(lease),
+      foreground: yield* as(call),
+    });
+  }),
+);
+
 export const app = Layer.mergeAll(
+  Mail,
+  ForkFromRequest,
+  Bind,
+  Ended,
   DetachedLive,
   ParentLive,
   Route,

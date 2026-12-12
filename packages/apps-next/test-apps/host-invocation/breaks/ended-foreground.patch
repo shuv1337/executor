@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/testing.ts
++++ b/packages/apps-next/src/testing.ts
+@@ -507,4 +507,5 @@
+   ): CallOptions | undefined => {
+     if (typeof invocation !== "string") return undefined;
++    if (workflow !== undefined && boundRuns.get(runKey(workflow))?.state === "ended") return undefined;
+     const call = openCalls.get(invocation);
+     if (call !== undefined) {

@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/testing.ts
++++ b/packages/apps-next/src/testing.ts
+@@ -557,6 +557,4 @@
+     const key = runKey(run);
+     const existing = boundRuns.get(key);
+-    if (existing !== undefined && !sameScope(existing.scope, scope))
+-      return fail("Unavailable", "This workflow run already has a different account scope.");
+     if (existing === undefined)
+       boundRuns.set(key, { state: "open", scope: scope.pins === undefined ? {} : scope });

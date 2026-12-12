@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/testing.ts
++++ b/packages/apps-next/src/testing.ts
+@@ -967,5 +967,5 @@
+               }),
+             ),
+-          ).pipe(Effect.map((response) => retiredWithBody(response, call.retire))),
++          ).pipe(Effect.map((response) => retiredWithBody(response, () => {}))),
+         (call, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.sync(call.retire)),
+       );
