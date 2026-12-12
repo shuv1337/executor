@@ -21,10 +21,10 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
-| `connections`   | 22        | 0    | 16           | 1         | 5       |
+| `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 379       | 8    | 240          | 10        | 121     |
+| all             | 380       | 8    | 240          | 11        | 121     |
 
 ## Entrypoints
 
@@ -773,6 +773,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `connections.legacy-urls/v1-url-connects` (works; cloud-web): neither
 - `connections.legacy-urls/toolkit-url` (works; cloud-web): neither
 - `connections.manage-connections/create-connection` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.create-self-host (self-host-web)`, `manage-connections.create (local-web)`
+- `connections.manage-connections/failed-save-keeps-links` (refuses; cloud-api, self-host-api): test `connection-save-links.keeps-links-on-refusal`
 - `connections.manage-connections/choose-tools` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `manage-connections.create (local-web)`
 - `connections.manage-connections/approval-permissions` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): neither
 - `connections.manage-connections/revoke-connection` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.revoke-self-host (self-host-web)`, `manage-connections.revoke (local-web)`

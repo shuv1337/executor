@@ -8,8 +8,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-web`     | 216       | 128            | 83      | 5       |
 | `self-host-web` | 194       | 115            | 74      | 5       |
 | `local-api`     | 32        | 19             | 8       | 5       |
-| `cloud-api`     | 31        | 19             | 6       | 6       |
-| `self-host-api` | 32        | 17             | 9       | 6       |
+| `cloud-api`     | 32        | 19             | 6       | 7       |
+| `self-host-api` | 33        | 17             | 9       | 7       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
 | `mcp`           | 31        | 23             | 8       | 0       |
@@ -635,6 +635,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.manage-connections/approval-permissions` (works): none
 - `connections.manage-connections/choose-tools` (works): none
 - `connections.manage-connections/create-connection` (works): none
+- `connections.manage-connections/failed-save-keeps-links` (refuses): none
 - `connections.manage-connections/revoke-connection` (works): none
 - `publishing.publish/api-publish` (works): journey `api-runtime.publish-cloud`
 - `publishing.signed-packages/no-package-registry` (refuses): none
@@ -669,6 +670,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.manage-connections/approval-permissions` (works): none
 - `connections.manage-connections/choose-tools` (works): none
 - `connections.manage-connections/create-connection` (works): none
+- `connections.manage-connections/failed-save-keeps-links` (refuses): none
 - `connections.manage-connections/revoke-connection` (works): none
 - `publishing.publish/api-publish` (works): blocked: map and product disagree: the map says self-host's API previews and publishes a commit, but self-host has no registry of its own and reads published apps from the public one; its registry answers publishing: false (packages/sdk/src/implementation/registry.ts), and the dashboard disables Publish with Publishing is not available on this server
 - `publishing.signed-packages/no-package-registry` (refuses): none
