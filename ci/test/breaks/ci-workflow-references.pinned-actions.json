@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Demanding a commit SHA from a Docker image rejects a valid SHA-256 digest."
+}
