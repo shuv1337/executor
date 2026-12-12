@@ -1,0 +1,8 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -1012,3 +1012,3 @@
+       : Effect.map(heldValues(app, account, generation), (values) =>
+-          values === undefined ? undefined : withoutCredentials(message, values),
++          values === undefined ? message : withoutCredentials(message, values),
+         );

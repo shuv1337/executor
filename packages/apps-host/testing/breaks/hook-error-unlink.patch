@@ -1,0 +1,17 @@
+diff --git a/packages/apps-host/src/node/account-events.ts b/packages/apps-host/src/node/account-events.ts
+--- a/packages/apps-host/src/node/account-events.ts
++++ b/packages/apps-host/src/node/account-events.ts
+@@ -487,5 +487,5 @@
+         error === null
+           ? departedCredentialWithheld
+-          : `${departedCredentialWithheld} The hook also failed: ${error}`;
++          : `${departedCredentialWithheld} The hook also failed: ${outcome.ok ? "" : outcome.error.message}`;
+       const wait = sql`(${waits}::bigint[])[attempts + 1]`;
+       const retried = sql`(kind <> 'unlinking' and not ${ok}::boolean and ${wait} is not null)`;
+@@ -510,5 +510,5 @@
+                   then ${withheld}::text
+                   when ${budget.gaveUp}
+-                  then ${error}::text || ' Executor ran it ' || (attempts + 1)::text
++                  then ${outcome.ok ? null : outcome.error.message}::text || ' Executor ran it ' || (attempts + 1)::text
+                     || ${` times and gives up: another try could not finish within the ${unlinkMinutes} minutes an unlink may take.`}::text
+                   when kind = 'unlinking' or not ${ok}::boolean then ${error}::text

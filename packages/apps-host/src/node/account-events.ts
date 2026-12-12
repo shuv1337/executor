@@ -2,7 +2,7 @@ import { Data, Duration, Effect, Schedule } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { StorageError } from "@executor-js/sdk/core";
 import type { BoundCredential } from "../contracts/broker-credential.ts";
-import type { CheckRun } from "./accounts.ts";
+import type { Broker, CheckRun } from "./accounts.ts";
 import { accountHookLimits, subrequestBudgetReason } from "../contracts/limits.ts";
 import type {
   AccountEvent,
@@ -23,6 +23,7 @@ export type EventStart =
       readonly deliver: true;
       readonly claim: string;
       readonly remainingMs?: number;
+      readonly unlinkGeneration?: number;
       readonly ran?: CheckRun;
     };
 
@@ -284,6 +285,7 @@ export const makeAccountEvents = (options: {
   readonly sql: SqlClient.SqlClient;
   readonly retryAfterMs?: ReadonlyArray<number> | undefined;
   readonly overdueAfterMs?: number | undefined;
+  readonly redactHookError: Broker["redactHookError"];
   readonly recordProfile: (
     app: string,
     account: string,
@@ -409,13 +411,20 @@ export const makeAccountEvents = (options: {
           returning delivering_since::text as claim,
             case when kind = 'unlinking' then floor(1000 * extract(epoch from
               delivering_since + ${`${unlinkBoundMs} milliseconds`}::interval - clock_timestamp()))
-            end as remaining_ms, account`,
+            end as remaining_ms, account,
+            case when kind = 'unlinking' and ${build !== undefined}::boolean then
+              (select credential_generation from executor_accounts where id = apps_host_account_events.account)
+            end as unlink_generation`,
       );
       const row = rows[0];
       if (row === undefined) return { deliver: false };
       const started = { deliver: true as const, claim: String(row["claim"]) };
       const remaining = row["remaining_ms"];
-      if (remaining != null) return { ...started, remainingMs: Number(remaining) };
+      if (remaining != null) {
+        const unlink = { ...started, remainingMs: Number(remaining) };
+        const generation = row["unlink_generation"];
+        return generation == null ? unlink : { ...unlink, unlinkGeneration: Number(generation) };
+      }
       if (build === undefined) return started;
       const [run] = yield* storage(sql`select a.credential_generation, v.deployment
         from executor_accounts a, apps_host_active v
@@ -456,16 +465,43 @@ export const makeAccountEvents = (options: {
     };
   };
 
+  const hookErrorForClaim = Effect.fnUntraced(
+    function* (
+      app: string,
+      id: string,
+      claim: string,
+      message: string,
+      generation: number | undefined,
+    ) {
+      const [event] = yield* sql`select account from apps_host_account_events
+        where id = ${id} and app = ${app} and state = 'pending'
+        and delivering_since = ${claim}::timestamptz`;
+      if (event === undefined) return undefined;
+      return yield* options.redactHookError(app, String(event["account"]), message, generation);
+    },
+    Effect.orElseSucceed(() => undefined),
+    Effect.map((redacted) => redacted?.slice(0, 2000) ?? "The account hook failed."),
+  );
+
   const result = (
     app: string,
     id: string,
     outcome: AccountEventResult,
     claim: string,
     ran?: CheckRun,
+    unlinkGeneration?: number,
   ) =>
     Effect.gen(function* () {
       const ok = outcome.ok;
-      const error = outcome.ok ? null : outcome.error.message.slice(0, 2000);
+      const error = outcome.ok
+        ? null
+        : yield* hookErrorForClaim(
+            app,
+            id,
+            claim,
+            outcome.error.message,
+            ran?.generation ?? unlinkGeneration,
+          );
       const withheld =
         error === null
           ? departedCredentialWithheld

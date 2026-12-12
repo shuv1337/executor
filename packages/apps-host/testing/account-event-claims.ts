@@ -55,6 +55,7 @@ const store = Effect.gen(function* () {
   const events = makeAccountEvents({
     sql,
     retryAfterMs: [60_000],
+    redactHookError: () => Effect.succeed(undefined),
     recordProfile: (_app, recorded) =>
       Effect.gen(function* () {
         profiles.push(recorded);

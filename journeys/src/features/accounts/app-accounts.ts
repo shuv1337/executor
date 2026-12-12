@@ -89,6 +89,15 @@ export const feature: Feature = {
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },
     {
+      id: "hook-failure-text",
+      outcome: "fails",
+      observed:
+        "The app's Accounts tab lists failed Apps v2 account hooks without revealing the account's credentials.",
+      proof:
+        "Pending and final failures redact held secrets and sealed handles. If Executor cannot read the credential, it shows a generic failure instead of the hook's message.",
+      surfaces: ["local-web", "cloud-web", "self-host-web"],
+    },
+    {
       id: "refused-account",
       outcome: "works",
       observed:

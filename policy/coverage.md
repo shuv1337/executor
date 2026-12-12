@@ -16,7 +16,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
 | `apps`          | 60        | 5    | 44           | 4         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
-| `accounts`      | 41        | 0    | 29           | 0         | 12      |
+| `accounts`      | 42        | 0    | 29           | 0         | 13      |
 | `tools`         | 33        | 1    | 25           | 1         | 6       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 380       | 8    | 240          | 10        | 122     |
+| all             | 381       | 8    | 240          | 10        | 123     |
 
 ## Entrypoints
 
@@ -623,6 +623,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 
 - `accounts.app-accounts/connection-account-pins` (refuses; cloud-api, self-host-api, mcp): neither
 - `accounts.app-accounts/link-existing` (works; local-web, cloud-web, self-host-web): neither
+- `accounts.app-accounts/hook-failure-text` (fails; local-web, cloud-web, self-host-web): neither
 - `accounts.app-accounts/refused-account` (works; local-web, cloud-web, self-host-web): journey `app-accounts.reconnect (local-web)`, `hosted-app-accounts.reconnect-cloud (cloud-web)`
 - `accounts.app-accounts/reconnect-refused-account` (works; local-web, cloud-web, self-host-web): journey `app-accounts.reconnect (local-web)`, `hosted-app-accounts.reconnect-cloud (cloud-web)`
 - `accounts.app-accounts/replace-link` (works; local-web, cloud-web, self-host-web): neither
