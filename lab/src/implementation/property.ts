@@ -27,6 +27,7 @@ export interface PropertyOptions<V, S> {
   readonly setup?: Effect.Effect<S, unknown, Scope.Scope>;
   readonly regressions?: Readonly<Record<string, V>>;
   readonly known?: Readonly<Record<string, V>>;
+  readonly initialCases?: ReadonlyArray<Arbitrary.Arbitrary<V>>;
   readonly mustReach?: ReadonlyArray<string>;
 }
 
@@ -204,41 +205,60 @@ export const runProperty = <V, S>(
         `${target.id}: regression ${name} fails again: ${violation}\nFinding: ${file}`,
       );
     }
-    const seed =
-      mode.mode === "explore"
-        ? seedOf(`${mode.seed}:${target.id}`)
-        : (options.seed ?? seedOf(target.id));
+    const fixedSeed = options.seed ?? seedOf(target.id);
     const baseRuns = options.runs ?? 100;
     const runs = mode.mode === "explore" ? baseRuns * mode.scale : baseRuns;
     const replay = mode.mode === "replay" ? mode.tokens[target.id] : undefined;
+    const accepted = (outcome: Outcome, context: PropertyContext<S>) => {
+      if (outcome._tag === "Passed") return true;
+      if (outcome._tag === "Known" && ledger[outcome.defect] !== undefined) {
+        context.count(`known: ${outcome.defect}`);
+        return true;
+      }
+      return false;
+    };
     let searching = true;
-    const result = yield* Arbitrary.checkEffect(
-      arbitrary,
-      (values) =>
-        evaluate(values, searching ? counting : quiet).pipe(
-          Effect.map((outcome) => {
-            if (outcome._tag === "Passed") return true;
-            if (outcome._tag === "Known" && ledger[outcome.defect] !== undefined) {
-              if (searching) counting.count(`known: ${outcome.defect}`);
-              return true;
-            }
-            searching = false;
-            return false;
-          }),
-        ),
-      {
-        seed,
-        runs,
-        maxShrinks: options.maxShrinks ?? 100,
-        ...(replay === undefined ? {} : { replay }),
-      },
-    );
-    if (result._tag === "Passed") {
+    const run = (generator: Arbitrary.Arbitrary<V>, seed: number, runs: number, token?: string) =>
+      Arbitrary.checkEffect(
+        generator,
+        (values) =>
+          evaluate(values, searching ? counting : quiet).pipe(
+            Effect.map((outcome) => {
+              if (accepted(outcome, searching ? counting : quiet)) return true;
+              searching = false;
+              return false;
+            }),
+          ),
+        {
+          seed,
+          runs,
+          maxShrinks: options.maxShrinks ?? 100,
+          replay: token,
+        },
+      );
+    const requireCoverage = Effect.gen(function* () {
       const missed = (options.mustReach ?? []).filter((label) => !reachedLabels.has(label));
       if (missed.length > 0)
         return yield* fail(
           `${target.id}: the generated inputs never reached ${missed.length} of the ${options.mustReach?.length ?? 0} things the test says it verifies: ${missed.join(", ")}. Raise its runs or widen its generator; a test does not name what it never reached.`,
         );
+    });
+    const initialCases = options.initialCases ?? [];
+    const initialReplay = replay?.match(/^initial:(\d+):(.+)$/u);
+    const { result, seed, prefix } = yield* Effect.gen(function* () {
+      for (const [index, generator] of initialCases.entries()) {
+        const seed = fixedSeed + index;
+        const token = initialReplay?.[1] === String(index) ? initialReplay[2] : undefined;
+        const result = yield* run(generator, seed, 1, token);
+        if (result._tag !== "Passed") return { result, seed, prefix: `initial:${index}:` };
+      }
+      if (initialReplay) return yield* fail(`${target.id}: initial replay case no longer exists`);
+      if (initialCases.length > 0) yield* requireCoverage;
+      const seed = mode.mode === "explore" ? seedOf(`${mode.seed}:${target.id}`) : fixedSeed;
+      return { result: yield* run(arbitrary, seed, runs, replay), seed, prefix: "" };
+    });
+    if (result._tag === "Passed") {
+      if (initialCases.length === 0) yield* requireCoverage;
       if (mode.mode === "gate" && Object.keys(tally).length > 0)
         expect(tally).toMatchSnapshot("what the generated inputs reached");
       return;
@@ -260,7 +280,7 @@ export const runProperty = <V, S>(
         shrinks: result.shrinks,
         violation,
         signature: violation.split("\n")[0] ?? "",
-        replay: result.replay,
+        replay: prefix + result.replay,
         input: result.shrunkInput,
         original: result.initialInput,
         trace: steps,

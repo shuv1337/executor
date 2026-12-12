@@ -254,8 +254,15 @@ export const requestArbitrary = (
       },
     ),
   );
-  return { arbitrary, unsampled };
+  const sendable = Arbitrary.filter(
+    arbitrary,
+    (request) => !hasDotSegment(resolveParams(request, {})),
+  );
+  return { arbitrary, sendable, unsampled };
 };
+
+const hasDotSegment = (params: Readonly<Record<string, string>>) =>
+  Object.values(params).some((value) => value === "." || value === "..");
 
 const wellFormed = (value: string) => value.replace(/\p{Cs}/gu, "\uFFFD");
 
@@ -336,7 +343,7 @@ export const sendRequest = (
 ) =>
   Effect.gen(function* () {
     const params = resolveParams(request, existing);
-    if (Object.values(params).some((value) => value === "." || value === ".."))
+    if (hasDotSegment(params))
       return {
         status: 0,
         outcome: "not sendable: a dot segment as a path parameter",

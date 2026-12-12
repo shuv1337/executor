@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { inCopy, patchedCopy, patchedFiles, runCommand } from "@executor-js/lab/patched-copy";
-import { Clock, Console, Effect, FileSystem, Path } from "effect";
+import { Clock, Console, Effect, FileSystem, Option, Path } from "effect";
 import { breakBase, testPathOf } from "../src/implementation/check.ts";
 import { loadPolicy } from "../src/implementation/load.ts";
 import type { BreakFailure, BreakNote } from "../src/contracts/test.ts";
@@ -10,6 +10,48 @@ import type { BreakFailure, BreakNote } from "../src/contracts/test.ts";
 const args = process.argv.slice(2);
 const all = args.includes("--all");
 const wanted = args.filter((arg) => !arg.startsWith("--"));
+
+const ownerGone = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ESRCH";
+  }
+};
+
+// external: SIGKILL prevents the scoped copy's finalizer from running.
+const pruneCopies = Effect.fnUntraced(function* (cache: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const root = yield* fs.lstat(cache);
+  if (
+    root.type !== "Directory" ||
+    Option.getOrUndefined(root.uid) !== uid ||
+    (yield* fs.realPath(cache)) !== cache
+  )
+    return;
+  const cutoff = (yield* Clock.currentTimeMillis) - 24 * 60 * 60 * 1000;
+  let remaining = 3;
+  for (const name of yield* fs.readDirectory(cache)) {
+    const match = /^break-(?:pid-(\d+)-)?[a-z0-9-]+\.[a-z0-9-]+-[a-zA-Z0-9]{6}$/u.exec(name);
+    if (match === null) continue;
+    const directory = path.join(cache, name);
+    const info = yield* fs.lstat(directory).pipe(Effect.orElseSucceed(() => undefined));
+    if (
+      info?.type !== "Directory" ||
+      Option.getOrUndefined(info.uid) !== uid ||
+      Option.isNone(info.mtime) ||
+      info.mtime.value.getTime() >= cutoff
+    )
+      continue;
+    if (match[1] !== undefined && !ownerGone(Number(match[1]))) continue;
+    yield* fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore);
+    if (--remaining === 0) break;
+  }
+});
 
 type JsonReport = {
   readonly testResults: ReadonlyArray<{
@@ -56,7 +98,12 @@ const prove = (
       ) as BreakNote;
       const touched = patchedFiles(yield* fs.readFileString(patchFile));
       const started = yield* Clock.currentTimeMillis;
-      const copy = yield* patchedCopy({ root, patchFile, label: test.id, scratchRoot });
+      const copy = yield* patchedCopy({
+        root,
+        patchFile,
+        label: `pid-${process.pid}-${test.id}`,
+        scratchRoot,
+      });
       const copied = yield* Clock.currentTimeMillis;
       if (touched.some((file) => file.startsWith("packages/apps/")))
         yield* inCopy(copy.directory, "apps build", "bun", ["run", "apps:build"]);
@@ -151,10 +198,10 @@ NodeRuntime.runMain(
       return;
     }
     const chosen = all ? tests : tests.filter((test) => wanted.includes(test.id));
-    const scratchRoot = path.resolve(
-      process.env.TMPDIR || path.join(homedir(), ".cache", "executor-test-breaks"),
-    );
+    const cache = path.join(homedir(), ".cache", "executor-test-breaks");
+    const scratchRoot = path.resolve(process.env.TMPDIR || cache);
     yield* fs.makeDirectory(scratchRoot, { recursive: true });
+    if (scratchRoot === cache) yield* pruneCopies(cache).pipe(Effect.ignore);
     const status = yield* runCommand("git", ["status", "--porcelain"], { cwd: root });
     if (status.output.trim() !== "")
       yield* Console.log("The checkout has uncommitted changes; the copies include them.");
