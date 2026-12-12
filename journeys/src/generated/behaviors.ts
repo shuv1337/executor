@@ -170,6 +170,7 @@ export const behaviorIds = [
   "connections.manage-connections/approval-permissions",
   "connections.manage-connections/choose-tools",
   "connections.manage-connections/create-connection",
+  "connections.manage-connections/failed-save-keeps-links",
   "connections.manage-connections/revoke-agent",
   "connections.manage-connections/revoke-connection",
   "connections.stdio/host-error-detail",

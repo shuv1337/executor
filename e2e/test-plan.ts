@@ -9870,6 +9870,19 @@ export const scenarios = plan({
       local: na("Local connections are covered by the local scoped connection scenario."),
     },
   },
+  connectionSaveLinks: {
+    fixtures: "actors",
+    file: "connection-save-links.spec.ts",
+    newFormat: true,
+    title: "a failed connection save leaves both legacy and checked Apps v2 account links intact",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "Self-host exercises the shared connection handlers with a loopback check provider.",
+      ),
+      local: na("Hosted member accounts and authorization."),
+    },
+  },
   connectionAccountUnlinkedMany: {
     fixtures: "actors",
     file: "connection-account-unlinked.spec.ts",

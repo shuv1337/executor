@@ -620,6 +620,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
       readonly id: ConnectionId;
       readonly name: typeof ConnectionName.Type;
       readonly policy: ConnectionPolicy;
+      readonly toolMode?: ToolMode | undefined;
     },
   ) =>
     Effect.gen(function* () {
@@ -659,6 +660,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           update: {
             name: input.name,
             policy: JSON.stringify(input.policy),
+            toolMode: input.toolMode ?? null,
             revoked: false,
             createdAt: now,
             updatedAt: now,
@@ -1486,6 +1488,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
 
               if (existing !== undefined && !existing.revoked)
                 return existing.name === input.name &&
+                  (existing.toolMode ?? defaultToolMode) === (input.toolMode ?? defaultToolMode) &&
                   canonicalConnectionPolicy(yield* connectionPolicy(existing)) ===
                     canonicalConnectionPolicy(input.policy)
                   ? yield* connectionView(existing)
@@ -1535,6 +1538,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
               const input = ctx.body;
               const current = yield* ownedConnection(ctx, input, input.id);
 
+              const toolMode = chosenToolMode(input.toolMode, current);
               const updatedAt = new Date(
                 Math.max(yield* Clock.currentTimeMillis, current.updatedAt.getTime() + 1),
               );
@@ -1548,7 +1552,7 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                   update: {
                     name: input.name,
                     policy: JSON.stringify(input.policy),
-                    ...(input.toolMode === undefined ? {} : { toolMode: input.toolMode }),
+                    ...(toolMode === undefined ? {} : { toolMode }),
                     updatedAt,
                   },
                 }),
