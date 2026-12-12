@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "f6726f071632304125f83545d9f1cc9fa0aaa2b92cfef88115e86bc5c68897ac",
+ "digest": "d1c7b5058959b64707d495d2411b73c00461af9b06141776b4169a1777f7d9bb",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -2884,7 +2884,7 @@
    "signatures": [],
    "definition": "export class WorkflowRunPruning extends Schema.TaggedError<WorkflowRunPruning>()(\n  \"WorkflowRunPruning\",\n  { workflow: Schema.String, executionId: Schema.String, message: Schema.String },\n) {}",
    "tags": [],
-   "docs": "SKILL.md",
+   "docs": "background.md",
    "source": "packages/apps-next/src/WorkflowRunPruning.ts",
    "related": [],
    "examples": [
