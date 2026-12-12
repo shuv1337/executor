@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Resolving credentials without a verified run lets provider messages and identity fields through when the generation is unknown."
+}

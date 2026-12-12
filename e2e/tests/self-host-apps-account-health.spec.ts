@@ -945,7 +945,7 @@ layer(HostedLive, { excludeTestServices: true })(
               check: {
                 status: "credentials_rejected",
                 current: false,
-                message: "The service answered 401.",
+                message: "The check failed.",
               },
             },
           ]);
