@@ -94,6 +94,11 @@ class AppLookupFailed extends Schema.TaggedError<AppLookupFailed>()("AppLookupFa
   reason: Schema.String,
 }) {}
 
+class CallCredentialRejected extends Schema.TaggedError<CallCredentialRejected>()(
+  "CallCredentialRejected",
+  {},
+) {}
+
 const organization = Flag.String("organization").pipe(
   Flag.withDescription(
     "Hosted organization ID or slug. Required with EXECUTOR_ACCESS_TOKEN; after executor login it defaults to the organization that sign-in was approved for",
@@ -278,6 +283,10 @@ const isTransportFailure = (
   error: unknown,
 ): error is HttpClientError.HttpClientError | Schema.SchemaError =>
   HttpClientError.isHttpClientError(error) || Schema.isSchemaError(error);
+const refusedCallCredential = (error: unknown) =>
+  HttpClientError.isHttpClientError(error) &&
+  error.response?.status === 401 &&
+  error.request.headers["authorization"] !== undefined;
 const hostedToolsApi = HttpApi.make("hostedTools").add(
   HttpApiGroup.make("tools").add(
     HttpApiEndpoint.post("call", "/api/organizations/:organization/apps/:app/tools/call", {
@@ -542,9 +551,10 @@ const callTool = (args: {
               : Effect.succeed(found.id);
           }),
         );
-    const result = yield* client
-      .call(app, args.tool, input)
-      .pipe(Effect.catchIf(isTransportFailure, hostFailure));
+    const result = yield* client.call(app, args.tool, input).pipe(
+      Effect.catchIf(refusedCallCredential, () => Effect.fail(new CallCredentialRejected({}))),
+      Effect.catchIf(isTransportFailure, hostFailure),
+    );
     if (result.status === "approval-required")
       return yield* new CallApprovalPending({
         requestId: result.requestId,
@@ -688,6 +698,18 @@ const describeLoaded = (
   { AppAccessDenied, packageOperationErrors }: typeof import("./contracts/api.ts"),
   error: unknown,
 ): AppCommandFailure | undefined => {
+  if (Schema.is(CallCredentialRejected)(error))
+    return {
+      code: "CallCredentialRejected",
+      status: 401,
+      message:
+        "The host rejected the credential sent with this direct REST tool call. It may be invalid or expired. An OAuth grant may allow app management and MCP without covering this endpoint.",
+      recovery: {
+        action: "Check the host, organization and credential for direct REST tool calls.",
+        instructions:
+          "For an OAuth app probe, use an MCP client with executor mcp. A successful MCP call does not establish access to the REST endpoint.",
+      },
+    };
   if (
     (Schema.is(AppClientError)(error) || Schema.is(AppAccessDenied)(error)) &&
     error.reason === "authentication"

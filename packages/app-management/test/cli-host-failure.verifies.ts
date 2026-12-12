@@ -5,6 +5,21 @@ export default {
   kind: "surface",
   surfaces: ["cli"],
   tests: {
+    "apps-call-credential-rejected": {
+      title:
+        "a saved sign-in can list apps and reach MCP while a direct REST tool call returns 401 without a retry or an excerpt",
+      verifies: [
+        "tools.find-and-call/call-host-error-detail",
+        "cli executor apps call",
+        "cli executor apps list",
+        "cli executor whoami",
+      ],
+    },
+    "apps-call-sign-in-boundaries": {
+      title:
+        "a missing sign-in, a failed app lookup and a forbidden call keep their own diagnostics",
+      verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
+    },
     "apps-call-states-json-rpc-error": {
       title:
         "executor apps call answered HTTP 502 with a JSON-RPC error reports the status and the error's cleaned message, on stderr and as JSON",
