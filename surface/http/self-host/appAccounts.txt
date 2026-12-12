@@ -45,7 +45,7 @@ DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:ac
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json: closed object
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  api middleware executor/RequestRejection
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  api middleware hosted/RequireOrganization
-DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  description: Stop using an account for one of this app's user requirements. The account and its other links stay unchanged.
+DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  description: Stop using an account for one of this app's user requirements. A scoped connection must select this account for the app. The account and its other links stay unchanged.
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  endpoint appAccounts.userUnlink
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  error 400: RequestInvalid
 DELETE /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  error 401: Unauthorized
@@ -136,7 +136,7 @@ GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 ap
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json: closed object
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  api middleware executor/RequestRejection
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  api middleware hosted/RequireOrganization
-GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  description: Read one of this app's own requirements: the accounts linked to it, then the other accounts of its provider you could link, each marked linked or not: your own and, for an organization owner or admin, accounts already linked for everyone to an app they can edit, unless a member other than the account's owner, or someone who has since left the organization, created this app. Needs edit access to the app.
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  description: Read the shared accounts already linked to this requirement, then the accounts you could link. A scoped connection limits personal choices to accounts selected for this app. For legacy apps, an organization owner or admin can also reuse accounts shared by an app they can edit within the connection, unless a member other than the account's owner or someone who has since left the organization created this app. Needs edit access to the app.
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  endpoint appAccounts.appGet
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  error 400: RequestInvalid
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  error 401: Unauthorized
@@ -226,7 +226,7 @@ GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 a
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json: closed object
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  api middleware executor/RequestRejection
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  api middleware hosted/RequireOrganization
-GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  description: Read one of this app's user requirements: the accounts you linked to it, then the other accounts of its provider you can use and could link, each marked linked or not. Choose from these accounts before linking.
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  description: Read the accounts you linked to this user requirement, then other accounts you can link. A scoped connection shows only accounts selected for this app.
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  endpoint appAccounts.userGet
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  error 400: RequestInvalid
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  error 401: Unauthorized
@@ -850,7 +850,7 @@ PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:accoun
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json: closed object
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  api middleware executor/RequestRejection
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  api middleware hosted/RequireOrganization
-PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  description: Link an account to one of this app's own requirements, so every caller and the app's background work use it through the app, without access to the account itself. Needs edit access to the app, and the account must be your own, or, for an organization owner or admin, already linked for everyone to an app they can edit and this app not created by a member other than the account's owner or by someone who has since left the organization; it stays its owner's. Linking an account to a plain requirement replaces the account linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  description: Link an account for everyone who uses this app and for its background work. Needs edit access. A scoped connection can link your personal account only if it selects that account for this app. Running as the app alone permits using an existing shared account. For legacy apps, owners and admins can also reuse shared accounts listed by appGet. The account stays with its owner. Linking an account to a plain requirement replaces the account linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  endpoint appAccounts.appLink
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  error 400: RequestInvalid
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  error 401: Unauthorized
@@ -909,7 +909,7 @@ PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:accou
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json: closed object
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  api middleware executor/RequestRejection
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  api middleware hosted/RequireOrganization
-PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  description: Link one of your accounts to one of this app's user requirements. Needs use of the app and of the account. Linking an account to a plain requirement replaces the account you linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  description: Link one of your accounts to one of this app's user requirements. Needs use of the app and of the account. A scoped connection must select this account for the app. Linking an account to a plain requirement replaces the account you linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  endpoint appAccounts.userLink
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  error 400: RequestInvalid
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  error 401: Unauthorized

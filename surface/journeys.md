@@ -8,11 +8,11 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
 | `local-api`     | 32        | 19             | 8       | 5       |
-| `cloud-api`     | 31        | 19             | 6       | 6       |
-| `self-host-api` | 32        | 17             | 9       | 6       |
+| `cloud-api`     | 32        | 19             | 7       | 6       |
+| `self-host-api` | 33        | 17             | 10      | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
-| `mcp`           | 31        | 23             | 8       | 0       |
+| `mcp`           | 32        | 23             | 9       | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -615,6 +615,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 ## `cloud-api`: Executor Cloud HTTP API, called with a token
 
 - `accounts.app-accounts/api-credential-check` (works): blocked: map and product disagree: the map says the API reports, per requirement, whether the linked account works and reports a requirement with no linked account as missing; Cloud's and self-host's GET /apps/:app/accounts/user answer [] for an app whose requirement has no account (it reports linked accounts, not requirements), and POST /apps/:app/credential-checks checks credentials passed in the request, answering credentials_rejected or healthy, without reference to any linked account
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork exercises the shared Hosted account link handlers on self-host.
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-cloud`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-cloud`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-cloud`
@@ -649,6 +650,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 ## `self-host-api`: Self-hosted HTTP API, called with a token
 
 - `accounts.app-accounts/api-credential-check` (works): blocked: map and product disagree: the map says the API reports, per requirement, whether the linked account works and reports a requirement with no linked account as missing; Cloud's and self-host's GET /apps/:app/accounts/user answer [] for an app whose requirement has no account (it reports linked accounts, not requirements), and POST /apps/:app/credential-checks checks credentials passed in the request, answering credentials_rejected or healthy, without reference to any linked account
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario counts provider checks for scoped HTTP links, and the app link reuse scenario covers legacy choices.
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-self-host`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-self-host`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-self-host`
@@ -801,6 +803,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 ## `mcp`: MCP, as an agent uses it
 
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario calls the Executor app through a scoped MCP connection and counts provider checks.
 - `accounts.connect-from-link/connect-from-link` (works): journey `connect-from-link.connect-mcp`
 - `approvals.agent-approvals/answer-through-agent` (works): journey `agent-approvals.answer-mcp`
 - `approvals.agent-approvals/approve-in-browser` (works): journey `agent-approvals.browser-approve-mcp`

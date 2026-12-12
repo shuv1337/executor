@@ -8,7 +8,7 @@ import {
   type App,
 } from "@executor-js/sdk/core";
 import type { OAuthClientAccess } from "../contracts/oauth-clients.ts";
-import { permittedAppIds, permitsAction } from "@executor-js/authorization";
+import { permittedAppIds, permittedTargets, permitsAction } from "@executor-js/authorization";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -584,10 +584,13 @@ export const appLinkableAccountsAs = (
   Effect.gen(function* () {
     const linkable = new Map<AccountId, AppLinkAuthority>();
     if (accounts.length === 0) return linkable;
-    for (const account of yield* ownedAccountIds(accounts, actor)) linkable.set(account, "owner");
-    const others = accounts.filter((account) => !linkable.has(account));
-    if (others.length === 0 || actor.role === "member") return linkable;
     const policy = yield* CurrentPolicy;
+    const pinned = permittedTargets(policy.tools, app);
+    const owned = yield* ownedAccountIds(accounts, actor);
+    for (const account of owned)
+      if (pinned === undefined || pinned.accounts.has(account)) linkable.set(account, "owner");
+    const others = accounts.filter((account) => !owned.has(account));
+    if (others.length === 0 || actor.role === "member") return linkable;
     if (!permitsAction(policy, "read") || !permitsAction(policy, "manage")) return linkable;
     const permitted = permittedAppIds(policy);
     const sql = yield* policyDatabase;
