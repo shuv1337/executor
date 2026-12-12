@@ -97,6 +97,7 @@ import {
   makeLocalAuth,
   authHandlers,
   localBearer,
+  localHostOrigins,
   localRequest,
   sessionCookie,
   requestOrigin,
@@ -276,6 +277,7 @@ export const localApi = (
               path.join(directory, "workflow-engine"),
             ],
             allowPrivateAppFetch: true,
+            hostOrigins: localHostOrigins(config.port, config.browserOrigin),
             encryptionKey: config.encryptionKey,
             ...Option.match(framework, {
               onNone: () => ({}),

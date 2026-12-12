@@ -1,0 +1,14 @@
+diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
+--- a/apps/local/server/src/implementation/mcp.ts
++++ b/apps/local/server/src/implementation/mcp.ts
+@@ -443,8 +443,8 @@
+           }),
+       },
+       backend: {
+-        startDiscovery: () => Effect.flatMap(RequestBackend, (b) => b.startDiscovery()),
+-        discoveryAuthority: () => Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority()),
++        startDiscovery: () => Effect.map(RequestBackend, (discovery) => ({ authority: undefined, discovery })),
++        discoveryAuthority: () => Effect.succeed(undefined),
+         listSkills: (input, options) =>
+           Effect.flatMap(RequestBackend, (b) => b.listSkills(input, options)),
+         bundleSkills: (input, options) =>

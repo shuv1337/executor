@@ -1,0 +1,11 @@
+diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
+--- a/apps/local/server/src/implementation/mcp.ts
++++ b/apps/local/server/src/implementation/mcp.ts
+@@ -360,6 +360,7 @@
+   source: Effect.Effect<McpBackend<Error>>,
+   appsPlatform: boolean,
+ ): McpDiscoveryBackend<Error> => ({
++  resolvesCallAccounts: () => Effect.succeed(true),
+   listApps: (input) => Effect.flatMap(source, (b) => b.listApps(input)),
+   listAccounts: (input) => Effect.flatMap(source, (b) => b.listAccounts(input)),
+   listAccountsEach: (input) => Effect.flatMap(source, (b) => b.listAccountsEach(input)),

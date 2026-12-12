@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 393
+- behaviors: 394
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -28,7 +28,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - features on `self-host-api`: 26
 - features on `desktop`: 10
 - features on `cli`: 18
-- features on `mcp`: 7
+- features on `mcp`: 8
 - features on `docs`: 1
 - features on `marketing`: 2
 - claimed local web routes: 18
@@ -1351,7 +1351,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 - title: Workflows
 - summary: Start an app's workflows with input, follow their runs, and terminate a run.
-- surfaces: `local-web`, `cloud-web`, `self-host-web`, `local-api`, `cloud-api`, `self-host-api`
+- surfaces: `local-web`, `cloud-web`, `self-host-web`, `local-api`, `cloud-api`, `self-host-api`, `mcp`
 - reach `local-web` 1: An app › Workflows
 - reach `local-web` 1 web-route: `/apps/$appId`
 - reach `local-web` 1 http: `GET /dashboard/api/apps/:app/workflow-runs`
@@ -1391,12 +1391,14 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/workflows`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs/:run/terminate`
+- reach `mcp` 1: Execute a Local app tool that starts a workflow
+- reach `mcp` 1 mcp-tool: `execute`
 - behavior `scoped-definitions` works: The calling connection determines which workflow and webhook definitions an app returns and which schedules it can configure.
 - behavior `scoped-definitions` proof: Each connection gets fresh definitions after an access change. Scoped activation updates visible schedules and preserves saved copies hidden from that connection.
 - behavior `scoped-definitions` only on: `self-host-api`
 - behavior `scoped-start` refuses: A scoped connection cannot launch a workflow that would resume without its permissions.
-- behavior `scoped-start` proof: The start reports that the connection cannot be retained and there is no run for its key.
-- behavior `scoped-start` only on: `cloud-api`, `self-host-api`
+- behavior `scoped-start` proof: The start reports that the connection cannot be retained and there is no run for its key. On Local the same tool can start the workflow for an administrator.
+- behavior `scoped-start` only on: `cloud-api`, `self-host-api`, `mcp`
 - behavior `start` works: Starting a workflow with input matching its input schema says Workflow started.
 - behavior `start` proof: A new run appears under All runs with its status.
 - behavior `start` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -2689,7 +2691,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `verified-discovery` proof: A program that pauses after discovery cannot resume after the connection changes.
 - behavior `verified-discovery` only on: `mcp`
 - behavior `write-failure` fails: If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.
-- behavior `write-failure` proof: The response identifies the failed call and includes the non-retryable write warning. A discovery miss has no failed call.
+- behavior `write-failure` proof: The response identifies the failed call and includes the non-retryable write warning. A discovery miss returned as UnknownTool has no failed call.
 - behavior `write-failure` only on: `mcp`
 - behavior `unverified-start` refuses: When Executor cannot verify access, execute and call refuse to start.
 - behavior `unverified-start` proof: No program starts and the app receives no discovery or tool requests.
@@ -2766,6 +2768,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call` works: call runs one tool, or several independent ones concurrently, returning each result in order with ok and its value or error.
 - behavior `call` proof: The calls appear in the activity log with the same results.
 - behavior `call` only on: `mcp`, `cli`
+- behavior `local-connection-listing` works: Local MCP lists, searches and approves tools as the signed-in connection. A program waiting for approval stops if the connection changes.
+- behavior `local-connection-listing` proof: Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo creates no call record. A program parked before a connection edit cannot resume under the new access.
+- behavior `local-connection-listing` only on: `mcp`
 - behavior `connection-cache-scope` works: An app sees current access after a connection policy edit. A dashboard approval without a verified revision can reuse cached data only within that invocation.
 - behavior `connection-cache-scope` proof: Ordinary and SQL-backed tools reuse cached values and worker state for one revision, refresh both after an edit and keep approval writes out of later calls while retaining database rows.
 - behavior `connection-cache-scope` only on: `mcp`, `self-host-api`

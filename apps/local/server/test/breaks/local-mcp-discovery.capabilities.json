@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Forwarding account resolution to discovery enables speculative dispatch even when both the request and the snapshot expose the same keys."
+}

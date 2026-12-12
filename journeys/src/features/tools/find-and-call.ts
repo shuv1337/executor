@@ -81,6 +81,15 @@ export const feature: Feature = {
       surfaces: ["mcp", "cli"],
     },
     {
+      id: "local-connection-listing",
+      outcome: "works",
+      observed:
+        "Local MCP lists, searches and approves tools as the signed-in connection. A program waiting for approval stops if the connection changes.",
+      proof:
+        "Only a matching OAuth grant accepts the calling connection. Programs see the same listing as the request and a typo creates no call record. A program parked before a connection edit cannot resume under the new access.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "connection-cache-scope",
       outcome: "works",
       observed:

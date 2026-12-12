@@ -129,6 +129,7 @@ interface Environment {
   readonly AUTH: string;
   readonly CREDENTIAL_SECRET: string;
   readonly APPS_PRIVATE_FETCH: boolean;
+  readonly HOST_ORIGINS: readonly string[];
   readonly PUBLIC_FETCH: HttpService;
   readonly SELF_ORIGIN: string;
   readonly SELF?: HttpService;
@@ -197,6 +198,7 @@ export class AppOutbound extends WorkerEntrypoint<Environment> {
     const self = this.env.SELF === undefined ? undefined : URL.parse(this.env.SELF_ORIGIN)?.origin;
     const props = Schema.decodeUnknownSync(OutboundProps)(this.ctx.props);
     return credentialFetch(request, {
+      hostOrigins: this.env.HOST_ORIGINS,
       app: props.app,
       ...(props.hostApi === undefined ? {} : { hostApi: props.hostApi }),
       ...(props.callerConnection === undefined ? {} : { callerConnection: props.callerConnection }),

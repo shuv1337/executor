@@ -2398,6 +2398,7 @@ export const appsHostBackend = <E extends Error>(
             case "MemberListTooLarge":
             case "AuthStorageError":
             case "AuthenticationUnavailable":
+            case "LocalMcpAuthUnavailable":
             case "AppsHostUnavailable":
               return unavailable();
             default:

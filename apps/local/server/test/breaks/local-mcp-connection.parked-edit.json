@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the revision at the request backend lets an approval resume a program after the connection changed."
+}

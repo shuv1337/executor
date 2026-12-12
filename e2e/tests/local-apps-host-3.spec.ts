@@ -1407,7 +1407,7 @@ export const app = HttpRouter.add("GET", "/api/ping", Effect.succeed(HttpServerR
         const { api, target, agent, headers } = yield* localAgent;
         const mcp = yield* McpClient;
         const operator = yield* pairLocalOperator;
-        const catalog = {
+        const catalog = (unavailable: boolean) => ({
           path: "index.ts",
           content: `import { Accounts, McpServer, Provider, Session } from "apps";
 import { Effect, Layer, Schema } from "effect";
@@ -1416,31 +1416,36 @@ export const accounts = Accounts.declare({ user: { work: Provider.apiKey({ name:
 let listing = 0;
 const personal = Toolkit.make(Tool.make("personal", { success: Schema.String })
   .annotate(Tool.Readonly, true).annotate(Tool.Meta, { "io.executor/approval": "human" }));
-export const app = Layer.merge(McpServer.toolkit(personal).pipe(Layer.provide(personal.toLayer({
-  personal: () => Effect.succeed("answered"),
-}))), McpServer.toolCatalog({
+const dynamic = McpServer.toolCatalog({
   list: Effect.gen(function* () {
     const caller = yield* Session.current.pipe(Effect.mapError(error => new McpSchema.McpErrorBase({
       code: -32001, message: error.message, data: { reason: "caller-required" },
     })));
     const scoped = caller.connection !== undefined;
+    if (scoped && ${unavailable}) return yield* Effect.fail(new McpSchema.McpErrorBase({
+      code: -32603, message: "The member catalog is unavailable",
+    }));
     return [new McpSchema.Tool({
       name: "current", description: scoped ? "Member listing " + (++listing) : "Ordinary listing",
       inputSchema: { type: "object" }, annotations: { readOnlyHint: true },
     })];
   }),
   call: () => Effect.succeed(undefined),
-})).pipe(Layer.provide(McpServer.layerHttpRequestScoped({
+});
+const tools = ${unavailable} ? dynamic : Layer.merge(dynamic, McpServer.toolkit(personal).pipe(
+  Layer.provide(personal.toLayer({ personal: () => Effect.succeed("answered") })),
+));
+export const app = tools.pipe(Layer.provide(McpServer.layerHttpRequestScoped({
   name: "listing", version: "1.0.0", path: "/mcp", protocols: [McpProtocol.v2026_07_28],
 })));`,
-        };
+        });
         const created = yield* operator.send(
           "POST",
           "/v1/apps/deploy",
           {
             owner: "local",
             name: "Live listing",
-            files: [memberToolsManifest, catalog],
+            files: [memberToolsManifest, catalog(false)],
           },
           headers,
         );
@@ -1517,6 +1522,31 @@ export const app = Layer.merge(McpServer.toolkit(personal).pipe(Layer.provide(pe
         expect((yield* search(scoped)).structuredContent).toMatchObject({
           items: [{ path, description: expect.stringMatching(/^Member listing \d+/u) }],
         });
+
+        const { requestId, approvalUrl } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ requestId: Schema.String, approvalUrl: Schema.String }),
+        )(cold.structuredContent);
+        const approval = `/dashboard/api/mcp/approvals/${encodeURIComponent(requestId)}${new URL(approvalUrl).search}`;
+        const view = api.request(operator, "GET", approval);
+        expect(yield* view).toMatchObject({ status: 200, body: { status: "pending" } });
+        const changed = yield* api.request(agent, "POST", "/v1/apps/deploy", {
+          owner: "local",
+          app: app.id,
+          files: [memberToolsManifest, catalog(true)],
+        });
+        expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+        expect((yield* view).status).toBe(503);
+        const removed = yield* api.request(
+          operator,
+          "PUT",
+          `/dashboard/api/mcp/connections/${connection.id}`,
+          {
+            name: connection.name,
+            apps: [],
+          },
+        );
+        expect(removed.status).toBe(200);
+        expect((yield* view).status).toBe(403);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "The raw backend resolves accounts for speculative calls, so a misspelled tool reaches dispatch and appears in the activity log."
+}

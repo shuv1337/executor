@@ -105,7 +105,7 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
     behavior: "tools.find-and-call/connection-cache-scope",
     surface: "mcp",
-    seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.",
+    seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's Local and self-host MCP connection scenarios compare warm worker state and app cache values with live whoami results.",
   },
   {
     behavior: "tools.find-and-call/connection-cache-scope",

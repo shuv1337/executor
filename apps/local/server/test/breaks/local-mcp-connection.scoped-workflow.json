@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the scoped start refusal, a Local tool can launch background steps that lose the caller's connection."
+}

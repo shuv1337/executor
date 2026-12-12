@@ -1968,6 +1968,13 @@ export const invariants = {
       "Referential identity when no media is present and own `__proto__` descriptor preservation are internal allocation and safety invariants of the MCP result formatter not observable through HTTP JSON responses.",
     imports: ["../src/contracts/media.ts"],
   },
+  "mcp-connection-revision": {
+    file: "packages/mcp-auth/test/connection-revision.test.ts",
+    rule: "Reordering policy keys preserves a connection revision. Changing the creation time, update time or policy changes it.",
+    whyNoSurface:
+      "The revision belongs to the host. OAuth callers cannot read it or set independent timestamps on a connection.",
+    imports: ["../src/contracts/connection.ts"],
+  },
   "mcp-tool-mode-outside-oauth-address": {
     file: "packages/mcp-auth/test/tool-mode.test.ts",
     rule: "For every approval mode, connection and parameter order, an MCP URL's single valid tool_mode is named by namedToolMode and leaves the URL's OAuth address, its RFC 8707 resource and its resource metadata URL exactly as without it; a resource that carries tool_mode is no grant target; and a repeated or unknown tool_mode makes the URL no MCP address at all.",
@@ -2382,6 +2389,13 @@ export const invariants = {
     whyNoSurface:
       "A surface sees an invalid document fail to load either way; only the collected text shows whether escaping turned it into JSON that parses to something the document does not say.",
     imports: ["../src/implementation/document-text.ts"],
+  },
+  "local-mcp-discovery-capabilities": {
+    file: "apps/local/server/test/mcp-discovery.test.ts",
+    rule: "Local request and snapshot discovery expose the same capabilities for each Apps setting, without account resolution, host account selection or slug hints.",
+    whyNoSurface:
+      "An MCP client can observe attempted tool calls but cannot inspect the discovery methods a Local backend exposes.",
+    imports: ["../src/implementation/mcp.ts"],
   },
   "hosted-mcp-discovery-access": {
     file: "apps/hosted/server/test/mcp-start-authority.test.ts",
