@@ -156,9 +156,9 @@ export const feature: Feature = {
       id: "call-host-error-detail",
       outcome: "fails",
       observed:
-        "When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt when it can be shown safely.",
+        "The CLI distinguishes a missing sign-in from HTTP 401 on a direct REST tool call made with a credential. For unrecognised host errors such as HTTP 502 it reports the status and a short, cleaned excerpt when safe.",
       proof:
-        "The excerpt is bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.",
+        "A refused credential yields HTTP 401 and guidance on possible expiry or a grant mismatch without quoting the response or retrying. Other excerpts are bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.",
       surfaces: ["cli"],
     },
     {

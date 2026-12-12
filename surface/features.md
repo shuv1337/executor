@@ -2794,8 +2794,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `late-account-refusal` works: An Apps v2 tool can use a replacement credential even if the service refused the previous credential just before the replacement.
 - behavior `late-account-refusal` proof: After releasing the old refusal, the next tool call uses the replacement without asking the account owner to reconnect.
 - behavior `late-account-refusal` only on: `mcp`
-- behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt when it can be shown safely.
-- behavior `call-host-error-detail` proof: The excerpt is bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.
+- behavior `call-host-error-detail` fails: The CLI distinguishes a missing sign-in from HTTP 401 on a direct REST tool call made with a credential. For unrecognised host errors such as HTTP 502 it reports the status and a short, cleaned excerpt when safe.
+- behavior `call-host-error-detail` proof: A refused credential yields HTTP 401 and guidance on possible expiry or a grant mismatch without quoting the response or retrying. Other excerpts are bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.
 - behavior `call-host-error-detail` only on: `cli`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.

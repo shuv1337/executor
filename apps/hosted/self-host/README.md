@@ -552,6 +552,17 @@ is read-only. Treat those requests and any create, update, or delete checks as
 mutating verification; run them against isolated test data or in an authorized
 post-rollout check.
 
+For an authorized OAuth app probe, connect an MCP client to `executor mcp`
+and call the intended tool, or use `executor call` with its exact path from
+`executor search`. These commands exercise MCP. A successful MCP call or
+`executor apps list` does not establish access to the direct REST endpoint
+used by `executor apps call`. If it returns `CallCredentialRejected` (HTTP 401),
+check the host, organization, credential validity and grant for that endpoint.
+The credential may have expired or the OAuth grant may cover only other routes.
+`NotSignedIn` before a request means the CLI could not obtain a sign-in for
+the selected host. Check the host and sign in with `executor login --host <origin>`
+if needed.
+
 To build and start an updated version:
 
 ```sh

@@ -50,6 +50,76 @@ const unexpected = (path: string, diagnostic: string) => ({
 });
 
 tests(declarations, {
+  "apps-call-credential-rejected": () =>
+    Effect.gen(function* () {
+      const path = "/api/organizations/lab/apps/app_lab/tools/call";
+      const host = yield* startFixedServer({
+        "/api/context": { organization: "lab" },
+        "/api/organizations/lab/apps": [],
+        "/mcp/whoami": { organization: null, access: { kind: "all" }, mode: "browser" },
+        [path]: fixedAnswer(401, {
+          _tag: "PrivateHostError",
+          message: `private response for ${apiKey}`,
+          recovery: { action: "private action", instructions: "private instructions" },
+        }),
+      });
+      const cli = yield* openTestCli({ host: host.url });
+      yield* cli.saveToolsSession(host.url, Redacted.make(apiKey));
+      expect((yield* cli.run(["apps", "list"])).exitCode).toBe(0);
+      expect((yield* cli.run(["whoami"])).exitCode).toBe(0);
+
+      const result = yield* cli.run(appsCall);
+      expect(result.exitCode).toBe(1);
+      const { error } = yield* Schema.decodeUnknownEffect(Printed)(result.rawStdout);
+      expect(error.code).toBe("CallCredentialRejected");
+      expect(error.status).toBe(401);
+      expect(error.details).toBeUndefined();
+      expect(error.message).toContain("direct REST tool call");
+      expect(error.message).toContain("invalid or expired");
+      expect(error.message).toContain("OAuth grant may");
+      expect(result.stderr).toContain(error.message);
+      expect(result.stderr).toContain("Code: CallCredentialRejected (HTTP 401)");
+      for (const output of [result.rawStdout, result.stderr]) {
+        expect(output).toContain("executor mcp");
+        expect(output).not.toContain(apiKey);
+        expect(output).not.toMatch(/private|NotSignedIn/i);
+      }
+      expect(yield* host.requested).toEqual([
+        "GET /api/context",
+        "GET /api/organizations/lab/apps",
+        "GET /mcp/whoami",
+        `POST ${path}`,
+      ]);
+
+      yield* host.answer(path, "probe-ok");
+      const success = yield* cli.run(appsCall);
+      expect(success.exitCode).toBe(0);
+      expect(success.rawStdout.trim()).toBe('"probe-ok"');
+    }),
+  "apps-call-sign-in-boundaries": () =>
+    Effect.gen(function* () {
+      const host = yield* startFixedServer({
+        "/api/apps": fixedAnswer(401, "lookup refused", plainText),
+        "/v1/tools/call": fixedAnswer(403, "call forbidden", plainText),
+      });
+      const cli = yield* openTestCli({ host: host.url });
+      const missing = yield* cli.run(appsCall);
+      expect(missing.exitCode).toBe(1);
+      const { error } = yield* Schema.decodeUnknownEffect(Printed)(missing.rawStdout);
+      expect(error).toMatchObject({ code: "NotSignedIn", status: 401 });
+      expect(error.message).toContain("executor login");
+      expect(missing.stderr).toContain("Code: NotSignedIn (HTTP 401)");
+      expect(yield* host.requested).toEqual([]);
+
+      const local = { environment: { EXECUTOR_API_KEY: apiKey } };
+      const lookup = yield* cli.run(["apps", "call", "--app", "lab", "--tool", "lab_tool"], local);
+      expect(lookup.exitCode).toBe(1);
+      expect(lookup.stderr).toContain("Code: NotSignedIn (HTTP 401)");
+      const forbidden = yield* cli.run(appsCall, local);
+      expect(forbidden.exitCode).toBe(1);
+      expect(forbidden.stderr).toContain("Code: Forbidden (HTTP 403)");
+      expect(yield* host.requested).toEqual(["GET /api/apps", "POST /v1/tools/call"]);
+    }),
   "apps-call-states-json-rpc-error": () =>
     Effect.gen(function* () {
       const { result, failure } = yield* failingHost(
