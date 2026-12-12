@@ -93,6 +93,15 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "registry-trailing-slash",
+      outcome: "works",
+      observed:
+        "Local deploys a new-format app with scoped and unscoped dependencies when the configured npm registry URL ends in a slash.",
+      proof:
+        "The registry serves the package metadata and tarballs under its configured path and the deployed app answers a tool call.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "registry-dependency-limits",
       outcome: "fails",
       observed:
