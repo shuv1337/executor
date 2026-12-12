@@ -1,9 +1,55 @@
-# Self-host hardening breaks
+# Fork break proofs
 
-Apply one patch with `git apply e2e/breaks/<name>.patch`, run its check, and reverse
-it with `git apply -R` before the next check. The unmodified checks must pass.
-For the two native scenarios, rebuild the workerd runtime and stage the collector
-as in [the native fixture instructions](../README.md) after applying or reversing a patch.
+Start with a passing unmodified check. Choose one patch by its filename stem.
+
+```sh
+bun run fork:breaks --list
+bun run fork:breaks --check
+bun run fork:breaks hook-run
+bun run fork:breaks selfHostAdmission
+```
+
+`--list` shows the name, runner, exact test title or scenario key, and expected
+assertion message or matcher line. `--check` checks the [mapping](../../scripts/fork/break-targets.ts)
+against both patch directories, validates the Apps Host sidecars and checks each
+patch with Git. Neither option runs tests. A proof takes exactly one name.
+Use `bun run tests:break` for tests registered with the test policy.
+
+## Offline inputs
+
+Use Node 24 and Bun 1.4 with the workspace installed and the frozen install
+cached. Proofs require loopback isolation. Each proof uses a disposable copy
+under `~/.cache/agent-ws`, including current working files and non-ignored
+untracked files. The Go checks copy only their module sources and need a local
+Go toolchain and module cache. No patch is applied in your checkout.
+
+- Apps Host tests run directly from source in the copy.
+- Local and self-host scenarios need current [E2E preparation outputs](../README.md)
+  in this checkout. Prepare them separately with `bun run e2e:prepare`. The
+  runner stages the selected dashboard, SDK build, worker bundle, local registry
+  fixtures, vendor files and telemetry artifacts. The SSO scenario also needs
+  Playwright Chromium.
+- Native scenarios need the prepared SDK build, registry fixtures, self-host
+  dashboard and collector, plus Go and the pinned workerd archive directory in
+  `EXECUTOR_WORKERD_ARCHIVES`. The runner rebuilds the runtime and Go server
+  inside the patched copy and checks and stages the collector.
+
+## Checking the verdict
+
+The named test must fail at its mapped assertion. Vitest JSON identifies the
+file, test and failure. Managed E2E also requires matching scenario evidence.
+Go checks use the named test's JSON events and diagnostic. Scratch data is
+removed on success and failure.
+
+When changing the runner, check that a bare command, `--all`, an unknown name
+and multiple names all fail before execution. Exercise the evidence checks with
+a passing report, missing evidence, a setup error, a timeout, a different test,
+an extra execution and a different assertion in the same test. Each must fail.
+For a live negative control in a disposable checkout, point `hook-run` at the
+`hook-refusal` assertion. Both use the same test, so only the assertion check
+can reject the mismatch.
+
+## E2E and native expectations
 
 | Patch                           | Check                                                     | Expected failure                                                                 |
 | ------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------- |
@@ -25,11 +71,5 @@ as in [the native fixture instructions](../README.md) after applying or reversin
 | `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings mask the plain tenant ID.                    |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                        |
 
-Run the first four with `bun run e2e:self-host --test-name '<check>' --workers 1`,
-the native scenarios with `bunx vitest run --config e2e/self-host-native.config.ts --maxWorkers 1 --testNamePattern '<check>'`,
-and the Go checks with `go test -C apps/hosted/self-host/native -count=1 -run '<check>' .`.
-The hosted `hosted-browser-telemetry.requires-session` break also makes the first
-scenario accept an anonymous report instead of returning 401.
-
-Run the account checks by title with `bun run e2e:self-host` or `bun run e2e:local`,
-passing `--test-name '<check>' --workers 1`.
+The hosted `hosted-browser-telemetry.requires-session` policy break also makes
+the first scenario accept an anonymous report instead of returning 401.
