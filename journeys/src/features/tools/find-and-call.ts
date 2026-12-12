@@ -34,6 +34,24 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "router-inventory",
+      outcome: "works",
+      observed:
+        "An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.",
+      proof:
+        "The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "router-access-changed",
+      outcome: "refuses",
+      observed:
+        "Executor withholds app routers and their index when access changes or cannot be verified during a listing.",
+      proof:
+        "The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "worker-restart",
       outcome: "works",
       observed: "After a self-host restart, app calls work with fresh internal credentials.",

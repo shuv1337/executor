@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Resolving each account against a fresh backend repeats the full app inventory read."
+}

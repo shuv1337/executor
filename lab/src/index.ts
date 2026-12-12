@@ -5,6 +5,7 @@ export {
   approvalBackend,
   inProcessMcp,
   missingToolBackend,
+  routerBackend,
 } from "./implementation/in-process-mcp.ts";
 export { startLocal } from "./implementation/local.ts";
 export * from "./contracts/clock.ts";

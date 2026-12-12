@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting the live recheck returns routers and account labels after access has been revoked."
+}

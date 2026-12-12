@@ -2,6 +2,7 @@ import { withRequestLookups } from "@executor-js/apps-host/portable";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { CurrentUsage } from "../contracts/product-analytics.ts";
 import { grantAuthorization } from "@executor-js/mcp-auth";
+import { routerGrantRevision } from "@executor-js/mcp-auth/connections";
 import { GroupDatabase } from "../contracts/groups.ts";
 import {
   AuthenticationUnavailable,
@@ -292,20 +293,20 @@ export const requestBackend = (appsHost: boolean): McpBackend<RequestError> => (
     Effect.flatMap(RequestBackend, (backend) => backend.authorizeElicitation(input)),
   callTool: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.callTool(input, options)),
-  startDiscovery: () =>
+  startDiscovery: (purpose) =>
     Effect.flatMap(
       RequestBackend,
       (backend) =>
-        backend.startDiscovery?.() ??
-        Effect.map(backend.discoveryAuthority?.() ?? Effect.succeed(undefined), (authority) => ({
+        backend.startDiscovery?.(purpose) ??
+        Effect.map(backend.discoveryAuthority?.(purpose) ?? Effect.succeed(undefined), (authority) => ({
           authority,
           discovery: backend,
         })),
     ),
-  discoveryAuthority: () =>
+  discoveryAuthority: (purpose) =>
     Effect.flatMap(
       RequestBackend,
-      (backend) => backend.discoveryAuthority?.() ?? Effect.succeed(undefined),
+      (backend) => backend.discoveryAuthority?.(purpose) ?? Effect.succeed(undefined),
     ),
   resumeLostQuestion: (caller, requestId) =>
     gated(
@@ -447,14 +448,17 @@ export const dispatchHostedMcp = <E, R>(
         );
         return {
           ...restricted,
-          discoveryAuthority: () =>
-            mcpCallerConnection(fresh) === undefined
-              ? Effect.succeed(undefined)
-              : Effect.filterOrFail(
-                  restricted.discoveryAuthority?.() ?? Effect.succeed(undefined),
-                  (revision) => revision !== undefined && revision.length > 0,
-                  () => new AuthenticationUnavailable(),
-                ),
+          discoveryAuthority: (purpose?: "routers") => {
+            if (mcpCallerConnection(fresh) === undefined)
+              return purpose === "routers"
+                ? routerGrantRevision(fresh.grant).pipe(Effect.mapError(() => new AuthenticationUnavailable()))
+                : Effect.succeed(undefined);
+            return Effect.filterOrFail(
+              restricted.discoveryAuthority?.() ?? Effect.succeed(undefined),
+              (revision) => revision !== undefined && revision.length > 0,
+              () => new AuthenticationUnavailable(),
+            );
+          },
         };
       });
     const scope = yield* Effect.result(scoped(access));
@@ -758,14 +762,14 @@ export const dispatchHostedMcp = <E, R>(
         }).pipe(statementGroup),
       resumeInvocation: (pending, response, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.resumeInvocation(pending, response, options))),
-      startDiscovery: () =>
+      startDiscovery: (purpose) =>
         Effect.flatMap(current, (fresh) =>
-          Effect.map(fresh.discoveryAuthority?.() ?? unavailable(), (authority) => ({
+          Effect.map(fresh.discoveryAuthority?.(purpose) ?? unavailable(), (authority) => ({
             authority,
             discovery: metadataBackend(Effect.succeed(fresh), appsHost),
           })),
         ),
-      discoveryAuthority: () => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority()),
+      discoveryAuthority: (purpose) => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority(purpose)),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
       unsubscribeEvent: (input) =>

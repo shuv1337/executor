@@ -1,15 +1,13 @@
 diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
 --- a/apps/local/server/src/implementation/mcp.ts
 +++ b/apps/local/server/src/implementation/mcp.ts
-@@ -400,10 +400,7 @@
-     startDiscovery: () =>
-       Effect.map(current, (access) => ({
-         authority: access.connectionRevision,
--        discovery: localDiscoveryBackend(
--          Effect.succeed(backend(access, Effect.succeed(access))),
--          request?.appsPlatform ?? false,
--        ),
-+        discovery: backend(access, Effect.succeed(access)),
-       })),
-     discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
-   };
+@@ -410,8 +410,5 @@
+         return {
+           authority,
+-          discovery: localDiscoveryBackend(
+-            Effect.succeed(backend(access, Effect.succeed(access))),
+-            request?.appsPlatform ?? false,
+-          ),
++          discovery: backend(access, Effect.succeed(access)),
+         };
+       }),
