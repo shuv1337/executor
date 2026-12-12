@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Building either unlink explanation from the raw error discloses held values and handles even when the ordinary failure path is safe."
+}

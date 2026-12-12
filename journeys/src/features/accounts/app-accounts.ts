@@ -7,6 +7,7 @@ import {
   orgRoute,
   reach,
   route,
+  tool,
 } from "../../implementation/build.ts";
 
 export const feature: Feature = {
@@ -15,6 +16,7 @@ export const feature: Feature = {
   summary:
     "Choose which saved accounts an app uses: app accounts, linked by its editors for everyone, and your accounts, linked by each person for themselves.",
   reaches: [
+    reach("mcp", ["Call the Executor app's account tools through execute"], [tool("execute")]),
     reach(
       "local-web",
       ["An app", "Accounts", "App accounts, Your accounts"],
@@ -70,11 +72,29 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "connection-account-pins",
+      outcome: "refuses",
+      observed:
+        "A scoped connection offers only the personal accounts selected for this app. Running as the app allows using its shared account without granting access to link personal accounts.",
+      proof:
+        "Linking an unselected account or removing its user link returns 403 without a provider check or link change. Linking a selected account checks it once.",
+      surfaces: ["self-host-api", "cloud-api", "mcp"],
+    },
+    {
       id: "link-existing",
       outcome: "works",
       observed:
         "Choosing a saved account for an app's requirement links it without copying the credentials.",
       proof: "The tab shows the account under the requirement, and the app's tools use it.",
+      surfaces: ["local-web", "cloud-web", "self-host-web"],
+    },
+    {
+      id: "hook-failure-text",
+      outcome: "fails",
+      observed:
+        "The app's Accounts tab lists failed Apps v2 account hooks without revealing the account's credentials.",
+      proof:
+        "Pending and final failures redact held secrets and sealed handles. If Executor cannot read the credential, it shows a generic failure instead of the hook's message.",
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },
     {

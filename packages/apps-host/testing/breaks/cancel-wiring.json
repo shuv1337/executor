@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Bypassing run control lets the host mint a new attempt after the app accepts cancellation."
+}

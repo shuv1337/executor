@@ -1,5 +1,7 @@
 export const behaviorIds = [
   "accounts.app-accounts/api-credential-check",
+  "accounts.app-accounts/connection-account-pins",
+  "accounts.app-accounts/hook-failure-text",
   "accounts.app-accounts/link-existing",
   "accounts.app-accounts/only-editors-link-app-accounts",
   "accounts.app-accounts/reconnect-refused-account",
@@ -365,6 +367,7 @@ export const behaviorIds = [
   "tools.find-and-call/call",
   "tools.find-and-call/call-host-error-detail",
   "tools.find-and-call/call-needs-approval",
+  "tools.find-and-call/connection-cache-scope",
   "tools.find-and-call/describe",
   "tools.find-and-call/describe-unknown-path",
   "tools.find-and-call/late-account-refusal",

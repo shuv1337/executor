@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Refreshing a scheduled lease on use lets the job use credentials past its fixed deadline."
+}

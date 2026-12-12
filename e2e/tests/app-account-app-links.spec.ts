@@ -523,6 +523,22 @@ layer(HostedLive, { excludeTestServices: true })("App account app links", (it) =
         ).not.toBe(200);
 
         const userTeam = yield* fixture.another(teamUserSource);
+        const adminStarted = yield* okBody(
+          Resource,
+          yield* start(actors.admin, "user", "team", userTeam),
+        );
+        const adminPersonal = (yield* okBody(
+          Resource,
+          yield* submit(actors.admin, adminStarted.id, "admin-personal"),
+        )).id;
+        yield* fixture.saved(actors.admin, adminPersonal);
+        expect(yield* choices(actors.admin, second)).toContainEqual([adminPersonal, false]);
+        expect(
+          yield* choices(scoped, second),
+          "running as the app keeps only its shared link",
+        ).toEqual([[shared, true]]);
+        yield* refused(yield* appLink(scoped, second, adminPersonal), 403, "OrganizationForbidden");
+        expect(yield* who(actors.member, second)).toEqual({ team: shared });
         yield* refused(
           yield* linkAccountResponse(actors.admin, userTeam, "team", shared),
           403,

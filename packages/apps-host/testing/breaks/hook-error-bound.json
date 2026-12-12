@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Bounding the hook message before redaction leaves the start of a long secret in the stored error and the overdue events list."
+}

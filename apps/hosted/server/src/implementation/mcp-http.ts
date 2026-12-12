@@ -557,7 +557,8 @@ export const dispatchHostedMcp = <E, R>(
             ? undefined
             : JSON.stringify([mcpSessionKey(access), expectedSlug]);
         const known = cache.get(key);
-        const hintBook = yield* CacheHintBook;
+        const hintBook =
+          mcpCallerConnection(access) === undefined ? yield* CacheHintBook : undefined;
         const prefetcher = yield* CachePrefetcher;
         const rememberedCache =
           hintBook === undefined

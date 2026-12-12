@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting the revision gives two policy revisions the same worker and database facet identity."
+}

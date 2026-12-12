@@ -168,8 +168,8 @@ const scopeEndpoints = <const S extends AccountScope>(scope: S) => {
       .annotate(
         OpenApi.Description,
         forEveryone
-          ? "Read one of this app's own requirements: the accounts linked to it, then the other accounts of its provider you could link, each marked linked or not: your own and, for an organization owner or admin, accounts already linked for everyone to an app they can edit, unless a member other than the account's owner, or someone who has since left the organization, created this app. Needs edit access to the app."
-          : "Read one of this app's user requirements: the accounts you linked to it, then the other accounts of its provider you can use and could link, each marked linked or not. Choose from these accounts before linking.",
+          ? "Read the shared accounts already linked to this requirement, then the accounts you could link. A scoped connection limits personal choices to accounts selected for this app. For legacy apps, an organization owner or admin can also reuse accounts shared by an app they can edit within the connection, unless a member other than the account's owner or someone who has since left the organization created this app. Needs edit access to the app."
+          : "Read the accounts you linked to this user requirement, then other accounts you can link. A scoped connection shows only accounts selected for this app.",
       ),
     HttpApiEndpoint.put(`${scope}Link`, `${path}/:requirement/:account`, {
       params: link,
@@ -180,8 +180,8 @@ const scopeEndpoints = <const S extends AccountScope>(scope: S) => {
       .annotate(
         OpenApi.Description,
         forEveryone
-          ? "Link an account to one of this app's own requirements, so every caller and the app's background work use it through the app, without access to the account itself. Needs edit access to the app, and the account must be your own, or, for an organization owner or admin, already linked for everyone to an app they can edit and this app not created by a member other than the account's owner or by someone who has since left the organization; it stays its owner's. Linking an account to a plain requirement replaces the account linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved."
-          : "Link one of your accounts to one of this app's user requirements. Needs use of the app and of the account. Linking an account to a plain requirement replaces the account you linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.",
+          ? "Link an account for everyone who uses this app and for its background work. Needs edit access. A scoped connection can link your personal account only if it selects that account for this app. Running as the app alone permits using an existing shared account. For legacy apps, owners and admins can also reuse shared accounts listed by appGet. The account stays with its owner. Linking an account to a plain requirement replaces the account linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved."
+          : "Link one of your accounts to one of this app's user requirements. Needs use of the app and of the account. A scoped connection must select this account for the app. Linking an account to a plain requirement replaces the account you linked to it before; for many() it adds one. Linking again changes nothing. The replaced account stays saved.",
       ),
     HttpApiEndpoint.delete(`${scope}Unlink`, `${path}/:requirement/:account`, {
       params: link,
@@ -193,7 +193,7 @@ const scopeEndpoints = <const S extends AccountScope>(scope: S) => {
         OpenApi.Description,
         forEveryone
           ? "Stop this app using an account for one of its own requirements. Needs edit access to the app, not use of the account, or ownership of the account. Calls and background work that need the requirement fail until another account is linked, and the app's webhooks registered with the account are removed. The account stays saved."
-          : "Stop using an account for one of this app's user requirements. The account and its other links stay unchanged.",
+          : "Stop using an account for one of this app's user requirements. A scoped connection must select this account for the app. The account and its other links stay unchanged.",
       ),
     HttpApiEndpoint.post(`${scope}Connect`, `${path}/:requirement/connections`, {
       params: requirement,

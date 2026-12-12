@@ -30,7 +30,28 @@ const lateLinkStatus =
 const webhookStaysListed =
   "map and product disagree: after Remove webhook and Confirm removal (the page says Removal confirmed), the Webhooks tab still lists the subscription, as pushes stopped, instead of no longer listing it: the subscriptions list returns stopped rows (packages/sdk/src/implementation/webhooks.ts, list) and the tab draws every row with its status (packages/ui/src/implementation/dashboard/webhooks.tsx), seen on Local and Cloud";
 
+const hookFailureText =
+  "The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.";
+
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
+  ...at("local-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
+  ...at("cloud-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
+  ...at("self-host-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
+  {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "self-host-api",
+    seam: "The Lab does not run Apps v2. The fork's self-host account health scenario counts provider checks for scoped HTTP links, and the app link reuse scenario covers legacy choices.",
+  },
+  {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "cloud-api",
+    seam: "The Lab does not run Apps v2. The fork exercises the shared Hosted account link handlers on self-host.",
+  },
+  {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "mcp",
+    seam: "The Lab does not run Apps v2. The fork's self-host account health scenario calls the Executor app through a scoped MCP connection and counts provider checks.",
+  },
   {
     behavior: "tools.execute/role-change-write",
     surface: "mcp",
@@ -65,6 +86,16 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     behavior: "tools.find-and-call/late-account-refusal",
     surface: "mcp",
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",
+  },
+  {
+    behavior: "tools.find-and-call/connection-cache-scope",
+    surface: "mcp",
+    seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.",
+  },
+  {
+    behavior: "tools.find-and-call/connection-cache-scope",
+    surface: "self-host-api",
+    seam: "The Lab cannot resume a dashboard approval under a different ambient connection. The fork's self-host approval scenario checks both resumptions and the original revision's state.",
   },
   {
     behavior: "tools.find-and-call/resumed-workflow-pins",

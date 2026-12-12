@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring the claimed generation when reading held values stores the previous credential in an unlink error after replacement."
+}

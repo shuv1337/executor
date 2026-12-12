@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Looking up the current credential without a claim generation lets the original hook message through after replacement."
+}

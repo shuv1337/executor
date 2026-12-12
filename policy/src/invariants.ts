@@ -1919,6 +1919,27 @@ export const invariants = {
       "The listing is an input of the surface snapshot itself. The docs build writes those pages into content/ without tracking them, so a listing read from the disk alone would differ between a clean checkout and one that has built the docs, and no journey reads the snapshot.",
     imports: ["../src/implementation/surface/sites.ts"],
   },
+  "connection-execution-scope": {
+    file: "packages/sdk/test/connection-cache.test.ts",
+    rule: "Calls with no connection keep their worker and cache keys. A scoped call names both by connection and revision even in a shared runtime. An absent or empty revision names neither.",
+    whyNoSurface:
+      "An MCP client cannot supply an empty host revision or observe the worker name and durable namespace selected before execution.",
+    imports: ["../src/implementation/app-runner.ts"],
+  },
+  "invocation-cache-commands": {
+    file: "packages/sdk/test/connection-cache.test.ts",
+    rule: "Each revisionless invocation has a bounded cache. Its reads see its own writes, only the current lease can publish, an invalidation removes the entry and a closed cache refuses further commands.",
+    whyNoSurface:
+      "The author API hides the lease, conditional publication, batched reads and the lifetime of the transport behind cache.get.",
+    imports: ["@executor-js/app-data/cloudflare", "@executor-js/app-cache/contracts"],
+  },
+  "connection-cache-prefetch": {
+    file: "packages/sdk/test/connection-cache.test.ts",
+    rule: "A scoped worker ignores even a matching prefetched snapshot and records no hints. Only verified revisions can reach the durable store.",
+    whyNoSurface:
+      "Callers cannot inject a host prefetch, count cache transports or observe the acquire hints returned to the host.",
+    imports: ["../src/implementation/app-runner.ts"],
+  },
   "cache-prefetch-session-linearizable": {
     file: "packages/sdk/test/cache-prefetch.test.ts",
     rule: "A cache prefetch session serves matching multi-key reads and fresh non-refresh acquires from its prefetched snapshot, invalidates keys on misses, expiry or refresh, clears the snapshot on any mutating cache command, ignores snapshots from another namespace, and emits one bounded ordered hint only when observed keys differ from the prefetched set.",

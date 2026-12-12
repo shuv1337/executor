@@ -106,7 +106,11 @@ export const unlinkOutOfRequests = Effect.gen(function* () {
       newFormatAccounts: links,
     },
   } as never);
-  const events = makeAccountEvents({ sql, recordProfile: () => Effect.void });
+  const events = makeAccountEvents({
+    sql,
+    redactHookError: () => Effect.succeed(undefined),
+    recordProfile: () => Effect.void,
+  });
   const elapse = (id: string, ms: number) =>
     sql`update apps_host_account_events
       set created_at = created_at - ${`${ms} milliseconds`}::interval,

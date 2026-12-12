@@ -185,6 +185,58 @@ const shardOf = (traceId: string | undefined, shards: number) => {
   return Number.parseInt(hex.slice(-8), 16) % shards;
 };
 
+const ProvisionSpan = Schema.Struct({
+  traceId: Schema.String,
+  status: Schema.Struct({ code: Schema.Literals([0, 1]) }),
+  attributes: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      value: Schema.Struct({
+        stringValue: Schema.optional(Schema.String),
+        boolValue: Schema.optional(Schema.Boolean),
+      }),
+    }),
+  ),
+});
+
+const provisioningObserver = () => {
+  type Attempt = { traceId: string; claimed: boolean };
+  const delivered = new Map<string, Deferred.Deferred<Attempt>>();
+  const memberJobs = new Map<string, Set<string>>();
+  const signal = (key: string) => {
+    const existing = delivered.get(key);
+    if (existing) return existing;
+    const next = Deferred.makeUnsafe<Attempt>();
+    delivered.set(key, next);
+    return next;
+  };
+  const record = (span: typeof Traced.Type) => {
+    const decoded = Schema.decodeUnknownOption(ProvisionSpan)(span);
+    if (Option.isNone(decoded)) return;
+    const { attributes, traceId } = decoded.value;
+    const attribute = (key: string) => attributes.find((attr) => attr.key === key)?.value;
+    if (attribute("effect.fiber.interrupted")?.boolValue) return;
+    const job = attribute("executor.provisioning.job")?.stringValue;
+    const runner = attribute("executor.provisioning.runner")?.stringValue;
+    const claimed = attribute("executor.provisioning.claimed")?.boolValue;
+    if (!job || !runner || claimed === undefined) return;
+    if (job.startsWith("team-")) {
+      Deferred.doneUnsafe(signal(`${runner}:${job}`), Effect.succeed({ traceId, claimed }));
+    } else if (claimed && attribute("executor.provisioning.kind")?.stringValue === "member") {
+      const organization = attribute("executor.organization.id")?.stringValue;
+      if (!organization) return;
+      const jobs = memberJobs.get(organization) ?? new Set<string>();
+      memberJobs.set(organization, jobs.add(job));
+      if (jobs.size === 2)
+        Deferred.doneUnsafe(
+          signal(`members:${organization}`),
+          Effect.succeed({ traceId, claimed }),
+        );
+    }
+  };
+  return { record, wait: (key: string) => Deferred.await(signal(key)) };
+};
+
 export const serveShardedOtlpCollector = (directory: string, shards: number) =>
   Effect.gen(function* () {
     const http = yield* HttpClient.HttpClient;
@@ -254,6 +306,21 @@ export const serveShardedOtlpCollector = (directory: string, shards: number) =>
           ]);
       return parts;
     };
+    let provisioning: ReturnType<typeof provisioningObserver> | undefined;
+    const observe = Effect.sync(() => {
+      provisioning = provisioningObserver();
+      return HttpServerResponse.empty({ status: 204 });
+    });
+    const stopObserving = Effect.sync(() => {
+      provisioning = undefined;
+      return HttpServerResponse.empty({ status: 204 });
+    });
+    const provisioned = Effect.gen(function* () {
+      const request = yield* HttpServerRequest.HttpServerRequest;
+      const key = new URL(request.url, "http://collector").searchParams.get("key");
+      if (!provisioning || !key) return HttpServerResponse.empty({ status: 400 });
+      return HttpServerResponse.jsonUnsafe(yield* provisioning.wait(key));
+    });
     const watched = new Map<string, Map<string, number>>();
     const watch = Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
@@ -327,6 +394,7 @@ export const serveShardedOtlpCollector = (directory: string, shards: number) =>
           for (const resource of decoded.value.resourceSpans)
             for (const scope of resource.scopeSpans)
               for (const span of scope.spans) {
+                if (span["name"] === "hosted.provision") provisioning?.record(span);
                 const id = `${span.traceId ?? ""}:${String(span["spanId"] ?? "")}`;
                 for (const seen of [watched.get(span.traceId ?? ""), watched.get("*")])
                   seen?.set(id, (seen.get(id) ?? 0) + 1);
@@ -419,6 +487,9 @@ export const serveShardedOtlpCollector = (directory: string, shards: number) =>
           HttpRouter.add("GET", "/api/spans/search", search),
           HttpRouter.add("GET", "/api/logs/search", search),
           HttpRouter.add("GET", "/api/ingest", ingestStatus),
+          HttpRouter.add("POST", "/api/e2e/provisioning", observe),
+          HttpRouter.add("DELETE", "/api/e2e/provisioning", stopObserving),
+          HttpRouter.add("GET", "/api/e2e/provisioning", provisioned),
           HttpRouter.add("POST", "/api/e2e/exports/hold", hold),
           HttpRouter.add("POST", "/api/e2e/exports/release", release),
           HttpRouter.add("POST", "/api/e2e/exports/refuse", refuse),

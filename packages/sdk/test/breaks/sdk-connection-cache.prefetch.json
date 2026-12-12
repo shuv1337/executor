@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Allowing a revision-bound call to use the unpartitioned hint path serves a supplied snapshot instead of consulting its durable cache."
+}

@@ -89,6 +89,7 @@ export const startCloudEnvironment = (input: {
     readonly services: typeof EmulatorFixture.Type.services;
   };
   readonly prebuilt?: true;
+  readonly automaticCrons?: false;
   readonly trustedOrigins?: ReadonlyArray<string>;
 }) =>
   Effect.gen(function* () {
@@ -369,17 +370,28 @@ export const startCloudEnvironment = (input: {
     if (built !== 0)
       return yield* new CloudStartFailed({ operation: "Build the actual Cloud Worker" });
     const server = yield* processes.spawn(
-      cloudCommand("node", ["scripts/dev.ts", "--stage", stage], {
-        cwd: cloud,
-        env: {
-          ...env,
-          AUTH_TRUSTED_ORIGINS: [sso.origin, ...(input.trustedOrigins ?? [])].join(","),
+      cloudCommand(
+        "node",
+        [
+          "scripts/dev.ts",
+          "--stage",
+          stage,
+          ...(input.automaticCrons === false
+            ? ["--config", "testing/team-installation-stack.ts"]
+            : []),
+        ],
+        {
+          cwd: cloud,
+          env: {
+            ...env,
+            AUTH_TRUSTED_ORIGINS: [sso.origin, ...(input.trustedOrigins ?? [])].join(","),
+          },
+          extendEnv: false,
+          stdout: "pipe",
+          stderr: "pipe",
+          forceKillAfter: "15 seconds",
         },
-        extendEnv: false,
-        stdout: "pipe",
-        stderr: "pipe",
-        forceKillAfter: "15 seconds",
-      }),
+      ),
     );
     const resourceFailures = yield* Ref.make<ReadonlyArray<{ resource: string; reason: string }>>(
       [],

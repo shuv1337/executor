@@ -18,7 +18,6 @@ import type { Query } from "./database.ts";
 import type { Declarations } from "./declarations.ts";
 import { readVersionSource } from "./version-source.ts";
 import { prepareAppSkills } from "./skill-source.ts";
-import { CurrentCallerConnectionRevision } from "../contracts/caller-connection.ts";
 
 const Catalog = Schema.Struct({
   skills: Schema.Unknown,
@@ -73,7 +72,7 @@ export const makeSkills = (
         capabilities?.skills === true
           ? yield* Effect.gen(function* () {
               const state = yield* invocation(db, { ...input, version });
-              const callerConnectionRevision = yield* CurrentCallerConnectionRevision;
+              const binding = boundCallerConnection(state.caller, state.connectionRevision);
               const sources = capabilities.skillSources === true;
               const known = input.revision;
               const catalog = yield* declarations.read(
@@ -88,7 +87,7 @@ export const makeSkills = (
                       hostApi: declarations.hostApi(state.version),
                       sources,
                       ...context,
-                      ...boundCallerConnection(state.caller, callerConnectionRevision),
+                      ...binding,
                     })
                     .pipe(
                       Effect.mapError((error) =>
@@ -102,6 +101,9 @@ export const makeSkills = (
                       ),
                     ),
                 {
+                  live:
+                    binding.callerConnection !== undefined &&
+                    binding.callerConnectionRevision === undefined,
                   ...(read.refreshStale === undefined ? {} : { refreshStale: read.refreshStale }),
                   retain: (value) => Schema.is(Reusable)(value),
                   revalidate: (value) => known === undefined && Schema.is(Published)(value),

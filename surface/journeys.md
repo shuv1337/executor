@@ -4,20 +4,21 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 | Surface         | Behaviors | With a journey | Blocked | Without |
 | --------------- | --------- | -------------- | ------- | ------- |
-| `local-web`     | 139       | 107            | 26      | 6       |
-| `cloud-web`     | 216       | 128            | 83      | 5       |
-| `self-host-web` | 194       | 115            | 74      | 5       |
+| `local-web`     | 140       | 107            | 27      | 6       |
+| `cloud-web`     | 217       | 128            | 84      | 5       |
+| `self-host-web` | 195       | 115            | 75      | 5       |
 | `local-api`     | 32        | 19             | 8       | 5       |
-| `cloud-api`     | 32        | 19             | 6       | 7       |
-| `self-host-api` | 33        | 17             | 9       | 7       |
+| `cloud-api`     | 33        | 19             | 7       | 7       |
+| `self-host-api` | 35        | 17             | 11      | 7       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
-| `mcp`           | 31        | 23             | 8       | 0       |
+| `mcp`           | 33        | 23             | 10      | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
 ## `local-web`: Local web dashboard
 
+- `accounts.app-accounts/hook-failure-text` (fails): blocked: The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.
 - `accounts.app-accounts/link-existing` (works): blocked: product defect: after linking another account to an app's requirement, the account it replaced can keep the check status it had while linked (Working, with a time) on a settled page; a reload never shows it. The row takes that account's status from the live overview (apps/local/web/src/contracts/api.ts, overviewAtom; accounts={overview.accounts} on the Accounts tab), and the link refreshes only the link lists and choices (apps/local/web/src/contracts/app-accounts.ts, linkChanged). The server marks the overview stale when the link is written, but computes and pushes the new snapshot only after the link has answered (packages/reactivity/src/implementation/store.ts, subscribe), so until that push arrives the page shows the old snapshot, and nothing on the page counts the push as pending. In the gate's journey admission under the adopted cell, 27 of 60 runs read it: idle 2, 3 and 3 of 10 at 1, 4 and 9 workers, CPU-starved 6, 5 and 8 of 10
 - `accounts.app-accounts/reconnect-refused-account` (works): journey `app-accounts.reconnect`
 - `accounts.app-accounts/refused-account` (works): journey `app-accounts.reconnect`
@@ -160,6 +161,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 ## `cloud-web`: Executor Cloud web
 
+- `accounts.app-accounts/hook-failure-text` (fails): blocked: The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.
 - `accounts.app-accounts/link-existing` (works): blocked: product defect, cause not established: hosted-app-accounts.link-cloud failed at relinked in another workstream's whole-suite run on boat, where the just-unlinked Pantry notebook still showed Working and a time on a settled page. Local shows the same thing for a different reason (its row reads a live overview that the server pushes only after the link has answered, journeys/src/journeys/blocked-by-area.ts), but hosted's link refreshes the organization inventory the row reads, and that refetch counts as settling while it runs (apps/hosted/web/src/contracts/app-accounts.ts, linkChanged, through refreshResourceDirectory). None of 40 runs of hosted-app-accounts.link on ci-revamp 077e1aca6e read it (20 idle, 20 CPU-starved across Cloud and self-host), so there is no failing trace to name the cause from. Both products render the tab from the same code over the same hosted server's account data, so the self-host half stays blocked with Cloud's
 - `accounts.app-accounts/only-editors-link-app-accounts` (refuses): journey `hosted-app-accounts.editors-cloud`
 - `accounts.app-accounts/reconnect-refused-account` (works): journey `hosted-app-accounts.reconnect-cloud`
@@ -379,6 +381,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 ## `self-host-web`: Self-hosted web
 
+- `accounts.app-accounts/hook-failure-text` (fails): blocked: The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.
 - `accounts.app-accounts/link-existing` (works): blocked: product defect, cause not established: hosted-app-accounts.link-cloud failed at relinked in another workstream's whole-suite run on boat, where the just-unlinked Pantry notebook still showed Working and a time on a settled page. Local shows the same thing for a different reason (its row reads a live overview that the server pushes only after the link has answered, journeys/src/journeys/blocked-by-area.ts), but hosted's link refreshes the organization inventory the row reads, and that refetch counts as settling while it runs (apps/hosted/web/src/contracts/app-accounts.ts, linkChanged, through refreshResourceDirectory). None of 40 runs of hosted-app-accounts.link on ci-revamp 077e1aca6e read it (20 idle, 20 CPU-starved across Cloud and self-host), so there is no failing trace to name the cause from. Both products render the tab from the same code over the same hosted server's account data, so the self-host half stays blocked with Cloud's
 - `accounts.app-accounts/only-editors-link-app-accounts` (refuses): journey `hosted-app-accounts.editors-self-host`
 - `accounts.app-accounts/reconnect-refused-account` (works): blocked: product gap: on self-host an app's own requests reach only public addresses, so the app cannot register a hook with, or call, a stand-in service; the only setting that lets them admits every private address. Needs app egress on self-host that honours the same exact allowed origins Executor's own egress does
@@ -612,6 +615,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 ## `cloud-api`: Executor Cloud HTTP API, called with a token
 
 - `accounts.app-accounts/api-credential-check` (works): blocked: map and product disagree: the map says the API reports, per requirement, whether the linked account works and reports a requirement with no linked account as missing; Cloud's and self-host's GET /apps/:app/accounts/user answer [] for an app whose requirement has no account (it reports linked accounts, not requirements), and POST /apps/:app/credential-checks checks credentials passed in the request, answering credentials_rejected or healthy, without reference to any linked account
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork exercises the shared Hosted account link handlers on self-host.
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-cloud`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-cloud`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-cloud`
@@ -647,6 +651,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 ## `self-host-api`: Self-hosted HTTP API, called with a token
 
 - `accounts.app-accounts/api-credential-check` (works): blocked: map and product disagree: the map says the API reports, per requirement, whether the linked account works and reports a requirement with no linked account as missing; Cloud's and self-host's GET /apps/:app/accounts/user answer [] for an app whose requirement has no account (it reports linked accounts, not requirements), and POST /apps/:app/credential-checks checks credentials passed in the request, answering credentials_rejected or healthy, without reference to any linked account
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario counts provider checks for scoped HTTP links, and the app link reuse scenario covers legacy choices.
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-self-host`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-self-host`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-self-host`
@@ -678,6 +683,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-self-host`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-self-host`
 - `tools.find-and-call/api-call` (works): journey `api-runtime.call-self-host`
+- `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot resume a dashboard approval under a different ambient connection. The fork's self-host approval scenario checks both resumptions and the original revision's state.
 - `tools.find-and-call/worker-restart` (works): blocked: The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.
 
 ## `desktop`: Desktop app
@@ -800,6 +806,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 ## `mcp`: MCP, as an agent uses it
 
+- `accounts.app-accounts/connection-account-pins` (refuses): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario calls the Executor app through a scoped MCP connection and counts provider checks.
 - `accounts.connect-from-link/connect-from-link` (works): journey `connect-from-link.connect-mcp`
 - `approvals.agent-approvals/answer-through-agent` (works): journey `agent-approvals.answer-mcp`
 - `approvals.agent-approvals/approve-in-browser` (works): journey `agent-approvals.browser-approve-mcp`
@@ -823,6 +830,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.executor-app/send-feedback` (works): blocked: feedback is accepted only with product analytics on, which sends to the network; needs a stand-in analytics endpoint
 - `tools.find-and-call/call` (works): journey `find-and-call.call-mcp`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
+- `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.

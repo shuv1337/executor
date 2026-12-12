@@ -12,7 +12,7 @@ import {
   Schedule,
   Schema,
 } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import type { TestContext } from "vitest";
 import { createHash } from "node:crypto";
 import { EvidenceEntries } from "../report-model.ts";
@@ -112,6 +112,38 @@ const LogPage = Schema.Struct({
   ),
 });
 const logPages = 40;
+
+const Attempt = Schema.Struct({ traceId: Schema.String, claimed: Schema.Boolean });
+
+export const observeProvisioning = Effect.gen(function* () {
+  const target = yield* Target;
+  const fs = yield* FileSystem.FileSystem;
+  const http = (yield* HttpClient.HttpClient).pipe(HttpClient.filterStatusOk);
+  const { url } = yield* fs
+    .readFileString(`${target.directory}/data/diagnostics/collector.json`)
+    .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Collector))));
+  const endpoint = `${url}/api/e2e/provisioning`;
+  yield* Effect.acquireRelease(Effect.scoped(http.post(endpoint)), () =>
+    Effect.scoped(http.del(endpoint)).pipe(Effect.orDie),
+  );
+  const wait = (key: string) =>
+    Effect.scoped(
+      http
+        .get(`${endpoint}?key=${encodeURIComponent(key)}`)
+        .pipe(Effect.flatMap(HttpClientResponse.schemaBodyJson(Attempt))),
+    ).pipe(
+      Effect.timeoutOrElse({
+        duration: "30 seconds",
+        orElse: () =>
+          Effect.die(new Error(`Missing successful hosted.provision evidence for ${key}`)),
+      }),
+    );
+  return {
+    team: (organization: string, runner: "request" | "background") =>
+      wait(`${runner}:team-${organization}`),
+    members: (organization: string) => wait(`members:${organization}`),
+  };
+});
 
 export const collectorReadMs = 5_000;
 

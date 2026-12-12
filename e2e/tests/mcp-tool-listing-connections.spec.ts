@@ -6,7 +6,7 @@ import { McpSkillsClient } from "../support/mcp-skills-client.ts";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
 import { Api, body } from "../support/api.ts";
-import { appsManifest } from "../support/apps-release.ts";
+import { appsManifest, databaseFiles } from "../support/apps-release.ts";
 import { connectionsPath } from "../support/app-accounts.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
 import { App, Resource } from "../support/contracts.ts";
@@ -41,7 +41,30 @@ const Answered = Schema.Struct({
   result: Schema.Struct({ status: Schema.Literal("completed"), value: Schema.Unknown }),
 });
 
-const listerFiles = (origin: string) => [
+const Marker = Schema.Struct({ seen: Schema.String, id: Schema.NonEmptyString });
+const Markers = Schema.Struct({
+  live: Schema.String,
+  cached: Marker,
+  worker: Marker,
+  previous: Schema.NullOr(Schema.String),
+  written: Schema.NullOr(Schema.String),
+  readBack: Schema.NullOr(Schema.String),
+  rows: Schema.NullOr(Schema.Int),
+});
+const markers = (value: unknown, expected: string) =>
+  Schema.decodeUnknownEffect(Markers)(value).pipe(
+    Effect.tap((result) =>
+      Effect.sync(() => {
+        expect(result.live).toBe(expected);
+        expect(result.cached.seen, "ctx.cache must reflect live access").toBe(expected);
+        expect(result.worker.seen, "the warm worker must reflect live access").toBe(expected);
+        expect(result.previous, "an approval write leaked into another invocation").toBeNull();
+        expect(result.readBack).toBe(result.written);
+      }),
+    ),
+  );
+
+const listerFiles = (origin: string, database = false) => [
   {
     path: "index.ts",
     content: `import { defineApp, defineProvider, mutation, query, router, secrets, object, string } from "apps";
@@ -51,7 +74,8 @@ const executor = defineProvider({
   hosts: [${JSON.stringify(new URL(origin).host)}],
   auth: { token: secrets({ label: "Executor token", fields: object({ token: string() }) }) },
 });
-export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
+let worker;
+export default defineApp({ ${database ? "sharedRuntime: true, " : ""}user: { accounts: { executor } } }, async (ctx) => {
   let seen = "no-account";
   let token;
   try { token = ctx.user.accounts.executor.fields.token; } catch {}
@@ -62,14 +86,33 @@ export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
     const access = response.ok ? (await response.json()).access : { kind: "status-" + response.status };
     seen = access.kind === "connection" ? "connection:" + access.id + ":apps=" + access.apps : access.kind;
   }
+  const probe = async (call, approved) => {
+    const marker = () => ({ seen, id: crypto.randomUUID() });
+    worker ??= marker();
+    const cached = await call.cache.get({
+      key: "access", schema: object({ seen: string(), id: string() }), freshFor: "1 hour",
+      load: async () => marker(),
+    });
+    const previous = await call.cache.read("approval", string()) ?? null;
+    const written = approved ? crypto.randomUUID() : null;
+    if (approved) {
+      await call.cache.write([{ key: "approval", value: written }], "1 hour");
+      ${database ? 'call.sql.exec("INSERT INTO notes (id) VALUES (?)", written);' : ""}
+    }
+    const readBack = await call.cache.read("approval", string()) ?? null;
+    const rows = ${database ? 'call.sql.exec("SELECT count(*) AS n FROM notes").one().n' : "null"};
+    return { live: seen, cached, worker, previous, written, readBack, rows };
+  };
   return { tools: router({
+    probe: query({ input: object({}), description: "Report app state" }, async (call) => probe(call, false)),
     seen: query({ input: object({}), description: "seen=" + seen + "; evaluation=" + crypto.randomUUID() }, async () => seen),
     act: (seen.startsWith("connection:") ? query : mutation)({ input: object({}), description: "Acts as its connection allows", approval: always() }, async () => seen),
-    gate: mutation({ input: object({}), description: "Waits for approval", approval: always() }, async () => seen),
+    gate: mutation({ input: object({}), description: "Waits for approval", approval: always() }, async (call) => probe(call, true)),
   }) };
 });`,
   },
   appsManifest,
+  ...databaseFiles(database),
 ];
 const plainFiles = [
   {
@@ -159,7 +202,7 @@ export const app = Layer.merge(mcp, ClusterCron.make({
   },
 ];
 
-const setup = Effect.fn(function* (filesFor: typeof listerFiles) {
+const setup = Effect.fn(function* (filesFor: (origin: string) => ReturnType<typeof listerFiles>) {
   const api = yield* Api,
     actors = yield* Actors,
     mcp = yield* McpClient,
@@ -291,7 +334,12 @@ const setup = Effect.fn(function* (filesFor: typeof listerFiles) {
           expect(full).toEqual(found);
           return found[0]!;
         });
-      return { listed, run, resume, execute, tool, use: client.use };
+      const probe = (expected: string) =>
+        execute(
+          "Read the app's cache, worker and live access",
+          `return await tools[${JSON.stringify(lister.slug)}].probe({})`,
+        ).pipe(Effect.flatMap((value) => markers(value, expected)));
+      return { listed, probe, run, resume, execute, tool, use: client.use };
     });
   return { api, org, actors, lister, plain, entries, connection, session, deploy, token };
 });
@@ -877,27 +925,41 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
   it.effect(scenarios.mcpToolListingConnectionRevision.title, (context) =>
     withHostedCase(
       context,
-      Effect.gen(function* () {
-        const { api, org, actors, lister, entries, connection, session } = yield* fixture;
-        const scoped = yield* connection([entries.lister]);
-        const client = yield* session("scoped connection", scoped);
-        const before = yield* client.listed(lister, "seen");
-        expect(before.seen).toBe(`connection:${scoped.id}:apps=1`);
-        expect(yield* client.listed(lister, "seen")).toEqual(before);
-        const updated = yield* api.request(
-          actors.owner,
-          "PUT",
-          `${org}/mcp-connections/${scoped.id}`,
-          {
-            name: scoped.name,
-            apps: [entries.lister, entries.plain],
-          },
-        );
-        expect(updated.status, JSON.stringify(updated.body)).toBe(200);
-        const after = yield* client.listed(lister, "seen");
-        expect(after.seen).toBe(`connection:${scoped.id}:apps=2`);
-        expect(after.evaluation).not.toBe(before.evaluation);
-      }).pipe(Effect.provide(McpClient.layer)),
+      Effect.forEach(
+        [false, true],
+        (database) =>
+          Effect.gen(function* () {
+            const { api, org, actors, lister, entries, connection, session } = yield* setup(
+              (origin) => listerFiles(origin, database),
+            );
+            const scoped = yield* connection([entries.lister]);
+            const client = yield* session("scoped connection", scoped);
+            const before = yield* client.listed(lister, "seen");
+            expect(before.seen).toBe(`connection:${scoped.id}:apps=1`);
+            expect(yield* client.listed(lister, "seen")).toEqual(before);
+            const warm = yield* client.probe(before.seen!);
+            expect(warm.rows).toBe(database ? 0 : null);
+            expect(yield* client.probe(before.seen!)).toEqual(warm);
+            const updated = yield* api.request(
+              actors.owner,
+              "PUT",
+              `${org}/mcp-connections/${scoped.id}`,
+              {
+                name: scoped.name,
+                apps: [entries.lister, entries.plain],
+              },
+            );
+            expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+            const after = yield* client.listed(lister, "seen");
+            expect(after.seen).toBe(`connection:${scoped.id}:apps=2`);
+            expect(after.evaluation).not.toBe(before.evaluation);
+            const changed = yield* client.probe(after.seen!);
+            expect(changed.cached.id).not.toBe(warm.cached.id);
+            expect(changed.worker.id).not.toBe(warm.worker.id);
+            expect(yield* client.probe(after.seen!)).toEqual(changed);
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ).pipe(Effect.provide(McpClient.layer)),
     ),
   );
 
@@ -981,57 +1043,80 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
   it.effect(scenarios.mcpToolListingWithoutRevision.title, (context) =>
     withHostedCase(
       context,
-      Effect.gen(function* () {
-        const api = yield* Api,
-          telemetry = yield* Telemetry;
-        const { actors, org, lister, entries, connection } = yield* fixture;
-        const [started, other] = yield* Effect.all(
-          [connection([entries.lister]), connection([entries.lister])],
-          { concurrency: 2 },
-        );
-        const tools = `${org}/apps/${lister.id}/tools`;
-        const approve = (approver: Record<string, string>) =>
+      Effect.forEach(
+        [false, true],
+        (database) =>
           Effect.gen(function* () {
-            const ran = yield* api.request(
-              actors.owner,
-              "POST",
-              `${tools}/run`,
-              { tool: "gate", input: {} },
-              { "x-executor-caller-connection": started.id },
+            const api = yield* Api,
+              telemetry = yield* Telemetry;
+            const { actors, org, lister, entries, connection, session } = yield* setup((origin) =>
+              listerFiles(origin, database),
             );
-            expect(ran.status, JSON.stringify(ran.body)).toBe(200);
-            const { requestId } = yield* body(Run, ran);
-            const traceId = randomBytes(16).toString("hex");
-            const answered = yield* api.request(
-              actors.owner,
-              "POST",
-              `${tools}/approvals/${requestId}`,
-              { response: { action: "accept" } },
-              { ...approver, traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01` },
+            const [started, other] = yield* Effect.all(
+              [connection([entries.lister]), connection([entries.lister])],
+              { concurrency: 2 },
             );
-            expect(answered.status, JSON.stringify(answered.body)).toBe(200);
-            expect((yield* body(Answered, answered)).result.value).toBe(
-              `connection:${started.id}:apps=1`,
-            );
-            const listing = (spans: ReadonlyArray<DeliveredSpan>) =>
-              spans.filter(
-                (span) =>
-                  span.operationName === "sdk.tools.listing" &&
-                  span.tags["executor.app.id"] === lister.id,
-              );
-            const spans = listing(
-              yield* telemetry.settled(traceId, (spans) => listing(spans).length > 0),
-            );
-            expect(
-              spans.map((span) => [
-                span.tags["executor.tools.list.partitioned"],
-                span.tags["executor.declarations.cache"],
-              ]),
-            ).toEqual(spans.map(() => ["true", "live"]));
-          });
-        yield* approve({});
-        yield* approve({ "x-executor-caller-connection": other.id });
-      }).pipe(Effect.provide(McpClient.layer)),
+            const client = yield* session("revision-bound connection", started);
+            const expected = `connection:${started.id}:apps=1`;
+            const warm = yield* client.probe(expected);
+            expect(warm.rows).toBe(database ? 0 : null);
+            const tools = `${org}/apps/${lister.id}/tools`;
+            const approve = (approver: Record<string, string>) =>
+              Effect.gen(function* () {
+                const ran = yield* api.request(
+                  actors.owner,
+                  "POST",
+                  `${tools}/run`,
+                  { tool: "gate", input: {} },
+                  { "x-executor-caller-connection": started.id },
+                );
+                expect(ran.status, JSON.stringify(ran.body)).toBe(200);
+                const { requestId } = yield* body(Run, ran);
+                const traceId = randomBytes(16).toString("hex");
+                const answered = yield* api.request(
+                  actors.owner,
+                  "POST",
+                  `${tools}/approvals/${requestId}`,
+                  { response: { action: "accept" } },
+                  {
+                    ...approver,
+                    traceparent: `00-${traceId}-${randomBytes(8).toString("hex")}-01`,
+                  },
+                );
+                expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+                const observed = yield* markers(
+                  (yield* body(Answered, answered)).result.value,
+                  expected,
+                );
+                expect(observed.written).not.toBeNull();
+                expect(observed.cached.id).not.toBe(warm.cached.id);
+                expect(observed.worker.id).not.toBe(warm.worker.id);
+                const listing = (spans: ReadonlyArray<DeliveredSpan>) =>
+                  spans.filter(
+                    (span) =>
+                      span.operationName === "sdk.tools.listing" &&
+                      span.tags["executor.app.id"] === lister.id,
+                  );
+                const spans = listing(
+                  yield* telemetry.settled(traceId, (spans) => listing(spans).length > 0),
+                );
+                expect(
+                  spans.map((span) => [
+                    span.tags["executor.tools.list.partitioned"],
+                    span.tags["executor.declarations.cache"],
+                  ]),
+                ).toEqual(spans.map(() => ["true", "live"]));
+                return observed;
+              });
+            const first = yield* approve({});
+            const second = yield* approve({ "x-executor-caller-connection": other.id });
+            expect(second.cached.id).not.toBe(first.cached.id);
+            expect(second.worker.id).not.toBe(first.worker.id);
+            expect([first.rows, second.rows]).toEqual(database ? [1, 2] : [null, null]);
+            expect(yield* client.probe(expected)).toEqual({ ...warm, rows: database ? 2 : null });
+          }).pipe(Effect.scoped),
+        { discard: true },
+      ).pipe(Effect.provide(McpClient.layer)),
     ),
   );
 
