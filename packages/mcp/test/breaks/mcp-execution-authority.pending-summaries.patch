@@ -1,0 +1,11 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -247,6 +247,5 @@
+           (pending) =>
+             pending.run.caller === caller &&
+-            pending.request.expiresAt > now &&
+-            sameAuthority(pending.run.authority, authority),
++            pending.request.expiresAt > now,
+         )
+         .map(({ request }) =>

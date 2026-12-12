@@ -386,14 +386,15 @@ export const localMcp = (
         unsubscribeEvent: () => Effect.fail(new LocalMcpUnauthorized()),
       }),
     });
-    const Caller = Context.Reference<string | undefined>("local/McpCaller", {
+    const Caller = Context.Reference<Grant | undefined>("local/McpCaller", {
       defaultValue: () => undefined,
     });
-    const caller = Effect.flatMap(Caller, (grant) =>
+    const callerGrant = Effect.flatMap(Caller, (grant) =>
       grant === undefined
         ? Effect.die("MCP request has no authenticated grant")
         : Effect.succeed(grant),
     );
+    const caller = Effect.map(callerGrant, (grant) => grant.id);
     const Mode = Context.Reference<ApprovalMode | undefined>("local/McpMode", {
       defaultValue: () => undefined,
     });
@@ -526,6 +527,10 @@ export const localMcp = (
           Effect.flatMap(RequestBackend, (b) => b.unsubscribeEvent(input)),
       },
       caller,
+      allowPendingSummaries: Effect.map(
+        callerGrant,
+        ({ target }) => target.kind !== "mcp" || target.connection === undefined,
+      ),
       mode,
       toolMode,
       instructions: executorIntro,
@@ -605,7 +610,7 @@ export const localMcp = (
         withAccess(access),
         appsPlatform ? withRequestLookups : (effect) => effect,
         Effect.provideService(RequestBackend, backend),
-        Effect.provideService(Caller, grant.id),
+        Effect.provideService(Caller, grant),
         Effect.provideService(Mode, grant.target.kind === "mcp" ? grant.target.mode : undefined),
         Effect.provideService(
           RequestToolMode,

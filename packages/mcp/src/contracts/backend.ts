@@ -199,6 +199,7 @@ export interface McpBackend<E extends Error> {
     readonly key: McpEventKey;
   }) => Effect.Effect<void, E>;
   readonly acceptsUnlistedTools?: (app: AppId) => Effect.Effect<boolean>;
+  readonly startDiscovery?: () => Effect.Effect<McpDiscoverySnapshot<E>, E>;
   readonly discoveryAuthority?: () => Effect.Effect<string | undefined, E>;
   readonly hostPicksAccounts?: (app: AppId) => Effect.Effect<boolean>;
   readonly resolvesCallAccounts?: (app: AppId) => Effect.Effect<boolean>;
@@ -214,6 +215,31 @@ export interface McpBackend<E extends Error> {
     response: Parameters<Executor["tools"]["resume"]>[0]["response"],
     options?: ToolInvocationOptions,
   ) => Effect.Effect<ToolResumeResult, E>;
+}
+
+export const mcpDiscoveryKeys = [
+  "listApps",
+  "listAccounts",
+  "listAccountsEach",
+  "listTools",
+  "searchableTools",
+  "searchableKept",
+  "searchTools",
+  "describeTool",
+  "acceptsUnlistedTools",
+  "resolvesCallAccounts",
+  "hostPicksAccounts",
+  "hintAppBySlug",
+] as const;
+
+export type McpDiscoveryBackend<E extends Error> = Pick<
+  McpBackend<E>,
+  (typeof mcpDiscoveryKeys)[number]
+>;
+
+export interface McpDiscoverySnapshot<E extends Error> {
+  readonly authority: string | undefined;
+  readonly discovery: McpDiscoveryBackend<E>;
 }
 
 export type McpCallOrigin = "call" | "calls" | "execute";

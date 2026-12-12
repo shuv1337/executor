@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the revision comparison an unavailable resume lists siblings from before a connection edit."
+}

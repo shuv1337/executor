@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -943,5 +943,5 @@
+               Context.add(baseContext, Scheduler.Scheduler, run.scheduling.scheduler),
+             ),
+-            Effect.andThen(drive(run, initial)),
++            Effect.andThen(drive(run, backend)),
+             Effect.onInterrupt(() => stop(run)),
+           );

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping the check after a browser poll returns the old request and a new approval link."
+}
