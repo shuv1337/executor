@@ -1,0 +1,13 @@
+diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
+--- a/packages/mcp/src/implementation/surface-tools.ts
++++ b/packages/mcp/src/implementation/surface-tools.ts
+@@ -213,9 +213,4 @@
+             next: direct.next ?? "",
+           }));
+-    if (
+-      snapshot?.authority !== undefined &&
+-      (yield* snapshot.verify("routers")) !== snapshot.authority
+-    )
+-      return undefined;
+     const added: ReadonlyArray<ListedTool> = page.added.map((tool) =>
+       projectToolForProtocol(tool, legacy2025),

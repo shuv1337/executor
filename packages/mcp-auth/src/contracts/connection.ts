@@ -3,7 +3,7 @@ import { ApiError } from "@executor-js/utils/api-error";
 import { AppId } from "@executor-js/sdk/core";
 import { Effect, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
-import { ConnectionId, GrantPolicy, ToolMode } from "./grant.ts";
+import { ConnectionId, type Grant, GrantPolicy, ToolMode } from "./grant.ts";
 export { ConnectionId, ToolMode, defaultToolMode } from "./grant.ts";
 
 export const ConnectionName = Schema.String.check(
@@ -27,23 +27,27 @@ export const ConnectionPolicy = Schema.Struct({
 });
 export type ConnectionPolicy = typeof ConnectionPolicy.Type;
 
-export const canonicalConnectionPolicy = (policy: ConnectionPolicy): string =>
+const canonicalPolicy = (policy: ConnectionPolicy | GrantPolicy): string =>
   JSON.stringify(policy, (_key, item: unknown) =>
     item !== null && typeof item === "object" && !Array.isArray(item)
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : item,
   );
 
-export const connectionRevision = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) =>
+export const canonicalConnectionPolicy = (policy: ConnectionPolicy) => canonicalPolicy(policy);
+
+const revision = (parts: readonly (string | number)[]) =>
   Effect.tryPromise(async () => {
-    const key = JSON.stringify([
-      createdAt.getTime(),
-      updatedAt.getTime(),
-      canonicalConnectionPolicy(policy),
-    ]);
+    const key = JSON.stringify(parts);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
     return Base64Url.encode(new Uint8Array(digest));
   });
+
+export const connectionRevision = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) =>
+  revision([createdAt.getTime(), updatedAt.getTime(), canonicalConnectionPolicy(policy)]);
+
+export const routerGrantRevision = (grant: Grant) =>
+  revision([grant.id, canonicalPolicy(grant.policy)]);
 
 export const Connection = Schema.Struct({
   id: ConnectionId,

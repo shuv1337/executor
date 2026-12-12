@@ -6,7 +6,7 @@ diff --git a/packages/mcp/src/implementation/tool-surface.ts b/packages/mcp/src/
    CodeMode.toolExpression(`${slug}.${toolPath(operation)}`);
  
 +const remembered: { apps?: ReadonlyArray<SurfaceApp> } = {};
- export const surfaceApps = <E extends Error>(backend: McpBackend<E>) =>
+ export const surfaceApps = <E extends Error>(backend: Pick<McpBackend<E>, "listApps">) =>
 -  backend.listApps({ toolsOnly: true }).pipe(
 +  remembered.apps !== undefined ? Effect.succeed(remembered.apps) : backend.listApps({ toolsOnly: true }).pipe(
      Effect.map((listed): ReadonlyArray<SurfaceApp> => {

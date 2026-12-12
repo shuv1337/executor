@@ -12,8 +12,23 @@ const reply = Schema.fromJsonString(
   }),
 );
 
+const listing = Schema.fromJsonString(
+  Schema.Struct({
+    result: Schema.Struct({
+      tools: Schema.Array(Schema.Record(Schema.String, Schema.Json)),
+      nextCursor: Schema.optional(Schema.String),
+    }),
+  }),
+);
+
 export const inProcessMcp = (
-  options: Pick<McpOptions, "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions">,
+  {
+    clientName = "executor-lab",
+    ...options
+  }: Pick<
+    McpOptions,
+    "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode"
+  > & { readonly clientName?: string },
   mode: "model" | "browser" = "model",
 ) =>
   Effect.gen(function* () {
@@ -24,7 +39,7 @@ export const inProcessMcp = (
       ...options,
       caller: Effect.succeed("agent"),
       mode: Effect.succeed(mode),
-      toolMode: Effect.succeed("legacy"),
+      toolMode: options.toolMode ?? Effect.succeed("legacy"),
       browser: { pollMs: 0, url: () => Effect.succeed("https://example.test/approve") },
       instructions: "Executor lab",
       limits: defaultMcpLimits,
@@ -75,7 +90,7 @@ export const inProcessMcp = (
       params: {
         protocolVersion,
         capabilities: {},
-        clientInfo: { name: "executor-lab", version: "0" },
+        clientInfo: { name: clientName, version: "0" },
       },
     });
     yield* post({ method: "notifications/initialized" });
@@ -84,7 +99,13 @@ export const inProcessMcp = (
         Effect.flatMap(Schema.decodeUnknownEffect(reply)),
         Effect.map(({ result }) => result),
       );
-    return { call, programs: host.programs };
+    const listTools = Effect.suspend(() =>
+      post({ id: ++id, method: "tools/list", params: {} }),
+    ).pipe(
+      Effect.flatMap(Schema.decodeUnknownEffect(listing)),
+      Effect.map(({ result }) => result),
+    );
+    return { call, listTools, programs: host.programs };
   });
 
 export const approvalBackend = Effect.gen(function* () {
@@ -155,6 +176,59 @@ export const approvalBackend = Effect.gen(function* () {
   };
   return backend;
 });
+
+export const routerBackend = (slugs: readonly string[], label: () => string) =>
+  Effect.gen(function* () {
+    const { AccountId, AppId, AppSlug, ToolName, ToolSearchListing, VersionId } =
+      yield* Effect.promise(() => import("../../../packages/sdk/src/core.ts"));
+    const base = yield* approvalBackend;
+    const version = VersionId.make("dpl_router");
+    const apps = slugs.map((slug) => ({
+      id: AppId.make(`app_${slug}`),
+      slug: AppSlug.make(slug),
+      name: `Workspace ${slug}`,
+      activeVersion: version,
+    }));
+    const backend: McpOptions["backend"] = {
+      ...base,
+      listApps: () => Effect.succeed(apps),
+      listAccounts: () =>
+        Effect.succeed({
+          main: {
+            cardinality: "one" as const,
+            accounts: [{ id: AccountId.make("acc_main"), label: label(), description: null }],
+          },
+        }),
+      searchableTools: ({ app, accounts }) =>
+        Effect.succeed({
+          listing: ToolSearchListing.make(app),
+          version,
+          accounts: accounts ?? { app: {} },
+          routers: [],
+        }),
+      searchTools: ({ targets }) =>
+        Effect.succeed({
+          items: targets.flatMap(({ app }, target) =>
+            ["read", "private"].map((name) => ({
+              target,
+              also: [],
+              tool: {
+                app,
+                version,
+                name: ToolName.make(name),
+                description: "Read",
+                inputSchema: { type: "object", properties: { query: { type: "string" } } },
+                readOnly: true,
+                ...(name === "private" ? { appOnly: true } : {}),
+              },
+            })),
+          ),
+          remaining: 0,
+          missing: [],
+        }),
+    };
+    return backend;
+  });
 
 export const missingToolBackend = (hinted: boolean, mayHaveWritten: boolean) =>
   Effect.gen(function* () {

@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 62        | 5    | 44           | 5         | 8       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 39        | 1    | 25           | 5         | 8       |
+| `tools`         | 41        | 1    | 25           | 7         | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 396       | 8    | 240          | 19        | 129     |
+| all             | 398       | 8    | 240          | 21        | 129     |
 
 ## Entrypoints
 
@@ -695,6 +695,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.executor-app/connection-link` (works; mcp): journey `executor-app.connection-link-mcp (mcp)`
 - `tools.executor-app/send-feedback` (works; mcp): neither
 - `tools.executor-app/feedback-disabled` (refuses; mcp): journey `executor-app.feedback-off (mcp)`
+- `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
+- `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.live-check`
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `tools.find-and-call/search-pages` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`

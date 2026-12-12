@@ -1,12 +1,10 @@
 diff --git a/packages/mcp-auth/src/contracts/connection.ts b/packages/mcp-auth/src/contracts/connection.ts
 --- a/packages/mcp-auth/src/contracts/connection.ts
 +++ b/packages/mcp-auth/src/contracts/connection.ts
-@@ -39,7 +39,7 @@
-     const key = JSON.stringify([
-       createdAt.getTime(),
-       updatedAt.getTime(),
--      canonicalConnectionPolicy(policy),
-+      JSON.stringify(policy),
-     ]);
-     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
-     return Base64Url.encode(new Uint8Array(digest));
+@@ -45,5 +45,5 @@
+
+ export const connectionRevision = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) =>
+-  revision([createdAt.getTime(), updatedAt.getTime(), canonicalConnectionPolicy(policy)]);
++  revision([createdAt.getTime(), updatedAt.getTime(), JSON.stringify(policy)]);
+
+ export const routerGrantRevision = (grant: Grant) =>

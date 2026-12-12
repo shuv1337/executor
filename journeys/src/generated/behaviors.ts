@@ -385,6 +385,8 @@ export const behaviorIds = [
   "tools.find-and-call/local-connection-listing",
   "tools.find-and-call/local-connection-revision-unavailable",
   "tools.find-and-call/resumed-workflow-pins",
+  "tools.find-and-call/router-access-changed",
+  "tools.find-and-call/router-inventory",
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
   "tools.find-and-call/unavailable-app",

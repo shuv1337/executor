@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/tool-surface.ts b/packages/mcp/src/implementation/tool-surface.ts
+--- a/packages/mcp/src/implementation/tool-surface.ts
++++ b/packages/mcp/src/implementation/tool-surface.ts
+@@ -187,5 +187,5 @@
+ ): Effect.Effect<AppDetail | undefined> =>
+   Effect.gen(function* () {
+-    const linked = yield* inventory.listAccounts({ app: app.id });
++    const linked = yield* backend.listAccounts({ app: app.id });
+     const accounts = discoveryAccounts(linked);
+     const labels = accountLabels(linked);

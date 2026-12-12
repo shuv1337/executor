@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
-import { property, tests } from "@executor-js/lab";
-import { Effect, Schema } from "effect";
+import { inProcessMcp, property, routerBackend, tests } from "@executor-js/lab";
+import { Effect, Schema, Struct } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { HostedExecutor } from "../src/contracts/executor.ts";
 import { GroupDatabase } from "../src/contracts/groups.ts";
@@ -58,7 +58,11 @@ tests(declarations, {
         expect(yield* Effect.result(start)).toMatchObject(unauthorized);
         expect(yield* Effect.result(authority)).toMatchObject(unauthorized);
         const listed: unknown[] = [];
-        const dispatch = <E>(initial: McpAccess, handler: Effect.Effect<void, E>) =>
+        const dispatch = <E>(
+          initial: McpAccess,
+          handler: Effect.Effect<void, E>,
+          extension?: Effect.Success<typeof McpBackendExtension>,
+        ) =>
           dispatchHostedMcp(
             initial,
             { mode: "model" },
@@ -72,17 +76,21 @@ tests(declarations, {
             ),
             Effect.provideService(HostedExecutor, unused()),
             Effect.provideService(GroupDatabase, unused()),
-            Effect.provideService(McpBackendExtension, (inner, request) => ({
-              ...inner,
-              listApps: (input) =>
-                request.caller.pipe(
-                  Effect.orDie,
-                  Effect.map((caller) => {
-                    listed.push({ revision: caller.connection?.revision, ids: input?.ids });
-                    return [];
-                  }),
-                ),
-            })),
+            Effect.provideService(
+              McpBackendExtension,
+              extension ??
+                ((inner, request) => ({
+                  ...inner,
+                  listApps: (input) =>
+                    request.caller.pipe(
+                      Effect.orDie,
+                      Effect.map((caller) => {
+                        listed.push({ revision: caller.connection?.revision, ids: input?.ids });
+                        return [];
+                      }),
+                    ),
+                })),
+            ),
             Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(204))),
           );
         yield* dispatch(
@@ -138,6 +146,68 @@ tests(declarations, {
             expect(yield* authority).toBeUndefined();
           }),
         );
+        const narrow = live;
+        const wide: McpAccess = { ...narrow, grant: { ...narrow.grant, policy: { kind: "all" } } };
+        const app = yield* routerBackend(["mail"], () => "Team inbox");
+        const toolMode = Effect.succeed("optimized" as const);
+        const original = yield* inProcessMcp({
+          backend: Struct.omit(backend, ["startDiscovery"]),
+          toolMode,
+        });
+        const shared = yield* inProcessMcp({ backend, toolMode });
+        const generic = yield* (yield* inProcessMcp({ backend: app })).listTools;
+        let expected = generic;
+        for (const [client, afterSearch] of [
+          [original, wide],
+          [shared, wide],
+          [shared, narrow],
+          [shared, undefined],
+        ] as const) {
+          live = wide;
+          const inventories = new Set<object>();
+          const searches = new Set<object>();
+          yield* dispatch(
+            wide,
+            Effect.gen(function* () {
+              const result = yield* client.listTools;
+              expect(inventories.size).toBe(client === original ? 2 : 1);
+              expect(searches.size).toBeGreaterThan(0);
+              for (const search of searches) expect(inventories.has(search)).toBe(false);
+              if (client === original) {
+                expect(result.tools[0]).toMatchObject({
+                  name: "mail",
+                  description: expect.stringContaining("Team inbox"),
+                });
+                expected = result;
+              } else expect(result).toEqual(afterSearch === wide ? expected : generic);
+            }),
+            (inner) => ({
+              ...inner,
+              listApps: (input) => {
+                inventories.add(inner);
+                return app.listApps(input);
+              },
+              listAccounts: (input) => {
+                inventories.add(inner);
+                return app.listAccounts(input);
+              },
+              searchableTools: (input, options) => {
+                searches.add(inner);
+                return app.searchableTools(input, options);
+              },
+              searchTools: (input) => {
+                searches.add(inner);
+                return app.searchTools(input).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      live = afterSearch;
+                    }),
+                  ),
+                );
+              },
+            }),
+          );
+        }
       }),
     { runs: 8 },
   ),

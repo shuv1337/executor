@@ -17,7 +17,7 @@ import {
   type McpAddress,
   type ToolMode,
 } from "@executor-js/mcp-auth";
-import { Connection, ConnectionId } from "@executor-js/mcp-auth/connections";
+import { Connection, ConnectionId, routerGrantRevision } from "@executor-js/mcp-auth/connections";
 import { permitsApp } from "@executor-js/authorization";
 import { localBearer, localMcpRequest } from "./auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
@@ -394,17 +394,30 @@ export const localMcpBackend = <G extends Error>(
 ): LocalBackend => {
   const backend = (access: LocalMcpAccess, source: Effect.Effect<LocalMcpAccess, G>) =>
     composeBackend(sql, executor, access, source, request?.origin, request?.log);
+  const authorityOf = (access: LocalMcpAccess, purpose?: "routers") => {
+    if (purpose !== "routers") return Effect.succeed(access.connectionRevision);
+    if (access.grant.target.kind === "mcp" && access.grant.target.connection !== undefined)
+      return Effect.map(verifiedLocalAccess(access), (verified) => verified.connectionRevision);
+    return routerGrantRevision(access.grant).pipe(
+      Effect.mapError(() => new LocalMcpAuthUnavailable()),
+    );
+  };
   return {
     ...backend(initial, current),
-    startDiscovery: () =>
-      Effect.map(current, (access) => ({
-        authority: access.connectionRevision,
-        discovery: localDiscoveryBackend(
-          Effect.succeed(backend(access, Effect.succeed(access))),
-          request?.appsPlatform ?? false,
-        ),
-      })),
-    discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
+    startDiscovery: (purpose) =>
+      Effect.gen(function* () {
+        const access = yield* current;
+        const authority = yield* authorityOf(access, purpose);
+        return {
+          authority,
+          discovery: localDiscoveryBackend(
+            Effect.succeed(backend(access, Effect.succeed(access))),
+            request?.appsPlatform ?? false,
+          ),
+        };
+      }),
+    discoveryAuthority: (purpose) =>
+      Effect.flatMap(current, (access) => authorityOf(access, purpose)),
   };
 };
 
@@ -476,8 +489,10 @@ export const localMcp = (
           }),
       },
       backend: {
-        startDiscovery: () => Effect.flatMap(RequestBackend, (b) => b.startDiscovery()),
-        discoveryAuthority: () => Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority()),
+        startDiscovery: (purpose) =>
+          Effect.flatMap(RequestBackend, (b) => b.startDiscovery(purpose)),
+        discoveryAuthority: (purpose) =>
+          Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority(purpose)),
         listSkills: (input, options) =>
           Effect.flatMap(RequestBackend, (b) => b.listSkills(input, options)),
         bundleSkills: (input, options) =>

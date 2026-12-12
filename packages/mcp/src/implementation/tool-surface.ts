@@ -75,12 +75,13 @@ export type Resolved =
 
 const legacy: Layout = { kind: "legacy" };
 
+export const usesRouters = (mode: ToolMode, family: ClientFamily) =>
+  mode === "per-app" || (mode === "optimized" && family !== "executor-cli");
+
 export const layoutOf = (mode: ToolMode, family: ClientFamily, apps: number): Layout => {
-  if (apps === 0 || mode === "legacy") return legacy;
-  if (mode === "all-tools") return { kind: "direct" };
-  if (mode === "per-app") return { kind: "routers", routed: apps };
-  if (family === "executor-cli") return legacy;
-  return { kind: "routers", routed: apps };
+  if (apps === 0) return legacy;
+  if (usesRouters(mode, family)) return { kind: "routers", routed: apps };
+  return mode === "all-tools" ? { kind: "direct" } : legacy;
 };
 
 export const exposes = (layout: Layout, resolved: Resolved) =>
@@ -120,7 +121,7 @@ const cut = (text: string, characters: number) =>
 export const operationPath = (slug: string, operation: string) =>
   CodeMode.toolExpression(`${slug}.${toolPath(operation)}`);
 
-export const surfaceApps = <E extends Error>(backend: McpBackend<E>) =>
+export const surfaceApps = <E extends Error>(backend: Pick<McpBackend<E>, "listApps">) =>
   backend.listApps({ toolsOnly: true }).pipe(
     Effect.map((listed): ReadonlyArray<SurfaceApp> => {
       const counts = new Map<string, number>();
@@ -182,9 +183,10 @@ export const appDetail = <E extends Error>(
   backend: McpBackend<E>,
   app: SurfaceApp,
   limit: number,
+  inventory: Pick<McpBackend<E>, "listAccounts"> = backend,
 ): Effect.Effect<AppDetail | undefined> =>
   Effect.gen(function* () {
-    const linked = yield* backend.listAccounts({ app: app.id });
+    const linked = yield* inventory.listAccounts({ app: app.id });
     const accounts = discoveryAccounts(linked);
     const labels = accountLabels(linked);
     if (accounts === undefined || limit === 0)
@@ -200,11 +202,12 @@ export const appDetails = <E extends Error>(
   backend: McpBackend<E>,
   apps: ReadonlyArray<SurfaceApp>,
   limit: (app: SurfaceApp, index: number) => number,
+  inventory: Pick<McpBackend<E>, "listAccounts"> = backend,
 ) =>
   Effect.forEach(
     apps,
     (app, index) =>
-      appDetail(backend, app, limit(app, index)).pipe(
+      appDetail(backend, app, limit(app, index), inventory).pipe(
         Effect.map((detail) => [app.id, detail] as const),
       ),
     { concurrency: surfaceLimits.detailConcurrency },

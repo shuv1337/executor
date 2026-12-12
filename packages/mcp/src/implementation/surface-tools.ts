@@ -29,6 +29,7 @@ import {
   routerTool,
   surfaceApps,
   surfaceLimits,
+  usesRouters,
   type DirectCursor,
   type Resolved,
 } from "./tool-surface.ts";
@@ -183,20 +184,39 @@ export const surfaceListing = <E extends Error>(
 ): Effect.Effect<((result: ListResult) => ListResult) | undefined> =>
   Effect.gen(function* () {
     if (state.toolMode === "legacy") return undefined;
-    const apps = yield* surfaceApps(backend);
-    const layout = layoutOf(state.toolMode, familyOf(state), apps.length);
+    const family = familyOf(state);
+    const snapshot =
+      usesRouters(state.toolMode, family) &&
+      backend.startDiscovery !== undefined &&
+      backend.discoveryAuthority !== undefined
+        ? { ...(yield* backend.startDiscovery("routers")), verify: backend.discoveryAuthority }
+        : undefined;
+    if (snapshot?.authority === "") return undefined;
+    const inventory = snapshot?.authority === undefined ? backend : snapshot.discovery;
+    const apps = yield* surfaceApps(inventory);
+    const layout = layoutOf(state.toolMode, family, apps.length);
     if (layout.kind === "legacy") return undefined;
     const page =
       layout.kind === "routers"
         ? yield* Effect.gen(function* () {
             const routed = apps.slice(0, layout.routed);
-            const details = yield* appDetails(backend, routed, () => surfaceLimits.enumOperations);
+            const details = yield* appDetails(
+              backend,
+              routed,
+              () => surfaceLimits.enumOperations,
+              inventory,
+            );
             return { added: routed.map((app) => routerTool(app, details.get(app.id))), next: "" };
           })
         : yield* Effect.map(directPage(backend, apps, cursor), (direct) => ({
             added: direct.shown.map(directTool),
             next: direct.next ?? "",
           }));
+    if (
+      snapshot?.authority !== undefined &&
+      (yield* snapshot.verify("routers")) !== snapshot.authority
+    )
+      return undefined;
     const added: ReadonlyArray<ListedTool> = page.added.map((tool) =>
       projectToolForProtocol(tool, legacy2025),
     );

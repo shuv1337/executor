@@ -1,10 +1,10 @@
 diff --git a/apps/hosted/server/src/implementation/mcp-http.ts b/apps/hosted/server/src/implementation/mcp-http.ts
 --- a/apps/hosted/server/src/implementation/mcp-http.ts
 +++ b/apps/hosted/server/src/implementation/mcp-http.ts
-@@ -768,5 +768,5 @@
-           })),
+@@ -778,5 +778,5 @@
          ),
--      discoveryAuthority: () => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority()),
-+      discoveryAuthority: () => Effect.flatMap(current, (fresh) => fresh.discoveryAuthority!()),
+       discoveryAuthority: (purpose) =>
+-        Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority(purpose)),
++        Effect.flatMap(current, (fresh) => fresh.discoveryAuthority!(purpose)),
        subscribeEvent: (input) =>
          current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
