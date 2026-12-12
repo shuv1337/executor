@@ -525,6 +525,61 @@ It does not include keys, Git repositories, builds, app data, workflow state, or
 telemetry. After the export process exits, you can restart the server with
 `docker compose -f apps/hosted/self-host/compose.yaml start server`.
 
+### Verify migration journals on a stopped copy
+
+For an Apps-enabled native self-host rehearsal, use the candidate source checkout
+with its locked dependencies installed and Node 24. Run from the repository
+root. Give the verifier the **product directory of a complete stopped scratch
+copy** of the volume. Mount the copy read-only when possible. You are responsible
+for stopping the writer before copying and keeping the copy offline. The verifier
+cannot detect a live or incomplete copy and takes no server lock.
+
+```sh
+TMPDIR=/private/disk-scratch node scripts/fork/verify-stopped-product.ts \
+  --stopped-product /mnt/stopped-copy/product
+```
+
+Use a real directory path without symlinks or `..`. Keep the one native
+`.sqlite` database and all sidecars together. An export, the old
+`hosted.pglite` directory, or a lone database file is unsuitable. Choose an
+existing disk-backed scratch directory outside the product tree (`TMPDIR`
+defaults here to your home directory). Allow room for another database and
+WAL, plus database growth, temporary WAL and SHM during recovery. Treat that
+space as sensitive. The tool copies the main file and any WAL into a private
+directory, rebuilds SHM there, checks SQLite integrity and runs PGlite 0.5.8
+(PostgreSQL 18) recovery there. Only the disposable copy is opened by SQLite.
+The directory is removed before reporting success or mismatch. Check for
+leftover `.executor-verify-*` directories after interruption or cleanup failure.
+
+The single JSON receipt covers only `private_hosted_migrations` and
+`apps_host_migrations`. Both are read in one read-only transaction. The tool
+compares ordered IDs and names to this checkout's declarations, preserving
+the intentional gap at Apps ID 3. Each SHA-256 fingerprint also includes
+the creation time and row transaction ID to detect rewrites. It does not
+audit application data, FumaDB, other journals or rollback compatibility.
+
+| Exit | Interpretation                                                         |
+| ---- | ---------------------------------------------------------------------- |
+| 0    | Both journals match exactly.                                           |
+| 1    | Both journals were read and at least one differs.                      |
+| 2    | Supply exactly `--stopped-product <directory>`.                        |
+| 3    | Inconclusive. Check the copy, dependencies, scratch space and cleanup. |
+
+A nonempty SQLite WAL must be fully accounted for by SQLite's committed
+checkpoint. Even a stale or uncommitted tail can prevent verification.
+Never strip a sidecar to get a pass.
+
+For the upgrade through hosted 13 and Apps 30, save the **before** receipt
+with the same candidate checkout. The older baseline through hosted 12
+and Apps 28 should exit 1 with 12 and 27 rows. A mismatch alone cannot
+identify the baseline. After the candidate migrates an isolated volume, stop
+it and verify a new copy. Require exit 0 with 13 and 29 rows. Repeat startup
+and shutdown and require identical journal fingerprints. For a rollback
+rehearsal using the complete pre-upgrade backup and previous image, compare
+a new stopped copy to the before receipt. Require the original counts and
+fingerprints. A changed WAL presence flag alone does not indicate a change
+to the journals.
+
 ### Single-instance maintenance and rollout verification
 
 Schedule downtime for a migration on a single-instance self-host. Stop the
