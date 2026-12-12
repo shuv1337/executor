@@ -14,17 +14,17 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
-| `apps`          | 60        | 5    | 44           | 4         | 7       |
+| `apps`          | 62        | 5    | 44           | 5         | 8       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
-| `accounts`      | 42        | 0    | 29           | 0         | 13      |
+| `accounts`      | 43        | 0    | 29           | 0         | 14      |
 | `tools`         | 34        | 1    | 25           | 1         | 7       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
-| `automation`    | 25        | 0    | 22           | 0         | 3       |
+| `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 15        | 0    | 11           | 0         | 4       |
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 382       | 8    | 240          | 10        | 124     |
+| all             | 387       | 8    | 240          | 12        | 127     |
 
 ## Entrypoints
 
@@ -233,6 +233,7 @@ The only tests that reach code without a public surface. Each states a rule over
 - `proof-reading-tests-are-one-mapping` in `ci/test/proof-reading.test.ts`: Tests prove a behavior through one mapping from the gate's report: when the report lists a change's tests with the behavior each verifies and whether its break was proven, a test with a proven break proves its behavior; a test whose break is not proven, or a behavior no test names, stays unproven with that reason; and while the report lists no tests the reason says so. No surface shows it: The proof page and the tool read the stored proof from the proof store; a test may not read the store, and what a proof shows is a pure function of its manifest, the gate's report and the contract diff.
 - `proof-reading-bounded-for-any-proof` in `ci/test/proof-reading.test.ts`: What the tool prints stays within a fixed number of lines for any number of claimed behaviors, journeys and surfaces: at most twenty claims, twelve moved journeys and twelve surfaces, each with a count of the rest, and the unproven line names the first twenty and counts the others. No surface shows it: The proof page and the tool read the stored proof from the proof store; a test may not read the store, and what a proof shows is a pure function of its manifest, the gate's report and the contract diff.
 - `docs-surface-lists-generated-pages-from-their-manifest` in `ci/test/surface-sites.test.ts`: The docs surface lists every page apps/docs/reference/pages.json names exactly once, as generated, beside the content pages and public files, and gives the same listing whether or not a build has left copies of those pages in content/. No surface shows it: The listing is an input of the surface snapshot itself. The docs build writes those pages into content/ without tracking them, so a listing read from the disk alone would differ between a clean checkout and one that has built the docs, and no journey reads the snapshot.
+- `connection-declaration-scope` in `packages/sdk/test/connection-cache.test.ts`: Bound declarations without a revision are live. Otherwise their cache partition includes the same connection and revision used to evaluate them. Only accountless listings can share a partition across connections. No surface shows it: HTTP clients cannot choose an absent or empty host revision or inspect a declaration cache key.
 - `connection-execution-scope` in `packages/sdk/test/connection-cache.test.ts`: Calls with no connection keep their worker and cache keys. A scoped call names both by connection and revision even in a shared runtime. An absent or empty revision names neither. No surface shows it: An MCP client cannot supply an empty host revision or observe the worker name and durable namespace selected before execution.
 - `invocation-cache-commands` in `packages/sdk/test/connection-cache.test.ts`: Each revisionless invocation has a bounded cache. Its reads see its own writes, only the current lease can publish, an invalidation removes the entry and a closed cache refuses further commands. No surface shows it: The author API hides the lease, conditional publication, batched reads and the lifetime of the transport behind cache.get.
 - `connection-cache-prefetch` in `packages/sdk/test/connection-cache.test.ts`: A scoped worker ignores even a matching prefetched snapshot and records no hints. Only verified revisions can reach the durable store. No surface shows it: Callers cannot inject a host prefetch, count cache transports or observe the acquire hints returned to the host.
@@ -557,6 +558,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `apps.app-page/source-hidden-without-access` (refuses; cloud-web, self-host-web): journey `hosted-app.hidden-cloud (cloud-web)`, `hosted-app.hidden-self-host (self-host-web)`
 - `apps.app-page/unknown-app` (refuses; local-web, cloud-web, self-host-web): journey `app-page.unknown (local-web)`
 - `apps.app-page/api-get` (works; local-api, cloud-api, self-host-api): journey `api-apps.get-local (local-api)`; test `local-apps-model.agrees-with-model`
+- `apps.app-ui/scoped-subscription` (refuses; self-host-api): neither
+- `apps.app-ui/scoped-data` (works; cloud-api, self-host-api): test `hosted-rest-connection.data`
 - `apps.app-ui/open-page` (works; local-web, cloud-web, self-host-web): neither
 - `apps.app-ui/page-follows-deploys` (works; local-web, cloud-web, self-host-web): neither
 - `apps.app-ui/not-deployed` (refuses; local-web, cloud-web, self-host-web): neither
@@ -655,6 +658,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `accounts.connect-oauth/ended-sign-in` (refuses; local-web, cloud-web, self-host-web): journey `connect-oauth.ended (local-web)`, `hosted-connect-oauth.ended-cloud (cloud-web)`, `hosted-connect-oauth.ended-self-host (self-host-web)`
 - `accounts.connect-oauth/another-user-started-it` (refuses; cloud-web, self-host-web): journey `hosted-account-link.other-user-cloud (cloud-web)`, `hosted-account-link.other-user-self-host (self-host-web)`
 - `accounts.connect-oauth/api-oauth-start` (works; local-api, cloud-api, self-host-api): journey `api-connect.oauth-cloud (cloud-api)`, `api-connect.oauth-local (local-api)`, `api-connect.oauth-self-host (self-host-api)`
+- `accounts.manage-account/scoped-health` (works; self-host-api): neither
 - `accounts.manage-account/rename` (works; local-web, cloud-web, self-host-web): journey `manage-account.rename (local-web)`
 - `accounts.manage-account/check-health` (works; local-web, cloud-web, self-host-web): journey `manage-account.health (local-web)`
 - `accounts.manage-account/linked-app-health` (works; local-web, local-api, cloud-api, self-host-api): neither
@@ -739,6 +743,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `automation.webhooks/deliveries-reach-app` (works; local-web, cloud-web, self-host-web): journey `hosted-webhooks.delivery-cloud (cloud-web)`, `webhooks.delivery (local-web)`
 - `automation.webhooks/retry` (works; local-web, cloud-web, self-host-web): journey `webhooks.retry (local-web)`
 - `automation.webhooks/api-subscribe` (works; local-api, cloud-api, self-host-api): neither
+- `automation.workflows/scoped-definitions` (works; self-host-api): neither
+- `automation.workflows/scoped-start` (refuses; cloud-api, self-host-api): test `hosted-rest-connection.workflow`
 - `automation.workflows/start` (works; local-web, cloud-web, self-host-web): journey `hosted-workflows.start-cloud (cloud-web)`, `hosted-workflows.start-self-host (self-host-web)`, `workflows.start (local-web)`
 - `automation.workflows/invalid-input` (refuses; local-web, cloud-web, self-host-web): journey `hosted-workflows.bad-input-cloud (cloud-web)`, `hosted-workflows.bad-input-self-host (self-host-web)`, `workflows.invalid-input (local-web)`
 - `automation.workflows/run-details` (works; local-web, cloud-web, self-host-web): journey `hosted-workflows.start-cloud (cloud-web)`, `hosted-workflows.start-self-host (self-host-web)`, `workflows.start (local-web)`

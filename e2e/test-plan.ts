@@ -21169,6 +21169,17 @@ export const scenarios = plan({
       local: na("Exercises hosted API keys and a signed-in organization member."),
     },
   },
+  restCallerConnection: {
+    fixtures: "actors",
+    file: "mcp-tool-listing-connections.spec.ts",
+    title:
+      "Changing a scoped connection's apps lists fresh REST definitions and ends live queries while app data, account checks and inline setup keep their caller",
+    targets: {
+      "self-host": scheduled,
+      cloud: na("Exercises the self-host's loopback provider and retained builds."),
+      local: na("Local does not issue hosted connection keys."),
+    },
+  },
   mcpToolListingScopedConnection: {
     fixtures: "actors",
     file: "mcp-tool-listing-connections.spec.ts",

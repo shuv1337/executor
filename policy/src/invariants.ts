@@ -1919,6 +1919,13 @@ export const invariants = {
       "The listing is an input of the surface snapshot itself. The docs build writes those pages into content/ without tracking them, so a listing read from the disk alone would differ between a clean checkout and one that has built the docs, and no journey reads the snapshot.",
     imports: ["../src/implementation/surface/sites.ts"],
   },
+  "connection-declaration-scope": {
+    file: "packages/sdk/test/connection-cache.test.ts",
+    rule: "Bound declarations without a revision are live. Otherwise their cache partition includes the same connection and revision used to evaluate them. Only accountless listings can share a partition across connections.",
+    whyNoSurface:
+      "HTTP clients cannot choose an absent or empty host revision or inspect a declaration cache key.",
+    imports: ["../src/implementation/declarations.ts"],
+  },
   "connection-execution-scope": {
     file: "packages/sdk/test/connection-cache.test.ts",
     rule: "Calls with no connection keep their worker and cache keys. A scoped call names both by connection and revision even in a shared runtime. An absent or empty revision names neither.",

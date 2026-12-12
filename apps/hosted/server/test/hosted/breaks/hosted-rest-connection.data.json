@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the host binding the app-visible caller has no revision, so a later mutation loses the value cached by the first query."
+}

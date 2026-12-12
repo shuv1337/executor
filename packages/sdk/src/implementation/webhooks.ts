@@ -36,12 +36,17 @@ import {
 } from "../contracts/shared.ts";
 import { SelectedAccounts } from "../contracts/apps.ts";
 import type { Credentials } from "../contracts/storage.ts";
-import { RuntimeProtocolFailed, type Runtime } from "../contracts/runtime.ts";
+import {
+  RuntimeProtocolFailed,
+  type CallerConnectionBinding,
+  type Runtime,
+} from "../contracts/runtime.ts";
 import type { ExecutorDatabase } from "./storage.ts";
 import type { makeOAuth } from "./oauth.ts";
 import { database, query, transaction } from "./database.ts";
 import {
   callerContext,
+  currentCallerConnection,
   snapshot,
   resolve,
   resolveRemoval,
@@ -411,13 +416,14 @@ export const makeWebhooks = (
         Effect.provideService(CurrentActor, state.actor),
         Effect.provideService(CurrentCaller, systemCaller("webhook", state.actor)),
       );
-      return yield* call(row, command, state, context);
+      return yield* call(row, command, state, context, yield* currentCallerConnection);
     });
   const call = (
     row: typeof StoredWebhook.Type,
     command: WebhookCommand,
     state: InvocationSnapshot,
     context: Effect.Success<ReturnType<typeof resolve>>,
+    binding: CallerConnectionBinding,
   ) =>
     runtime
       .webhook({
@@ -427,7 +433,7 @@ export const makeWebhooks = (
         database: ownsDatabase(state.version.requirements),
         sharedRuntime: sharesRuntime(state.version.requirements),
         ...context,
-
+        ...binding,
         ...callerContext({ ...state, caller: systemCaller("webhook", state.actor) }),
         ...(workflows === undefined ? {} : { workflowControls: workflows(state) }),
         command,
@@ -606,6 +612,7 @@ export const makeWebhooks = (
                       { operation: "webhook-unregister", ...common, state: saved.state },
                       state,
                       context,
+                      yield* currentCallerConnection,
                     );
                 }
               } else {
@@ -696,6 +703,7 @@ export const makeWebhooks = (
       const app = yield* storedApp(db, parsed);
       if (managed && app.activatedSequence !== activation) return yield* new WebhookConflict();
       const version = yield* storedVersion(db, app);
+      const binding = yield* currentCallerConnection;
       const sourceAccount = parsed.sourceAccount;
       const state = yield* backgroundAccounts(db, lifecycle, {
         app: app.id,
@@ -719,6 +727,7 @@ export const makeWebhooks = (
           database: ownsDatabase(state.version.requirements),
           sharedRuntime: sharesRuntime(state.version.requirements),
           ...context,
+          ...binding,
           command: { operation: "webhooks" },
         })
         .pipe(
@@ -759,6 +768,7 @@ export const makeWebhooks = (
           database: ownsDatabase(state.version.requirements),
           sharedRuntime: sharesRuntime(state.version.requirements),
           ...context,
+          ...binding,
           command: {
             operation: "webhook-validate",
             name: parsed.name,

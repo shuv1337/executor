@@ -55,6 +55,15 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "scoped-health",
+      outcome: "works",
+      observed:
+        "Account checks and credential preflights keep the calling connection when they contact the provider.",
+      proof:
+        "An authorized check reports the connection's access and a connection that can only inspect an account makes no provider request.",
+      surfaces: ["self-host-api"],
+    },
+    {
       id: "rename",
       outcome: "works",
       observed: "Saving a new account name relabels the account.",

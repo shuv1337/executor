@@ -40,7 +40,7 @@ import { database, query, transaction } from "./database.ts";
 import { lockApp } from "./apps.ts";
 import { backgroundAccounts } from "./background-accounts.ts";
 import { makeToolApprovals } from "./tool-approvals.ts";
-import type { makeTools } from "./tools.ts";
+import { currentCallerConnection, type makeTools } from "./tools.ts";
 
 type Waiting = { readonly reconnectAccount: AccountId } | { readonly accountRequired: string };
 const terminal = (status: ScheduledRun["status"]) =>
@@ -167,9 +167,10 @@ export const makeSchedules = (
     readonly actor: string | null;
   }) =>
     Effect.gen(function* () {
+      const binding = yield* currentCallerConnection;
       const accounts = yield* accountsFor(input);
       const declared = yield* tools
-        .scheduled({ app: input.app, accounts })
+        .scheduled({ app: input.app, accounts }, binding)
         .pipe(
           Effect.provideService(CurrentActor, input.actor ?? undefined),
           Effect.provideService(CurrentCaller, systemCaller("schedule", input.actor ?? undefined)),
@@ -338,6 +339,7 @@ export const makeSchedules = (
             Schema.is(StorageError)(error) ? Effect.fail(error) : Effect.succeed(Option.none<A>()),
           ),
         );
+      const binding = yield* currentCallerConnection;
       const evaluations = new Map<
         string,
         Option.Option<Effect.Success<ReturnType<typeof tools.scheduled>>>
@@ -354,7 +356,7 @@ export const makeSchedules = (
             evaluations.get(key) ??
             (yield* unlessEvaluated(
               tools
-                .scheduled({ app, accounts: accounts.value })
+                .scheduled({ app, accounts: accounts.value }, binding)
                 .pipe(
                   Effect.provideService(CurrentActor, setting.actor ?? undefined),
                   Effect.provideService(

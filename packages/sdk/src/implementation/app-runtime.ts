@@ -35,6 +35,7 @@ import {
   IsolateTiming,
   RuntimeCallTimings,
   RuntimeProtocolFailed,
+  type CallerConnectionBinding,
   type RuntimeCallTiming,
   type RuntimeProtocolUnsupported,
   type Runtime,
@@ -158,10 +159,8 @@ export const appRuntime = (host: AppRuntimeHost) =>
         readonly database: boolean;
         readonly sharedRuntime: boolean;
         readonly observeRevision?: (revision: number) => void;
-
-        readonly callerConnection?: string;
-        readonly callerConnectionRevision?: string;
-      } & HostContext,
+      } & HostContext &
+        CallerConnectionBinding,
       command: HostRequest,
       output: Schema.Decoder<A>,
       errors: Schema.Decoder<E>,

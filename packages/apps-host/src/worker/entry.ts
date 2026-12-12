@@ -267,7 +267,7 @@ interface AppHostStub {
   accountEvents(): Promise<void>;
   restart(): Promise<Result<null>>;
   checkSetting(setting: string): Promise<Result<CheckResult>>;
-  readProfile(account: AccountRef): Promise<Result<AccountProfile>>;
+  readProfile(account: AccountRef, connectionId?: string): Promise<Result<AccountProfile>>;
   checkCredential(
     account: AccountRef,
     credential: AccountCredential,
@@ -989,6 +989,7 @@ interface AccountUse {
 }
 
 interface LifecycleCall {
+  readonly connectionId?: string | undefined;
   readonly name: string;
   readonly rerun?: RunRef;
   readonly account?: AccountRef;
@@ -4747,6 +4748,7 @@ export class AppHost extends DurableObject<Environment> {
         hostCaller: null,
         sharedListing: false,
         checking,
+        ...(checking ? { connectionId: hosted.connectionId } : {}),
         externalOnly: !checking,
         ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
       };
@@ -4780,12 +4782,13 @@ export class AppHost extends DurableObject<Environment> {
     );
   }
 
-  async readProfile(account: AccountRef): Promise<Result<AccountProfile>> {
+  async readProfile(account: AccountRef, connectionId?: string): Promise<Result<AccountProfile>> {
     return this.#internalCall(
       `profile:${account.name}`,
       "ProfileFailed",
       (app, call) => app.checkAccount(account, call),
       account,
+      connectionId,
     );
   }
 
@@ -4794,6 +4797,7 @@ export class AppHost extends DurableObject<Environment> {
     failed: string,
     call: (app: AppObject, hostCall: HostCall) => Promise<Result<A>>,
     account?: AccountRef,
+    connectionId?: string,
   ): Promise<Result<A>> {
     if (this.#gone()) return failure("AppUnavailable", "This app has no active version.");
     if (this.#suspended())
@@ -4818,7 +4822,7 @@ export class AppHost extends DurableObject<Environment> {
       bytesOut: null,
     };
     this.#opened();
-    this.#hostCalls.set(row.id, account === undefined ? { name } : { name, account });
+    this.#hostCalls.set(row.id, account === undefined ? { name } : { name, account, connectionId });
     let admitted: Admitted | undefined;
     try {
       admitted = await this.#admit(active.app, active.build);
@@ -5896,8 +5900,11 @@ const routeRequest = async <E extends Environment>(
         return json(await env.APPS.getByName(route.app).checkSetting(setting));
       }
       case "profile": {
-        const { account } = (await request.json()) as { readonly account: AccountRef };
-        return json(await env.APPS.getByName(route.app).readProfile(account));
+        const { account, connectionId } = (await request.json()) as {
+          readonly account: AccountRef;
+          readonly connectionId?: string;
+        };
+        return json(await env.APPS.getByName(route.app).readProfile(account, connectionId));
       }
       case "check-credential": {
         const { account, credential } = (await request.json()) as {

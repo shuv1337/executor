@@ -1,9 +1,14 @@
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { permitsAction, permitsApp } from "@executor-js/authorization";
-import { type AppDataInput } from "@executor-js/sdk/core";
+import {
+  CurrentCaller,
+  CurrentCallerConnectionRevision,
+  type AppDataInput,
+} from "@executor-js/sdk/core";
 import { Effect, Stream } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { HttpServerRequest } from "effect/http";
+import { McpOAuthServer } from "../contracts/mcp.ts";
 import { HostedApi } from "../contracts/api.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import {
@@ -13,6 +18,7 @@ import {
   type OrganizationId,
 } from "../contracts/organization.ts";
 import { SessionAuthentication, BearerAuthentication, Unauthorized } from "../contracts/auth.ts";
+import { connectionAuthority } from "./organization.ts";
 import { currentOwner, selectedApp } from "./access.ts";
 import { stillLinked } from "./app-accounts.ts";
 
@@ -27,13 +33,18 @@ const currentAccess = (headers: Headers, organization: OrganizationId, app: AppD
         !permitsApp(grant.policy, app)
       )
         return yield* new OrganizationForbidden();
-      return grant.access;
+      return { ...grant.access, userId: grant.userId };
     }
     const auth = yield* SessionAuthentication;
     const principal = yield* auth.current(headers);
     if (principal === null) return yield* new Unauthorized();
     const membership = yield* auth.membership(principal, organization);
-    return { organization, owner: organizationOwner(organization), role: membership.role };
+    return {
+      organization,
+      owner: organizationOwner(organization),
+      role: membership.role,
+      userId: principal.userId,
+    };
   });
 export const executeAppData = (kind: "query" | "mutate", input: AppDataInput) =>
   Effect.gen(function* () {
@@ -49,6 +60,7 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
   Effect.gen(function* () {
     const auth = yield* SessionAuthentication;
     const api = yield* BearerAuthentication;
+    const mcp = yield* McpOAuthServer;
     return handlers
       .handle("query", ({ params, payload }) =>
         executeAppData("query", { app: params.app, ...payload }),
@@ -63,6 +75,9 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
           const owner = yield* currentOwner;
           const executor = yield* Effect.flatten(HostedExecutor);
           const { accounts } = yield* selectedApp(executor, owner, params.app);
+          const caller = yield* CurrentCaller;
+          const connection = caller?.provenance?.connectionId;
+          const revision = yield* CurrentCallerConnectionRevision;
           const access = currentAccess(
             headers,
             (yield* CurrentOrganization).organization,
@@ -70,6 +85,22 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
           ).pipe(
             Effect.provideService(SessionAuthentication, auth),
             Effect.provideService(BearerAuthentication, api),
+            Effect.tap((access) =>
+              Effect.gen(function* () {
+                if (connection === undefined) return;
+                const scoped = yield* connectionAuthority(
+                  access.userId,
+                  access.organization,
+                  yield* CurrentPolicy,
+                  connection,
+                );
+                if (
+                  scoped.connectionRevision !== revision ||
+                  !permitsApp(scoped.policy, params.app)
+                )
+                  return yield* new OrganizationForbidden();
+              }),
+            ),
             Effect.tap((access) =>
               selectedApp(executor, access.owner, params.app).pipe(
                 Effect.flatMap((current) =>
@@ -79,6 +110,7 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
                 ),
               ),
             ),
+            Effect.provideService(McpOAuthServer, mcp),
           );
           const context = yield* Effect.context<Effect.Services<typeof access>>();
           const authorized = access.pipe(Effect.provideContext(context));
@@ -89,8 +121,10 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
           });
           return Stream.merge(
             source.pipe(
+              Stream.provideService(CurrentCaller, caller),
+              Stream.provideService(CurrentCallerConnectionRevision, revision),
               Stream.mapEffect((snapshot) =>
-                snapshot.revision === 0
+                connection === undefined && snapshot.revision === 0
                   ? Effect.succeed(snapshot)
                   : authorized.pipe(Effect.as(snapshot)),
               ),

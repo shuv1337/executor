@@ -64,6 +64,7 @@ import {
   CallFailureSources,
   runtimeFailures,
   type CallFailureSource,
+  type CallerConnectionBinding,
   type Runtime,
 } from "../contracts/runtime.ts";
 import {
@@ -289,7 +290,7 @@ export const callerContext = (
 export const boundCallerConnection = (
   caller: Caller | undefined,
   revision: string | undefined,
-): { readonly callerConnection?: string; readonly callerConnectionRevision?: string } => {
+): CallerConnectionBinding => {
   const connection = caller?.provenance?.connectionId;
   return connection === undefined
     ? {}
@@ -298,6 +299,10 @@ export const boundCallerConnection = (
         ...(revision ? { callerConnectionRevision: revision } : {}),
       };
 };
+
+export const currentCallerConnection = Effect.gen(function* () {
+  return boundCallerConnection(yield* CurrentCaller, yield* CurrentCallerConnectionRevision);
+});
 
 export const listingConnection = (state: {
   readonly caller: Caller | undefined;
@@ -308,6 +313,20 @@ export const listingConnection = (state: {
   return id === undefined || state.selections.every(({ accounts }) => accounts.length === 0)
     ? undefined
     : { id, revision: state.connectionRevision || undefined };
+};
+
+export const listingBinding = (
+  state: Parameters<typeof listingConnection>[0],
+): CallerConnectionBinding => {
+  const connection = listingConnection(state);
+  return connection === undefined
+    ? {}
+    : {
+        callerConnection: connection.id,
+        ...(connection.revision === undefined
+          ? {}
+          : { callerConnectionRevision: connection.revision }),
+      };
 };
 
 const withOrganization = <C extends Caller>(caller: C, owner: string): C =>
@@ -916,17 +935,6 @@ export const makeTools = (
       const renewal = yield* renewOnce(state, context, result.failure);
       return { result, renewal };
     });
-  const listingBinding = (state: InvocationSnapshot) => {
-    const connection = listingConnection(state);
-    return connection === undefined
-      ? {}
-      : {
-          callerConnection: connection.id,
-          ...(connection.revision === undefined
-            ? {}
-            : { callerConnectionRevision: connection.revision }),
-        };
-  };
   const inspection = (state: InvocationSnapshot, context: InvocationContext) => ({
     app: state.app.id,
     build: state.version.build,
@@ -1598,13 +1606,21 @@ export const makeTools = (
         });
       }).pipe(Effect.withSpan("sdk.tools.searchableKept")),
 
-    scheduled: (input: Parameters<Executor["tools"]["list"]>[0]) =>
+    scheduled: (
+      input: Parameters<Executor["tools"]["list"]>[0],
+      binding?: CallerConnectionBinding,
+    ) =>
       Effect.gen(function* () {
+        const connection = binding ?? (yield* currentCallerConnection);
         const {
           version,
           value: { tools },
         } = yield* evaluate(input, (options, _toolIndex, scheduled) =>
-          runtime.inspect(scheduled ? { ...options, scheduled: true } : options),
+          runtime.inspect({
+            ...options,
+            ...connection,
+            ...(scheduled ? { scheduled: true as const } : {}),
+          }),
         );
         return {
           version,

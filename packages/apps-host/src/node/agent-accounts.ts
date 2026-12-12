@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
   StorageError,
+  CurrentCaller,
   type AccountCheckRefused,
   type AccountCheckWarning,
   type AccountConnectionRefused,
@@ -138,6 +139,7 @@ export const makeAgentAccounts = (options: {
           ),
     checkLinked: (links) =>
       Effect.gen(function* () {
+        const connectionId = (yield* CurrentCaller)?.provenance?.connectionId;
         const checked = yield* options.checkedRequirements([
           ...new Set(links.map((link) => link.app)),
         ]);
@@ -153,11 +155,15 @@ export const makeAgentAccounts = (options: {
             Effect.gen(function* () {
               const ran = yield* options.broker.checkRun(link.app, link.account);
               const read = yield* Effect.flatMap(options.host, (host) =>
-                host.readProfile(link.app, {
-                  name: link.requirement,
-                  owner: link.owner,
-                  accountId: link.account,
-                }),
+                host.readProfile(
+                  link.app,
+                  {
+                    name: link.requirement,
+                    owner: link.owner,
+                    accountId: link.account,
+                  },
+                  connectionId,
+                ),
               );
               yield* options.broker.recordProfile(
                 link.app,

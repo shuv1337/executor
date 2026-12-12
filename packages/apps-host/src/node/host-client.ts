@@ -78,6 +78,7 @@ export interface AppsHost {
   readonly readProfile: (
     app: string,
     account: AccountRef,
+    connectionId?: string,
   ) => Effect.Effect<Result<AccountProfile>, AppsHostUnavailable>;
   readonly checkCredential: (
     app: string,
@@ -511,8 +512,8 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
         ),
       ),
     checkSetting: (app, setting) => post<Result<CheckResult>>(HostPaths.check(app), { setting }),
-    readProfile: (app, account) =>
-      post<Result<AccountProfile>>(HostPaths.profile(app), { account }),
+    readProfile: (app, account, connectionId) =>
+      post<Result<AccountProfile>>(HostPaths.profile(app), { account, connectionId }),
     checkCredential: (app, account, credential) =>
       post<Result<AccountProfile>>(HostPaths.checkCredential(app), { account, credential }),
     start: (active, restart) =>

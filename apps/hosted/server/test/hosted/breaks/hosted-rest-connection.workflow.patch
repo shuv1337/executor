@@ -1,0 +1,11 @@
+diff --git a/packages/sdk/src/implementation/workflows.ts b/packages/sdk/src/implementation/workflows.ts
+--- a/packages/sdk/src/implementation/workflows.ts
++++ b/packages/sdk/src/implementation/workflows.ts
+@@ -510,7 +510,6 @@
+             ),
+           "input",
+         );
+-        if (binding.callerConnection !== undefined) return yield* scopedStartUnavailable();
+         const encrypted = yield* credentials.encrypt(
+           id,
+           Redacted.make({ input: parsed, request: input.input }),
