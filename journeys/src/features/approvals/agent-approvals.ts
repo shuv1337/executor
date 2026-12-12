@@ -99,9 +99,9 @@ export const feature: Feature = {
       id: "question-cancelled",
       outcome: "works",
       observed:
-        "When a new-format app's question is cancelled instead of answered, the app's tool stops at the question and the call ends with an error result saying the question was cancelled.",
+        "When cancelling a new-format app's question stops the handler, Executor completes the request and reports the call as failed with the cancellation message.",
       proof:
-        "The tool's handling of a declined question does not run, and the answer is a tool result, not a protocol error.",
+        "Resuming with cancel returns a ToolFailure without running the decline branch. If the handler continues after a cancelled question and then interrupts independently, the app returns JSON-RPC -32603 even on the same fiber.",
       surfaces: ["mcp"],
     },
     {

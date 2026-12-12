@@ -64,10 +64,10 @@ jobs:
         run: |
           bun run apps-next:test
           bunx vitest run --root packages/apps-host
-      - name: Apps v2 Ask survives eviction and rejects forged state
+      - name: Apps v2 Ask survives eviction, rejects forged state and reports cancellation
         run: |
-          bun run e2e:apps-next e2e/tests/apps-next-runtime.spec.ts --maxWorkers 1 --testNamePattern 'asks from a Toolkit handler with Ask' --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/ask.json"
-          jq -e '.numPassedTests >= 1' "$RUNNER_TEMP/ask.json"
+          bun run e2e:apps-next e2e/tests/apps-next-runtime.spec.ts --maxWorkers 1 --testNamePattern 'asks from a Toolkit handler with Ask|a cancelled question stops the call' --reporter=default --reporter=json --outputFile.json="$RUNNER_TEMP/ask.json"
+          jq -e '.numPassedTests >= 2' "$RUNNER_TEMP/ask.json"
       # Self-contained e2e suites (no cloud, browser or Docker). ci-selection and
       # export-public are left out: they assume upstream's main-branch CI layout.
       - name: tests
@@ -139,7 +139,7 @@ jobs:
       - name: Cloud MCP write across a role change
         run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1
       - name: Background account and question scope
-        run: bun run e2e:self-host --test-name '^resumed and rerun workflows keep|^a warm detached workflow and its child keep|^answering a new-format app.s question distinguishes' --workers 1
+        run: bun run e2e:self-host --test-name '^resumed and rerun workflows keep|^a warm detached workflow and its child keep|^answering a new-format app.s question distinguishes|^two members each answer the question' --workers 1
       - name: Member managed keys
         run: bun run e2e:self-host --test-name "Executor app's managed key is recreated after an admin becomes a member|Executor installs each user" --workers 1
       # A failed default-app install names its tagged cause in the log, never the registry's URL.

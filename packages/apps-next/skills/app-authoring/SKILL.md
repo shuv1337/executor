@@ -54,17 +54,25 @@ quotes. Write `apps` as exactly `"2.0.0-next.4"`. `executor apps framework`
 prints the version for today's format (`defineApp`), not this one, and the
 deploy accepts `2.0.0-next.4`.
 
-`apps` 2 is on npm under the `next` tag. Install exactly this version:
-`npm install --save-exact apps@2.0.0-next.4 effect@4.1.6`. Never
-`apps@latest`, an unrelated earlier package, nor `beta`, today's format.
+For local typechecking and tests that use `Ask.human` (mcp.md) or
+`Session.current`'s `connection` (identity.md), install the fork build from
+your private registry. Set `EXECUTOR_NPM_REGISTRY` to its URL and run this
+after installing the app's dependencies, including `effect@4.1.6`:
 
-This Executor runs its own build of `apps` 2.0.0-next.4, which adds
-`Ask.human` (mcp.md) and `Session.current`'s `connection` (identity.md). The
-npm package of that version is the earlier build and does not declare them: a
-deployed app runs both, but a local `tsc` against the npm install reports them
-as missing. Until this Executor's build is published, declare them in a file
-beside `index.ts`, such as `apps-additions.d.ts`, and delete the file when
-`tsc` reports `human` as redeclared:
+```sh
+npm install --no-save --package-lock=false --registry "$EXECUTOR_NPM_REGISTRY" apps@2.0.0-next.4.shuv.1
+```
+
+Keep the deploy manifest pinned to `"apps": "2.0.0-next.4"`. The host supplies
+the fork's implementation. Repeat the local install after reinstalling dependencies.
+
+Public npm's `apps@2.0.0-next.4` lacks both additions. For apps that need
+neither, use `npm install --save-exact apps@2.0.0-next.4 effect@4.1.6`.
+Avoid `apps@latest` (an unrelated package) and `beta` (today's format).
+
+If you only have public npm access, you can still typecheck the additions.
+Put this declaration in `apps-additions.d.ts` beside `index.ts` and remove
+it when switching to the private build:
 
 ```ts
 import type { Ask } from "apps";
@@ -80,10 +88,9 @@ declare module "apps" {
 }
 ```
 
-The file is for typechecking only: it tells `tsc` what the app will find once
-deployed here and adds nothing at runtime. Run locally on the npm build, such
-as in an `apps/testing` test, a call to `Ask.human` fails (it is not a function
-there) and `connection` is never set; both work only on this Executor's build.
+This file only informs `tsc`. On the public build, `Ask.human` is missing at
+runtime and `connection` is never set. Tests that exercise either need the
+private build.
 
 The deploy installs and bundles the app and answers a build's errors, but it
 doesn't typecheck: a type error can deploy and misbehave. For example, an

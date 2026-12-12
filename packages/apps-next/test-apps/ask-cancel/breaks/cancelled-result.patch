@@ -1,10 +1,15 @@
 --- a/packages/apps-next/src/Ask.ts
 +++ b/packages/apps-next/src/Ask.ts
-@@ -264,15 +264,7 @@
+@@ -275,20 +275,7 @@
            Effect.provideService(CurrentRound, round),
            Effect.catchCause((cause) =>
              Object.keys(round.asked).length === 0
--              ? round.cancelled && Cause.hasInterruptsOnly(cause)
+-              ? Cause.hasInterruptsOnly(cause) &&
+-                cause.reasons.every(
+-                  (reason) =>
+-                    Context.getOrUndefined(Cause.reasonAnnotations(reason), CancelledIn) ===
+-                    round.cancellation,
+-                )
 -                ? Effect.succeed(
 -                    // external: as for InputRequired below, McpServer passes a CallToolResult through to the protocol.
 -                    new McpSchema.CallToolResult({
