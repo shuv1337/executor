@@ -263,7 +263,6 @@ const composeBackend = <G extends Error>(
     findEventSubscription: (key) => scoped((b) => b.findEventSubscription(key)),
     subscribeEvent: (input) => scoped((b) => b.subscribeEvent(input)),
     unsubscribeEvent: (input) => scoped((b) => b.unsubscribeEvent(input)),
-    resolvesCallAccounts: () => Effect.succeed(true),
   };
   const caller = Effect.map(CurrentMcpExecution, (execution): ToolCallCaller => ({
     source: "agent",

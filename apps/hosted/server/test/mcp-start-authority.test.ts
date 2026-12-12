@@ -54,6 +54,9 @@ tests(declarations, {
         const backend = requestBackend(false);
         const start = backend.startDiscovery!();
         const authority = backend.discoveryAuthority!();
+        const unauthorized = { _tag: "Failure", failure: { _tag: "McpUnauthorized" } };
+        expect(yield* Effect.result(start)).toMatchObject(unauthorized);
+        expect(yield* Effect.result(authority)).toMatchObject(unauthorized);
         const listed: unknown[] = [];
         const dispatch = <E>(
           initial: McpAccess,

@@ -15,12 +15,24 @@ tests(declarations, {
         hintAppBySlug: () => Effect.succeed(undefined),
       });
       const snapshot = localDiscoveryBackend(captured, appsPlatform);
-      expect(Object.keys(snapshot).sort()).toEqual(Object.keys(request).sort());
-      expect(snapshot.resolvesCallAccounts).toBeUndefined();
-      expect(snapshot.hostPicksAccounts).toBeUndefined();
-      expect(snapshot.hintAppBySlug).toBeUndefined();
-      expect(typeof snapshot.describeTool).toBe(appsPlatform ? "function" : "undefined");
-      expect(typeof snapshot.acceptsUnlistedTools).toBe(appsPlatform ? "function" : "undefined");
+      const expected = [
+        "listApps",
+        "listAccounts",
+        "listAccountsEach",
+        "listTools",
+        "searchableTools",
+        "searchableKept",
+        "searchTools",
+        ...(appsPlatform ? ["describeTool", "acceptsUnlistedTools"] : []),
+      ].sort();
+      for (const discovery of [request, snapshot]) {
+        expect(Object.keys(discovery).sort()).toEqual(expected);
+        expect(discovery.resolvesCallAccounts).toBeUndefined();
+        expect(discovery.hostPicksAccounts).toBeUndefined();
+        expect(discovery.hintAppBySlug).toBeUndefined();
+        expect(typeof discovery.describeTool).toBe(appsPlatform ? "function" : "undefined");
+        expect(typeof discovery.acceptsUnlistedTools).toBe(appsPlatform ? "function" : "undefined");
+      }
     }),
   ),
 });

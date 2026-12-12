@@ -34,6 +34,11 @@ const hookFailureText =
   "The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.";
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
+  {
+    behavior: "tools.find-and-call/local-connection-revision-unavailable",
+    surface: "mcp",
+    seam: "Local OAuth computes the revision before returning a scoped grant. The lab cannot supply a scoped grant without a revision to verifiedLocalAccess or make crypto.subtle.digest fail inside connectionRevision. It needs control of those two results to check the HTTP 503 responses to a scoped MCP request.",
+  },
   ...at("local-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
   ...at("cloud-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
   ...at("self-host-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),

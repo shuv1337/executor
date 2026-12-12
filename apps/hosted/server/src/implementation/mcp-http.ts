@@ -117,6 +117,8 @@ const requestCaller = Effect.flatMap(RequestCaller, (caller) =>
 );
 const RequestBackend = Context.Reference<McpBackend<RequestError>>("hosted/McpRequestBackend", {
   defaultValue: () => ({
+    startDiscovery: unavailable,
+    discoveryAuthority: unavailable,
     listSkills: unavailable,
     bundleSkills: unavailable,
     readSkill: unavailable,

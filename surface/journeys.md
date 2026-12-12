@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
-| `mcp`           | 42        | 23             | 10      | 9       |
+| `mcp`           | 43        | 23             | 11      | 9       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -848,6 +848,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.
 - `tools.find-and-call/local-connection-listing` (works): none
+- `tools.find-and-call/local-connection-revision-unavailable` (fails): blocked: Local OAuth computes the revision before returning a scoped grant. The lab cannot supply a scoped grant without a revision to verifiedLocalAccess or make crypto.subtle.digest fail inside connectionRevision. It needs control of those two results to check the HTTP 503 responses to a scoped MCP request.
 - `tools.find-and-call/resumed-workflow-pins` (works): blocked: The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.
 - `tools.find-and-call/router-access-changed` (refuses): none
 - `tools.find-and-call/router-inventory` (works): none
