@@ -381,6 +381,17 @@ tests(declarations, {
     },
     ".github/workflows/build.yml: does not match GitHub's workflow syntax at /jobs/build",
   ),
+  "workflow-unpinned-action": fails(
+    "workflows",
+    {
+      files: {
+        ".github/workflows/build.yml":
+          "on: push\njobs:\n  build:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v4\n      - uses: 'oven-sh/setup-bun@0c5077e'\n",
+      },
+    },
+    ".github/workflows/build.yml: pin actions/checkout@v4 to a full 40-character commit SHA",
+    ".github/workflows/build.yml: pin oven-sh/setup-bun@0c5077e to a full 40-character commit SHA",
+  ),
   "workflow-download-names-no-attempt": fails(
     "workflows",
     {

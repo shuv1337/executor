@@ -112,6 +112,11 @@ export default {
       title: "an apps version with no recorded content is named with the command that records it",
       check: "apps-version",
     },
+    "workflow-unpinned-action": {
+      title:
+        "a workflow that uses an external action by tag or short SHA names each unpinned action",
+      check: "workflows",
+    },
     "workflow-download-names-no-attempt": {
       title:
         "a workflow job that downloads an artifact another job of the same workflow uploads, without naming the run attempt, is named, since a re-run would read an earlier attempt's copy",
