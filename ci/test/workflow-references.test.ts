@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@${sha}
         with: { path: 'src/.' }
-      - uses: ./src/tools/demo
+      - uses: ./src/.github/actions/demo
         with: { uses: data }
       - uses: ./src
   again:
@@ -32,9 +32,9 @@ jobs:
     steps:
       - uses: actions/checkout@${sha}
         with: { path: './src/' }
-      - uses: ./src/tools/demo
+      - uses: ./src/.github/actions/demo
 `,
-          "tools/demo/action.yaml": `runs:
+          ".github/actions/demo/action.yaml": `runs:
   using: composite
   steps:
     - uses: docker://ghcr.io/org/image@sha256:${digest}
@@ -43,11 +43,11 @@ jobs:
     - uses: ./src/tools/nested
 `,
           "tools/nested/action.yml":
-            "runs: { using: composite, steps: [{ uses: ./src/tools/demo }] }",
+            "runs: { using: composite, steps: [{ uses: ./src/.github/actions/demo }] }",
           "action.yaml": `runs:
   using: composite
   steps:
-    - uses: ./src/tools/demo
+    - uses: ./src/.github/actions/demo
 `,
         },
       });
@@ -95,6 +95,8 @@ ${[...actions, ...images].map((ref) => `      - uses: '${ref}'`).join("\n")}
       const run = yield* runCheck("workflows", {
         files: {
           [workflow]: "on: push\njobs:\n  call:\n    uses: ./tools/test.yaml\n",
+          ".github/actions/orphan/action.yml":
+            "runs: { using: composite, steps: [{ uses: org/orphan@main }] }",
           "tools/test.yaml": `on: workflow_call
 jobs:
   test:
@@ -130,6 +132,7 @@ jobs:
         "  tools/nested/action.yaml: pin org/repo@main to a full 40-character commit SHA",
         "  tools/nested/action.yaml: uses ./../outside, which must stay inside the repository",
         "  tools/nested/action.yaml: uses ./missing, which is not in the repository",
+        "  .github/actions/orphan/action.yml: pin org/orphan@main to a full 40-character commit SHA",
       ]);
     }),
 });

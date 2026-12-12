@@ -28,11 +28,24 @@ if (listed.status !== 0) {
 
 type Kind = "workflow" | "action";
 const fileQueue: Array<{ file: string; kind: Kind; checkouts?: ReadonlyArray<string> }> = [];
+const trackedActions: Array<string> = [];
 for (const file of listed.stdout.split("\0")) {
-  if (file !== "")
-    fileQueue.push({ file, kind: file.startsWith(".github/actions/") ? "action" : "workflow" });
+  if (file.startsWith(".github/actions/")) trackedActions.push(file);
+  else if (file !== "") fileQueue.push({ file, kind: "workflow" });
 }
 const visited = new Set<string>();
+const visitedActions = new Set<string>();
+const canonicalPath = (file: string) => relative(process.cwd(), realpathSync(file));
+
+function* filesToCheck() {
+  yield* fileQueue;
+  fileQueue.length = 0;
+  for (const file of trackedActions) {
+    if (existsSync(file) && visitedActions.has(canonicalPath(file))) continue;
+    fileQueue.push({ file, kind: "action" });
+  }
+  yield* fileQueue;
+}
 
 const problems: Array<string> = [];
 
@@ -143,10 +156,10 @@ const checkArtifactAttempts = (file: string, jobs: Record<string, unknown>) => {
   }
 };
 
-for (const { file, kind, checkouts = [] } of fileQueue) {
+for (const { file, kind, checkouts = [] } of filesToCheck()) {
   let document: unknown;
   try {
-    const path = relative(process.cwd(), realpathSync(file));
+    const path = canonicalPath(file);
     if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
       problems.push(`${file}: must stay inside the repository`);
       continue;
@@ -154,6 +167,7 @@ for (const { file, kind, checkouts = [] } of fileQueue) {
     const key = JSON.stringify([kind, path, checkouts]);
     if (visited.has(key)) continue;
     visited.add(key);
+    if (kind === "action") visitedActions.add(path);
     document = parse(readFileSync(file, "utf8"));
   } catch (error) {
     problems.push(
