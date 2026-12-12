@@ -1,0 +1,9 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -138,5 +138,4 @@
+     headers.set(key, value);
+   }
+-  if (rewriteCallHeaders) headers.set("mcp-name", internalSurfaceTool);
+   const url = request.originalUrl.startsWith("http")
+     ? request.originalUrl
