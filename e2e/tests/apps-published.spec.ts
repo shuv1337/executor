@@ -8,7 +8,6 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const staged = "packages/apps/dist";
 const Manifest = Schema.Struct({ version: Schema.String });
-const Packed = Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }));
 
 const integrityOf = (bytes: Uint8Array) =>
   `sha512-${createHash("sha512").update(bytes).digest("base64")}`;
@@ -17,22 +16,21 @@ type Flag = "" | "--allow-unpublished" | "--await" | "--publish";
 
 type Archive = { readonly status: number; readonly bytes?: Uint8Array };
 
-const pack = (directory: string, destination: string) =>
+const pack = (directory: string, destination: string, version: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     yield* fs.makeDirectory(destination, { recursive: true });
-    const packed = yield* processes
-      .string(
-        ChildProcess.make(
-          "npm",
-          ["pack", directory, "--json", "--ignore-scripts", "--pack-destination", destination],
-          { stdout: "pipe", stderr: "ignore" },
-        ),
-      )
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Packed))));
-    return yield* fs.readFile(path.join(destination, packed[0].filename));
+    const code = yield* processes.exitCode(
+      ChildProcess.make(
+        "npm",
+        ["pack", directory, "--silent", "--ignore-scripts", "--pack-destination", destination],
+        { stdout: "ignore", stderr: "inherit" },
+      ),
+    );
+    expect(code).toBe(0);
+    return yield* fs.readFile(path.join(destination, `apps-${version}.tgz`));
   });
 
 const archives = Effect.gen(function* () {
@@ -42,14 +40,18 @@ const archives = Effect.gen(function* () {
   const { version } = yield* fs
     .readFileString(path.join(staged, "package.json"))
     .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest))));
-  const local = yield* pack(staged, path.join(directory, "local"));
+  const local = yield* pack(staged, path.join(directory, "local"), version);
   const other = path.join(directory, "other");
   yield* fs.copy(staged, other);
   yield* fs.writeFileString(
     path.join(other, "README.md"),
     `${yield* fs.readFileString(path.join(other, "README.md"))}\nChanged.\n`,
   );
-  return { version, local, different: yield* pack(other, path.join(directory, "packed-other")) };
+  return {
+    version,
+    local,
+    different: yield* pack(other, path.join(directory, "packed-other"), version),
+  };
 });
 
 const registry = (
@@ -212,6 +214,62 @@ const check = (
   }).pipe(Effect.scoped);
 
 layer(NodeServices.layer)("apps release check", (it) => {
+  it.effect("self-host gate requires exactly one matching npm 11 or npm 12 pack result", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      const { version, local } = yield* archives;
+      const entry = {
+        id: `apps@${version}`,
+        name: "apps",
+        version,
+        filename: `apps-${version}.tgz`,
+      };
+      const npm = path.join(directory, "npm");
+      yield* fs.writeFile(path.join(directory, entry.filename), local);
+      yield* fs.writeFileString(
+        npm,
+        `#!/bin/sh
+set -eu
+while [ "$1" != "--pack-destination" ]; do shift; done
+cp "$PACK_ARCHIVE" "$2/"
+echo "$PACK_JSON"
+exit "$PACK_EXIT"
+`,
+      );
+      yield* fs.chmod(npm, 0o755);
+      for (const [output, code, error] of [
+        [[entry], 0, undefined],
+        [{ apps: entry }, 0, undefined],
+        [[entry, entry], 0, "exactly one archive"],
+        [{ apps: entry, other: entry }, 0, "exactly one archive"],
+        [{ other: entry }, 0, "exactly one archive"],
+        [{ apps: { ...entry, filename: "" } }, 0, "exactly one archive"],
+        [[{ ...entry, version: "0.0.0" }], 0, "exactly one archive"],
+        [[entry], 17, "npm pack exited with code 17"],
+      ] as const) {
+        const server = yield* registry(version, integrityOf(local), [
+          { status: 200, bytes: local },
+        ]);
+        const run = yield* check(
+          server.url(),
+          "",
+          {
+            PATH: `${directory}:${process.env.PATH ?? ""}`,
+            PACK_ARCHIVE: path.join(directory, entry.filename),
+            PACK_JSON: JSON.stringify(output),
+            PACK_EXIT: String(code),
+          },
+          true,
+        );
+        expect(run.exitCode, run.log).toBe(error === undefined ? 0 : 1);
+        expect(run.log).toContain(error ?? `Builder registry serves matching apps@${version}`);
+        if (error !== undefined) expect(server.requests()).toBe(0);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("self-host gate requires the builder registry's exact SDK content", () =>
     Effect.gen(function* () {
       const { version, local, different } = yield* archives;
