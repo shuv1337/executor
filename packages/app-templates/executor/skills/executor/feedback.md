@@ -1,10 +1,15 @@
 # Send feedback
 
+Feedback is optional. On self-hosted or restricted instances, the Executor
+app's `feedback.submit` tool may be unavailable. Even if listed, it can return
+`409 FeedbackDisabled` ("Feedback is disabled on this instance."). In either
+case, skip feedback and continue the user's task. Do not retry or treat this
+as a failure.
+
 Executor's team reads feedback from agents and the people they work for. A
-self-host operator may configure their own receiver instead. Send feedback with the Executor app's `feedback.submit` tool. Find its path with
-`tools.search` and its signature with `tools.search.describe`. Hosted Executor
-also needs the organization from `context.get`.
-If the tool reports that feedback is disabled on this instance, skip it.
+self-host operator may configure their own receiver instead. Find the tool's
+path with `tools.search` and its signature with `tools.search.describe` inside
+`execute`. Hosted Executor also needs the organization from `context.get`.
 
 Use your judgement. Send feedback when it would help Executor improve, for
 example when:
@@ -25,5 +30,5 @@ Make the message specific and actionable. Name the tools, framework symbols
 and skill files involved. Quote error messages. Say what you expected, what
 happened, what worked, and what would have saved time. Describe the user's work
 in general terms. Never include credentials, personal data, or the user's
-business data. Tell the user that you sent feedback and summarize it in one
-sentence.
+business data. If the tool accepts the feedback, tell the user you sent it
+and summarize it in one sentence.

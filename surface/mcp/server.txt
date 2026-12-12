@@ -53,12 +53,12 @@ instructions 034: `organization.catalog({ query: { search: "gmail", limit: "20" 
 instructions 035: `apps.install` a match or `apps.importCustom` a remote MCP URL. With a shell,
 instructions 036: use the `executor apps` CLI, else `execute`; read the `app-authoring` skill first.
 instructions 037: 
-instructions 038: ## Send feedback
+instructions 038: ## Optional feedback
 instructions 039: 
-instructions 040: Send feedback with the Executor app's `feedback.submit` tool when Executor gets
-instructions 041: in your way, can't do something you need, works especially well, or the user
-instructions 042: has feedback. Before your final reply, check whether anything is worth
-instructions 043: reporting. Be specific; never include credentials or user data (`feedback.md`).
+instructions 040: Before replying, consider `feedback.submit` for issues, praise or user feedback.
+instructions 041: Omit credentials and user data (see [feedback.md](feedback.md)). On self-hosted or
+instructions 042: restricted instances, the tool may be unavailable or return `409 FeedbackDisabled`.
+instructions 043: If so, skip feedback and continue the task. Do not retry or treat it as a failure.
 negotiated protocol "2025-03-26"  [only model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 negotiated protocol "2025-06-18"  [only at 2025-06-18]
 negotiated protocol "2025-11-25"  [only model at 2025-11-25; native at 2025-11-25, 2025-03-26; browser at 2025-11-25; automatic at 2025-11-25]
