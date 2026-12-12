@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 77        | 59             | 13      | 5       |
-| `mcp`           | 43        | 23             | 11      | 9       |
+| `mcp`           | 45        | 23             | 11      | 11      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -855,6 +855,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/router-inventory` (works): none
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
+- `tools.find-and-call/stateless-tool-name` (works): none
+- `tools.find-and-call/stateless-tool-name-invalid` (refuses): none
 - `tools.find-and-call/unavailable-app` (fails): journey `find-and-call.unavailable-mcp`
 - `tools.find-and-call/workflow-binding-lifecycle` (works): blocked: The deployed fixture cannot observe the host binding state or hold a host prune between selection and deletion. Deterministic tests exercise these boundaries in packages/apps-host/testing/workflow-run-invocations.test.ts, packages/apps-next/test-apps/host-invocation/cancel-replay.test.ts, and packages/apps-next/test-apps/prune-restart/index.test.ts.
 

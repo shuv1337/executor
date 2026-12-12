@@ -126,11 +126,18 @@ const clientNameOf = (params: unknown) => {
         named.value.clientInfo?.name);
 };
 
-const withJsonBody = (request: HttpServerRequest.HttpServerRequest, body: string) => {
+const withJsonBody = (
+  request: HttpServerRequest.HttpServerRequest,
+  body: string,
+  rewriteCallHeaders: boolean,
+) => {
   const headers = new Headers();
   for (const [key, value] of Object.entries(request.headers)) {
-    if (key.toLowerCase() !== "content-length" && value !== undefined) headers.set(key, value);
+    if (key.toLowerCase() === "content-length" || value === undefined) continue;
+    if (rewriteCallHeaders && key.toLowerCase().startsWith("mcp-param-")) continue;
+    headers.set(key, value);
   }
+  if (rewriteCallHeaders) headers.set("mcp-name", internalSurfaceTool);
   const url = request.originalUrl.startsWith("http")
     ? request.originalUrl
     : new URL(request.url, "http://mcp.internal").toString();
@@ -667,6 +674,9 @@ export const makeMcp = (options: McpOptions) =>
               const { cursor: _, ...rest } = params;
               return { ...item, params: rest };
             };
+            const statelessCall =
+              single?.method === "tools/call" &&
+              request.headers["mcp-protocol-version"] === McpProtocol.v2026_07_28.protocolVersion;
             const rewriteItem = (item: unknown) =>
               Effect.gen(function* () {
                 if (!Predicate.isReadonlyObject(item)) return item;
@@ -674,6 +684,11 @@ export const makeMcp = (options: McpOptions) =>
                 if (item["method"] !== "tools/call") return item;
                 const params = item["params"];
                 if (!Predicate.isReadonlyObject(params)) return item;
+                if (statelessCall) {
+                  const header = request.headers["mcp-name"];
+                  if (header === undefined || McpServer.decodeNameHeader(header) !== params["name"])
+                    return item;
+                }
                 const resolved = yield* resolveSurfaceCall(
                   options.backend,
                   params["name"],
@@ -706,7 +721,7 @@ export const makeMcp = (options: McpOptions) =>
               else rewrittenBody = yield* rewriteItem(parsed.raw);
             }
             const nextRequest = bodyChanged
-              ? withJsonBody(request, JSON.stringify(rewrittenBody))
+              ? withJsonBody(request, JSON.stringify(rewrittenBody), statelessCall)
               : undefined;
             const discoverIds =
               state.toolMode === "legacy"
