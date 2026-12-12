@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Exporting a different class preserves the tag and fields but prevents the app from recognizing the recorder's refusal with instanceof."
+}

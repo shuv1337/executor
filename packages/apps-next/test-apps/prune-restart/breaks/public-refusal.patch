@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/index.ts
++++ b/packages/apps-next/src/index.ts
+@@ -21,3 +21,4 @@
+ export * as RemoteMcp from "./RemoteMcp.ts";
+ export * as Parts from "./Parts.ts";
+-export { WorkflowRunPruning } from "./WorkflowRunPruning.ts";
++import { WorkflowRunPruning as RuntimePruning } from "./WorkflowRunPruning.ts";
++export class WorkflowRunPruning extends RuntimePruning {}

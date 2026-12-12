@@ -28,6 +28,7 @@ import type { Rpc } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { Workflow, WorkflowEngine } from "effect/workflow";
 import { RunsFor } from "../Session.ts";
+import { WorkflowRunPruning } from "../WorkflowRunPruning.ts";
 import { RunMember } from "./member.ts";
 import { accountInvocation, HostInvocation } from "./host.ts";
 import type {
@@ -44,12 +45,6 @@ import type {
 export const RUNS_TABLE = "apps_runs";
 
 const RUN_PRUNING = "Retention is removing the ended run under this key. Try again shortly.";
-
-/** `execute` of a workflow run whose earlier run under the same key retention is removing; retryable. */
-export class WorkflowRunPruning extends Schema.TaggedError<WorkflowRunPruning>()(
-  "WorkflowRunPruning",
-  { workflow: Schema.String, executionId: Schema.String, message: Schema.String },
-) {}
 
 /** Stored for a run whose payload the recorder never saw: it cannot be started over. */
 export const UNKNOWN_PAYLOAD = "null";
