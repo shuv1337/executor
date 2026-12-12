@@ -1407,8 +1407,6 @@ export const app = HttpRouter.add("GET", "/api/ping", Effect.succeed(HttpServerR
         const { api, target, agent, headers } = yield* localAgent;
         const mcp = yield* McpClient;
         const operator = yield* pairLocalOperator;
-        // A static tool would keep a partial listing usable. During the outage the failing
-        // member catalog is the whole listing, so the host cannot decide whether to allow it.
         const catalog = (unavailable: boolean) => ({
           path: "index.ts",
           content: `import { Accounts, McpServer, Provider, Session } from "apps";
