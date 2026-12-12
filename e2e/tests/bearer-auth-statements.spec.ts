@@ -66,11 +66,13 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
           mcp = yield* McpClient;
         const organization = actors.organization.id;
 
-        const lastMcpRequest = evidence.requests.pipe(
-          Effect.map((requests) => requests.filter((request) => request.path === "/mcp").at(-1)),
+        const lastMcpPost = evidence.requests.pipe(
+          Effect.map((requests) =>
+            requests.findLast(({ method, path }) => method === "POST" && path === "/mcp"),
+          ),
           Effect.flatMap((request) =>
             request === undefined
-              ? Effect.die(new Error("MCP request evidence missing"))
+              ? Effect.die(new Error("MCP POST evidence missing"))
               : Effect.succeed(request),
           ),
         );
@@ -153,7 +155,7 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
           Effect.gen(function* () {
             const client = yield* mcp.connect(key.key, "pat", { organization });
             yield* client.use("List tools with the PAT", (client) => client.listTools());
-            yield* expectOneGrant("pat-mcp", (yield* lastMcpRequest).traceId);
+            yield* expectOneGrant("pat-mcp", (yield* lastMcpPost).traceId);
           }),
         );
 
@@ -170,7 +172,7 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
               "oauth",
             );
             yield* client.use("List tools with the OAuth grant", (client) => client.listTools());
-            yield* expectOneGrant("oauth-mcp", (yield* lastMcpRequest).traceId);
+            yield* expectOneGrant("oauth-mcp", (yield* lastMcpPost).traceId);
           }),
         );
       }).pipe(Effect.provide(Layer.mergeAll(McpOAuth.layer, McpClient.layer))),
