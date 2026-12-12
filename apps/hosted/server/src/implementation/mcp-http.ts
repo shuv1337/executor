@@ -281,7 +281,7 @@ const metadataBackend = (
       : {}),
   }) satisfies Partial<McpBackend<RequestError>>;
 
-const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
+export const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
   ...metadataBackend(RequestBackend, appsHost),
   listSkills: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.listSkills(input, options)),
@@ -292,6 +292,16 @@ const requestBackend = (appsHost: boolean): McpBackend<RequestError> => ({
     Effect.flatMap(RequestBackend, (backend) => backend.authorizeElicitation(input)),
   callTool: (input, options) =>
     Effect.flatMap(RequestBackend, (backend) => backend.callTool(input, options)),
+  startDiscovery: () =>
+    Effect.flatMap(
+      RequestBackend,
+      (backend) =>
+        backend.startDiscovery?.() ??
+        Effect.map(backend.discoveryAuthority?.() ?? Effect.succeed(undefined), (authority) => ({
+          authority,
+          discovery: backend,
+        })),
+    ),
   discoveryAuthority: () =>
     Effect.flatMap(
       RequestBackend,
@@ -431,7 +441,21 @@ export const dispatchHostedMcp = <E, R>(
           Effect.provideService(CurrentMcpGrant, fresh.grant.id),
           Effect.provideService(CurrentMcpSession, session),
         );
-        return restrictMcpBackend<RequestError, never>(backend, Effect.succeed(fresh.grant));
+        const restricted = restrictMcpBackend<RequestError, never>(
+          backend,
+          Effect.succeed(fresh.grant),
+        );
+        return {
+          ...restricted,
+          discoveryAuthority: () =>
+            mcpCallerConnection(fresh) === undefined
+              ? Effect.succeed(undefined)
+              : Effect.filterOrFail(
+                  restricted.discoveryAuthority?.() ?? Effect.succeed(undefined),
+                  (revision) => revision !== undefined && revision.length > 0,
+                  () => new AuthenticationUnavailable(),
+                ),
+        };
       });
     const scope = yield* Effect.result(scoped(access));
     if (Result.isFailure(scope)) return yield* refusedMcpRequest(scope.failure);
@@ -474,6 +498,7 @@ export const dispatchHostedMcp = <E, R>(
         ),
       ),
     );
+    const freshBackend = Ref.set(firstUse, undefined).pipe(Effect.andThen(authenticate));
     const gate =
       speculation === undefined
         ? undefined
@@ -733,10 +758,14 @@ export const dispatchHostedMcp = <E, R>(
         }).pipe(statementGroup),
       resumeInvocation: (pending, response, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.resumeInvocation(pending, response, options))),
-      discoveryAuthority: () =>
-        current.pipe(
-          Effect.flatMap((fresh) => fresh.discoveryAuthority?.() ?? Effect.succeed(undefined)),
+      startDiscovery: () =>
+        Effect.flatMap(current, (fresh) =>
+          Effect.map(fresh.discoveryAuthority?.() ?? unavailable(), (authority) => ({
+            authority,
+            discovery: metadataBackend(Effect.succeed(fresh), appsHost),
+          })),
         ),
+      discoveryAuthority: () => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority()),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
       unsubscribeEvent: (input) =>

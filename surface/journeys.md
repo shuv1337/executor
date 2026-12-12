@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
-| `mcp`           | 33        | 23             | 10      | 0       |
+| `mcp`           | 38        | 23             | 10      | 5       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -817,8 +817,10 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-from-link/connect-from-link` (works): journey `connect-from-link.connect-mcp`
 - `approvals.agent-approvals/answer-through-agent` (works): journey `agent-approvals.answer-mcp`
 - `approvals.agent-approvals/approve-in-browser` (works): journey `agent-approvals.browser-approve-mcp`
+- `approvals.agent-approvals/browser-access-changed` (refuses): none
 - `approvals.agent-approvals/client-confirms` (works): journey `agent-approvals.client-confirms`
 - `approvals.agent-approvals/decline` (works): journey `agent-approvals.answer-mcp`
+- `approvals.agent-approvals/pending-access` (refuses): none
 - `approvals.agent-approvals/question-authorization` (fails): blocked: The Lab MCP client cannot hold and reauthorize an active input request; the fork's self-host question reauthorization scenario uses an MCP model-mode client.
 - `approvals.agent-approvals/question-cancelled` (works): blocked: The Lab does not run new-format apps. The fork's self-host scenario in e2e/tests/apps-question-answered.spec.ts checks the cancellation failure through Executor. packages/apps-next/test-apps/ask-cancel/index.test.ts distinguishes cancellation, decline and later independent interrupts on the app's MCP server.
 - `approvals.agent-approvals/remember-approval` (works): blocked: map and product disagree: the approval page offers Remember this approval only when the request carries _meta.persist, and no Executor approval sets it, so an agent's call to an app's tool can be approved only once (packages/ui/src/implementation/dashboard/browser-approval.tsx; the page shows Approve, Decline and Cancel only)
@@ -831,6 +833,9 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.execute/pauses-for-approval` (works): journey `execute.pause-mcp`
 - `tools.execute/program-error` (fails): journey `execute.error-mcp`
 - `tools.execute/role-change-write` (works): blocked: The generic MCP journeys do not run the Cloud session's access hint path. The fork's managed Cloud PAT role-change E2E keeps the same session open across the role change and counts the resulting writes.
+- `tools.execute/unverified-start` (refuses): none
+- `tools.execute/verified-discovery` (works): none
+- `tools.execute/write-failure` (fails): none
 - `tools.executor-app/connection-link` (works): journey `executor-app.connection-link-mcp`
 - `tools.executor-app/feedback-disabled` (refuses): journey `executor-app.feedback-off`
 - `tools.executor-app/manage-from-agent` (works): journey `executor-app.manage`

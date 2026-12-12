@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -270,5 +270,5 @@
+
+ const isSpeculativeMiss = (error: unknown) =>
+-  Schema.is(ToolNotFound)(error) && error.mayHaveWritten !== true;
++  Schema.is(ToolNotFound)(error);
+
+ const isJsonValue = (value: unknown, seen?: Set<object>): value is Json => {

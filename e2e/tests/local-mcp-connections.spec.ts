@@ -716,6 +716,19 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
             );
           }),
         );
+        const missing = yield* client.use(
+          "A changed Local connection hides sibling approvals",
+          (client, signal) =>
+            client.callTool(
+              {
+                name: "resume",
+                arguments: { requestId: `apr_${randomUUID()}`, response: { action: "accept" } },
+              },
+              undefined,
+              { signal },
+            ),
+        );
+        expect(missing.structuredContent).toMatchObject({ status: "unavailable", pending: [] });
         yield* evidence.step(
           "A connection that runs the app only with another account names the account it excludes",
           Effect.gen(function* () {

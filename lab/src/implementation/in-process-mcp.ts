@@ -1,0 +1,189 @@
+import { Clock, Effect, Schema } from "effect";
+import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { McpOptions } from "../../../packages/mcp/src/index.ts";
+
+const reply = Schema.fromJsonString(
+  Schema.Struct({
+    result: Schema.Struct({
+      isError: Schema.optional(Schema.Boolean),
+      content: Schema.Array(Schema.Unknown),
+      structuredContent: Schema.optional(Schema.Unknown),
+    }),
+  }),
+);
+
+export const inProcessMcp = (
+  options: Pick<McpOptions, "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions">,
+  mode: "model" | "browser" = "model",
+) =>
+  Effect.gen(function* () {
+    const { makeMcp, defaultMcpLimits } = yield* Effect.promise(
+      () => import("../../../packages/mcp/src/index.ts"),
+    );
+    const host = yield* makeMcp({
+      ...options,
+      caller: Effect.succeed("agent"),
+      mode: Effect.succeed(mode),
+      toolMode: Effect.succeed("legacy"),
+      browser: { pollMs: 0, url: () => Effect.succeed("https://example.test/approve") },
+      instructions: "Executor lab",
+      limits: defaultMcpLimits,
+      annotateSkillRead: () => Effect.void,
+    });
+    const protocolVersion = "2025-06-18";
+    let session: string | undefined;
+    let id = 0;
+    const post = (body: object) =>
+      Effect.gen(function* () {
+        const request = HttpServerRequest.fromWeb(
+          new Request("http://mcp.test/mcp", {
+            method: "POST",
+            headers: {
+              "content-type": "application/json",
+              accept: "application/json, text/event-stream",
+              ...(session === undefined
+                ? {}
+                : {
+                    "mcp-session-id": session,
+                    "mcp-protocol-version": protocolVersion,
+                  }),
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", ...body }),
+          }),
+        );
+        let text = "";
+        yield* HttpEffect.toHandled(host.http, (_request, response) =>
+          Effect.gen(function* () {
+            const web = HttpServerResponse.toWeb(response, {
+              context: yield* Effect.context<never>(),
+            });
+            session = web.headers.get("mcp-session-id") ?? session;
+            text = yield* Effect.promise(() => web.text());
+          }),
+        ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request));
+        return (
+          text
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .at(-1)
+            ?.slice(5) ?? text
+        );
+      });
+    yield* post({
+      id,
+      method: "initialize",
+      params: {
+        protocolVersion,
+        capabilities: {},
+        clientInfo: { name: "executor-lab", version: "0" },
+      },
+    });
+    yield* post({ method: "notifications/initialized" });
+    const call = (name: string, args: object) =>
+      post({ id: ++id, method: "tools/call", params: { name, arguments: args } }).pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(reply)),
+        Effect.map(({ result }) => result),
+      );
+    return { call, programs: host.programs };
+  });
+
+export const approvalBackend = Effect.gen(function* () {
+  const { AppId, AppSlug, ApprovalRequestId, OwnerId, ToolName, VersionId } = yield* Effect.promise(
+    () => import("../../../packages/sdk/src/core.ts"),
+  );
+  const app = AppId.make("app_lab");
+  const version = VersionId.make("dpl_lab");
+  const unused = () => Effect.die("Unexpected MCP operation");
+  let issued = 0;
+  const backend: McpOptions["backend"] = {
+    listSkills: unused,
+    bundleSkills: unused,
+    readSkill: unused,
+    findEventSubscription: unused,
+    subscribeEvent: unused,
+    unsubscribeEvent: unused,
+    authorizeElicitation: () => Effect.void,
+    listApps: () =>
+      Effect.succeed([{ id: app, slug: AppSlug.make("lab"), name: "Lab", activeVersion: version }]),
+    listAccounts: () => Effect.succeed({}),
+    listAccountsEach: ({ apps }) => Effect.forEach(apps, () => Effect.result(Effect.succeed({}))),
+    listTools: () =>
+      Effect.succeed({
+        version,
+        accounts: { app: {} },
+        routers: [],
+        items: [
+          {
+            app,
+            version,
+            name: ToolName.make("review"),
+            description: "Review",
+            inputSchema: { type: "object", properties: {} },
+            readOnly: false,
+          },
+        ],
+      }),
+    searchableTools: unused,
+    searchableKept: unused,
+    searchTools: unused,
+    callTool: ({ tool, input }) =>
+      Effect.gen(function* () {
+        const requestId = ApprovalRequestId.make(
+          `apr_00000000-0000-4000-8000-${String(++issued).padStart(12, "0")}`,
+        );
+        return {
+          status: "approval-required" as const,
+          requestId,
+          invocation: {
+            app,
+            owner: OwnerId.make("owner"),
+            version,
+            tool,
+            kind: "mutation" as const,
+            input: input ?? null,
+            accounts: { app: {} },
+          },
+          elicitation: {
+            mode: "form" as const,
+            message: "Allow review?",
+            requestedSchema: { type: "object" as const, properties: {} },
+          },
+          expiresAt: (yield* Clock.currentTimeMillis) + 60_000,
+        };
+      }),
+    resumeInvocation: () => Effect.succeed({ status: "completed", value: "approved" }),
+  };
+  return backend;
+});
+
+export const missingToolBackend = (hinted: boolean, mayHaveWritten: boolean) =>
+  Effect.gen(function* () {
+    const { ToolNotFound } = yield* Effect.promise(
+      () => import("../../../packages/sdk/src/core.ts"),
+    );
+    const backend = yield* approvalBackend;
+    const [app] = yield* backend.listApps();
+    if (app?.activeVersion == null) return yield* Effect.die("Missing the lab app");
+    const version = app.activeVersion;
+    return {
+      ...backend,
+      startDiscovery: () =>
+        Effect.succeed({
+          authority: "rev-1",
+          discovery: {
+            ...backend,
+            resolvesCallAccounts: () => Effect.succeed(true),
+            hintAppBySlug: () => Effect.succeed(hinted ? app : undefined),
+          },
+        }),
+      callTool: ({ app, tool }) =>
+        Effect.fail(
+          new ToolNotFound({
+            app,
+            version,
+            tool,
+            ...(mayHaveWritten ? { mayHaveWritten: true } : {}),
+          }),
+        ),
+    } satisfies McpOptions["backend"];
+  });

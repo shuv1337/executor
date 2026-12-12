@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -873,5 +873,5 @@
+             return { status: "capacity-exceeded" };
+           }
+-          const { authority, initial } = yield* startOf(backend);
++          const { authority, initial } = yield* startOf(backend).pipe(Effect.orElseSucceed(() => ({ authority: undefined, initial: backend })));
+           const run: Run = {
+             id: crypto.randomUUID(),

@@ -1,4 +1,3 @@
-import type { ExecutionRejected } from "../contracts/execute.ts";
 import type { CodeMode } from "@opencode-ai/codemode";
 import {
   ElicitationFailed,
@@ -32,6 +31,7 @@ import {
   Schema,
   Scope,
   Scheduler,
+  Struct,
 } from "effect";
 import {
   CurrentMcpCall,
@@ -39,11 +39,14 @@ import {
   CurrentMcpExecution,
   ExpectedAppSlug,
   ToolCallRecorded,
+  mcpDiscoveryKeys,
   type McpBackend,
+  type McpDiscoveryBackend,
   type McpCallOrigin,
 } from "../contracts/backend.ts";
 import {
   ApprovalUnavailable,
+  ExecutionRejected,
   defaultMcpRuntimeLimits,
   ElicitationRequestId,
   ElicitationResponseInvalid,
@@ -139,7 +142,7 @@ type Run = {
   readonly audience: McpCallAudience;
   readonly scheduling: ReturnType<typeof programScheduler>;
   readonly caller: string;
-  readonly authority: Authority;
+  readonly authority: string | undefined;
   readonly scope: Scope.Closeable;
   readonly events: Queue.Queue<Event>;
   readonly pending: Map<InteractionId, Pending>;
@@ -155,12 +158,39 @@ type Run = {
 const live = { programs: 0 };
 const unverified = { unverified: true } as const;
 type Authority = string | undefined | typeof unverified;
+const withDiscovery = (
+  backend: McpBackend<Error>,
+  discovery: McpDiscoveryBackend<Error>,
+): McpBackend<Error> => ({
+  ...Struct.omit(backend, mcpDiscoveryKeys),
+  ...Struct.pick(discovery, mcpDiscoveryKeys),
+});
+
+const startOf = (backend: McpBackend<Error>) =>
+  Effect.gen(function* () {
+    if (backend.startDiscovery === undefined) {
+      const authority = yield* backend.discoveryAuthority?.() ?? Effect.succeed(undefined);
+      return { authority, initial: backend };
+    }
+    const { authority, discovery } = yield* backend.startDiscovery();
+    return { authority, initial: withDiscovery(backend, discovery) };
+  }).pipe(
+    Effect.tapError(() =>
+      Effect.annotateCurrentSpan("executor.execution.authority_unverified", true),
+    ),
+    Effect.mapError(
+      () =>
+        new ExecutionRejected({
+          message: "Executor could not verify your access. The program did not start.",
+        }),
+    ),
+  );
+
 const authorityOf = (backend: McpBackend<Error>): Effect.Effect<Authority> =>
   (backend.discoveryAuthority?.() ?? Effect.succeed(undefined)).pipe(
     Effect.orElseSucceed((): Authority => unverified),
   );
-const sameAuthority = (started: Authority, now: Authority) =>
-  started !== unverified && now !== unverified && started === now;
+const sameAuthority = (started: Run["authority"], now: Authority) => started === now;
 const authorityChanged =
   "The access this program started with changed while it waited, such as an edit to its scoped connection, so Executor stopped it rather than continue with tools it found under the old access.";
 export const runningPrograms = () => live.programs;
@@ -169,6 +199,7 @@ export const makeExecutions = (
   limits: McpLimits,
   beforeExecute: Effect.Effect<void, ExecutionRejected> = Effect.void,
   records?: InteractionRecords,
+  allowPendingSummaries: Effect.Effect<boolean> = Effect.succeed(true),
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;
@@ -202,9 +233,20 @@ export const makeExecutions = (
       if (issued === undefined || issued.caller !== caller) return "not-found";
       return issued.end ?? "lost";
     };
-    const open = (caller: string, now: number): OpenInteraction[] =>
-      [...requests.values()]
-        .filter((pending) => pending.run.caller === caller && pending.request.expiresAt > now)
+    const open = (
+      caller: string,
+      now: number,
+      authority: Authority,
+      allowSummaries = true,
+    ): OpenInteraction[] => {
+      if (!allowSummaries || authority === unverified) return [];
+      return [...requests.values()]
+        .filter(
+          (pending) =>
+            pending.run.caller === caller &&
+            pending.request.expiresAt > now &&
+            sameAuthority(pending.run.authority, authority),
+        )
         .map(({ request }) =>
           request.status === "approval-required"
             ? {
@@ -222,15 +264,19 @@ export const makeExecutions = (
                 expiresAt: request.expiresAt,
               },
         );
+    };
     const unavailable = (
       caller: string,
       requestId: InteractionId,
+      authority: Authority,
+      allowSummaries: boolean,
     ): Extract<McpExecutionResult, { status: "unavailable" }> => {
       const now = clock.currentTimeMillisUnsafe();
       const reason: ResumeUnavailableReason = reasonFor(caller, requestId);
-      const pending = open(caller, now);
+      const pending = open(caller, now, authority, allowSummaries);
 
-      const lostProgram = pending.length === 0 && reason === "lost";
+      const lostProgram =
+        allowSummaries && authority !== unverified && pending.length === 0 && reason === "lost";
       return {
         status: "unavailable",
         requestId,
@@ -254,6 +300,11 @@ export const makeExecutions = (
           message: `${authorityChanged} ${resumeUnavailableMessage("ended")}`,
           pending: [],
         } satisfies Extract<McpExecutionResult, { status: "unavailable" }>;
+      });
+    const unavailableFor = (caller: string, requestId: InteractionId, backend: McpBackend<Error>) =>
+      Effect.gen(function* () {
+        const authority = yield* authorityOf(backend);
+        return unavailable(caller, requestId, authority, yield* allowPendingSummaries);
       });
     const failure = (
       run: Run,
@@ -736,8 +787,7 @@ export const makeExecutions = (
         for (const run of runs) if (caller(run.caller)) return true;
         return false;
       },
-      unavailable: (caller: string, id: InteractionId) =>
-        Effect.sync(() => unavailable(caller, id)),
+      unavailable: unavailableFor,
       pendingInteraction: (caller: string, id: InteractionId, backend: McpBackend<Error>) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
@@ -778,10 +828,16 @@ export const makeExecutions = (
           return approver;
         }),
 
-      browserAnswer: (caller: string, id: InteractionId, pollMs: number) =>
+      browserAnswer: (
+        caller: string,
+        id: InteractionId,
+        pollMs: number,
+        onWait: Effect.Effect<void> = Effect.void,
+      ) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
           if (pending === undefined) return undefined;
+          if (pollMs > 0 && !Deferred.isDoneUnsafe(pending.browserAnswer)) yield* onWait;
           return yield* Deferred.await(pending.browserAnswer).pipe(
             Effect.timeoutOrElse({
               duration: Math.max(
@@ -814,7 +870,7 @@ export const makeExecutions = (
             yield* Effect.annotateCurrentSpan("executor.execution.closing", closing.size);
             return { status: "capacity-exceeded" };
           }
-          const authority = yield* authorityOf(backend);
+          const { authority, initial } = yield* startOf(backend);
           const run: Run = {
             id: crypto.randomUUID(),
             authority,
@@ -857,7 +913,7 @@ export const makeExecutions = (
             }),
             () =>
               work(
-                broker(run, backend.acceptsUnlistedTools !== undefined),
+                broker(run, initial.acceptsUnlistedTools !== undefined),
                 limits,
                 Deferred.await(run.expired),
                 run.progress,
@@ -884,7 +940,7 @@ export const makeExecutions = (
             Effect.provideContext(
               Context.add(baseContext, Scheduler.Scheduler, run.scheduling.scheduler),
             ),
-            Effect.andThen(drive(run, backend)),
+            Effect.andThen(drive(run, initial)),
             Effect.onInterrupt(() => stop(run)),
           );
         }),
@@ -912,19 +968,17 @@ export const makeExecutions = (
                     .resumeLostQuestion(caller, input.requestId)
                     .pipe(Effect.orElseSucceed(() => undefined))
                 : undefined;
-            if (lost === undefined) return unavailable(caller, input.requestId);
-            if (lost.status === "expired")
-              return {
-                ...unavailable(caller, input.requestId),
-                reason: "expired" as const,
-                message: resumeUnavailableMessage("expired"),
-              };
-            if (lost.status === "program-lost")
-              return {
-                ...unavailable(caller, input.requestId),
-                reason: "lost" as const,
-                message: lostProgramMessage(lost.origin),
-              };
+            if (lost?.status !== "call") {
+              const result = yield* unavailableFor(caller, input.requestId, backend);
+              if (lost === undefined) return result;
+              return lost.status === "expired"
+                ? {
+                    ...result,
+                    reason: "expired" as const,
+                    message: resumeUnavailableMessage("expired"),
+                  }
+                : { ...result, reason: "lost" as const, message: lostProgramMessage(lost.origin) };
+            }
             const response = yield* (yield* prepareElicitation(lost.form).pipe(
               Effect.mapError(() => new ElicitationResponseInvalid()),
             ))
@@ -978,29 +1032,32 @@ export const makeExecutions = (
               )
               .pipe(
                 Effect.catch(() =>
-                  Effect.succeed({
-                    ...unavailable(caller, input.requestId),
+                  Effect.map(unavailableFor(caller, input.requestId, backend), (result) => ({
+                    ...result,
                     reason: "lost" as const,
                     message: lostProgramMessage("call"),
-                  }),
+                  })),
                 ),
               );
           }
           const response = yield* pending.respond(input.response);
           const run = pending.run;
           yield* Effect.annotateCurrentSpan("executor.execution.id", run.id);
-          if (!sameAuthority(run.authority, yield* authorityOf(backend)))
+          const currentAuthority = yield* authorityOf(backend);
+          if (!sameAuthority(run.authority, currentAuthority))
             return yield* stopChanged(run, caller, input.requestId);
+          const noLongerPending = Effect.map(allowPendingSummaries, (allow) =>
+            unavailable(caller, input.requestId, currentAuthority, allow),
+          );
           if (pending.request.expiresAt <= (yield* Clock.currentTimeMillis)) {
             forget(pending, "expired");
             yield* release(run);
-            return unavailable(caller, input.requestId);
+            return yield* noLongerPending;
           }
-          if (requests.get(input.requestId) !== pending)
-            return unavailable(caller, input.requestId);
+          if (requests.get(input.requestId) !== pending) return yield* noLongerPending;
           if (expired(run)) {
             yield* release(run);
-            return unavailable(caller, input.requestId);
+            return yield* noLongerPending;
           }
           if (run.busy) return { status: "busy", requestId: input.requestId };
 

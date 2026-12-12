@@ -12,6 +12,30 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "verified-discovery",
+      outcome: "works",
+      observed:
+        "A program discovers tools under the connection revision it starts with and checks current access when calling them.",
+      proof: "A program that pauses after discovery cannot resume after the connection changes.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "write-failure",
+      outcome: "fails",
+      observed:
+        "If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.",
+      proof:
+        "The response identifies the failed call and includes the non-retryable write warning. A discovery miss has no failed call.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "unverified-start",
+      outcome: "refuses",
+      observed: "When Executor cannot verify access, execute and call refuse to start.",
+      proof: "No program starts and the app receives no discovery or tool requests.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "chained-calls",
       outcome: "works",
       observed:

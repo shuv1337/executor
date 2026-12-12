@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a failed start check as unscoped access launches a program that must be rejected."
+}

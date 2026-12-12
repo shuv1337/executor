@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 388
+- behaviors: 393
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -534,9 +534,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `client-confirms` works: With approvals in the client, the MCP client's own prompt confirms each call and no Executor approval is asked.
 - behavior `client-confirms` proof: The call completes after the client's confirmation without a resume.
 - behavior `client-confirms` only on: `mcp`
-- behavior `resume-unavailable` refuses: resume on a request that was answered, expired, ended or not found says why and lists the caller's open requests.
+- behavior `resume-unavailable` refuses: resume on a request that was answered, expired, ended or not found says why and lists only open requests the caller can still see.
 - behavior `resume-unavailable` proof: No tool call is repeated.
 - behavior `resume-unavailable` only on: `mcp`, `cli`
+- behavior `pending-access` refuses: An unavailable resume lists only the caller's pending requests under the same verified access.
+- behavior `pending-access` proof: After a connection edit only new requests appear, and if access cannot be verified the list is empty.
+- behavior `pending-access` only on: `mcp`
+- behavior `browser-access-changed` refuses: A browser resume stops the program if its connection changed or access cannot be verified while waiting.
+- behavior `browser-access-changed` proof: The agent receives an ended result without an approval link or pending requests.
+- behavior `browser-access-changed` only on: `mcp`
 - behavior `question-authorization` fails: When an agent answers a new-format app's question, a temporary tool lookup failure is reported as unavailable and a tool the connection cannot use is reported as forbidden.
 - behavior `question-authorization` proof: Resuming a paused call reports the matching reason and the answer is not delivered.
 - behavior `question-authorization` only on: `mcp`
@@ -2679,6 +2685,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cli` 1 cli: `executor execute`
 - reach `mcp` 1: Use the execute tool with a program
 - reach `mcp` 1 mcp-tool: `execute`
+- behavior `verified-discovery` works: A program discovers tools under the connection revision it starts with and checks current access when calling them.
+- behavior `verified-discovery` proof: A program that pauses after discovery cannot resume after the connection changes.
+- behavior `verified-discovery` only on: `mcp`
+- behavior `write-failure` fails: If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.
+- behavior `write-failure` proof: The response identifies the failed call and includes the non-retryable write warning. A discovery miss has no failed call.
+- behavior `write-failure` only on: `mcp`
+- behavior `unverified-start` refuses: When Executor cannot verify access, execute and call refuse to start.
+- behavior `unverified-start` proof: No program starts and the app receives no discovery or tool requests.
+- behavior `unverified-start` only on: `mcp`
 - behavior `chained-calls` works: A program that calls several tools, passing one result into the next, returns the program's return value.
 - behavior `chained-calls` proof: The returned value reflects every call, and each call appears in the activity log.
 - behavior `role-change-write` works: An existing personal access token session applies the current organization role without repeating a permitted write.
