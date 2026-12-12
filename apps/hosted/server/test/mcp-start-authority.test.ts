@@ -73,17 +73,21 @@ tests(declarations, {
             ),
             Effect.provideService(HostedExecutor, unused()),
             Effect.provideService(GroupDatabase, unused()),
-            Effect.provideService(McpBackendExtension, extension ?? ((inner, request) => ({
-              ...inner,
-              listApps: (input) =>
-                request.caller.pipe(
-                  Effect.orDie,
-                  Effect.map((caller) => {
-                    listed.push({ revision: caller.connection?.revision, ids: input?.ids });
-                    return [];
-                  }),
-                ),
-            }))),
+            Effect.provideService(
+              McpBackendExtension,
+              extension ??
+                ((inner, request) => ({
+                  ...inner,
+                  listApps: (input) =>
+                    request.caller.pipe(
+                      Effect.orDie,
+                      Effect.map((caller) => {
+                        listed.push({ revision: caller.connection?.revision, ids: input?.ids });
+                        return [];
+                      }),
+                    ),
+                })),
+            ),
             Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(204))),
           );
         yield* dispatch(
@@ -143,7 +147,10 @@ tests(declarations, {
         const wide: McpAccess = { ...narrow, grant: { ...narrow.grant, policy: { kind: "all" } } };
         const app = yield* routerBackend(["mail"], () => "Team inbox");
         const toolMode = Effect.succeed("optimized" as const);
-        const original = yield* inProcessMcp({ backend: Struct.omit(backend, ["startDiscovery"]), toolMode });
+        const original = yield* inProcessMcp({
+          backend: Struct.omit(backend, ["startDiscovery"]),
+          toolMode,
+        });
         const shared = yield* inProcessMcp({ backend, toolMode });
         const generic = yield* (yield* inProcessMcp({ backend: app })).listTools;
         let expected = generic;
@@ -187,7 +194,13 @@ tests(declarations, {
               },
               searchTools: (input) => {
                 searches.add(inner);
-                return app.searchTools(input).pipe(Effect.tap(() => Effect.sync(() => { live = afterSearch; })));
+                return app.searchTools(input).pipe(
+                  Effect.tap(() =>
+                    Effect.sync(() => {
+                      live = afterSearch;
+                    }),
+                  ),
+                );
               },
             }),
           );

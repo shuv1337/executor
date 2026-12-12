@@ -22,7 +22,10 @@ const listing = Schema.fromJsonString(
 );
 
 export const inProcessMcp = (
-  { clientName = "executor-lab", ...options }: Pick<
+  {
+    clientName = "executor-lab",
+    ...options
+  }: Pick<
     McpOptions,
     "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode"
   > & { readonly clientName?: string },
@@ -96,7 +99,9 @@ export const inProcessMcp = (
         Effect.flatMap(Schema.decodeUnknownEffect(reply)),
         Effect.map(({ result }) => result),
       );
-    const listTools = Effect.suspend(() => post({ id: ++id, method: "tools/list", params: {} })).pipe(
+    const listTools = Effect.suspend(() =>
+      post({ id: ++id, method: "tools/list", params: {} }),
+    ).pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(listing)),
       Effect.map(({ result }) => result),
     );
@@ -174,9 +179,8 @@ export const approvalBackend = Effect.gen(function* () {
 
 export const routerBackend = (slugs: readonly string[], label: () => string) =>
   Effect.gen(function* () {
-    const { AccountId, AppId, AppSlug, ToolName, ToolSearchListing, VersionId } = yield* Effect.promise(
-      () => import("../../../packages/sdk/src/core.ts"),
-    );
+    const { AccountId, AppId, AppSlug, ToolName, ToolSearchListing, VersionId } =
+      yield* Effect.promise(() => import("../../../packages/sdk/src/core.ts"));
     const base = yield* approvalBackend;
     const version = VersionId.make("dpl_router");
     const apps = slugs.map((slug) => ({
@@ -188,28 +192,40 @@ export const routerBackend = (slugs: readonly string[], label: () => string) =>
     const backend: McpOptions["backend"] = {
       ...base,
       listApps: () => Effect.succeed(apps),
-      listAccounts: () => Effect.succeed({
-        main: {
-          cardinality: "one" as const,
-          accounts: [{ id: AccountId.make("acc_main"), label: label(), description: null }],
-        },
-      }),
-      searchableTools: ({ app, accounts }) => Effect.succeed({
-        listing: ToolSearchListing.make(app), version, accounts: accounts ?? { app: {} }, routers: [],
-      }),
-      searchTools: ({ targets }) => Effect.succeed({
-        items: targets.flatMap(({ app }, target) => ["read", "private"].map((name) => ({
-          target, also: [],
-          tool: {
-            app, version, name: ToolName.make(name), description: "Read",
-            inputSchema: { type: "object", properties: { query: { type: "string" } } },
-            readOnly: true,
-            ...(name === "private" ? { appOnly: true } : {}),
+      listAccounts: () =>
+        Effect.succeed({
+          main: {
+            cardinality: "one" as const,
+            accounts: [{ id: AccountId.make("acc_main"), label: label(), description: null }],
           },
-        }))),
-        remaining: 0,
-        missing: [],
-      }),
+        }),
+      searchableTools: ({ app, accounts }) =>
+        Effect.succeed({
+          listing: ToolSearchListing.make(app),
+          version,
+          accounts: accounts ?? { app: {} },
+          routers: [],
+        }),
+      searchTools: ({ targets }) =>
+        Effect.succeed({
+          items: targets.flatMap(({ app }, target) =>
+            ["read", "private"].map((name) => ({
+              target,
+              also: [],
+              tool: {
+                app,
+                version,
+                name: ToolName.make(name),
+                description: "Read",
+                inputSchema: { type: "object", properties: { query: { type: "string" } } },
+                readOnly: true,
+                ...(name === "private" ? { appOnly: true } : {}),
+              },
+            })),
+          ),
+          remaining: 0,
+          missing: [],
+        }),
     };
     return backend;
   });

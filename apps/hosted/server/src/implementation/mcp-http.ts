@@ -298,10 +298,13 @@ export const requestBackend = (appsHost: boolean): McpBackend<RequestError> => (
       RequestBackend,
       (backend) =>
         backend.startDiscovery?.(purpose) ??
-        Effect.map(backend.discoveryAuthority?.(purpose) ?? Effect.succeed(undefined), (authority) => ({
-          authority,
-          discovery: backend,
-        })),
+        Effect.map(
+          backend.discoveryAuthority?.(purpose) ?? Effect.succeed(undefined),
+          (authority) => ({
+            authority,
+            discovery: backend,
+          }),
+        ),
     ),
   discoveryAuthority: (purpose) =>
     Effect.flatMap(
@@ -451,7 +454,9 @@ export const dispatchHostedMcp = <E, R>(
           discoveryAuthority: (purpose?: "routers") => {
             if (mcpCallerConnection(fresh) === undefined)
               return purpose === "routers"
-                ? routerGrantRevision(fresh.grant).pipe(Effect.mapError(() => new AuthenticationUnavailable()))
+                ? routerGrantRevision(fresh.grant).pipe(
+                    Effect.mapError(() => new AuthenticationUnavailable()),
+                  )
                 : Effect.succeed(undefined);
             return Effect.filterOrFail(
               restricted.discoveryAuthority?.() ?? Effect.succeed(undefined),
@@ -769,7 +774,8 @@ export const dispatchHostedMcp = <E, R>(
             discovery: metadataBackend(Effect.succeed(fresh), appsHost),
           })),
         ),
-      discoveryAuthority: (purpose) => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority(purpose)),
+      discoveryAuthority: (purpose) =>
+        Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority(purpose)),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
       unsubscribeEvent: (input) =>

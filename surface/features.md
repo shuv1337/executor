@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 394
+- behaviors: 396
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2750,6 +2750,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `mcp` 1 mcp-tool: `call`
 - reach `mcp` 1 mcp-tool: `describe`
 - reach `mcp` 1 mcp-tool: `search`
+- behavior `router-inventory` works: An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.
+- behavior `router-inventory` proof: The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.
+- behavior `router-inventory` only on: `mcp`
+- behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
+- behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.
+- behavior `router-access-changed` only on: `mcp`
 - behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
 - behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.
 - behavior `worker-restart` only on: `self-host-api`

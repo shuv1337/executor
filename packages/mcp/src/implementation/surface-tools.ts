@@ -212,7 +212,10 @@ export const surfaceListing = <E extends Error>(
             added: direct.shown.map(directTool),
             next: direct.next ?? "",
           }));
-    if (snapshot?.authority !== undefined && (yield* snapshot.verify("routers")) !== snapshot.authority)
+    if (
+      snapshot?.authority !== undefined &&
+      (yield* snapshot.verify("routers")) !== snapshot.authority
+    )
       return undefined;
     const added: ReadonlyArray<ListedTool> = page.added.map((tool) =>
       projectToolForProtocol(tool, legacy2025),

@@ -399,7 +399,9 @@ export const localMcpBackend = <G extends Error>(
     if (purpose !== "routers") return Effect.succeed(access.connectionRevision);
     if (access.grant.target.kind === "mcp" && access.grant.target.connection !== undefined)
       return Effect.map(verifiedLocalAccess(access), (verified) => verified.connectionRevision);
-    return routerGrantRevision(access.grant).pipe(Effect.mapError(() => new LocalMcpAuthUnavailable()));
+    return routerGrantRevision(access.grant).pipe(
+      Effect.mapError(() => new LocalMcpAuthUnavailable()),
+    );
   };
   return {
     ...backend(initial, current),
@@ -415,7 +417,8 @@ export const localMcpBackend = <G extends Error>(
           ),
         };
       }),
-    discoveryAuthority: (purpose) => Effect.flatMap(current, (access) => authorityOf(access, purpose)),
+    discoveryAuthority: (purpose) =>
+      Effect.flatMap(current, (access) => authorityOf(access, purpose)),
   };
 };
 
@@ -487,8 +490,10 @@ export const localMcp = (
           }),
       },
       backend: {
-        startDiscovery: (purpose) => Effect.flatMap(RequestBackend, (b) => b.startDiscovery(purpose)),
-        discoveryAuthority: (purpose) => Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority(purpose)),
+        startDiscovery: (purpose) =>
+          Effect.flatMap(RequestBackend, (b) => b.startDiscovery(purpose)),
+        discoveryAuthority: (purpose) =>
+          Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority(purpose)),
         listSkills: (input, options) =>
           Effect.flatMap(RequestBackend, (b) => b.listSkills(input, options)),
         bundleSkills: (input, options) =>

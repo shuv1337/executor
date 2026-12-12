@@ -13,24 +13,45 @@ tests(declarations, {
     Effect.gen(function* () {
       let label = "First account";
       const base = yield* routerBackend(
-        ["zeta", "alpha", "beta", "call", "chat", "drive", "mail", "notes", "offline", "unlinked", "duplicate", "duplicate", "executor"],
+        [
+          "zeta",
+          "alpha",
+          "beta",
+          "call",
+          "chat",
+          "drive",
+          "mail",
+          "notes",
+          "offline",
+          "unlinked",
+          "duplicate",
+          "duplicate",
+          "executor",
+        ],
         () => label,
       );
-      const counts = () => ({ inventories: 0, accounts: 0, searchable: 0, searches: 0, starts: 0, checks: 0 });
+      const counts = () => ({
+        inventories: 0,
+        accounts: 0,
+        searchable: 0,
+        searches: 0,
+        starts: 0,
+        checks: 0,
+      });
       let work = counts();
       const read = Effect.suspend(() => {
         work.inventories++;
         return base.listApps({ toolsOnly: true });
       });
-      // Like the hosted backend, each account lookup needs the app's inventory entry.
       const inventory = (apps: typeof read): Pick<Backend, "listApps" | "listAccounts"> => ({
-        listApps: (input) => input?.toolsOnly ? apps : Effect.succeed([]),
+        listApps: (input) => (input?.toolsOnly ? apps : Effect.succeed([])),
         listAccounts: (input) =>
           Effect.gen(function* () {
             work.accounts++;
             const app = (yield* apps).find((item) => item.id === input.app);
             if (app === undefined || app.slug === "offline") return yield* new Unavailable();
-            if (app.slug === "unlinked") return { main: { cardinality: "one" as const, accounts: [] } };
+            if (app.slug === "unlinked")
+              return { main: { cardinality: "one" as const, accounts: [] } };
             return yield* base.listAccounts(input);
           }),
       });
@@ -56,10 +77,11 @@ tests(declarations, {
             const apps = yield* Effect.cached(read);
             return { authority: "current", discovery: { ...base, ...inventory(apps) } };
           }),
-        discoveryAuthority: () => Effect.sync(() => {
-          work.checks++;
-          return "current";
-        }),
+        discoveryAuthority: () =>
+          Effect.sync(() => {
+            work.checks++;
+            return "current";
+          }),
       };
       const original = yield* inProcessMcp({ backend: live, toolMode });
       const shared = yield* inProcessMcp({ backend: paired, toolMode });
@@ -68,20 +90,48 @@ tests(declarations, {
         toolMode: Effect.succeed("per-app"),
         clientName: "Executor CLI",
       });
-      const optimizedCli = yield* inProcessMcp({ backend: paired, toolMode, clientName: "Executor CLI" });
-      expect(work.starts).toBe(0);
-      const list = (client: typeof original) => Effect.gen(function* () {
-        work = counts();
-        return yield* client.listTools;
+      const optimizedCli = yield* inProcessMcp({
+        backend: paired,
+        toolMode,
+        clientName: "Executor CLI",
       });
+      expect(work.starts).toBe(0);
+      const list = (client: typeof original) =>
+        Effect.gen(function* () {
+          work = counts();
+          return yield* client.listTools;
+        });
       const expected = yield* list(original);
-      expect(work).toEqual({ inventories: 11, accounts: 10, searchable: 8, searches: 8, starts: 0, checks: 0 });
+      expect(work).toEqual({
+        inventories: 11,
+        accounts: 10,
+        searchable: 8,
+        searches: 8,
+        starts: 0,
+        checks: 0,
+      });
       const actual = yield* list(shared);
       expect(actual).toEqual(expected);
-      const once = { inventories: 1, accounts: 10, searchable: 8, searches: 8, starts: 1, checks: 1 };
+      const once = {
+        inventories: 1,
+        accounts: 10,
+        searchable: 8,
+        searches: 8,
+        starts: 1,
+        checks: 1,
+      };
       expect(work).toEqual(once);
       expect(actual.tools.slice(0, 10).map((tool) => tool["name"])).toEqual([
-        "alpha", "beta", "call_app", "chat", "drive", "mail", "notes", "offline", "unlinked", "zeta",
+        "alpha",
+        "beta",
+        "call_app",
+        "chat",
+        "drive",
+        "mail",
+        "notes",
+        "offline",
+        "unlinked",
+        "zeta",
       ]);
       expect(actual.tools[0]).toMatchObject({
         description: expect.stringContaining("First account): read(query?)"),
@@ -93,7 +143,12 @@ tests(declarations, {
       expect(work).toEqual(once);
       const legacy = yield* list(optimizedCli);
       expect(legacy.tools.map((tool) => tool["name"])).toEqual([
-        "skills", "search", "describe", "call", "execute", "resume",
+        "skills",
+        "search",
+        "describe",
+        "call",
+        "execute",
+        "resume",
       ]);
       expect(work.starts).toBe(0);
       expect(work.checks).toBe(0);
@@ -102,7 +157,10 @@ tests(declarations, {
       expect(work).toEqual(once);
       expect(next.tools[0]?.["description"]).toContain(label);
       expect(next).toEqual(yield* list(original));
-      const unpaired = yield* inProcessMcp({ backend: { ...live, startDiscovery: unavailable }, toolMode });
+      const unpaired = yield* inProcessMcp({
+        backend: { ...live, startDiscovery: unavailable },
+        toolMode,
+      });
       expect(yield* list(unpaired)).toEqual(next);
       expect(work.inventories).toBe(11);
     }),
@@ -120,7 +178,9 @@ tests(declarations, {
             ...base,
             startDiscovery: () => {
               events.push("start");
-              return failure === "start" ? unavailable() : Effect.succeed({ authority: "initial", discovery: base });
+              return failure === "start"
+                ? unavailable()
+                : Effect.succeed({ authority: "initial", discovery: base });
             },
             searchTools: (input) => {
               events.push("search");
@@ -128,7 +188,9 @@ tests(declarations, {
             },
             discoveryAuthority: () => {
               events.push("check");
-              return failure === "revoked" ? unavailable() : Effect.succeed(failure === "edited" ? "changed" : undefined);
+              return failure === "revoked"
+                ? unavailable()
+                : Effect.succeed(failure === "edited" ? "changed" : undefined);
             },
           },
         });

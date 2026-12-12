@@ -1,11 +1,13 @@
 diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
 --- a/apps/local/server/src/implementation/mcp.ts
 +++ b/apps/local/server/src/implementation/mcp.ts
-@@ -488,6 +488,6 @@
+@@ -491,8 +491,6 @@
        },
        backend: {
--        startDiscovery: (purpose) => Effect.flatMap(RequestBackend, (b) => b.startDiscovery(purpose)),
--        discoveryAuthority: (purpose) => Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority(purpose)),
+-        startDiscovery: (purpose) =>
+-          Effect.flatMap(RequestBackend, (b) => b.startDiscovery(purpose)),
+-        discoveryAuthority: (purpose) =>
+-          Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority(purpose)),
 +        startDiscovery: () => Effect.map(RequestBackend, (discovery) => ({ authority: undefined, discovery })),
 +        discoveryAuthority: () => Effect.succeed(undefined),
          listSkills: (input, options) =>

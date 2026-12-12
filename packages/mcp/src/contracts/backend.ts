@@ -199,7 +199,6 @@ export interface McpBackend<E extends Error> {
     readonly key: McpEventKey;
   }) => Effect.Effect<void, E>;
   readonly acceptsUnlistedTools?: (app: AppId) => Effect.Effect<boolean>;
-  /** Router listings also need to detect an in-place edit of a grant without a connection. */
   readonly startDiscovery?: (purpose?: "routers") => Effect.Effect<McpDiscoverySnapshot<E>, E>;
   readonly discoveryAuthority?: (purpose?: "routers") => Effect.Effect<string | undefined, E>;
   readonly hostPicksAccounts?: (app: AppId) => Effect.Effect<boolean>;

@@ -6,7 +6,8 @@ export default {
   surfaces: ["mcp"],
   tests: {
     "shared-reads": {
-      title: "one inventory serves each router listing while account dispatch stays per app and operation searches stay live",
+      title:
+        "one inventory serves each router listing while account dispatch stays per app and operation searches stay live",
       verifies: ["tools.find-and-call/router-inventory"],
     },
     "live-check": {
