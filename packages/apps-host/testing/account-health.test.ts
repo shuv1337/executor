@@ -519,14 +519,22 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
     const denied = yield* broker.token(app, ref, { ...use, hostCall: "hook:linked:key" });
     if (denied.ok) return yield* Effect.die("A hook cannot use the rejected credential");
     expect(denied.error.reason).toBe("NeedsReconnection");
-    yield* (yield* start("link"))({ ...refused, message: denied.error.message });
+    yield* (yield* start("link"))({ ...refused, message: "Wrapped: " + denied.error.message });
     expect(
       (yield* read).apps[0]?.check?.message,
       "a blocked hook preserves the provider's refusal",
     ).toBe(refused.message);
+    yield* (yield* start("link"))({
+      status: "ok",
+      info: { displayName: "Invented identity", externalId: "wrong-id" },
+    });
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a blocked hook returning ok cannot clear a refusal",
+    ).toBe(true);
     expect(
       yield* read,
-      "a refusal preserves the verified identity and its original time",
+      "a blocked hook cannot replace the verified identity or its original time",
     ).toMatchObject({
       info: verified.info,
       infoCheckedAt: verified.infoCheckedAt,
@@ -537,6 +545,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
       "a mismatched build cannot clear a refusal",
     ).toBe(true);
     const latePass = yield* start("deploy");
+    const oldRun = yield* broker.checkRun(app, account);
     yield* redeploy;
     expect((yield* read).info).toBeNull();
     yield* (yield* start("deploy"))({ ...refused, message: denied.error.message });
@@ -546,11 +555,14 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
     });
     yield* broker.recordProfile(app, account, refused, yield* broker.checkRun(app, account));
     yield* latePass(passed);
+    yield* broker.recordProfile(app, account, passed, oldRun);
     expect(
       yield* marksPresentCredentialRejected(sql),
       "a retired deployment cannot clear a new refusal",
     ).toBe(true);
     yield* (yield* start("deploy"))(passed);
+    expect(yield* marksPresentCredentialRejected(sql)).toBe(true);
+    yield* broker.recordProfile(app, account, passed, yield* broker.checkRun(app, account));
     expect(yield* marksPresentCredentialRejected(sql)).toBe(false);
     const lateFailure = yield* start("link");
     yield* replaceCredential;

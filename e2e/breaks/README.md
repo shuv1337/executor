@@ -17,6 +17,10 @@ as in [the native fixture instructions](../README.md) after applying or reversin
 | `listenerBounds`                | `TestPublicListenerBounds`                                | The listener has no explicit keep-alive timeout.                                 |
 | `stalledGitPack`                | `TestStalledGitPackTimesOut`                              | A stalled upload lasts 30 virtual minutes instead of two.                        |
 | `selfHostAccountPins`           | `on self-host, an account linked only to new-format apps` | The scoped connection reads the other personal account instead of receiving 403. |
+| `selfHostAccountLinkPins`       | `on self-host, an account linked only to new-format apps` | Linking an unpinned account contacts the provider before refusing access.        |
+| `selfHostHookPass`              | `on self-host, an account linked only to new-format apps` | A blocked hook's invented identity replaces the provider's refusal.              |
+| `selfHostShortSecret`           | `on self-host, an account linked only to new-format apps` | A three-character secret appears in the account's display name.                  |
+| `selfHostPlainIdentity`         | `on self-host, an account linked only to new-format apps` | A plain tenant ID is redacted from the verified identity.                        |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                        |
 
 Run the first four with `bun run e2e:self-host --test-name '<check>' --workers 1`,

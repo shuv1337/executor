@@ -1,10 +1,10 @@
 diff --git a/packages/apps-host/src/node/account-events.ts b/packages/apps-host/src/node/account-events.ts
 --- a/packages/apps-host/src/node/account-events.ts
 +++ b/packages/apps-host/src/node/account-events.ts
-@@ -519,5 +519,5 @@
-           profile.kind === "unauthorized" &&
-           profile.message === rejectedCredentialWithheld;
--        if (!blockedByBroker) yield* options.recordProfile(app, account, profile, ran);
-+        if (!blockedByBroker) yield* options.recordProfile(app, account, profile);
-       }
+@@ -512,5 +512,5 @@
+         .pipe(Effect.mapError(() => new StorageError()));
+       if (matched !== undefined && matched["kind"] === "linked" && outcome.profile !== undefined)
+-        yield* options.recordProfile(app, String(matched["account"]), outcome.profile, ran, "hook");
++        yield* options.recordProfile(app, String(matched["account"]), outcome.profile, undefined, "hook");
        return { next: yield* nextDue(app) };
+     });

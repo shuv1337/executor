@@ -51,6 +51,11 @@ const allowed: ReadonlyArray<{ path: string; blob: string; why: string }> = [
     blob: "90536385ca0f00e8b320387116dd8ea7a87232a6",
     why: "a break description naming the credential helper; it holds no credential",
   },
+  {
+    path: "packages/apps-host/testing/breaks/identity-credentials.json",
+    blob: "25add312b0c6f92a10d1ff8a20c4f98abc2f4f66",
+    why: "an assertion description for identity redaction; it holds no credential",
+  },
 ];
 
 const keyTypes = ["id_rsa", "id_dsa", "id_ecdsa", "id_ed25519", "id_xmss"];

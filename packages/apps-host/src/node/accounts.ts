@@ -4,7 +4,6 @@ import {
   departedCredentialMs,
   departedCredentialWithheld,
   recordEvent,
-  rejectedCredentialWithheld,
   removingAccount,
   unlinkBoundMs,
   type Doorbell,
@@ -629,7 +628,13 @@ export const makeBroker = (options: {
         and v.deployment = ${checked.deployment}
       for no key update of a, v`;
 
-  const markRejected = (app: string, account: AccountId, message: string, checked: CheckRun) =>
+  const markRejected = (
+    app: string,
+    account: AccountId,
+    message: string,
+    checked: CheckRun,
+    origin?: "hook",
+  ) =>
     Effect.map(
       storage(sql`insert into apps_host_account_checks
           (app, account, generation, status, message, checked_at, rejected_recorded_at,
@@ -641,6 +646,8 @@ export const makeBroker = (options: {
           status = 'rejected', message = excluded.message, checked_at = excluded.checked_at,
           rejected_recorded_at = excluded.rejected_recorded_at,
           rejected_deployment = excluded.rejected_deployment
+        where not (${origin === "hook"} and apps_host_account_checks.status = 'rejected'
+          and apps_host_account_checks.generation = excluded.generation)
         returning 1`),
       (rows) => rows.length > 0,
     );
@@ -679,12 +686,6 @@ export const makeBroker = (options: {
   const token = (app: string, ref: AccountRef, use: Parameters<typeof prepareUse>[2]) =>
     Effect.gen(function* () {
       const prepared = yield* prepareUse(app, ref, use);
-      if (
-        !prepared.ok &&
-        prepared.error.reason === "NeedsReconnection" &&
-        use.hostCall === `hook:linked:${ref.name}`
-      )
-        return failure("NeedsReconnection", rejectedCredentialWithheld, prepared.error.url);
       if (!prepared.ok) return prepared;
       const pinned = ref.owner.kind === "user" ? (use.pins ?? undefined) : undefined;
       const brokered = yield* executor.brokeredAccounts
@@ -990,8 +991,11 @@ export const makeBroker = (options: {
         })
         .pipe(Effect.option);
       if (resolved._tag === "None") return undefined;
-      const raw = Redacted.value(resolved.value.fields) as Record<string, unknown>;
-      return Object.values(raw).filter((value): value is string => typeof value === "string");
+      const { fields, confinement, method } = resolved.value;
+      const plain = new Set(confinement.provider.auth[method]?.plain);
+      return Object.entries(Redacted.value(fields)).flatMap(([name, value]) =>
+        typeof value === "string" && !plain.has(name) ? [value] : [],
+      );
     });
 
   const checkRun = (app: string, account: string) =>
@@ -1015,6 +1019,7 @@ export const makeBroker = (options: {
     account: string,
     profile: AccountProfile,
     ran?: CheckRun | undefined,
+    origin?: "hook",
   ) =>
     Effect.gen(function* () {
       if (profile.status === "unchecked")
@@ -1042,7 +1047,7 @@ export const makeBroker = (options: {
         info !== null && Object.keys(info).length > 0 && ran !== undefined
           ? JSON.stringify(info)
           : null;
-      yield* storage(
+      const written = yield* storage(
         sql`insert into apps_host_account_checks
             (app, account, generation, status, health, health_kind, health_message, info,
               health_checked_at, health_recorded_at, health_generation, health_deployment,
@@ -1068,15 +1073,20 @@ export const makeBroker = (options: {
             health_checked_at = excluded.health_checked_at,
             health_recorded_at = excluded.health_recorded_at,
             health_generation = excluded.health_generation,
-            health_deployment = excluded.health_deployment`,
+            health_deployment = excluded.health_deployment
+          where not (${origin === "hook"} and apps_host_account_checks.status = 'rejected'
+            and apps_host_account_checks.generation = excluded.generation)
+          returning 1`,
       );
+      if (written.length === 0)
+        return { status: "unchecked" as const, kind: null, message: null, info: null };
       const externalId = info?.["externalId"];
       if (typeof externalId === "string")
         yield* storage(
           sql`update apps_host_account_links set external_id = ${externalId}
             where app = ${app} and account = ${account}`,
         );
-      if (health === "ok" && ran !== undefined)
+      if (origin !== "hook" && health === "ok" && ran !== undefined)
         yield* storage(
           sql`update apps_host_account_checks set status = 'ok', message = null, checked_at = now()
             where app = ${app} and account = ${account} and status = 'rejected'
@@ -1089,6 +1099,7 @@ export const makeBroker = (options: {
           account as AccountId,
           message ?? "The check refused the account.",
           ran,
+          origin,
         );
       return { status: health, kind, message, info };
     });

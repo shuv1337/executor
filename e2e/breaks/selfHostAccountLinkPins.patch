@@ -1,0 +1,10 @@
+diff --git a/apps/hosted/server/src/implementation/app-account-links.ts b/apps/hosted/server/src/implementation/app-account-links.ts
+--- a/apps/hosted/server/src/implementation/app-account-links.ts
++++ b/apps/hosted/server/src/implementation/app-account-links.ts
+@@ -701,5 +701,5 @@
+           if (isNewFormat(executor, app)) {
+             const pinned = permittedTargets((yield* CurrentPolicy).tools, app.id);
+-            if (pinned !== undefined && !pinned.accounts.has(params.account))
++            if (false)
+               return yield* new OrganizationForbidden();
+             return yield* newFormatLink(executor, owner, app, "user", user, params);

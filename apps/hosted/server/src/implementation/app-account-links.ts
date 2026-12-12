@@ -698,8 +698,12 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           const executor = yield* Effect.flatten(HostedExecutor);
           const app = yield* usableApp(executor, owner, params.app);
           yield* requireAccountOwner(params.account);
-          if (isNewFormat(executor, app))
+          if (isNewFormat(executor, app)) {
+            const pinned = permittedTargets((yield* CurrentPolicy).tools, app.id);
+            if (pinned !== undefined && !pinned.accounts.has(params.account))
+              return yield* new OrganizationForbidden();
             return yield* newFormatLink(executor, owner, app, "user", user, params);
+          }
           yield* executor.accounts.get({ owner, account: params.account });
           const changed = yield* lockedChange(
             executor,

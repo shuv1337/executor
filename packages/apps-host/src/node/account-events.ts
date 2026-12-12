@@ -29,8 +29,6 @@ export type EventStart =
 const retryAfterMs = [10_000, 60_000, 5 * 60_000, 30 * 60_000] as const;
 export const unlinkBoundMs = accountHookLimits.hookMs;
 export const departedCredentialMs = 10 * 60_000;
-export const rejectedCredentialWithheld =
-  "The credential was already rejected. Reconnect the account before running the link hook.";
 export const departedCredentialWithheld =
   "The member had left the organization too long before this unlink hook ran for it to be given their credential, so anything the app registered at the provider with that account may still be there.";
 export const overdueAfterMs = 30_000;
@@ -290,7 +288,8 @@ export const makeAccountEvents = (options: {
     app: string,
     account: string,
     profile: AccountProfile,
-    ran?: CheckRun | undefined,
+    ran: CheckRun | undefined,
+    origin: "hook",
   ) => Effect.Effect<unknown, StorageError>;
 }) => {
   const { sql } = options;
@@ -511,15 +510,8 @@ export const makeAccountEvents = (options: {
           }),
         )
         .pipe(Effect.mapError(() => new StorageError()));
-      if (matched !== undefined && matched["kind"] === "linked" && outcome.profile !== undefined) {
-        const account = String(matched["account"]);
-        const profile = outcome.profile;
-        const blockedByBroker =
-          profile.status === "failed" &&
-          profile.kind === "unauthorized" &&
-          profile.message === rejectedCredentialWithheld;
-        if (!blockedByBroker) yield* options.recordProfile(app, account, profile, ran);
-      }
+      if (matched !== undefined && matched["kind"] === "linked" && outcome.profile !== undefined)
+        yield* options.recordProfile(app, String(matched["account"]), outcome.profile, ran, "hook");
       return { next: yield* nextDue(app) };
     });
 

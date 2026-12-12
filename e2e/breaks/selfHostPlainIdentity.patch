@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -995,5 +995,5 @@
+       const plain = new Set(confinement.provider.auth[method]?.plain);
+       return Object.entries(Redacted.value(fields)).flatMap(([name, value]) =>
+-        typeof value === "string" && !plain.has(name) ? [value] : [],
++        typeof value === "string" ? [value] : [],
+       );
+     });
