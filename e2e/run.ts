@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Layer, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
+import { checkToolchain } from "./toolchain.ts";
 import { hostSlot } from "./host-slot.ts";
 import { runSuite } from "./sdk/suite.ts";
 import { exactly, split } from "./scenario-parts.ts";
@@ -54,6 +55,7 @@ const command = Command.make(
   },
   ({ part, ...flags }) =>
     Effect.gen(function* () {
+      yield* checkToolchain;
       if (flags.updateSnapshots && namesNoScenario(flags.name))
         return yield* Effect.die(new Error(unnamedRefusal));
       if (flags.updateSnapshots && Option.isSome(part))
