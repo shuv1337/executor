@@ -345,7 +345,7 @@ const setup = Effect.fn(function* (filesFor: (origin: string) => ReturnType<type
   return { api, org, actors, lister, plain, entries, connection, session, deploy, account, token };
 });
 const fixture = setup(listerFiles);
-const restFiles = (origin: string, legacy: boolean) => [
+const restFiles = (origin: string, legacy: boolean, hours = 24) => [
   {
     path: "index.ts",
     content: `import { defineApp, defineProvider, mutation, query, router, secrets, object, string, workflow, userInterval } from "apps";
@@ -386,7 +386,7 @@ export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
       unregister: async (_, { config }) => verify(config),
       handle: async () => Response.json({ ok: true }),
     } },
-    schedules: { [seen]: userInterval({ hours: 24 }, write, {}) },
+    schedules: { [seen]: userInterval({ hours: ${hours} }, write, {}) },
   };
 });`,
   },
@@ -510,6 +510,7 @@ const restConnection = (legacy: boolean) =>
     });
     const metadata = yield* body(
       Schema.Struct({
+        activeVersion: Schema.String,
         requirements: Schema.Struct({
           accounts: Schema.Struct({ executor: Schema.Struct({ provider: Schema.String }) }),
         }),
@@ -529,14 +530,6 @@ const restConnection = (legacy: boolean) =>
       reason: "unavailable",
       retryable: false,
     });
-    expect(
-      ok(
-        yield* request("PATCH", path + "/schedules/" + name, {
-          enabled: false,
-          scope: "user",
-        }),
-      ),
-    ).toMatchObject({ name, enabled: false });
     const created = yield* request("POST", path + "/webhooks", {
       name,
       key: randomUUID(),
@@ -550,6 +543,39 @@ const restConnection = (legacy: boolean) =>
       failure: null,
     });
     expect(ok(yield* request("DELETE", hook))).toMatchObject({ status: "stopped", failure: null });
+
+    const next = yield* api.request(actors.owner, "POST", path + "/deploy", {
+      files: restFiles(target.metadata.origin, legacy, 12),
+    });
+    ok(next);
+    const { version } = yield* body(Schema.Struct({ version: Resource }), next);
+    expect(
+      ok(
+        yield* request("PATCH", path + "/schedules/" + name, {
+          enabled: false,
+          scope: "user",
+        }),
+      ),
+    ).toMatchObject({ name, enabled: false, timing: { milliseconds: 12 * 60 * 60 * 1000 } });
+    const hidden = yield* api.request(actors.owner, "PATCH", path + "/schedules/all", {
+      enabled: true,
+      scope: "user",
+    });
+    expect(ok(hidden)).toMatchObject({ name: "all", enabled: true });
+    ok(
+      yield* request("POST", path + "/activate", {
+        version: metadata.activeVersion,
+        expectedVersion: version.id,
+      }),
+    );
+    const copies = ok(yield* api.request(actors.owner, "GET", path + "/schedules"));
+    expect(copies).toContainEqual(hidden.body);
+    expect(copies).toContainEqual(
+      expect.objectContaining({
+        name,
+        timing: { kind: "interval", milliseconds: 24 * 60 * 60 * 1000 },
+      }),
+    );
 
     expect(
       (yield* api.request(actors.owner, "POST", `${org}/mcp-connections/${a.id}/revoke`, {}))

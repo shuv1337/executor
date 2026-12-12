@@ -1386,7 +1386,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs/:run/terminate`
 - behavior `scoped-definitions` works: The calling connection determines which workflow and webhook definitions an app returns and which schedules it can configure.
-- behavior `scoped-definitions` proof: Each connection gets its own definitions immediately after an access change and inline setup runs with the same authority.
+- behavior `scoped-definitions` proof: Each connection gets fresh definitions after an access change. Scoped activation updates visible schedules and preserves saved copies hidden from that connection.
 - behavior `scoped-definitions` only on: `self-host-api`
 - behavior `scoped-start` refuses: A scoped connection cannot launch a workflow that would resume without its permissions.
 - behavior `scoped-start` proof: The start reports that the connection cannot be retained and there is no run for its key.

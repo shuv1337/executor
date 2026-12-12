@@ -66,7 +66,7 @@ export const feature: Feature = {
       observed:
         "The calling connection determines which workflow and webhook definitions an app returns and which schedules it can configure.",
       proof:
-        "Each connection gets its own definitions immediately after an access change and inline setup runs with the same authority.",
+        "Each connection gets fresh definitions after an access change. Scoped activation updates visible schedules and preserves saved copies hidden from that connection.",
       surfaces: ["self-host-api"],
     },
     {

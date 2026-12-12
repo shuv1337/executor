@@ -1,5 +1,5 @@
 import { CurrentPolicy } from "../contracts/authorization.ts";
-import { permitsAction, permitsApp } from "@executor-js/authorization";
+import { fullAuthority, permitsAction, permitsApp } from "@executor-js/authorization";
 import {
   CurrentCaller,
   CurrentCallerConnectionRevision,
@@ -33,7 +33,7 @@ const currentAccess = (headers: Headers, organization: OrganizationId, app: AppD
         !permitsApp(grant.policy, app)
       )
         return yield* new OrganizationForbidden();
-      return { ...grant.access, userId: grant.userId };
+      return { ...grant.access, userId: grant.userId, policy: grant.policy };
     }
     const auth = yield* SessionAuthentication;
     const principal = yield* auth.current(headers);
@@ -44,6 +44,7 @@ const currentAccess = (headers: Headers, organization: OrganizationId, app: AppD
       owner: organizationOwner(organization),
       role: membership.role,
       userId: principal.userId,
+      policy: fullAuthority,
     };
   });
 export const executeAppData = (kind: "query" | "mutate", input: AppDataInput) =>
@@ -91,7 +92,7 @@ export const hostedAppDataHandlers = HttpApiBuilder.group(HostedApi, "appData", 
                 const scoped = yield* connectionAuthority(
                   access.userId,
                   access.organization,
-                  yield* CurrentPolicy,
+                  access.policy,
                   connection,
                 );
                 if (

@@ -372,6 +372,7 @@ export const makeSchedules = (
               schedule.name === setting.name &&
               (schedule.scope === "app") === (setting.actor === null),
           );
+          if (found === undefined && binding.callerConnection !== undefined) return undefined;
           if (found !== undefined && sameTiming(found.timing, setting.timing)) return undefined;
           return { setting, version: declared.value.version, timing: found?.timing };
         }),

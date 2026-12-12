@@ -4748,7 +4748,9 @@ export class AppHost extends DurableObject<Environment> {
         hostCaller: null,
         sharedListing: false,
         checking,
-        ...(checking ? { connectionId: hosted.connectionId } : {}),
+        ...(checking && hosted.connectionId !== undefined
+          ? { connectionId: hosted.connectionId }
+          : {}),
         externalOnly: !checking,
         ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
       };
