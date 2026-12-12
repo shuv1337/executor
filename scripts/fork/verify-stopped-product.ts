@@ -11,7 +11,7 @@ import {
   statSync,
 } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
 import type { DatabaseSync } from "node:sqlite";
 
@@ -28,11 +28,16 @@ function sourceFiles(directory: string) {
     }
   }
   visit(directory);
-  const candidates = files.filter((path) => path.endsWith(".sqlite"));
+  const namespace = join(directory, "executor-product");
+  const metadata = join(namespace, "metadata.sqlite");
+  const candidates = files.filter((path) => path.endsWith(".sqlite") && path !== metadata);
   const [main] = candidates;
-  assert(candidates.length === 1 && main && statSync(main).size > 0);
+  assert(candidates.length === 1 && main && dirname(main) === namespace);
+  assert(/^[0-9a-f]{64}\.sqlite$/u.test(basename(main)) && statSync(main).size > 0);
+  const databases = files.includes(metadata) ? [main, metadata] : [main];
   for (const path of files) {
-    if (/\.sqlite-/u.test(basename(path))) assert(path === main + "-wal" || path === main + "-shm");
+    if (/\.sqlite-/u.test(basename(path)))
+      assert(databases.some((db) => path === db + "-wal" || path === db + "-shm"));
   }
   return { main, wal: files.includes(main + "-wal") };
 }
@@ -85,12 +90,19 @@ async function recover(file: string) {
         const version = await tx.query<{ server_version_num: string }>("SHOW server_version_num");
         assert.equal(Math.floor(Number(version.rows[0]?.server_version_num) / 10000), 18);
         async function journal(table: typeof hosted | typeof apps) {
-          const { rows } = await tx.query<{ migration_id: number; name: string }>(
+          const { rows } = await tx.query<{
+            migration_id: number;
+            name: string;
+            created: string;
+            xid: string;
+          }>(
             `SELECT migration_id, name, extract(epoch from created_at)::text AS created, xmin::text AS xid
              FROM public.${table} ORDER BY migration_id`,
           );
-          const pairs = rows.map(({ migration_id, name }) => {
+          const pairs = rows.map(({ migration_id, name, created, xid }) => {
             assert(Number.isSafeInteger(migration_id) && typeof name === "string");
+            assert(typeof created === "string" && created.length > 0);
+            assert(typeof xid === "string" && xid.length > 0);
             return [migration_id, name];
           });
           return {

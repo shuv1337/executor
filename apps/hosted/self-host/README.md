@@ -539,9 +539,12 @@ TMPDIR=/private/disk-scratch node scripts/fork/verify-stopped-product.ts \
   --stopped-product /mnt/stopped-copy/product
 ```
 
-Use a real directory path without symlinks or `..`. Keep the one native
-`.sqlite` database and all sidecars together. An export, the old
-`hosted.pglite` directory, or a lone database file is unsuitable. Choose an
+Use a real directory path without symlinks or `..`. Preserve the
+`executor-product/` subdirectory with its single 64-hex-digit actor database
+(`<id>.sqlite`), workerd's `metadata.sqlite` when present, and all
+`-wal` and `-shm` sidecars. The verifier reads only the actor database and
+its WAL. An export, the old `hosted.pglite` directory, or a lone database
+file is unsuitable. Choose an
 existing disk-backed scratch directory outside the product tree (`TMPDIR`
 defaults here to your home directory). Allow room for another database and
 WAL, plus database growth, temporary WAL and SHM during recovery. Treat that
@@ -565,7 +568,8 @@ audit application data, FumaDB, other journals or rollback compatibility.
 | 2    | Supply exactly `--stopped-product <directory>`.                        |
 | 3    | Inconclusive. Check the copy, dependencies, scratch space and cleanup. |
 
-A nonempty SQLite WAL must be fully accounted for by SQLite's committed
+Stop the writer gracefully before copying. A forced stop can leave a stale
+WAL tail. A nonempty actor WAL must be fully accounted for by SQLite's committed
 checkpoint. Even a stale or uncommitted tail can prevent verification.
 Never strip a sidecar to get a pass.
 

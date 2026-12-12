@@ -3,12 +3,14 @@ import { PGlite } from "@electric-sql/pglite";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -29,7 +31,8 @@ function fixture(root: string) {
   const directory = join(product, "executor-product");
   mkdirSync(directory, { recursive: true });
   mkdirSync(scratch);
-  const main = join(directory, "actor.sqlite");
+  const main = join(directory, "a".repeat(64) + ".sqlite");
+  const metadata = join(directory, "metadata.sqlite");
   const preload = join(root, "observe.mjs");
   const observer = `
     import { appendFileSync } from "node:fs";
@@ -54,7 +57,7 @@ function fixture(root: string) {
   `,
   );
 
-  function run(code: number, ...args: string[]) {
+  function run(code: number, args: string[], temp = scratch) {
     const observed = join(root, "opened");
     writeFileSync(observed, "");
     const result = spawnSync(
@@ -67,7 +70,7 @@ function fixture(root: string) {
       ],
       {
         encoding: "utf8",
-        env: { ...process.env, TMPDIR: scratch, OBSERVED: observed },
+        env: { ...process.env, TMPDIR: temp, OBSERVED: observed },
       },
     );
     assert.equal(result.stderr, "");
@@ -88,11 +91,11 @@ function fixture(root: string) {
         .sort()
         .map((name) => [name, digest(join(directory, name))]);
     const before = files();
-    const result = run(code, "--stopped-product", product);
+    const result = run(code, ["--stopped-product", product]);
     assert.deepEqual(files(), before);
     return result;
   }
-  return { product, main, inspect, run };
+  return { product, directory, metadata, main, inspect, run };
 }
 
 function checkDeclarations() {
@@ -113,14 +116,16 @@ function checkDeclarations() {
 
 function invalid(root: string) {
   const { main, product, inspect, run } = fixture(root);
-  assert.deepEqual(run(2, "--stopped-product", product, product), { status: "invalid-arguments" });
+  assert.deepEqual(run(2, ["--stopped-product", product, product]), {
+    status: "invalid-arguments",
+  });
   assert.deepEqual(inspect(3), { status: "inconclusive" });
   writeFileSync(main, sentinel);
   assert.deepEqual(inspect(3), { status: "inconclusive" });
 }
 
 async function recovery(root: string) {
-  const { main, inspect } = fixture(root);
+  const { product, directory, metadata, main, inspect, run } = fixture(root);
   const writer = join(root, "writer.sqlite");
   const db = new DatabaseSync(writer);
   try {
@@ -135,7 +140,7 @@ async function recovery(root: string) {
       };
       for (const table of [hosted, apps] as const) {
         await pg.exec(`CREATE TABLE ${table} (
-          migration_id integer primary key, name text not null, created_at timestamptz default now()
+          migration_id integer primary key, name text not null, created_at timestamptz not null default now()
         )`);
         await insert(table, false);
       }
@@ -181,7 +186,17 @@ async function recovery(root: string) {
       assert.deepEqual(heap(), before);
       assert.equal(digest(writer), digest(main));
       for (const suffix of ["-wal", "-shm"]) copyFileSync(writer + suffix, main + suffix);
-      const recovered = inspect(0);
+      for (const suffix of ["", "-wal", "-shm"]) writeFileSync(metadata + suffix, sentinel);
+      const sources = readdirSync(directory).map((name) => join(directory, name));
+      for (const file of sources) chmodSync(file, 0o400);
+      for (const dir of [directory, product]) chmodSync(dir, 0o500);
+      let recovered;
+      try {
+        recovered = inspect(0);
+      } finally {
+        for (const dir of [product, directory]) chmodSync(dir, 0o700);
+        for (const file of sources) chmodSync(file, 0o600);
+      }
       assert.equal(recovered.status, "verified");
       assert.equal(recovered.outerWal, true);
       for (const name of [hosted, apps] as const) {
@@ -194,14 +209,49 @@ async function recovery(root: string) {
       wal[wal.length - 1] = wal[wal.length - 1]! ^ 1;
       writeFileSync(main + "-wal", wal);
       assert.deepEqual(inspect(3), { status: "inconclusive" });
-      await pg.exec("ROLLBACK");
       await pg.exec("CHECKPOINT");
+      assert.notDeepEqual(heap(), before);
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       rmSync(main + "-wal");
       rmSync(main + "-shm");
       copyFileSync(writer, main);
       assert.deepEqual(inspect(0), { ...recovered, outerWal: false });
+      await pg.exec("ROLLBACK");
+      await pg.exec("CHECKPOINT");
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      rmSync(metadata + "-wal");
+      rmSync(metadata + "-shm");
+      copyFileSync(writer, main);
+      assert.deepEqual(inspect(0), { ...recovered, outerWal: false });
 
+      await pg.exec(`UPDATE ${hosted} SET name=name WHERE migration_id=1`);
+      await pg.exec("CHECKPOINT");
+      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+      copyFileSync(writer, main);
+      const rewritten = inspect(0);
+      assert.equal(rewritten.journals[hosted].matches, true);
+      assert.notEqual(rewritten.journals[hosted].sha256, recovered.journals[hosted].sha256);
+      assert.deepEqual(rewritten.journals[apps], recovered.journals[apps]);
+
+      const alias = join(root, "alias");
+      symlinkSync(product, alias);
+      run(3, ["--stopped-product", alias]);
+      run(3, ["--stopped-product", directory + "/.."]);
+      run(3, ["--stopped-product", product], directory);
+      const misplaced = join(product, "a".repeat(64) + ".sqlite");
+      renameSync(main, misplaced);
+      inspect(3);
+      renameSync(misplaced, main);
+      for (const extra of [
+        join(directory, "b".repeat(64) + ".sqlite"),
+        misplaced,
+        main + "-journal",
+        metadata + "-journal",
+      ]) {
+        writeFileSync(extra, sentinel);
+        inspect(3);
+        rmSync(extra);
+      }
       symlinkSync(main, main + "-shm");
       inspect(3);
       rmSync(main + "-shm");
