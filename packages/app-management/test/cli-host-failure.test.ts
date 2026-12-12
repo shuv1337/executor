@@ -251,8 +251,10 @@ tests(declarations, {
             status: 502,
             message: `The host answered POST ${path} with HTTP 502, which this command does not expect.`,
           });
+          expect(result.rawStdout).not.toContain(echo);
           expect(result.stderr).toContain("HTTP 502");
-          expect(result.stderr).not.toContain("upstream echoed");
+          expect(result.stderr).not.toContain(echo);
+          expect(result.stderr).not.toContain("The host said:");
         }
         const title = "R&D &amp; 75% busy! &lt;retry&gt; &quot;now&quot; &apos;ok&apos; %20 YWJj";
         const { failure } = yield* failingHost(
@@ -371,7 +373,11 @@ tests(declarations, {
       for (const escape of ["%2D", "%252D"]) {
         yield* host.answer(
           "/mcp",
-          fixedAnswer(502, `Upstream failed. Key was ${apiKey.replaceAll("-", escape)}.`, plainText),
+          fixedAnswer(
+            502,
+            `Upstream failed. Key was ${apiKey.replaceAll("-", escape)}.`,
+            plainText,
+          ),
         );
         const withheld = yield* client.call("ping", {}).pipe(Effect.flip);
         expect(withheld.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
