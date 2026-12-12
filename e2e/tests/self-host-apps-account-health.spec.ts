@@ -1,5 +1,5 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Fiber, Layer, Schedule, Schema } from "effect";
+import { Effect, Fiber, Layer, Redacted, Schedule, Schema } from "effect";
 import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Actors } from "../support/actors.ts";
@@ -24,7 +24,9 @@ import {
   revokeClientGrants,
 } from "../support/mcp-connections.ts";
 import { Target } from "../support/platform.ts";
-import { selfHostAppsHostSetup } from "../support/self-host-apps.ts";
+import { appsManifest } from "../support/apps-release.ts";
+import { memberToolsManifest } from "../support/member-tools-app.ts";
+import { selfHostAppsHostSetup, Token } from "../support/self-host-apps.ts";
 
 const files = (
   service: string,
@@ -324,6 +326,128 @@ const pinnedConnection = (
           Effect.map((read) => read.execution.value),
         );
     return { scoped, execute };
+  });
+
+const mixedAccountHealth = (setup: Effect.Success<typeof selfHostAppsHostSetup>) =>
+  Effect.gen(function* () {
+    const {
+      api,
+      actors: { owner },
+      prefix,
+      deploy,
+      cleanups,
+      organization,
+    } = setup;
+    const { origin } = (yield* Target).metadata;
+    const service = yield* heldCheckService;
+    const hosts = JSON.stringify([new URL(origin).host]);
+    const v1 = yield* deploy(owner, "Linked executor reader", [
+      appsManifest,
+      {
+        path: "index.ts",
+        content: `import { defineApp, defineProvider, secrets, object, string, router, query } from "apps";
+const reader = defineProvider({ name: "Linked reader", hosts: ${hosts},
+  auth: { token: secrets({ label: "Token", fields: object({ token: string() }) }) } });
+export default defineApp({ user: { accounts: { reader } } }, {
+  tools: router({ ping: query({ input: object({}) }, async () => "ok") }),
+});`,
+      },
+    ]);
+    const v2 = yield* deploy(owner, "Check linked executor reader", [
+      memberToolsManifest,
+      {
+        path: "index.ts",
+        content: `import { Accounts, Provider } from "apps";
+import { Effect, Layer, Redacted } from "effect";
+const service = ${JSON.stringify(service.origin)};
+// Match the complete JSON Schema emitted by the old-format provider for this shared account.
+const reader = Provider.make({
+  name: "Linked reader", hosts: ${hosts},
+  auth: { token: { type: "secrets", label: "Token", fields: {
+    type: "object", properties: { token: { type: "string" } }, required: ["token"],
+    additionalProperties: true, $defs: {}, $schema: "https://json-schema.org/draft/2020-12/schema",
+  } } },
+  check: account => Effect.gen(function* () {
+    yield* Effect.promise(() => fetch(service + "/check?app=v2&account=" + (account.id ?? "")));
+    const credential = yield* account.credential;
+    const response = yield* Effect.promise(() => fetch(${JSON.stringify(origin + "/mcp/whoami")}, {
+      headers: { authorization: "Bearer " + Redacted.value(credential.token) }
+    }));
+    const { access } = yield* Effect.promise(() => response.json());
+    return { displayName: access.id ?? access.kind };
+  }),
+});
+export const accounts = Accounts.declare({ user: { reader } });
+export const hooks = Accounts.hooks(accounts, { onLink: () => Effect.promise(() =>
+  fetch(service + "/hook?name=linked")).pipe(Effect.asVoid) });
+export const app = Layer.empty;`,
+      },
+    ]);
+    const issued = yield* body(
+      Token,
+      yield* api.request(owner, "POST", "/api/auth/api-key/create", {
+        name: "Linked reader",
+        metadata: { organization },
+      }),
+    );
+    cleanups.push(api.request(owner, "POST", "/api/auth/api-key/delete", { keyId: issued.id }));
+    const started = yield* body(
+      Connection,
+      yield* api.request(
+        owner,
+        "POST",
+        `${prefix}/apps/${v1.id}/accounts/user/reader/connections`,
+        {},
+      ),
+    );
+    const saved = yield* api.request(owner, "POST", `${prefix}/connections/${started.id}/submit`, {
+      method: "token",
+      label: "Reader",
+      fields: { token: Redacted.value(issued.key) },
+    });
+    const account = (yield* body(Connection, saved)).id;
+    cleanups.push(api.request(owner, "DELETE", `${prefix}/accounts/${account}`));
+    yield* ok(yield* linkAccountResponse(owner, `${prefix}/apps/${v2.id}`, "reader", account));
+    expect((yield* service.nextHook).name).toBe("linked");
+
+    const check = (apps: readonly string[]) =>
+      Effect.gen(function* () {
+        const created = yield* api.request(owner, "POST", prefix + "/mcp-connections", {
+          id: randomUUID(),
+          name: "Check " + apps.length,
+          apps: apps.map((app) => ({
+            app,
+            runsAs: [{ kind: "account", id: account }],
+            tools: { kind: "all" },
+          })),
+        });
+        expect(created.status, JSON.stringify(created.body)).toBe(200);
+        const { id } = yield* body(ConnectionView, created);
+        cleanups.push(api.request(owner, "POST", `${prefix}/mcp-connections/${id}/revoke`));
+        const response = yield* api.request(
+          owner,
+          "POST",
+          `${prefix}/accounts/${account}/health`,
+          undefined,
+          { "x-executor-caller-connection": id },
+        );
+        return { response, id };
+      });
+    const before = (yield* service.checks).length;
+    const allowed = yield* check([v1.id, v2.id]);
+    expect(allowed.response.status).toBe(200);
+    const report = yield* body(Health, allowed.response);
+    expect(report.info).toEqual({ displayName: allowed.id });
+    expect(report.apps.find((app) => app.app === v2.id)?.check).toMatchObject({
+      status: "healthy",
+      current: true,
+    });
+    expect((yield* service.checks).length).toBe(before + 1);
+    const denied = yield* check([v2.id]);
+    expect(denied.response.status).toBe(403);
+    expect((yield* service.checks).length, "inspection alone cannot contact the provider").toBe(
+      before + 1,
+    );
   });
 
 const inspectPinned = (
@@ -945,7 +1069,7 @@ layer(HostedLive, { excludeTestServices: true })(
               check: {
                 status: "credentials_rejected",
                 current: false,
-                message: "The service answered 401.",
+                message: "The check failed.",
               },
             },
           ]);
@@ -983,6 +1107,7 @@ layer(HostedLive, { excludeTestServices: true })(
           yield* inspectPinned(setup, open.id, account, service);
           yield* inspectAppPins(setup, open.id, service);
           yield* verifyHookIdentity(setup);
+          yield* mixedAccountHealth(setup);
         }).pipe(Effect.provide(McpClient.layer)),
       ),
     );

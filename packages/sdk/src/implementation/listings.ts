@@ -21,7 +21,7 @@ import {
 import type { AppAccounts } from "../contracts/apps.ts";
 import { OAuthReconnectRequired } from "../contracts/oauth.ts";
 import type { OwnerId, VersionId } from "../contracts/shared.ts";
-import type { Declarations } from "./declarations.ts";
+import { declarationScope, type Declarations } from "./declarations.ts";
 import { makeHandoff } from "./handoff.ts";
 import { decodeListing, shareListing } from "./listing-json.ts";
 import type { makeOAuth } from "./oauth.ts";
@@ -114,10 +114,8 @@ type Outcome = Evaluated | Failed | Unkept | Stopped;
 const partial = (routers: ReadonlyArray<ToolRouter>) =>
   routers.some((router) => router.path === "" && router.error !== undefined);
 
-const connectionWithoutRevision = (state: InvocationSnapshot) => {
-  const connection = listingConnection(state);
-  return connection !== undefined && connection.revision === undefined;
-};
+const connectionWithoutRevision = (state: InvocationSnapshot) =>
+  declarationScope("tools.list", state).live;
 
 export const makeListings = (options: {
   readonly cache: DeclarationCache;

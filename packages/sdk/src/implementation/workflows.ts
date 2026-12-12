@@ -36,7 +36,14 @@ import type { makeOAuth } from "./oauth.ts";
 import { database, query, transaction } from "./database.ts";
 import { storedAccount } from "./accounts.ts";
 import { storedApp, storedVersion } from "./apps.ts";
-import { callerContext, resolve, snapshot, type InvocationSnapshot } from "./tools.ts";
+import {
+  boundCallerConnection,
+  callerContext,
+  currentCallerConnection,
+  resolve,
+  snapshot,
+  type InvocationSnapshot,
+} from "./tools.ts";
 import { invocationScope, scopedSelection } from "./selection.ts";
 import type { Declarations } from "./declarations.ts";
 import { ownsDatabase, sharesRuntime } from "../contracts/apps.ts";
@@ -67,6 +74,12 @@ const Payload = Schema.Struct({
 const terminal = (row: typeof StoredRun.Type) =>
   row.status === "complete" || row.status === "errored" || row.status === "terminated";
 const unavailable = () => new WorkflowFailure({ reason: "unavailable", retryable: false });
+const scopedStartUnavailable = () =>
+  new WorkflowFailure({
+    reason: "unavailable",
+    retryable: false,
+    message: "Background workflow steps cannot retain this connection's permissions.",
+  });
 const failure = (reason: WorkflowFailure["reason"], retryable = false) =>
   new WorkflowFailure({ reason, retryable });
 const repeatStart = (key: string | undefined) =>
@@ -453,6 +466,10 @@ export const makeWorkflowRuns = (
       yield* storedApp(db, { app: input.app });
       const id = WorkflowRunId.make(`wfr_${yield* crypto.random.uuidV4()}`);
       const key = input.key ?? id;
+      const binding =
+        inherited?.caller?.provenance?.connectionId === undefined
+          ? yield* currentCallerConnection
+          : boundCallerConnection(inherited.caller, inherited.connectionRevision);
       const actor = inherited === undefined ? yield* CurrentActor : inherited.actor;
       const scope = inherited === undefined ? invocationScope(input.accounts) : inherited.scope;
       const find = () =>
@@ -482,6 +499,7 @@ export const makeWorkflowRuns = (
               sharedRuntime: sharesRuntime(state.version.requirements),
               hostApi: declarations.hostApi(state.version),
               ...bound,
+              ...binding,
               command: { operation: "workflow-validate", name: input.workflow, input: input.input },
             })
             .pipe(
@@ -492,6 +510,7 @@ export const makeWorkflowRuns = (
             ),
           "input",
         );
+        if (binding.callerConnection !== undefined) return yield* scopedStartUnavailable();
         const encrypted = yield* credentials.encrypt(
           id,
           Redacted.make({ input: parsed, request: input.input }),
@@ -583,7 +602,8 @@ export const makeWorkflowRuns = (
         if (retained.name !== input.workflow || stable(payload.request) !== stable(input.input))
           return yield* failure("conflict");
         yield* Effect.annotateCurrentSpan("executor.run.id", retained.id);
-        if (!terminal(retained)) yield* dispatch(backend, retained.id);
+        if (!terminal(retained) && binding.callerConnection === undefined)
+          yield* dispatch(backend, retained.id);
         return yield* view(yield* read(retained.id));
       }).pipe(
         Effect.catchIf(

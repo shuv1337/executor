@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Using the cache for a connection with no policy revision violates the live evaluation rule for bound declarations."
+}

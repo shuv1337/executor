@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/declarations.ts b/packages/sdk/src/implementation/declarations.ts
+--- a/packages/sdk/src/implementation/declarations.ts
++++ b/packages/sdk/src/implementation/declarations.ts
+@@ -120,7 +120,7 @@
+   const { callerConnection: id, callerConnectionRevision: revision } = binding;
+   return {
+     binding,
+-    live: id !== undefined && revision === undefined,
++    live: false,
+     partition:
+       command === "skills"
+         ? [id ?? null, revision ?? null]

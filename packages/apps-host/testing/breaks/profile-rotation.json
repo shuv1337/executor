@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Redacting a late profile against the replacement credential exposes the old credential in the refusal message and saved profile."
+}

@@ -408,8 +408,14 @@ export type RuntimeLoadError =
   | RuntimeProtocolFailed
   | RuntimeProtocolUnsupported;
 
-/** Framework-facing operations, independent of Node or Cloudflare bindings. */
+/** Verified outbound authority, independent of the build's callerIdentity capability. */
+export interface CallerConnectionBinding {
+  readonly callerConnection?: string;
+  /** Host-only fingerprint of the stored connection and policy. */
+  readonly callerConnectionRevision?: string;
+}
 
+/** Framework-facing operations, independent of Node or Cloudflare bindings. */
 export interface Runtime<Requirements = never> {
   /** Optional cross-process invalidation feed. The initial event follows registration.
    * A revision identifies all writes before that event; unversioned hosts emit void.
@@ -456,11 +462,8 @@ export interface Runtime<Requirements = never> {
       /** Set for an app that reads the host API; see `HostApiCheck`. */
       readonly hostApi: HostApiCheck | undefined;
       readonly sources?: boolean;
-      /** Verified connection for the loader's outbound requests, not app-visible identity. */
-      readonly callerConnection?: string;
-      /** Host-only fingerprint of the stored connection and policy. */
-      readonly callerConnectionRevision?: string;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<SkillCatalog, RuntimeLoadError | typeof HostInspectError.Type, Requirements>;
   /** Describe the current tools, or only the named ones. Unknown names are omitted. */
   readonly inspect: (
@@ -479,11 +482,8 @@ export interface Runtime<Requirements = never> {
        * either way; restored, its tools share one object for each `$defs` and definition.
        */
       readonly definitions?: "shared";
-      /** Verified connection for the evaluation's outbound requests, not app-visible identity. */
-      readonly callerConnection?: string;
-      /** Host-only fingerprint of the stored connection and policy. */
-      readonly callerConnectionRevision?: string;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<HostedCatalog, RuntimeLoadError | typeof HostInspectError.Type, Requirements>;
   /** List the current tools without their schemas. */
   readonly index: (
@@ -493,11 +493,8 @@ export interface Runtime<Requirements = never> {
       readonly sharedRuntime: boolean;
       /** Set for an app that reads the host API; see `HostApiCheck`. */
       readonly hostApi: HostApiCheck | undefined;
-      /** Verified connection for the evaluation's outbound requests, not app-visible identity. */
-      readonly callerConnection?: string;
-      /** Host-only fingerprint of the stored connection and policy. */
-      readonly callerConnectionRevision?: string;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<
     HostedCatalogSummary,
     RuntimeLoadError | typeof HostInspectError.Type,
@@ -515,7 +512,8 @@ export interface Runtime<Requirements = never> {
       readonly observeRevision?: (revision: number) => void;
       readonly name: string;
       readonly input: Json;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<Json, RuntimeLoadError | typeof HostDataError.Type, Requirements>;
   readonly mutate: (
     input: {
@@ -527,7 +525,8 @@ export interface Runtime<Requirements = never> {
       readonly database: boolean;
       readonly name: string;
       readonly input: Json;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<Json, RuntimeLoadError | typeof HostDataError.Type, Requirements>;
   /** Execute a webhook lifecycle command against its retained build. */
   readonly webhook: (
@@ -539,7 +538,8 @@ export interface Runtime<Requirements = never> {
       readonly hostApi: HostApiCheck | undefined;
       readonly database: boolean;
       readonly command: WebhookCommand;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<Json, RuntimeLoadError | typeof HostCallError.Type, Requirements>;
   /** Discover or execute workflows against the same retained app build. */
   readonly workflow: (
@@ -550,7 +550,8 @@ export interface Runtime<Requirements = never> {
       /** Set for an app that reads the host API; see `HostApiCheck`. */
       readonly hostApi: HostApiCheck | undefined;
       readonly command: WorkflowCommand;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<Json, RuntimeLoadError | typeof HostCallError.Type, Requirements>;
   readonly call: (
     input: {
@@ -564,14 +565,8 @@ export interface Runtime<Requirements = never> {
       /** Decides the storage mode before the app runs; the host verifies it. */
       readonly kind?: "query" | "mutation";
       readonly input: Json;
-      /**
-       * The MCP connection this call arrived on. Stays on the invocation when the build does not
-       * declare `callerIdentity`, so the outbound still binds that connection.
-       */
-      readonly callerConnection?: string;
-      /** Host-only fingerprint of the stored connection and policy. */
-      readonly callerConnectionRevision?: string;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<Json, RuntimeLoadError | typeof HostCallError.Type, Requirements>;
   /**
    * Run one slot's provider check with the single account in `accounts`, without evaluating the
@@ -585,7 +580,8 @@ export interface Runtime<Requirements = never> {
       /** Set for an app that reads the host API; see `HostApiCheck`. */
       readonly hostApi: HostApiCheck | undefined;
       readonly requirement: string;
-    } & HostContext,
+    } & HostContext &
+      CallerConnectionBinding,
   ) => Effect.Effect<
     AccountCheckResult,
     RuntimeLoadError | typeof HostAccountCheckError.Type,
