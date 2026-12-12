@@ -10,6 +10,7 @@ import {
   Path,
   Redacted,
   Schema,
+  Scope,
 } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { randomBytes } from "node:crypto";
@@ -326,8 +327,28 @@ export const runSuite = ({
                         }),
                       )
                     : Option.none();
-                  const environment = managedCloud
-                    ? yield* startCloudEnvironment({
+                  const selectedCloud = managedCloud
+                    ? plan.filter(
+                        (scenario) =>
+                          scenario.targets.cloud.status === "scheduled" &&
+                          filter.test(scenario.title),
+                      )
+                    : [];
+                  const isolated = selectedCloud.filter((scenario) => scenario.isolatedCloud);
+                  const primary =
+                    isolated.length === selectedCloud.length ? isolated[0] : undefined;
+                  const launch = (
+                    directory: string,
+                    origin: string,
+                    options: {
+                      readonly automaticCrons?: false;
+                      readonly prebuilt?: true;
+                    },
+                  ) =>
+                    Effect.gen(function* () {
+                      const scope = yield* Scope.fork(yield* Effect.scope);
+                      return yield* startCloudEnvironment({
+                        ...options,
                         ...(registry === undefined ? {} : { npmRegistry: registry.url }),
                         ...(catalogs === undefined ? {} : { catalogs: catalogs.origin }),
                         directory,
@@ -347,8 +368,36 @@ export const runSuite = ({
                             prebuilt: true as const,
                           }),
                         }),
-                      })
+                      }).pipe(Scope.provide(scope));
+                    });
+                  const environment = managedCloud
+                    ? yield* launch(directory, origin, primary ? { automaticCrons: false } : {})
                     : undefined;
+                  const privateTargets: Record<
+                    string,
+                    { directory: string; origin: string; fixtures: string }
+                  > = {};
+                  const removals = new Map<string, typeof FixtureControl.Type>();
+                  for (const [index, scenario] of isolated.entries()) {
+                    const first = scenario === primary;
+                    const location = first
+                      ? directory
+                      : path.join(directory, "isolated", String(index));
+                    if (!first) yield* fs.makeDirectory(location, { recursive: true, mode: 0o700 });
+                    const stack =
+                      first && environment !== undefined
+                        ? environment
+                        : yield* launch(location, `http://localhost:${yield* freePort}`, {
+                            automaticCrons: false,
+                            prebuilt: true,
+                          });
+                    removals.set(location, stack.fixtures);
+                    privateTargets[scenario.title] = {
+                      directory: location,
+                      origin: stack.origin,
+                      fixtures: fixtureControlEnvironment(stack.fixtures),
+                    };
+                  }
                   const stage = attachment === undefined ? undefined : yield* attachedStage(origin);
                   const preparedScenarios =
                     attachment?.appUiBaseUrl === undefined
@@ -469,6 +518,7 @@ export const runSuite = ({
                             : { E2E_PUBLIC_CATALOGS: catalogs.origin }),
                           EXECUTOR_E2E_RUN: directory,
                           EXECUTOR_E2E_API_KEY: reveal(apiKey),
+                          E2E_ISOLATED_CLOUD: JSON.stringify(privateTargets),
                           E2E_FIXTURES:
                             environment === undefined
                               ? attachment === undefined
@@ -536,16 +586,21 @@ export const runSuite = ({
                   );
                   const fixtures = environment?.fixtures ?? attachment?.fixtures;
                   if (target !== "cloud" || fixtures === undefined) return Number(exit);
-                  const settled = yield* settleRemovals(fixtures, {
-                    report: path.join(directory, "report", removalSettlementFile),
-                    stalls: path.join(attachment?.directory ?? directory, removalStallsFile),
-                  }).pipe(Effect.exit);
-                  if (Exit.isSuccess(settled)) return Number(exit);
-                  const failure = Cause.squash(settled.cause);
-                  yield* Console.error(
-                    `End-of-run removal check failed: ${failure instanceof Error ? failure.message : String(failure)}`,
-                  );
-                  return Number(exit) === 0 ? 1 : Number(exit);
+                  removals.set(directory, fixtures);
+                  let code = Number(exit);
+                  for (const [location, control] of removals) {
+                    const settled = yield* settleRemovals(control, {
+                      report: path.join(location, "report", removalSettlementFile),
+                      stalls: path.join(attachment?.directory ?? location, removalStallsFile),
+                    }).pipe(Effect.exit);
+                    if (Exit.isSuccess(settled)) continue;
+                    const failure = Cause.squash(settled.cause);
+                    yield* Console.error(
+                      `End-of-run removal check failed: ${failure instanceof Error ? failure.message : String(failure)}`,
+                    );
+                    if (code === 0) code = 1;
+                  }
+                  return code;
                 }),
               );
               return { target, code, metadata, directory };

@@ -134,6 +134,8 @@ jobs:
         run: |
           bun run e2e:self-host --test-name '^executor login signs in to the host.s MCP resource|^client commands use --host, then EXECUTOR_HOST|^a CLI sign-in approved for one connection searches' --workers 1
           bun run e2e:cloud --test-name '^MCP and API bearer authentication refuses every stored state' --workers 1
+      - name: Cloud team installation from onboarding and workflow
+        run: bun run e2e:cloud --test-name "^A new Cloud team's Executor app|^Request and workflow attempts" --workers 1
       - name: Cloud MCP write across a role change
         run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1
       - name: Background account and question scope
