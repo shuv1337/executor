@@ -16,7 +16,7 @@ export default {
     },
     discovery: {
       title:
-        "A Local program sees the request's tool listing and only dispatches listed tools with their kind",
+        "A Local program sees the request's Apps v1 listing and dispatches only listed tools with their kind",
       verifies: [
         "tools.find-and-call/local-connection-listing",
         "mcp describe",

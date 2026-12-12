@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "Forwarding account resolution to discovery enables speculative dispatch even when both the request and the snapshot expose the same keys."
+  "why": "Exposing the Apps host's account selection shortcut on both discovery paths violates the Local capability list even though their keys still match."
 }

@@ -2399,9 +2399,9 @@ export const invariants = {
   },
   "hosted-mcp-discovery-access": {
     file: "apps/hosted/server/test/mcp-start-authority.test.ts",
-    rule: "Initial discovery consumes the first verified hosted access once, pairing its restricted listing with its revision. A live check always discards that access and authenticates again.",
+    rule: "Without a request backend, hosted discovery and live checks both refuse access. Initial discovery consumes the first verified hosted access once, pairing its restricted listing with its revision. A live check always discards that access and authenticates again.",
     whyNoSurface:
-      "Clients cannot control a revision change between HTTP authentication and the first backend read, or observe which access served each lookup.",
+      "Hosted dispatch always supplies a request backend. Clients cannot control a revision change between HTTP authentication and the first backend read, or observe which access served each lookup.",
     imports: [
       "../src/contracts/executor.ts",
       "../src/contracts/groups.ts",
