@@ -1,9 +1,20 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Fiber, Redacted, Schedule, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Fiber,
+  FileSystem,
+  Option,
+  Redacted,
+  Schedule,
+  Schema,
+  Stream,
+} from "effect";
 import { randomUUID } from "node:crypto";
 import { Actors } from "../support/actors.ts";
 import { Api, body, type Session } from "../support/api.ts";
 import { HostedLive, TestLive, withCase, withHostedCase } from "../support/case.ts";
+import { Evidence } from "../support/evidence.ts";
 import { Resource } from "../support/contracts.ts";
 import { Target } from "../support/platform.ts";
 import {
@@ -20,6 +31,49 @@ import { appWorkerBudgetLimit as limit, appWorkerIdleSeconds, scenarios } from "
 const beyondLimit = { apps: 2, accountsPerApp: 3, database: false };
 const facetsBeyondLimit = { apps: limit + 2, accountsPerApp: 1, database: true };
 const facetCallWorkers = 1;
+
+const retirementMessage = "App worker retirement attempted";
+const Retirement = Schema.fromJsonString(
+  Schema.Struct({
+    message: Schema.Literal(retirementMessage),
+    annotations: Schema.Record(Schema.String, Schema.Unknown),
+  }),
+);
+
+const retirementLogged = (reason: "idle" | "capacity") =>
+  Effect.gen(function* () {
+    const target = yield* Target,
+      fs = yield* FileSystem.FileSystem;
+    const path = `${target.directory}/server.log`;
+    const ready = yield* Deferred.make<void>();
+    const changes = fs.watch(path, { onReady: () => Deferred.doneUnsafe(ready, Effect.void) });
+    const entries = yield* Stream.merge(changes, Stream.fromEffect(Deferred.await(ready))).pipe(
+      Stream.mapEffect(() => fs.readFileString(path)),
+      Stream.map((log) =>
+        log
+          .split("\n")
+          .slice(0, -1)
+          .filter((line) => line.includes(JSON.stringify(retirementMessage)))
+          .map((line) => Schema.decodeUnknownSync(Retirement)(line)),
+      ),
+      Stream.filter((rows) => rows.length > 0),
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+    );
+    expect(entries.length, `the host logged ${reason} retirement attempts`).toBeGreaterThan(0);
+    for (const { annotations } of entries) {
+      expect(annotations).toEqual({ reason, attempts: expect.any(Number) });
+      expect(Number.isSafeInteger(annotations.attempts)).toBe(true);
+      expect(annotations.attempts).toBeGreaterThan(0);
+    }
+    yield* (yield* Evidence).json(
+      "worker-retirement.json",
+      entries.map(({ annotations }) => ({
+        reason: annotations.reason,
+        attempts: annotations.attempts,
+      })),
+    );
+  });
 
 const Observation = Schema.Struct({
   isolate: Schema.String,
@@ -550,6 +604,7 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
           const workers = yield* hostedSelections(idleWorkers);
           const facets = yield* hostedSelections(idleFacet);
           yield* idleUnloaded(workers, facets);
+          yield* retirementLogged("idle");
         }),
       ),
     { timeout: 120_000 },
@@ -557,7 +612,10 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
   it.effect(scenarios.appWorkerBudget.title, (context) =>
     withHostedCase(
       context,
-      hostedSelections(beyondLimit).pipe(Effect.flatMap(boundedByConfiguration)),
+      hostedSelections(beyondLimit).pipe(
+        Effect.flatMap(boundedByConfiguration),
+        Effect.andThen(retirementLogged("capacity")),
+      ),
     ),
   );
   it.effect(scenarios.appWorkerBudgetInFlight.title, (context) =>

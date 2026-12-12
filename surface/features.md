@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 397
+- behaviors: 398
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1811,14 +1811,16 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 ## install.self-host-telemetry
 
-- title: Set self-host telemetry limits
-- summary: Choose how much telemetry a self-hosted server keeps and for how long.
+- title: Manage self-host telemetry
+- summary: Set retention limits and inspect app worker retirement attempts in the server log.
 - surfaces: `cli`
-- reach `cli` 1: Set EXECUTOR_TELEMETRY_MAX_STORE_MB and EXECUTOR_TELEMETRY_RETENTION_HOURS in the server environment › Start the self-hosted server
+- reach `cli` 1: Set EXECUTOR_TELEMETRY_MAX_STORE_MB and EXECUTOR_TELEMETRY_RETENTION_HOURS in the server environment › Start the self-hosted server › Inspect the server log with docker logs
 - behavior `uses-configured-limits` works: The collector uses the configured size and retention limits, with defaults for unset or empty values.
 - behavior `uses-configured-limits` proof: The collector reports those limits in its ingest status.
 - behavior `invalid-limits-refused` refuses: The server refuses to start with an invalid limit and names the setting to fix.
 - behavior `invalid-limits-refused` proof: The host exits with the validation error before opening the product volume or persistent log.
+- behavior `worker-retirement` works: The server logs how many app workers it tried to retire for idle expiry or capacity.
+- behavior `worker-retirement` proof: Each retirement entry reports the reason and a positive attempt count without identifying workers or claiming a successful shutdown.
 
 ## install.self-host-update
 

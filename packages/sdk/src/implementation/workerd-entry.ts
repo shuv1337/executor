@@ -52,7 +52,7 @@ import {
   PreparedWorkflow,
   WorkerInvocation,
   type AppHostCallbacks,
-  type WorkflowHostCommand,
+  type WorkerdHostCommand,
 } from "../contracts/workerd-host.ts";
 import { LoadedWorkerBuild } from "../contracts/worker-build.ts";
 import { HostApiCheck } from "../contracts/host-api.ts";
@@ -228,7 +228,7 @@ const appOutbound =
     });
 const rpcOptions = { onSendError: () => new Error("App runtime request failed") };
 const json = Schema.decodeUnknownSync(Schema.Json);
-const hostRequest = (env: Environment, command: WorkflowHostCommand) =>
+const hostRequest = (env: Environment, command: WorkerdHostCommand) =>
   Effect.tryPromise({
     try: async () => {
       const response = await env.HOST.fetch("https://host.internal/workflows", {
@@ -276,6 +276,13 @@ const runner = (env: Environment, context: Pick<ExecutionContext, "waitUntil" | 
     residency: (residency ??= makeAppWorkerResidency({
       limit: env.APP_WORKERS ?? defaultAppWorkerLimit,
       idleSeconds: env.APP_WORKER_IDLE_SECONDS ?? defaultAppWorkerIdleSeconds,
+      report: (reason, attempts) =>
+        Effect.runPromise(
+          hostRequest(env, { operation: "worker-retirement", reason, attempts }).pipe(
+            Effect.asVoid,
+            Effect.catchCause(() => Effect.void),
+          ),
+        ),
     })),
     unloadFacet: (app, identity) =>
       Effect.tryPromise({

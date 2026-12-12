@@ -9,7 +9,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | Area            | Behaviors | both | journey only | test only | neither |
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
-| `install`       | 17        | 0    | 2            | 0         | 15      |
+| `install`       | 18        | 0    | 2            | 0         | 16      |
 | `sign-in`       | 23        | 0    | 18           | 3         | 2       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 397       | 8    | 240          | 21        | 128     |
+| all             | 398       | 8    | 240          | 21        | 129     |
 
 ## Entrypoints
 
@@ -443,6 +443,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `install.install-cli/failed-download-stops` (fails; docs): neither
 - `install.self-host-telemetry/uses-configured-limits` (works; cli): neither
 - `install.self-host-telemetry/invalid-limits-refused` (refuses; cli): neither
+- `install.self-host-telemetry/worker-retirement` (works; cli): neither
 - `install.self-host-update/notice-when-newer` (works; self-host-web): neither
 - `install.self-host-update/update-steps` (works; self-host-web): neither
 - `install.upgrade/upgrade-to-newest` (works; cli): neither

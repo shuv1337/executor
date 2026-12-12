@@ -779,6 +779,14 @@ published container image. For the published installation, use
 `docker logs --tail 100 executor-v2` and `docker inspect executor-v2` to inspect
 startup and health.
 
+## App worker retirement
+
+Look for `App worker retirement attempted` in `docker logs` or the product's
+telemetry logs. Each entry gives the number of `attempts` in one batch and its
+`reason`, either `idle` for workers past the idle limit or `capacity` for workers
+selected to make room. Delivery is best effort. These counts cannot confirm
+shutdown or explain an individual workerd termination line.
+
 ## Unresponsive app code
 
 workerd runs a process's JavaScript on one thread, and the open-source workerd does not enforce CPU
