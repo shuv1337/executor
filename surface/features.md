@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 379
+- behaviors: 380
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -28,7 +28,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - features on `self-host-api`: 26
 - features on `desktop`: 10
 - features on `cli`: 18
-- features on `mcp`: 6
+- features on `mcp`: 7
 - features on `docs`: 1
 - features on `marketing`: 2
 - claimed local web routes: 18
@@ -47,7 +47,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 - title: App accounts
 - summary: Choose which saved accounts an app uses: app accounts, linked by its editors for everyone, and your accounts, linked by each person for themselves.
-- surfaces: `local-web`, `cloud-web`, `self-host-web`, `local-api`, `cloud-api`, `self-host-api`
+- surfaces: `local-web`, `cloud-web`, `self-host-web`, `local-api`, `cloud-api`, `self-host-api`, `mcp`
 - reach `local-web` 1: An app › Accounts › App accounts, Your accounts
 - reach `local-web` 1 web-route: `/apps/$appId`
 - reach `local-web` 1 http: `DELETE /dashboard/api/apps/:app/accounts/app/:requirement/:account`
@@ -97,6 +97,11 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/accounts/user/:requirement`
 - reach `self-host-api` 1 http: `PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account`
 - reach `self-host-api` 1 http: `PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account`
+- reach `mcp` 1: Call the Executor app's account tools through execute
+- reach `mcp` 1 mcp-tool: `execute`
+- behavior `connection-account-pins` refuses: A scoped connection offers only the personal accounts selected for this app. Running as the app allows using its shared account without granting access to link personal accounts.
+- behavior `connection-account-pins` proof: Linking an unselected account or removing its user link returns 403 without a provider check or link change. Linking a selected account checks it once.
+- behavior `connection-account-pins` only on: `self-host-api`, `cloud-api`, `mcp`
 - behavior `link-existing` works: Choosing a saved account for an app's requirement links it without copying the credentials.
 - behavior `link-existing` proof: The tab shows the account under the requirement, and the app's tools use it.
 - behavior `link-existing` only on: `local-web`, `cloud-web`, `self-host-web`

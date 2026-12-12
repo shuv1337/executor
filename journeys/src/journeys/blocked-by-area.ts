@@ -32,6 +32,21 @@ const webhookStaysListed =
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "self-host-api",
+    seam: "The Lab does not run Apps v2. The fork's self-host account health scenario counts provider checks for scoped HTTP links, and the app link reuse scenario covers legacy choices.",
+  },
+  {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "cloud-api",
+    seam: "The Lab does not run Apps v2. The fork exercises the shared Hosted account link handlers on self-host.",
+  },
+  {
+    behavior: "accounts.app-accounts/connection-account-pins",
+    surface: "mcp",
+    seam: "The Lab does not run Apps v2. The fork's self-host account health scenario calls the Executor app through a scoped MCP connection and counts provider checks.",
+  },
+  {
     behavior: "tools.execute/role-change-write",
     surface: "mcp",
     seam: "The generic MCP journeys do not run the Cloud session's access hint path. The fork's managed Cloud PAT role-change E2E keeps the same session open across the role change and counts the resulting writes.",

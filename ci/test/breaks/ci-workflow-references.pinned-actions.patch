@@ -1,0 +1,8 @@
+diff --git a/scripts/check-workflows.ts b/scripts/check-workflows.ts
+--- a/scripts/check-workflows.ts
++++ b/scripts/check-workflows.ts
+@@ -52,3 +52,3 @@
+   if (kind === "action" && uses.startsWith("docker://")) {
+-    if (!digestPin.test(uses)) problems.push(`${file}: pin ${uses} to a full SHA-256 image digest`);
++    if (!commitPin.test(uses)) problems.push(`${file}: pin ${uses} to a full SHA-256 image digest`);
+     return;
