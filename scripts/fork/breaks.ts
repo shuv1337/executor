@@ -1,6 +1,7 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
-import { homedir } from "node:os";
+import { constants, homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { offlineEnvironment } from "../../lab/src/contracts/offline.ts";
 import { e2eBreaks, hostBreaks, patchPath, targets } from "./break-targets.ts";
@@ -26,13 +27,21 @@ function check() {
       if (fails !== "assertion" || typeof why !== "string" || !why.trim())
         throw new Error(`Invalid assertion sidecar: ${note}`);
     }
-    execFileSync("git", ["--git-dir=/dev/null", "apply", "--check", patch], { cwd: root });
+    execFileSync("git", ["--git-dir=/dev/null", "apply", "--whitespace=nowarn", "--check", patch], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        LC_ALL: "C",
+        GIT_CONFIG_GLOBAL: "/dev/null",
+        GIT_CONFIG_NOSYSTEM: "1",
+      },
+    });
   }
   if (files.size) throw new Error(`Unmapped break files: ${[...files].join(", ")}`);
   console.log(`Checked ${entries.length} fork breaks. All mapped patches apply.`);
 }
 
-function prove(name: string) {
+async function prove(name: string) {
   const cache = join(homedir(), ".cache/agent-ws");
   mkdirSync(cache, { recursive: true });
   const base = realpathSync(cache);
@@ -41,7 +50,7 @@ function prove(name: string) {
   const scratch = mkdtempSync(join(base, "fork-break-"));
   try {
     const { HOME, PATH, EXECUTOR_WORKERD_ARCHIVES, LAB_NETWORK_RECORD } = process.env;
-    const run = spawnSync(
+    const run = spawn(
       process.execPath,
       [
         "scripts/no-network.ts",
@@ -56,11 +65,18 @@ function prove(name: string) {
       ],
       {
         cwd: root,
-        stdio: "inherit",
+        detached: true,
+        stdio: ["ignore", "inherit", "pipe"],
         env: {
           HOME,
           PATH,
           LAB_NETWORK_RECORD,
+          GOPATH: process.env.GOPATH,
+          GOMODCACHE: process.env.GOMODCACHE,
+          GOCACHE: process.env.GOCACHE,
+          XDG_CACHE_HOME: process.env.XDG_CACHE_HOME,
+          BUN_INSTALL_CACHE_DIR: process.env.BUN_INSTALL_CACHE_DIR,
+          PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH,
           TMPDIR: scratch,
           CI: "true",
           ...offlineEnvironment,
@@ -73,9 +89,27 @@ function prove(name: string) {
         },
       },
     );
-    if (run.error) throw run.error;
-    process.exitCode = run.status ?? 1;
-    if (run.status === 0) console.log(`Proven ${name}`);
+    run.stderr.pipe(process.stderr, { end: false });
+    let interrupted: number | undefined;
+    const forward = (signal: NodeJS.Signals) => {
+      interrupted ??= 128 + constants.signals[signal];
+      if (run.pid === undefined) return;
+      try {
+        process.kill(-run.pid, signal);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+      }
+    };
+    process.on("SIGINT", forward);
+    process.on("SIGTERM", forward);
+    try {
+      const [code] = await once(run, "close");
+      process.exitCode = interrupted ?? code ?? 1;
+      if (process.exitCode === 0) console.log(`Proven ${name}`);
+    } finally {
+      process.off("SIGINT", forward);
+      process.off("SIGTERM", forward);
+    }
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -100,4 +134,4 @@ else if (name === "--list") {
         target.assertion,
       ].join("\t"),
     );
-} else prove(name);
+} else await prove(name);

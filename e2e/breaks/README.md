@@ -22,6 +22,8 @@ cached. Proofs require loopback isolation. Each proof uses a disposable copy
 under `~/.cache/agent-ws`, including current working files and non-ignored
 untracked files. The Go checks copy only their module sources and need a local
 Go toolchain and module cache. No patch is applied in your checkout.
+The runner passes through `GOPATH`, `GOMODCACHE`, `GOCACHE`, `XDG_CACHE_HOME`,
+`BUN_INSTALL_CACHE_DIR` and `PLAYWRIGHT_BROWSERS_PATH` for relocated caches.
 
 - Apps Host tests run directly from source in the copy.
 - Local and self-host scenarios need Playwright Chromium and current
@@ -39,7 +41,9 @@ Go toolchain and module cache. No patch is applied in your checkout.
 The named test must fail at its mapped assertion. Vitest JSON identifies the
 file, test and failure. Managed E2E also requires matching scenario evidence.
 Go checks use the named test's JSON events and diagnostic. Scratch data is
-removed on success and failure.
+removed on success and failure. On SIGINT or SIGTERM the runner signals the
+isolated process group and waits for the watcher to close before removing the
+copy. A cancelled run cannot count as proof.
 
 When changing the runner, check that a bare command, `--all`, an unknown name
 and multiple names all fail before execution. Exercise the evidence checks with

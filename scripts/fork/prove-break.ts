@@ -21,6 +21,19 @@ const scratchRoot = tmpdir();
 const collector = "packages/telemetry/dist/collector/executor-collector";
 const runtime = "apps/hosted/self-host/dist/workerd";
 
+function expectFailure(name: string, code: number) {
+  assert.notEqual(
+    code,
+    0,
+    `${name}: the patched check passed. Verify that the patch reaches the selected assertion.`,
+  );
+  assert.equal(
+    code,
+    1,
+    `${name}: the test command exited with code ${code}. Check the unmodified baseline and offline inputs.`,
+  );
+}
+
 const goCopy = Effect.fnUntraced(function* (patchFile: string) {
   const fs = yield* FileSystem.FileSystem;
   const directory = yield* fs.makeTempDirectoryScoped({ directory: scratchRoot, prefix: "go-" });
@@ -96,7 +109,7 @@ const prove = Effect.fnUntraced(function* (name: string, target: Target) {
       ["test", "-C", native, "-json", "-count=1", "-run", exactly([target.title]), "."],
       { cwd: directory },
     );
-    assert.equal(run.exitCode, 1, "Expected go test to fail");
+    expectFailure(name, run.exitCode);
     verifyGo(run.stdout, target.title, target.assertion);
     return;
   }
@@ -135,7 +148,7 @@ const prove = Effect.fnUntraced(function* (name: string, target: Target) {
       ];
   yield* Console.log(`Expecting ${target.kind} · ${expected.title} · ${target.assertion}`);
   const run = yield* runCommand("node", args, { cwd: directory });
-  assert.equal(run.exitCode, 1, "Expected the selected test to fail");
+  expectFailure(name, run.exitCode);
   if (managed) {
     const runs = join(directory, ".local/e2e");
     const names = yield* fs.readDirectory(runs);
