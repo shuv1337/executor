@@ -1,0 +1,262 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { expect, it } from "@effect/vitest";
+import { Effect } from "effect";
+import { parseRequested } from "../../e2e/ci-block.ts";
+import {
+  checkNamed,
+  compareFileLimit,
+  directiveProblem,
+  validateRequest,
+} from "../../e2e/ci-selection.ts";
+import { broadChanges } from "../../e2e/narrowing.ts";
+import { resolveTrunk } from "../../e2e/preflight.ts";
+import { scenarios } from "../../e2e/test-plan.ts";
+import { appsCommands } from "../pr-check.ts";
+
+const block = (text: string) => ["```e2e", text, "```"].join("\n");
+const root = resolve(import.meta.dirname, "../..");
+
+const fixture = (onTestFinished: (cleanup: () => void) => void) => {
+  const cwd = mkdtempSync(join(tmpdir(), "executor-preflight-"));
+  onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = {
+    PATH: `${cwd}:${process.env.PATH}`,
+    HOME: cwd,
+    GIT_CONFIG_NOSYSTEM: "1",
+    GITHUB_REPOSITORY: "owner/repository",
+  };
+  const write = (file: string, text: string) =>
+    writeFileSync(join(cwd, file), text, { mode: 0o755 });
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd, env, encoding: "utf8", input: "" }).trim();
+  git("init", "-q", "-b", "v2");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.com");
+  mkdirSync(join(cwd, ".github/workflows"), { recursive: true });
+  write(".github/workflows/fork-ci.yml", "name: fork-ci\n");
+  symlinkSync(join(root, "e2e"), join(cwd, "e2e"));
+  git("add", ".github", "e2e");
+  git("commit", "-qm", "Fork baseline");
+  git("branch", "main", git("commit-tree", "HEAD^{tree}", "-m", "Unrelated main"));
+  git("remote", "add", "origin", ".");
+  git("fetch", "-q", "origin");
+  git("switch", "-qc", "topic");
+  write(
+    "gh",
+    `#!/bin/sh
+case "$*" in
+  "pr view "*) [ -f "$HOME/pr" ] && exec cat "$HOME/pr"
+    echo "no pull requests found" >&2; exit 1 ;;
+  "stack view --json") exit 2 ;;
+  *) exit 3 ;;
+esac
+`,
+  );
+  const commit = (file: string, message: string) => {
+    write(file, message);
+    git("add", file);
+    git("commit", "-qm", message);
+  };
+  const run = (script: string, args: string[], status: number) => {
+    const result = spawnSync(process.execPath, [join(root, script), ...args], {
+      cwd,
+      env,
+      encoding: "utf8",
+    });
+    const log = result.stdout + result.stderr;
+    expect(result.status, log).toBe(status);
+    return log;
+  };
+  return { cwd, write, git, commit, run };
+};
+
+const request = (body: string, above: string[] = []) => ({
+  parsed: parseRequested(body),
+  body,
+  above,
+});
+
+for (const [body, reason] of [
+  ["Missing selection", "no e2e block"],
+  [block(""), "block is empty"],
+  [block("none") + "\n" + block("none"), "more than one e2e block"],
+  [block("all"), "without a reason"],
+  [block("all product change"), "Write all:"],
+  [block("skip"), "Only a lower layer"],
+] as const)
+  it.effect(`rejects an invalid fork description: ${reason}`, () =>
+    Effect.gen(function* () {
+      const failure = yield* Effect.flip(validateRequest(request(body), true, ""));
+      expect(failure.message).toContain(reason);
+    }),
+  );
+
+it.effect("accepts skip with an open layer above", () =>
+  Effect.gen(function* () {
+    expect(yield* validateRequest(request(block("skip"), ["3"]), true, "")).toBe("skip");
+  }),
+);
+
+it.effect("a scheduled scenario without a CI job still fails on the fork", () =>
+  Effect.gen(function* () {
+    const uncovered = { ...scenarios.cloudCompilerDeadline, title: "Unmatched Cloud fixture" };
+    const failure = yield* Effect.flip(
+      validateRequest(request(block("none")), true, "", { uncovered }),
+    );
+    expect(failure.message).toContain("scenarios.uncovered (cloud-compiler.spec.ts) on cloud");
+    expect(failure.message).toContain("no CI job runs it");
+  }),
+);
+
+it.effect("checks scenario selectors against selectable jobs and separate suites", () =>
+  Effect.gen(function* () {
+    const suites = new Map([
+      [
+        "ci-selection.spec.ts",
+        {
+          config: "e2e/ci-selection.config.ts",
+          commands: [],
+          workflows: [],
+          everyPullRequest: false,
+        },
+      ],
+    ]);
+    const check = (token: string) => checkNamed([token], token, suites, new Set(), "");
+    expect(yield* check("e2e/tests/groups.spec.ts")).toEqual(["groups.spec.ts"]);
+    expect((yield* Effect.flip(check("missing.spec.ts"))).message).toContain(
+      "no spec file has this name",
+    );
+    expect((yield* Effect.flip(check("ci-selection.spec.ts"))).message).toContain(
+      "naming them here tests nothing",
+    );
+  }),
+);
+
+for (const path of [
+  "journeys/README.md",
+  "apps/docs/content/run/cli.mdx",
+  "e2e/README.md",
+  "notes/design.txt",
+  ".agents/skills/example/data.json",
+])
+  it(`allows none for ${path} independently of suite narrowing`, () => {
+    expect(directiveProblem("none", [path])).toBeUndefined();
+    expect(directiveProblem("all: docs", [path])).toContain("only for harness");
+  });
+
+for (const path of [
+  "bunfig.toml",
+  "package.json",
+  "packages/example/package.json",
+  "bun.lock",
+  "apps/example/bun.lock",
+  "patches/example.patch",
+  "policy/rules.ts",
+  ".oxlintrc.jsonc",
+  ".oxfmtrc.json",
+  "tsconfig.base.json",
+  "vitest.hosted.config.ts",
+  "e2e/ci-selection.ts",
+  "scripts/check.ts",
+  "ci/check.ts",
+  "lab/run.ts",
+  ".github/workflows/checks.yml",
+  ".github/actions/setup/action.yml",
+])
+  it(`allows all for ${path}`, () => {
+    expect(directiveProblem("all: tooling", [path, "README.md"])).toBeUndefined();
+    expect(directiveProblem("none", [path])).toContain("only for documentation");
+  });
+
+it("requires selectors for product changes unless GitHub truncated the comparison", () => {
+  expect(broadChanges(["journeys/README.md"])).toEqual(["journeys/README.md"]);
+  expect(directiveProblem("none", ["product.ts"])).toContain("only for documentation");
+  expect(directiveProblem("all: product", ["product.ts", "bun.lock"])).toContain(
+    "only for harness",
+  );
+  const large = Array.from({ length: compareFileLimit }, (_, i) => `product-${i}.ts`);
+  expect(directiveProblem("all: large change", large)).toBeUndefined();
+  expect(directiveProblem("none", large)).toContain("only for documentation");
+});
+
+it.effect("trunk detection distinguishes missing refs from unrelated history", () =>
+  Effect.gen(function* () {
+    const detect = (refs: Record<string, number>, base?: string, fork = true) =>
+      resolveTrunk(base, (ref) => Effect.succeed(refs[ref] ?? 128), Effect.succeed(fork));
+    expect(yield* detect({}, "v2", false)).toBe("v2");
+    expect(yield* detect({}, "main")).toBe("main");
+    expect(yield* detect({ "refs/remotes/origin/main": 0, "refs/remotes/origin/v2": 0 })).toBe(
+      "main",
+    );
+    expect(yield* detect({ "refs/heads/v2": 0 }, "lower", false)).toBe("v2");
+    expect(yield* detect({ "refs/heads/main": 0 })).toBe("main");
+    expect(yield* detect({ "refs/remotes/origin/v2": 1, "refs/heads/v2": 0 })).toBe("main");
+    expect(yield* detect({})).toBe("v2");
+    expect(yield* detect({}, undefined, false)).toBe("main");
+  }),
+);
+
+it.effect("the standalone apps checks follow CI", () =>
+  Effect.gen(function* () {
+    expect(yield* appsCommands).toEqual([
+      "bun run lockfile:check",
+      "bun run apps:protocols",
+      "node scripts/check-apps-pins.ts",
+      "bun run apps:build",
+      "node scripts/offline.ts node scripts/releases/apps-recorded.ts",
+    ]);
+  }),
+);
+
+it("checks the draft against v2 with unrelated main and only fork-ci.yml", ({ onTestFinished }) => {
+  const { write, commit, run } = fixture(onTestFinished);
+  commit("README.md", "Document the change");
+  write("body", block("none"));
+  const log = run("scripts/pr-check.ts", ["--only", "description", "--description", "body"], 0);
+  expect(log).toContain("against v2");
+  expect(log).toContain("Upstream jobs are unavailable");
+});
+
+it("--pr keeps the stacked base when --main supplies the comparison trunk", ({
+  onTestFinished,
+}) => {
+  const { write, commit, git, run } = fixture(onTestFinished);
+  commit("product.ts", "Lower layer");
+  git("branch", "lower");
+  commit("README.md", "Document it");
+  write(
+    "pr",
+    JSON.stringify({
+      baseRefName: "lower",
+      headRefName: "topic",
+      headRefOid: git("rev-parse", "HEAD"),
+      body: block("groups.spec.ts"),
+    }),
+  );
+  const log = run("e2e/check-description.ts", ["--pr", "2", "--main", "origin/v2"], 0);
+  expect(log).toContain("the base lower at");
+  expect(log).toContain("since v2: product.ts");
+});
+
+it("checks release notes only above the stacked PR base", ({ onTestFinished }) => {
+  const { cwd, write, commit, git, run } = fixture(onTestFinished);
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  commit("product.ts", "Lower layer\n\n  Release-note: malformed");
+  git("branch", "lower");
+  commit("README.md", "Document it");
+  write(
+    "pr",
+    JSON.stringify({
+      number: 2,
+      title: "Top",
+      baseRefName: "lower",
+      body: block("groups.spec.ts"),
+    }),
+  );
+  expect(run("scripts/pr-check.ts", ["--only", "release-notes"], 0)).toContain(
+    "pass  release-notes",
+  );
+});
