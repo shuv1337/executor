@@ -51,10 +51,7 @@ export const targets: Readonly<Record<string, Target>> = {
     "records closes only an accepted workflow cancellation and rerun reopens that binding",
     "accepted cancel closes the binding",
   ),
-  "ended-parent-pins": run(
-    "a workflow with no verified invocation starts only as the child of a run the host knows",
-    "a pinned parent that has ended",
-  ),
+  "ended-parent-pins": run("a wake-started child is refused if its parent has ended", 275),
   "expired-terminal-release": run(
     "beginning another run does not discard an expired workflow's terminal release",
     461,
@@ -97,7 +94,7 @@ export const targets: Readonly<Record<string, Target>> = {
   selfHostSsoDomainChange: selfHost("selfHostSsoDomainChange", 216),
   selfHostRegistrationRetention: selfHost("selfHostRegistrationRetention", 144),
   selfHostDeviceRegistration: selfHost("selfHostRegistrationRetention", 96),
-  selfHostAccountPins: account(447),
+  selfHostAccountPins: account("only the pinned app can supply checks and identity"),
   selfHostAccountLinkPins: account("the unpinned link cannot call the provider"),
   selfHostAppAccountLinkPins: account("an unpinned app link cannot call the provider through MCP"),
   selfHostHookPass: account(
