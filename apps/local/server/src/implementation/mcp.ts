@@ -123,7 +123,7 @@ export interface LocalMcpAccess {
 export const verifiedLocalAccess = (access: LocalMcpAccess) =>
   access.grant.target.kind === "mcp" &&
   access.grant.target.connection !== undefined &&
-  (access.connectionRevision === undefined || access.clientId === undefined)
+  (!access.connectionRevision || access.clientId === undefined)
     ? Effect.fail(new LocalMcpAuthUnavailable())
     : Effect.succeed(access);
 
@@ -218,7 +218,7 @@ const scopedBackend = (
   };
 };
 
-export const localMcpBackend = <G extends Error>(
+const composeBackend = <G extends Error>(
   sql: SqlClient.SqlClient,
   executor: Executor,
   initial: LocalMcpAccess,
@@ -231,7 +231,6 @@ export const localMcpBackend = <G extends Error>(
       operation(scopedBackend(sql, executor, access.grant)).pipe(withAccess(access)),
     );
   const local: McpBackend<Error> = {
-    discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
     listSkills: (input, options) => scoped((b) => b.listSkills(input, options)),
     bundleSkills: (input, options) => scoped((b) => b.bundleSkills(input, options)),
     readSkill: (input) => scoped((b) => b.readSkill(input)),
@@ -356,6 +355,26 @@ export const localMcpBackend = <G extends Error>(
   });
 };
 
+type LocalBackend = McpBackend<Error> &
+  Required<Pick<McpBackend<Error>, "startDiscovery" | "discoveryAuthority">>;
+
+export const localMcpBackend = <G extends Error>(
+  sql: SqlClient.SqlClient,
+  executor: Executor,
+  initial: LocalMcpAccess,
+  current: Effect.Effect<LocalMcpAccess, G>,
+  origin?: string,
+  log?: LocalToolCallLog,
+): LocalBackend => ({
+  ...composeBackend(sql, executor, initial, current, origin, log),
+  startDiscovery: () =>
+    Effect.map(current, (access) => ({
+      authority: access.connectionRevision,
+      discovery: composeBackend(sql, executor, access, Effect.succeed(access), origin, log),
+    })),
+  discoveryAuthority: () => Effect.map(current, (access) => access.connectionRevision),
+});
+
 export const localMcp = (
   sql: SqlClient.SqlClient,
   executor: Executor,
@@ -366,8 +385,10 @@ export const localMcp = (
   logFor: (grant: string) => Effect.Effect<LocalToolCallLog>,
 ) =>
   Effect.gen(function* () {
-    const RequestBackend = Context.Reference<McpBackend<Error>>("local/McpBackend", {
+    const RequestBackend = Context.Reference<LocalBackend>("local/McpBackend", {
       defaultValue: () => ({
+        startDiscovery: () => Effect.fail(new LocalMcpUnauthorized()),
+        discoveryAuthority: () => Effect.fail(new LocalMcpUnauthorized()),
         listSkills: () => Effect.fail(new LocalMcpUnauthorized()),
         bundleSkills: () => Effect.fail(new LocalMcpUnauthorized()),
         readSkill: () => Effect.fail(new LocalMcpUnauthorized()),
@@ -386,15 +407,14 @@ export const localMcp = (
         unsubscribeEvent: () => Effect.fail(new LocalMcpUnauthorized()),
       }),
     });
-    const Caller = Context.Reference<Grant | undefined>("local/McpCaller", {
+    const Caller = Context.Reference<string | undefined>("local/McpCaller", {
       defaultValue: () => undefined,
     });
-    const callerGrant = Effect.flatMap(Caller, (grant) =>
+    const caller = Effect.flatMap(Caller, (grant) =>
       grant === undefined
         ? Effect.die("MCP request has no authenticated grant")
         : Effect.succeed(grant),
     );
-    const caller = Effect.map(callerGrant, (grant) => grant.id);
     const Mode = Context.Reference<ApprovalMode | undefined>("local/McpMode", {
       defaultValue: () => undefined,
     });
@@ -423,11 +443,8 @@ export const localMcp = (
           }),
       },
       backend: {
-        discoveryAuthority: () =>
-          Effect.flatMap(
-            RequestBackend,
-            (b) => b.discoveryAuthority?.() ?? Effect.succeed(undefined),
-          ),
+        startDiscovery: () => Effect.flatMap(RequestBackend, (b) => b.startDiscovery()),
+        discoveryAuthority: () => Effect.flatMap(RequestBackend, (b) => b.discoveryAuthority()),
         listSkills: (input, options) =>
           Effect.flatMap(RequestBackend, (b) => b.listSkills(input, options)),
         bundleSkills: (input, options) =>
@@ -527,10 +544,6 @@ export const localMcp = (
           Effect.flatMap(RequestBackend, (b) => b.unsubscribeEvent(input)),
       },
       caller,
-      allowPendingSummaries: Effect.map(
-        callerGrant,
-        ({ target }) => target.kind !== "mcp" || target.connection === undefined,
-      ),
       mode,
       toolMode,
       instructions: executorIntro,
@@ -610,7 +623,7 @@ export const localMcp = (
         withAccess(access),
         appsPlatform ? withRequestLookups : (effect) => effect,
         Effect.provideService(RequestBackend, backend),
-        Effect.provideService(Caller, grant),
+        Effect.provideService(Caller, grant.id),
         Effect.provideService(Mode, grant.target.kind === "mcp" ? grant.target.mode : undefined),
         Effect.provideService(
           RequestToolMode,

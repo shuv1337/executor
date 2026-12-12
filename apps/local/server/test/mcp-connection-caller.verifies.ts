@@ -14,6 +14,15 @@ export default {
         "http local GET /dashboard/api/mcp/connections",
       ],
     },
+    "scoped-workflow": {
+      title:
+        "Local refuses a scoped tool's workflow start without saving a run and allows the administrator to start it",
+      verifies: [
+        "automation.workflows/scoped-start",
+        "mcp execute",
+        "http local GET /v1/apps/:app/workflow-runs",
+      ],
+    },
     "parked-edit": {
       title:
         "a Local program sees its verified caller and stops when its connection changes while awaiting approval",

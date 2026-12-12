@@ -103,7 +103,40 @@ const fixture = Effect.gen(function* () {
     json(admin, post(connections, { id: connection, name: "Review", apps }), Redirect).pipe(
       Effect.flatMap(({ url }) => signIn(url)),
     );
-  return { admin, browser, scoped, unscoped: signIn(`${host.baseUrl}/mcp`) };
+  const deploy = (content: string) =>
+    Effect.gen(function* () {
+      const { version } = yield* json(
+        admin,
+        HttpClientRequest.get("/api/framework/release"),
+        Schema.Struct({ version: Schema.String }),
+      );
+      const { app } = yield* json(
+        admin,
+        post("/v1/apps/deploy", {
+          owner: "local",
+          name: "Review",
+          files: [
+            {
+              path: "package.json",
+              content: JSON.stringify({
+                name: "app",
+                private: true,
+                type: "module",
+                dependencies: { apps: version },
+              }),
+            },
+            {
+              path: "index.ts",
+              content,
+            },
+          ],
+        }),
+        Schema.Struct({ app: Schema.Struct({ id: Schema.String, slug: Schema.String }) }),
+      );
+      const entry = { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } };
+      return { app, entry, call: yield* tools(yield* scoped([entry])) };
+    });
+  return { admin, browser, scoped, deploy, unscoped: signIn(`${host.baseUrl}/mcp`) };
 });
 
 const protocol = "2025-06-18";
@@ -196,43 +229,58 @@ tests(declarations, {
         expect((yield* send(client, bound(request))).status).toBe(403);
       }
     }),
+  "scoped-workflow": () =>
+    Effect.gen(function* () {
+      const { admin, deploy } = yield* fixture;
+      const { app, call } =
+        yield* deploy(`import { defineApp, mutation, object, router, workflow } from "apps";
+const sample = workflow({ input: object({}) }, async () => "done");
+const launch = mutation({ input: object({}) }, async (ctx) => {
+  try {
+    const run = await ctx.workflows.start({ workflow: "sample", input: {}, key: "launch" });
+    return { started: run.id };
+  } catch (error) {
+    return { reason: error.reason, retryable: error.retryable, message: error.message };
+  }
+});
+export default defineApp({}, { tools: router({ launch }), workflows: { sample } });`);
+      const program = { code: `return await tools[${JSON.stringify(app.slug)}].launch({})` };
+      const runs = json(
+        admin,
+        HttpClientRequest.get(`/v1/apps/${app.id}/workflow-runs?key=launch`),
+        Schema.Struct({ items: Schema.Array(Schema.Struct({ id: Schema.String })) }),
+      );
+      expect(yield* call("execute", program)).toMatchObject({
+        status: "completed",
+        execution: {
+          ok: true,
+          value: {
+            reason: "unavailable",
+            retryable: false,
+            message: expect.stringContaining(
+              "Background workflow steps cannot retain this connection's permissions.",
+            ),
+          },
+        },
+      });
+      expect((yield* runs).items).toEqual([]);
+      const launched = yield* (yield* tools(admin))("execute", program);
+      const { items } = yield* runs;
+      expect(items).toHaveLength(1);
+      expect(launched).toMatchObject({
+        status: "completed",
+        execution: { ok: true, value: { started: items[0]!.id } },
+      });
+    }),
   "parked-edit": () =>
     Effect.gen(function* () {
-      const { admin, scoped } = yield* fixture;
-      const { version } = yield* json(
-        admin,
-        HttpClientRequest.get("/api/framework/release"),
-        Schema.Struct({ version: Schema.String }),
-      );
-      const { app } = yield* json(
-        admin,
-        post("/v1/apps/deploy", {
-          owner: "local",
-          name: "Review",
-          files: [
-            {
-              path: "package.json",
-              content: JSON.stringify({
-                name: "app",
-                private: true,
-                type: "module",
-                dependencies: { apps: version },
-              }),
-            },
-            {
-              path: "index.ts",
-              content: `import { defineApp, mutation, object, router } from "apps";
+      const { admin, deploy } = yield* fixture;
+      const { app, call, entry } =
+        yield* deploy(`import { defineApp, mutation, object, router } from "apps";
 import { always } from "apps/operations/approval";
 export default defineApp({}, { tools: router({
   review: mutation({ input: object({}), approval: always() }, async (ctx) => ctx.caller?.provenance?.connectionId ?? "unbound"),
-}) });`,
-            },
-          ],
-        }),
-        Schema.Struct({ app: Schema.Struct({ id: Schema.String, slug: Schema.String }) }),
-      );
-      const entry = { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } };
-      const call = yield* tools(yield* scoped([entry]));
+}) });`);
       const park = call("execute", {
         code: `return await tools[${JSON.stringify(app.slug)}].review({})`,
       }).pipe(

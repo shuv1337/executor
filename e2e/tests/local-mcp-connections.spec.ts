@@ -691,7 +691,20 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
             ),
           );
         const waiting = yield* review(client);
+        const sibling = yield* review(client);
+        const missing = `apr_${randomUUID()}`;
+        expect((yield* resume(client, missing)).structuredContent).toMatchObject({
+          status: "unavailable",
+          pending: [
+            { requestId: waiting.requestId, tool: "review" },
+            { requestId: sibling.requestId, tool: "review" },
+          ],
+        });
         expect((yield* save([])).status).toBe(200);
+        expect((yield* resume(client, missing)).structuredContent).toMatchObject({
+          status: "unavailable",
+          pending: [],
+        });
         expect((yield* resume(client, waiting.requestId)).structuredContent).toMatchObject({
           status: "unavailable",
           message: expect.stringContaining("changed while it waited"),
@@ -735,19 +748,6 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
             );
           }),
         );
-        const missing = yield* client.use(
-          "A changed Local connection hides sibling approvals",
-          (client, signal) =>
-            client.callTool(
-              {
-                name: "resume",
-                arguments: { requestId: `apr_${randomUUID()}`, response: { action: "accept" } },
-              },
-              undefined,
-              { signal },
-            ),
-        );
-        expect(missing.structuredContent).toMatchObject({ status: "unavailable", pending: [] });
         yield* evidence.step(
           "A grant that runs the app only with another account names the account it excludes",
           Effect.gen(function* () {

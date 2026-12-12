@@ -7,6 +7,7 @@ import {
   orgRoute,
   reach,
   route,
+  tool,
 } from "../../implementation/build.ts";
 
 export const feature: Feature = {
@@ -14,6 +15,7 @@ export const feature: Feature = {
   title: "Workflows",
   summary: "Start an app's workflows with input, follow their runs, and terminate a run.",
   reaches: [
+    reach("mcp", ["Execute a Local app tool that starts a workflow"], [tool("execute")]),
     reach(
       "local-web",
       ["An app", "Workflows"],
@@ -75,8 +77,8 @@ export const feature: Feature = {
       observed:
         "A scoped connection cannot launch a workflow that would resume without its permissions.",
       proof:
-        "The start reports that the connection cannot be retained and there is no run for its key.",
-      surfaces: ["cloud-api", "self-host-api"],
+        "The start reports that the connection cannot be retained and there is no run for its key. On Local the same tool can start the workflow for an administrator.",
+      surfaces: ["cloud-api", "self-host-api", "mcp"],
     },
     {
       id: "start",

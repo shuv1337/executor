@@ -1,7 +1,7 @@
 import type { SqlClient } from "effect/sql";
 import { GrantId, grantRefusal, permitsBrowserApproval } from "@executor-js/mcp-auth";
 import { localMcpBackend, verifiedLocalAccess, type LocalMcpAccess } from "./mcp.ts";
-import { LocalMcpAuthUnavailable, type LocalMcpOAuth } from "./mcp-oauth.ts";
+import type { LocalMcpOAuth } from "./mcp-oauth.ts";
 import { CurrentCaller, invocationAccounts, type Executor } from "@executor-js/sdk/core";
 import {
   BrowserApprovalAddress,
@@ -84,17 +84,7 @@ export const localMcpApproval = (
               accounts: invocationAccounts(view.request.invocation),
             }
           : view.request.tool;
-      const allowed = yield* localMcpBackend(sql, executor, access, current)
-        .authorizeElicitation(tool)
-        .pipe(
-          Effect.as(true),
-          Effect.catchTag("ElicitationFailed", (error) =>
-            error.reason === "transport"
-              ? Effect.fail(new LocalMcpAuthUnavailable())
-              : Effect.succeed(false),
-          ),
-        );
-      if (!allowed) return HttpServerResponse.empty({ status: 403 });
+      yield* localMcpBackend(sql, executor, access, current).authorizeElicitation(tool);
     }
     if (request.method !== "POST") {
       if (view.status !== "pending") return HttpServerResponse.jsonUnsafe(view);
@@ -114,6 +104,10 @@ export const localMcpApproval = (
     );
   }).pipe(
     Effect.catchTags({
+      ElicitationFailed: (error) =>
+        Effect.succeed(
+          HttpServerResponse.empty({ status: error.reason === "forbidden" ? 403 : 503 }),
+        ),
       LocalMcpUnauthorized: () => Effect.succeed(HttpServerResponse.empty({ status: 403 })),
       LocalMcpAuthUnavailable: () => Effect.succeed(HttpServerResponse.empty({ status: 503 })),
       AppNotFound: () => Effect.succeed(HttpServerResponse.jsonUnsafe({ status: "unavailable" })),

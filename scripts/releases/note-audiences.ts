@@ -8,6 +8,7 @@ export const noteAudiences: ReadonlyArray<{
   readonly hash: string;
   readonly audience: readonly [NoteProduct, ...ReadonlyArray<NoteProduct>];
 }> = [
+  { hash: "0bf5ac833d9ddaeb", audience: ["local"] },
   { hash: "06b7b864f5cafaae", audience: ["local"] },
   { hash: "d0bed9f33b9ab745", audience: ["cloud", "local", "self-host"] },
   { hash: "515bd50755e1224c", audience: ["cloud", "self-host"] },

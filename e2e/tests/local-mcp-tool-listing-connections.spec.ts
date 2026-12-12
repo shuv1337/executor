@@ -1,6 +1,6 @@
 import { expect, layer } from "@effect/vitest";
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { scenarios } from "../test-plan.ts";
 import { body, type RequestFailed } from "../support/api.ts";
 import { connectLocalAccount } from "../support/app-accounts.ts";
@@ -8,7 +8,7 @@ import { appsManifest } from "../support/apps-release.ts";
 import { TestLive, withCase } from "../support/case.ts";
 import { App } from "../support/contracts.ts";
 import { reveal } from "../support/failure-text.ts";
-import { localAgent } from "../support/local-links.ts";
+import { localAgent, localLinks } from "../support/local-links.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import {
   ConnectionView,
@@ -17,6 +17,7 @@ import {
   revokeClientGrants,
 } from "../support/mcp-connections.ts";
 import { pairLocalOperator } from "../support/mcp-consent.ts";
+import { requestGate } from "../support/request-gate.ts";
 
 const Pending = Schema.Struct({
   status: Schema.Literal("approval-required"),
@@ -33,6 +34,7 @@ const Probe = Schema.Struct({
 
 const source = (
   origin: string,
+  gate: string,
 ) => `import { defineApp, defineProvider, mutation, query, router, secrets, object, string } from "apps";
 import { always } from "apps/operations/approval";
 const host = ${JSON.stringify(origin)};
@@ -70,6 +72,10 @@ export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
         load: async () => marker(),
       });
       return { live: seen, cached, worker, caller: call.caller };
+    }),
+    hold: query({ input: object({}), description: "Wait for the edit" }, async (call) => {
+      const response = await call.fetch(${JSON.stringify(`${gate}/wait`)}, { signal: call.signal });
+      return response.json();
     }),
     nested: query({ input: object({}), description: "Check the host boundary" }, async () => {
       const statuses = [];
@@ -115,10 +121,14 @@ const fixture = Effect.gen(function* () {
     });
   const first = yield* connection("First listing");
   const second = yield* connection("Second listing");
+  const gate = yield* requestGate;
   const deployed = yield* api.request(agent, "POST", "/v1/apps/deploy", {
     owner: "local",
     name: `Listing ${crypto.randomUUID().slice(0, 8)}`,
-    files: [{ path: "index.ts", content: source(target.metadata.origin) }, appsManifest],
+    files: [
+      { path: "index.ts", content: source(target.metadata.origin, gate.origin) },
+      appsManifest,
+    ],
   });
   expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
   const { app } = yield* body(Schema.Struct({ app: App }), deployed);
@@ -200,6 +210,7 @@ const fixture = Effect.gen(function* () {
       const probe = execute("probe").pipe(Effect.flatMap(Schema.decodeUnknownEffect(Probe)));
       return {
         listed,
+        run,
         probe,
         review,
         resume,
@@ -209,7 +220,7 @@ const fixture = Effect.gen(function* () {
         reviewCode,
       };
     });
-  return { api, operator, first, second, save, session };
+  return { api, agent, operator, first, second, save, session, path, gate };
 });
 
 const stopped = {
@@ -223,7 +234,7 @@ layer(TestLive, { excludeTestServices: true })("Local MCP connection discovery",
     withCase(
       context,
       Effect.gen(function* () {
-        const { first, second, save, session } = yield* fixture;
+        const { api, agent, operator, first, second, save, session, path, gate } = yield* fixture;
         const admin = yield* session("administrator");
         const shared = yield* admin.listed;
         expect(yield* admin.execute("nested")).toEqual([200, 200, 200]);
@@ -253,15 +264,65 @@ layer(TestLive, { excludeTestServices: true })("Local MCP connection discovery",
         });
         expect(separate.cached.id).not.toBe(warm.cached.id);
         expect(separate.worker.id).not.toBe(warm.worker.id);
+        const running = yield* one
+          .run(`
+          await ${path}.hold({});
+          const discovery = await tools.search.describe({ paths: [${JSON.stringify(path + ".seen")}] });
+          const probe = await ${path}.probe({});
+          return { discovery, probe };
+        `)
+          .pipe(Effect.forkChild);
+        yield* gate.arrived;
         yield* save(first, "all");
+        yield* gate.release;
+        const result = yield* Fiber.join(running);
         expect(yield* one.listed).not.toBe(before);
         const changed = yield* one.probe;
+        expect(result).toMatchObject({
+          execution: {
+            ok: true,
+            value: {
+              discovery: {
+                items: [{ description: expect.stringContaining("evaluation=" + before) }],
+              },
+              probe: changed,
+            },
+          },
+        });
         expect(changed.cached.id).not.toBe(warm.cached.id);
         expect(changed.worker.id).not.toBe(warm.worker.id);
         expect(yield* one.probe).toEqual(changed);
         expect(yield* two.listed).toBe(other);
         expect(yield* two.probe).toEqual(separate);
         expect(yield* admin.listed).toBe(shared);
+
+        const apps = yield* body(
+          Schema.Array(Schema.Struct({ id: Schema.String, owner: Schema.String })),
+          yield* api.request(agent, "GET", "/v1/apps"),
+        );
+        const managed = apps.find((app) => app.owner === "executor-local");
+        if (managed === undefined) return yield* Effect.die("The built-in Executor app is missing");
+        const [account] = yield* localLinks(agent, managed.id);
+        const selected = yield* api.request(operator, "PUT", `${connections}/${first.id}`, {
+          name: first.name,
+          apps: [
+            { app: managed.id, runsAs: [{ kind: "account", id: account }], tools: { kind: "all" } },
+          ],
+        });
+        expect(selected.status, JSON.stringify(selected.body)).toBe(200);
+        const list = 'return await tools.executor.accounts.list({ query: { owner: "local" } })';
+        expect(yield* admin.run(list)).toMatchObject({ execution: { ok: true } });
+        expect(yield* one.run(list)).toMatchObject({
+          execution: {
+            ok: false,
+            error: {
+              response: {
+                code: "AppProviderFailed",
+                message: expect.stringContaining("HTTP 403"),
+              },
+            },
+          },
+        });
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );
