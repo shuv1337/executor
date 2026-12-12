@@ -33,21 +33,19 @@ const authStatements = (spans: ReadonlyArray<DeliveredSpan>) => {
   );
   for (const span of spans) {
     if (span.operationName !== "sql.execute") continue;
-    // Ordinary nested work still counts against the grant. Only the named
-    // bookkeeping subtree belongs to the separate last-use write budget.
-    let bookkeeping = false;
+    let underBookkeeping = false;
     let parent = span.parentSpanId;
     const visited = new Set<string>();
     while (parent !== null && !visited.has(parent)) {
       visited.add(parent);
       const root = roots.get(parent);
       if (root !== undefined) {
-        if (bookkeeping) root.bookkeepingStatements++;
+        if (underBookkeeping) root.bookkeepingStatements++;
         else root.grantStatements++;
         break;
       }
       const ancestor = byId.get(parent);
-      if (ancestor?.operationName === "auth.api_key.bookkeeping") bookkeeping = true;
+      if (ancestor?.operationName === "auth.api_key.bookkeeping") underBookkeeping = true;
       parent = ancestor?.parentSpanId ?? null;
     }
   }
@@ -86,8 +84,6 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
               );
               if (!complete) return false;
               const roots = authStatements(delivered);
-              // The fresh PAT's background write can arrive after the response.
-              // Wait for connected spans, then assert exact counts outside the wait.
               return (
                 roots.length > 0 &&
                 roots.every((root) => root.grantStatements > 0) &&
@@ -107,8 +103,11 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
             } else if (label === "oauth-mcp") {
               expect(writes, "OAuth does no PAT bookkeeping").toEqual(roots.map(() => 0));
             } else {
-              // A reused PAT records its last use only when due.
-              for (const count of writes) expect(count).toBeLessThanOrEqual(1);
+              for (const count of writes)
+                expect(
+                  count,
+                  "A reused PAT records use at most once per authentication",
+                ).toBeLessThanOrEqual(1);
             }
             expect(
               roots.map((root) => root.organization),
@@ -140,7 +139,6 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
             if (request === undefined)
               return yield* Effect.die(new Error("Request evidence missing"));
             yield* expectOneGrant("pat-api", request.traceId);
-            // Bookkeeping catches write failures. Verify persistence before MCP uses the key.
             const keys = yield* body(
               KeyList,
               yield* api.request(actors.owner, "GET", "/api/auth/api-key/list?offset=0"),
