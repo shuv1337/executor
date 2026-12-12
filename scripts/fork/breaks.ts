@@ -1,9 +1,8 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { offlineEnvironment } from "../../lab/src/contracts/offline.ts";
-import { runWithoutNetwork } from "../no-network.ts";
 import { e2eBreaks, hostBreaks, patchPath, targets } from "./break-targets.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -33,7 +32,7 @@ function check() {
   console.log(`Checked ${entries.length} fork breaks. All mapped patches apply.`);
 }
 
-async function prove(name: string) {
+function prove(name: string) {
   const cache = join(homedir(), ".cache/agent-ws");
   mkdirSync(cache, { recursive: true });
   const base = realpathSync(cache);
@@ -41,30 +40,42 @@ async function prove(name: string) {
     throw new Error("Scratch must be outside the checkout.");
   const scratch = mkdtempSync(join(base, "fork-break-"));
   try {
-    process.env.CI = "true";
-    const { HOME, PATH, EXECUTOR_WORKERD_ARCHIVES } = process.env;
-    process.exitCode = await runWithoutNetwork({
-      cwd: root,
-      suite: `fork:breaks ${name}`,
-      results: scratch,
-      containers: false,
-      command: process.execPath,
-      args: ["scripts/fork/prove-break.ts", name],
-      env: {
-        HOME,
-        PATH,
-        TMPDIR: scratch,
-        CI: "true",
-        ...offlineEnvironment,
-        GOPROXY: "off",
-        GOTOOLCHAIN: "local",
-        GOMAXPROCS: "4",
-        ...(EXECUTOR_WORKERD_ARCHIVES
-          ? { EXECUTOR_WORKERD_ARCHIVES: resolve(EXECUTOR_WORKERD_ARCHIVES) }
-          : {}),
+    const { HOME, PATH, EXECUTOR_WORKERD_ARCHIVES, LAB_NETWORK_RECORD } = process.env;
+    const run = spawnSync(
+      process.execPath,
+      [
+        "scripts/no-network.ts",
+        "--suite",
+        `fork:breaks ${name}`,
+        "--results",
+        scratch,
+        "--",
+        process.execPath,
+        "scripts/fork/prove-break.ts",
+        name,
+      ],
+      {
+        cwd: root,
+        stdio: "inherit",
+        env: {
+          HOME,
+          PATH,
+          LAB_NETWORK_RECORD,
+          TMPDIR: scratch,
+          CI: "true",
+          ...offlineEnvironment,
+          GOPROXY: "off",
+          GOTOOLCHAIN: "local",
+          GOMAXPROCS: "4",
+          ...(EXECUTOR_WORKERD_ARCHIVES
+            ? { EXECUTOR_WORKERD_ARCHIVES: resolve(EXECUTOR_WORKERD_ARCHIVES) }
+            : {}),
+        },
       },
-    });
-    if (process.exitCode === 0) console.log(`Proven ${name}`);
+    );
+    if (run.error) throw run.error;
+    process.exitCode = run.status ?? 1;
+    if (run.status === 0) console.log(`Proven ${name}`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -89,4 +100,4 @@ else if (name === "--list") {
         target.assertion,
       ].join("\t"),
     );
-} else await prove(name);
+} else prove(name);
