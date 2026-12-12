@@ -24,6 +24,7 @@ import { packagedEngineDependency } from "./packaged-engine.ts";
 import { savePathFiles } from "./save-path.ts";
 import { blocksIn, parseRequested, type Requested } from "./ci-block.ts";
 import { fileGuards } from "./file-guards.ts";
+import { forkWorkflows } from "./preflight.ts";
 import { broadChanges } from "./narrowing.ts";
 import { selectionKey, workerGrowthKey } from "./ci-key.ts";
 import { mcpSearchChanged, mcpSearchTitles } from "./mcp-search-guard.ts";
@@ -723,7 +724,7 @@ const SuiteConfig = Schema.Struct({
   default: Schema.Struct({ test: Schema.Struct({ include: Schema.Array(Schema.String) }) }),
 });
 
-const separateSuites = Effect.gen(function* () {
+const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const e2e = yield* path.fromFileUrl(new URL(".", import.meta.url));
@@ -794,7 +795,7 @@ const separateSuites = Effect.gen(function* () {
       passesConfig.test(text) ||
       commands.some((command) => new RegExp(`${escape(command)}(?![\\w:-])`).test(text));
     const listed = Object.hasOwn(notRunInChecks, name);
-    if (workflows.some(({ text }) => runs(text)) === listed)
+    if (!fork && workflows.some(({ text }) => runs(text)) === listed)
       unrun.push(
         listed
           ? `${config} is run by a workflow, so remove it from notRunInChecks in e2e/node-suites.ts.`
@@ -831,6 +832,11 @@ const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) =
     ? `- ${at}: ${file} runs with ${suite.config} in Checks on every pull request anyway, ${where === undefined ? "so these jobs do not run it." : `so the e2e block cannot select it. Remove ${file} from the e2e block.`} Locally: ${command}.`
     : `- ${at}: ${file} runs with ${suite.config} in ${suite.workflows.join(" and ")}, not in these jobs, ${nothing} Locally: ${command}.`;
 };
+
+const isTooling = (file: string) =>
+  /^(?:e2e\/|scripts\/|ci\/|lab\/|\.github\/(?:workflows|actions)\/|bun\.lock$|package\.json$|tsconfig.*\.json$|vitest.*\.ts$)/u.test(
+    file,
+  );
 
 const blockLine = (block: string, token: string) => {
   const lines = block.split("\n");
@@ -1087,6 +1093,7 @@ runMain(
         message:
           "E2E_LOCAL_CHECK is set in a GitHub Actions run. It is the mode of e2e/check-description.ts, which passes a skip that has no layer above; a workflow must never set it. Remove it from the workflow, runner or repository variables that set it.",
       });
+    const fork = local && (yield* forkWorkflows);
     const retry = local
       ? "Edit the description and check it again"
       : `CI waited ${spoken(wait)} for the description. Once it is fixed, rerun the whole workflow: gh run rerun ${runId}`;
@@ -1185,6 +1192,11 @@ runMain(
     }
     if (block === "skip") {
       if (above.length === 0 && local && pullRequest === "0") {
+        if (fork)
+          return yield* new SelectionFailed({
+            message:
+              "Only a lower stack layer may say skip. Check with --pr once both pull requests are open.",
+          });
         yield* Console.log(
           `The e2e block says skip (${blockLine(blocksIn(read!.body)[0]!, "skip")}): this layer runs nothing, and the layer above, an open pull request whose base is ${headRef}, checks the combined change. A skip cannot be checked before both pull requests exist. Check the layer above's description now; once both are open, check this one with --pr.`,
         );
@@ -1213,7 +1225,7 @@ runMain(
         yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
       return;
     }
-    const uncovered = coverageProblems();
+    const uncovered = fork ? [] : coverageProblems();
     if (uncovered.length > 0)
       return yield* new SelectionFailed({
         message: [
@@ -1276,7 +1288,7 @@ runMain(
             "--jq",
             ".[].filename",
           ]);
-    const suites = yield* separateSuites;
+    const suites = yield* separateSuites(fork);
     const changedSpecs = changed
       .split("\n")
       .map((file) => /^e2e\/tests\/([\w.-]+\.spec\.ts)$/.exec(file.trim())?.[1])
@@ -1352,17 +1364,46 @@ runMain(
         )
       : block;
     const ready = draft === false;
+    const trunk = defaultBranch || "main";
     const broad =
       read === undefined
         ? []
         : compared === undefined || compared.length >= compareFileLimit
-          ? ["(more files than the comparison with main lists)"]
+          ? [`(more files than the comparison with ${trunk} lists)`]
           : broadChanges(compared);
-    const broadReason = `changes files outside e2e/narrowing.ts since main: ${broad.slice(0, 5).join(", ")}${broad.length > 5 ? ` and ${broad.length - 5} more` : ""}`;
+    const broadReason = `changes files outside e2e/narrowing.ts since ${trunk}: ${broad.slice(0, 5).join(", ")}${broad.length > 5 ? ` and ${broad.length - 5} more` : ""}`;
     const named =
       ready && Array.isArray(chosen) && broad.length > 0
         ? { all: `ready for review, and ${broadReason}` }
         : chosen;
+    if (fork && read !== undefined) {
+      const selection = blocksIn(read.body)[0]!;
+      if (Array.isArray(chosen) && chosen.length === 0) {
+        if (selection !== "none")
+          return yield* new SelectionFailed({
+            message: "The e2e block is empty. Name spec files or a directive.",
+          });
+        if (broad.length > 0 || stackSpecs.length > 0)
+          return yield* new SelectionFailed({
+            message: "The e2e block may say none only for documentation, notes or skills.",
+          });
+      }
+      if (read.parsed._tag === "All") {
+        if (!selection.startsWith("all:"))
+          return yield* new SelectionFailed({
+            message: "Write all: followed by a reason in the e2e block.",
+          });
+        if (broad.length === 0 || !broad.every(isTooling))
+          return yield* new SelectionFailed({
+            message:
+              "The e2e block may select all only for harness, toolchain, lockfile or workflow changes.",
+          });
+      }
+      yield* Console.log(
+        `Upstream jobs are unavailable without checks.yml. Validated the e2e block against ${trunk}. ${broad.length === 0 ? "Changes are within e2e/narrowing.ts." : `The ready PR would run the full suite upstream because it ${broadReason}.`}`,
+      );
+      return;
+    }
     const changedElsewhere = stackSpecs.filter(
       (file) =>
         (specFiles.has(file) || suites.has(file)) &&

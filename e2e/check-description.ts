@@ -2,6 +2,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { trunkFor } from "./preflight.ts";
 
 class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed", {
   message: Schema.String,
@@ -49,6 +50,7 @@ const program = Effect.gen(function* () {
   const file = option("--file");
   const pr = option("--pr");
   const pull = option("--pull");
+  const explicitBase = option("--base");
   const baseCommit = option("--base-commit");
   const givenHeadRef = option("--head-ref");
   const stdin = args.includes("-");
@@ -57,6 +59,7 @@ const program = Effect.gen(function* () {
     file === "" ||
     pr === "" ||
     (pull !== undefined && (file === undefined || !/^\d+$/.test(pull))) ||
+    explicitBase === "" ||
     baseCommit === "" ||
     givenHeadRef === ""
   )
@@ -77,7 +80,7 @@ const program = Effect.gen(function* () {
     });
 
   let description: string;
-  let baseBranch = option("--base") ?? "main";
+  let baseBranch = explicitBase;
   let headRef = givenHeadRef ?? (yield* git("rev-parse", "--abbrev-ref", "HEAD"));
   if (pull !== undefined && headRef === "HEAD")
     return yield* new CheckFailed({
@@ -117,33 +120,34 @@ const program = Effect.gen(function* () {
         message: `This checkout's HEAD is ${head}, but pull request ${pr}'s head is ${read.headRefOid}, so its changed files would not be the pull request's. Check out that commit first: git fetch origin ${read.headRefName} && git checkout --detach ${read.headRefOid}`,
       });
     description = read.body;
-    baseBranch = option("--base") ?? read.baseRefName;
+    baseBranch ??= read.baseRefName;
     headRef = read.headRefName;
   } else description = yield* fs.readFileString(stdin ? "/dev/stdin" : file!);
 
   const given = option("--main");
-  const main = given ?? "refs/check-description/main";
+  const trunk = yield* trunkFor(baseBranch);
+  baseBranch ??= trunk;
+  const main = given ?? "refs/check-description/trunk";
   const base =
-    baseCommit ??
-    (given === undefined ? "refs/check-description/base" : (option("--base") ?? given));
+    baseCommit ?? (given === undefined ? "refs/check-description/base" : (explicitBase ?? given));
   if (given === undefined) {
     const fetched = yield* run("git", [
       "fetch",
       "--quiet",
       "--refmap=",
       "origin",
-      "+refs/heads/main:refs/check-description/main",
+      `+refs/heads/${trunk}:refs/check-description/trunk`,
       ...(baseCommit === undefined
         ? [`+refs/heads/${baseBranch}:refs/check-description/base`]
         : []),
     ]);
     if (fetched.exitCode !== 0)
       return yield* new CheckFailed({
-        message: `Could not fetch main and ${baseBranch} from origin, which the check compares with as CI does. It needs the network and read access to origin (an HTTPS remote needs git credentials); it cannot check offline: ${fetched.stderr.trim()}`,
+        message: `Could not fetch ${trunk} and ${baseBranch} from origin, which the check compares with as CI does. It needs the network and read access to origin (an HTTPS remote needs git credentials); it cannot check offline: ${fetched.stderr.trim()}`,
       });
   }
   yield* Console.error(
-    `Checking against main at ${yield* git("rev-parse", "--short", `${main}^{commit}`)} and the base ${given === undefined ? baseBranch : base} at ${yield* git("rev-parse", "--short", `${base}^{commit}`)}${given === undefined ? ", as origin has them" : ""}, for HEAD ${head.slice(0, 9)}.`,
+    `Checking against ${trunk} at ${yield* git("rev-parse", "--short", `${main}^{commit}`)} and the base ${baseCommit ?? (given === undefined ? baseBranch : base)} at ${yield* git("rev-parse", "--short", `${base}^{commit}`)}${given === undefined ? ", as origin has them" : ""}, for HEAD ${head.slice(0, 9)}.`,
   );
 
   const here = path.dirname(yield* path.fromFileUrl(new URL(import.meta.url)));
@@ -169,8 +173,8 @@ const program = Effect.gen(function* () {
         PATH: `${bin}:${process.env["PATH"] ?? ""}`,
         E2E_PULL_REQUEST: pr ?? pull ?? "0",
         E2E_HEAD_REF: headRef,
-        E2E_DEFAULT_BRANCH: "main",
-        E2E_COMPARE_BASE: "main",
+        E2E_DEFAULT_BRANCH: trunk,
+        E2E_COMPARE_BASE: trunk,
         E2E_COMPARE_HEAD: head,
         E2E_LOCAL_CHECK: "1",
         GITHUB_ACTIONS: "",

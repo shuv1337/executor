@@ -9,6 +9,13 @@ import { checkSteps, type CheckStep } from "../ci/src/contracts/checks.ts";
 
 const forkChecks: ReadonlyArray<CheckStep> = [
   {
+    id: "fork-pr-check",
+    name: "fork PR preflight",
+    command:
+      "bunx vitest run --root scripts/test pr-check.spec.ts --maxWorkers=2 --testTimeout=60000",
+    needsAppsBuild: false,
+  },
+  {
     id: "from-source",
     name: "from-source scenarios",
     command: "node scripts/check-from-source.ts",
