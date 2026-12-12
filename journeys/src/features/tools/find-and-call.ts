@@ -138,9 +138,9 @@ export const feature: Feature = {
       id: "call-host-error-detail",
       outcome: "fails",
       observed:
-        "When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.",
+        "When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt when it can be shown safely.",
       proof:
-        "The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.",
+        "The excerpt is bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.",
       surfaces: ["cli"],
     },
     {

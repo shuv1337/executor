@@ -1,21 +1,10 @@
 diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
-index c9b39c365..4f12c4d53 100644
 --- a/packages/app-management/src/implementation/host-diagnostic.ts
 +++ b/packages/app-management/src/implementation/host-diagnostic.ts
-@@ -130,7 +130,6 @@ const decodePercent = (encoded: string) => {
- 
- const probe = (text: string) =>
-   text
--    .replace(percentEncoded, decodePercent)
-     .replace(
-       /&(?:#(\d+);?|#x([0-9a-f]+);?|([a-z][a-z0-9]*);)/giu,
-       (whole: string, ...found: Array<string>) => {
-@@ -143,7 +142,7 @@ const probe = (text: string) =>
-               : undefined;
-         const named = name?.toLowerCase() ?? "";
-         if (code === undefined)
--          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : "";
-+          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : whole;
-         return code <= 0x10ffff ? String.fromCodePoint(code) : "";
+@@ -153,5 +153,5 @@
        },
      )
+-    .replace(/[\s\p{Cc}\p{Cf}\p{Z}\p{Mn}]/gu, "");
++    .replace(/[\s\p{Cc}\p{Z}\p{Mn}]/gu, "");
+   return { form, ambiguous };
+ };

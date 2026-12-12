@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring ambiguous encodings lets the CLI quote a key whose question mark is written as an unsupported named character reference."
+}

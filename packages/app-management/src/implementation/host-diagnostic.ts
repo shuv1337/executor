@@ -128,12 +128,13 @@ const decodePercent = (encoded: string) => {
   }
 };
 
-const probe = (text: string) =>
-  text
-    .replace(percentEncoded, decodePercent)
+const probe = (text: string) => {
+  const decoded = text.replace(percentEncoded, decodePercent);
+  let ambiguous = /%[0-9a-f]{2}|\\u[0-9a-f]{4}/iu.test(decoded);
+  const form = decoded
     .replace(
       /&(?:#(\d+);?|#x([0-9a-f]+);?|([a-z][a-z0-9]*);)/giu,
-      (whole: string, ...found: Array<string>) => {
+      (_whole: string, ...found: Array<string>) => {
         const [decimal, hex, name] = found;
         const code =
           decimal !== undefined
@@ -142,18 +143,30 @@ const probe = (text: string) =>
               ? Number.parseInt(hex, 16)
               : undefined;
         const named = name?.toLowerCase() ?? "";
-        if (code === undefined)
-          return Object.hasOwn(entities, named) ? (entities[named] ?? "") : "";
+        if (code === undefined) {
+          if (Object.hasOwn(entities, named)) return entities[named] ?? "";
+          ambiguous = true;
+          return "";
+        }
         return code <= 0x10ffff ? String.fromCodePoint(code) : "";
       },
     )
     .replace(/[\s\p{Cc}\p{Cf}\p{Z}\p{Mn}]/gu, "");
+  return { form, ambiguous };
+};
 
 const recoverable = (text: string, secrets: ReadonlyArray<string>) => {
   const probed = probe(text);
   return secrets.some((secret) => {
-    const form = probe(secret);
-    return form !== "" && probed.includes(form);
+    if (secret === "") return false;
+    if (probed.ambiguous) return true;
+    const { form } = probe(secret);
+    if (form !== "" && probed.form.includes(form)) return true;
+    const bytes = Buffer.from(secret);
+    return (
+      probed.form.includes(bytes.toString("base64url")) ||
+      probed.form.includes(bytes.toString("base64").replace(/=+$/u, ""))
+    );
   });
 };
 
