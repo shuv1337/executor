@@ -130,7 +130,6 @@ const decodePercent = (encoded: string) => {
 
 const probe = (text: string) => {
   const decoded = text.replace(percentEncoded, decodePercent);
-  // Don't guess at another decoding pass or the value of an unfamiliar HTML name.
   let ambiguous = /%[0-9a-f]{2}|\\u[0-9a-f]{4}/iu.test(decoded);
   const form = decoded
     .replace(
@@ -163,7 +162,6 @@ const recoverable = (text: string, secrets: ReadonlyArray<string>) => {
     if (probed.ambiguous) return true;
     const { form } = probe(secret);
     if (form !== "" && probed.form.includes(form)) return true;
-    // Match the sent value in either Base64 alphabet, with or without padding.
     const bytes = Buffer.from(secret);
     return (
       probed.form.includes(bytes.toString("base64url")) ||
