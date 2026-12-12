@@ -75,12 +75,13 @@ export type Resolved =
 
 const legacy: Layout = { kind: "legacy" };
 
+export const usesRouters = (mode: ToolMode, family: ClientFamily) =>
+  mode === "per-app" || (mode === "optimized" && family !== "executor-cli");
+
 export const layoutOf = (mode: ToolMode, family: ClientFamily, apps: number): Layout => {
-  if (apps === 0 || mode === "legacy") return legacy;
-  if (mode === "all-tools") return { kind: "direct" };
-  if (mode === "per-app") return { kind: "routers", routed: apps };
-  if (family === "executor-cli") return legacy;
-  return { kind: "routers", routed: apps };
+  if (apps === 0) return legacy;
+  if (usesRouters(mode, family)) return { kind: "routers", routed: apps };
+  return mode === "all-tools" ? { kind: "direct" } : legacy;
 };
 
 export const exposes = (layout: Layout, resolved: Resolved) =>

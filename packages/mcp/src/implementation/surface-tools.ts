@@ -29,6 +29,7 @@ import {
   routerTool,
   surfaceApps,
   surfaceLimits,
+  usesRouters,
   type DirectCursor,
   type Resolved,
 } from "./tool-surface.ts";
@@ -185,8 +186,7 @@ export const surfaceListing = <E extends Error>(
     if (state.toolMode === "legacy") return undefined;
     const family = familyOf(state);
     const snapshot =
-      (state.toolMode === "optimized" || state.toolMode === "per-app") &&
-      family !== "executor-cli" &&
+      usesRouters(state.toolMode, family) &&
       backend.startDiscovery !== undefined &&
       backend.discoveryAuthority !== undefined
         ? { ...(yield* backend.startDiscovery("routers")), verify: backend.discoveryAuthority }

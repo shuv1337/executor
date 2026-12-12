@@ -22,7 +22,10 @@ const listing = Schema.fromJsonString(
 );
 
 export const inProcessMcp = (
-  options: Pick<McpOptions, "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode">,
+  { clientName = "executor-lab", ...options }: Pick<
+    McpOptions,
+    "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode"
+  > & { readonly clientName?: string },
   mode: "model" | "browser" = "model",
 ) =>
   Effect.gen(function* () {
@@ -84,7 +87,7 @@ export const inProcessMcp = (
       params: {
         protocolVersion,
         capabilities: {},
-        clientInfo: { name: "executor-lab", version: "0" },
+        clientInfo: { name: clientName, version: "0" },
       },
     });
     yield* post({ method: "notifications/initialized" });

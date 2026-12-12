@@ -63,6 +63,12 @@ tests(declarations, {
       };
       const original = yield* inProcessMcp({ backend: live, toolMode });
       const shared = yield* inProcessMcp({ backend: paired, toolMode });
+      const cli = yield* inProcessMcp({
+        backend: paired,
+        toolMode: Effect.succeed("per-app"),
+        clientName: "Executor CLI",
+      });
+      const optimizedCli = yield* inProcessMcp({ backend: paired, toolMode, clientName: "Executor CLI" });
       expect(work.starts).toBe(0);
       const list = (client: typeof original) => Effect.gen(function* () {
         work = counts();
@@ -83,6 +89,14 @@ tests(declarations, {
       });
       expect(actual.tools[7]?.["description"]).toContain("operations listed on demand");
       expect(actual.tools[8]?.["description"]).toContain("link an account");
+      expect(yield* list(cli)).toEqual(expected);
+      expect(work).toEqual(once);
+      const legacy = yield* list(optimizedCli);
+      expect(legacy.tools.map((tool) => tool["name"])).toEqual([
+        "skills", "search", "describe", "call", "execute", "resume",
+      ]);
+      expect(work.starts).toBe(0);
+      expect(work.checks).toBe(0);
       label = "Changed account";
       const next = yield* list(shared);
       expect(work).toEqual(once);
@@ -100,6 +114,7 @@ tests(declarations, {
       for (const failure of ["start", "revoked", "edited", "missing"] as const) {
         const events: string[] = [];
         const client = yield* inProcessMcp({
+          clientName: "Executor CLI",
           toolMode: Effect.succeed("per-app"),
           backend: {
             ...base,

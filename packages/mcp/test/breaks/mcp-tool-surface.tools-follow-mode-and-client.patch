@@ -1,12 +1,10 @@
 diff --git a/packages/mcp/src/implementation/tool-surface.ts b/packages/mcp/src/implementation/tool-surface.ts
 --- a/packages/mcp/src/implementation/tool-surface.ts
 +++ b/packages/mcp/src/implementation/tool-surface.ts
-@@ -80,7 +80,7 @@
-   if (mode === "all-tools") return { kind: "direct" };
-   if (mode === "per-app") return { kind: "routers", routed: apps };
-   if (family === "executor-cli") return legacy;
--  return { kind: "routers", routed: apps };
-+  return { kind: "routers", routed: Math.min(apps, 8) };
+@@ -81,5 +81,5 @@
+ export const layoutOf = (mode: ToolMode, family: ClientFamily, apps: number): Layout => {
+   if (apps === 0) return legacy;
+-  if (usesRouters(mode, family)) return { kind: "routers", routed: apps };
++  if (usesRouters(mode, family)) return { kind: "routers", routed: mode === "optimized" ? Math.min(apps, 8) : apps };
+   return mode === "all-tools" ? { kind: "direct" } : legacy;
  };
- 
- export const exposes = (layout: Layout, resolved: Resolved) =>
