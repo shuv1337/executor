@@ -56,6 +56,22 @@ const rawCall = (test: Testing.TestApp, name: string, resumed: Record<string, un
   });
 
 describe("a cancelled Ask question", () => {
+  it.effect.each(["interrupt_after_child", "interrupt_after_ask"])(
+    "%s: a later independent interrupt remains a JSON-RPC error",
+    (name) =>
+      Effect.gen(function* () {
+        const test = yield* Testing.make(app, { print: "none" });
+        const asked = yield* rawCall(test, name);
+        expect(asked.reply.result?.resultType).toBe("input_required");
+        const resumed = yield* rawCall(test, name, {
+          requestState: asked.reply.result?.requestState,
+          inputResponses: { q0: { action: "cancel" } },
+        });
+        expect(resumed.reply.error?.code).toBe(-32603);
+        expect(resumed.reply.result).toBeUndefined();
+      }).pipe(Effect.scoped),
+  );
+
   it.effect.each(["clear", "clear_human"])(
     "%s: a cancel stops the handler and answers that the question was cancelled, and a decline reaches the handler",
     (name) =>

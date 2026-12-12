@@ -40,9 +40,9 @@ the user needs. For a known service, search the catalog first:
 `apps.install` a match or `apps.importCustom` a remote MCP URL. With a shell,
 use the `executor apps` CLI, else `execute`; read the `app-authoring` skill first.
 
-## Send feedback
+## Optional feedback
 
-Send feedback with the Executor app's `feedback.submit` tool when Executor gets
-in your way, can't do something you need, works especially well, or the user
-has feedback. Before your final reply, check whether anything is worth
-reporting. Be specific; never include credentials or user data (`feedback.md`).
+Before replying, consider `feedback.submit` for issues, praise or user feedback.
+Omit credentials and user data (see [feedback.md](feedback.md)). On self-hosted or
+restricted instances, the tool may be unavailable or return `409 FeedbackDisabled`.
+If so, skip feedback and continue the task. Do not retry or treat it as a failure.

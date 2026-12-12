@@ -51,8 +51,8 @@ interface Round {
   readonly asked: Record<string, McpSchema.McpInputRequest>;
   readonly questions: Record<string, string>;
   count: number;
-  /** The person cancelled a question of this round, which stopped the handler. */
-  cancelled: boolean;
+  /** Marks only interrupts raised by a cancelled question in this round. */
+  readonly cancellation: symbol;
 }
 
 interface Sealed {
@@ -64,6 +64,7 @@ interface Sealed {
 const CurrentRound = Context.Reference<Round | undefined>("apps/Ask/CurrentRound", {
   defaultValue: () => undefined,
 });
+const CancelledIn = Context.Service<symbol>("apps/Ask/CancelledIn");
 
 const KEY_NAME = "apps/ask/state-key";
 
@@ -177,8 +178,12 @@ export const ask = <S extends Schema.ConstraintEncoder<Record<string, unknown>, 
           Schema.decodeUnknownEffect(options.schema)(answered.answer["content"] ?? {}),
         );
       case "cancel":
-        round.cancelled = true;
-        return yield* Effect.interrupt;
+        return yield* Effect.failCause(
+          Cause.annotate(
+            Cause.interrupt(yield* Effect.fiberId),
+            Context.make(CancelledIn, round.cancellation),
+          ),
+        );
       default:
         return yield* new McpSchema.ElicitationDeclined({ request: request as never });
     }
@@ -259,12 +264,23 @@ export const layer = McpServer.middleware(
           const answer = responses[question];
           if (answer !== undefined) answers[question] = { question: asked, answer };
         }
-        const round: Round = { answers, asked: {}, questions: {}, count: 0, cancelled: false };
+        const round: Round = {
+          answers,
+          asked: {},
+          questions: {},
+          count: 0,
+          cancellation: Symbol(),
+        };
         return yield* effect.pipe(
           Effect.provideService(CurrentRound, round),
           Effect.catchCause((cause) =>
             Object.keys(round.asked).length === 0
-              ? round.cancelled && Cause.hasInterruptsOnly(cause)
+              ? Cause.hasInterruptsOnly(cause) &&
+                cause.reasons.every(
+                  (reason) =>
+                    Context.getOrUndefined(Cause.reasonAnnotations(reason), CancelledIn) ===
+                    round.cancellation,
+                )
                 ? Effect.succeed(
                     // external: as for InputRequired below, McpServer passes a CallToolResult through to the protocol.
                     new McpSchema.CallToolResult({

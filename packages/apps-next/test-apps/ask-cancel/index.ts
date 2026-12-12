@@ -3,7 +3,7 @@
  * reads the connection a call arrived on.
  */
 import { Ask, McpServer, Session } from "apps";
-import { Effect, Layer, Schema } from "effect";
+import { Effect, Exit, Fiber, Layer, Schema } from "effect";
 import { McpProtocol, Tool, Toolkit } from "effect/ai";
 import { KeyValueStore } from "effect/persistence";
 
@@ -14,6 +14,14 @@ const Tools = Toolkit.make(
   Tool.make("clear", { description: "Asks before clearing", success: Schema.String }),
   Tool.make("clear_human", {
     description: "Asks a person before clearing",
+    success: Schema.String,
+  }),
+  Tool.make("interrupt_after_child", {
+    description: "Interrupts independently after a child question stops",
+    success: Schema.String,
+  }),
+  Tool.make("interrupt_after_ask", {
+    description: "Interrupts again on the same fiber after a question stops",
     success: Schema.String,
   }),
   Tool.make("declined", {
@@ -37,9 +45,23 @@ const ToolsLive = Tools.toLayer(
           Effect.as(Effect.orDie(store.set(`declined:${tool}`, "yes")), "kept: declined"),
         ),
       );
+    const question = Ask.ask({ message: "Continue?", schema: Confirm });
     return {
       clear: () => answered("clear", Ask.ask),
       clear_human: () => answered("clear_human", Ask.human),
+      interrupt_after_child: () =>
+        Effect.gen(function* () {
+          const child = yield* Effect.forkChild(question);
+          const exit = yield* Fiber.await(child);
+          if (!Exit.hasInterrupts(exit)) return "answered";
+          return yield* Effect.interrupt;
+        }),
+      interrupt_after_ask: () =>
+        Effect.gen(function* () {
+          const exit = yield* Effect.exit(question);
+          if (!Exit.hasInterrupts(exit)) return "answered";
+          return yield* Effect.interrupt;
+        }),
       declined: () =>
         Effect.forEach(asking, (tool) => Effect.orDie(store.get(`declined:${tool}`))).pipe(
           Effect.map((found) => asking.filter((_, index) => found[index] !== undefined)),

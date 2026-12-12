@@ -546,8 +546,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `question-authorization` fails: When an agent answers a new-format app's question, a temporary tool lookup failure is reported as unavailable and a tool the connection cannot use is reported as forbidden.
 - behavior `question-authorization` proof: Resuming a paused call reports the matching reason and the answer is not delivered.
 - behavior `question-authorization` only on: `mcp`
-- behavior `question-cancelled` works: When a new-format app's question is cancelled instead of answered, the app's tool stops at the question and the call ends with an error result saying the question was cancelled.
-- behavior `question-cancelled` proof: The tool's handling of a declined question does not run, and the answer is a tool result, not a protocol error.
+- behavior `question-cancelled` works: When cancelling a new-format app's question stops the handler, Executor completes the request and reports the call as failed with the cancellation message.
+- behavior `question-cancelled` proof: Resuming with cancel returns a ToolFailure without running the decline branch. If the handler continues after a cancelled question and then interrupts independently, the app returns JSON-RPC -32603 even on the same fiber.
 - behavior `question-cancelled` only on: `mcp`
 - behavior `cannot-open` refuses: An approval link for someone else's request, or one that no longer exists, says it cannot open this request.
 - behavior `cannot-open` proof: No decision is recorded.
