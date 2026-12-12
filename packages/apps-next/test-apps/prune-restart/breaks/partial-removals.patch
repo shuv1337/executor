@@ -1,0 +1,11 @@
+--- a/packages/apps-next/src/internal/retention.ts
++++ b/packages/apps-next/src/internal/retention.ts
+@@ -112,6 +112,6 @@
+       scheduled,
+       stopped,
+-      workflows: removed.length,
+-      removed: removed.map(({ workflow, executionId }) => ({ workflow, executionId })),
++      workflows: stopped ? 0 : removed.length,
++      removed: (stopped ? [] : removed).map(({ workflow, executionId }) => ({ workflow, executionId })),
+     };
+   });

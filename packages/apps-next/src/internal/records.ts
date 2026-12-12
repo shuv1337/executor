@@ -59,6 +59,7 @@ export const CLOCK_ENTITY = "Workflow/-/DurableClock";
 export const REPLAYED_ATTRIBUTE = "workflow.replayed";
 export const CRON_EXECUTOR = "executor";
 export const MAX_PENDING = 2_000;
+export const MAX_PENDING_HOST_DELETES = 32;
 const TEXT_CHARS = 1_000;
 const PAYLOAD_BYTES = 4_096;
 
@@ -206,7 +207,10 @@ export interface Recorder {
   readonly runJob: (name: string) => Effect.Effect<Result<RunControlResult>>;
   readonly reconcile: Effect.Effect<void>;
   /** Run one pruning pass at a time, from its selection to its last delete. */
-  readonly prunePass: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  readonly prunePass: <A, E, R>(
+    until: number,
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A | undefined, E, R>;
   /** Select and reserve ended runs whose keys are not being started or rerun. */
   readonly pruning: <E, R, E2, R2>(
     limit: number,
@@ -550,7 +554,13 @@ export const makeRecorder = (
       const workflow = workflows.get(name);
       if (workflow === undefined || !cancelling.has(key)) continue;
       const result = yield* engine.poll(workflow, executionId);
-      if (!cancelling.has(key) || Option.isNone(result) || result.value._tag !== "Complete")
+      if (
+        !cancelling.has(key) ||
+        pruningRuns.has(key) ||
+        hostDeletes.has(key) ||
+        Option.isNone(result) ||
+        result.value._tag !== "Complete"
+      )
         continue;
       const exit = (result.value as { readonly exit: Exit.Exit<unknown, unknown> }).exit;
       const ref = workflowRef(workflow, executionId);
@@ -1142,14 +1152,22 @@ export const makeRecorder = (
     rerun,
     runJob,
     reconcile,
-    prunePass: (effect) => prunePasses.withPermit(effect),
+    prunePass: (until, effect) =>
+      Effect.gen(function* () {
+        const remaining = until - (yield* Clock.currentTimeMillis);
+        if (remaining <= 0) return;
+        const acquired = yield* Effect.timeoutOption(prunePasses.takeScoped(1), remaining);
+        if (Option.isNone(acquired) || (yield* Clock.currentTimeMillis) >= until) return;
+        return yield* effect;
+      }).pipe(Effect.scoped),
     awaitHostDelete: (run, request, until) =>
       Effect.gen(function* () {
         const key = runKey(run);
-        if (hostDeletes.get(key) === "acknowledged") return true;
-        if (request === undefined) return options.bindWorkflow === undefined;
         const remaining = until - (yield* Clock.currentTimeMillis);
         if (remaining <= 0) return false;
+        if (hostDeletes.get(key) === "acknowledged") return true;
+        if (request === undefined) return options.bindWorkflow === undefined;
+        if (hostDeletes.size >= MAX_PENDING_HOST_DELETES) return false;
         // external: A Worker RPC outlives an interrupted wait. Only its settlement can
         // authorize the local delete or allow a new invocation to retry the request.
         const answer = yield* Effect.promise(async () => {
@@ -1157,12 +1175,13 @@ export const makeRecorder = (
           try {
             await request(run);
             hostDeletes.set(key, "acknowledged");
-          } catch (cause) {
+            return true;
+          } catch {
             hostDeletes.delete(key);
-            throw cause;
+            return false;
           }
         }).pipe(Effect.timeoutOption(remaining), Effect.interruptible);
-        return Option.isSome(answer);
+        return Option.getOrElse(answer, () => false);
       }),
     pruning: (limit, select, remove) =>
       Effect.acquireUseRelease(
@@ -1174,12 +1193,15 @@ export const makeRecorder = (
         ({ busy, reserved }) =>
           Effect.gen(function* () {
             const refs = yield* select(limit + hostDeletes.size);
-            const selected = refs
-              .filter((ref) => {
-                const key = runKey(ref);
-                return !busy.has(key) && hostDeletes.get(key) !== "pending";
-              })
-              .slice(0, limit);
+            const acknowledged: Array<WorkflowRunRef> = [];
+            const fresh: Array<WorkflowRunRef> = [];
+            for (const ref of refs) {
+              const key = runKey(ref);
+              if (busy.has(key) || hostDeletes.get(key) === "pending") continue;
+              if (hostDeletes.get(key) === "acknowledged") acknowledged.push(ref);
+              else fresh.push(ref);
+            }
+            const selected = acknowledged.concat(fresh).slice(0, limit);
             for (const ref of selected) {
               const key = runKey(ref);
               pruningRuns.add(key);

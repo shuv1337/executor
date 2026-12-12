@@ -1714,7 +1714,7 @@ export const makeApp = (
             scheduled += step.scheduled;
             workflows += step.workflows;
             recorder.stateCleared(step.removed);
-            if (step.scheduled + step.workflows === 0) break;
+            if (step.stopped || step.scheduled + step.workflows === 0) break;
           }
           return { scheduled, workflows };
         }).pipe(Effect.provide(storage)),

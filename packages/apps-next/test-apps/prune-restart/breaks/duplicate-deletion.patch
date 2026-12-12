@@ -1,9 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1178,5 +1178,5 @@
-               .filter((ref) => {
-                 const key = runKey(ref);
--                return !busy.has(key) && hostDeletes.get(key) !== "pending";
-+                return !busy.has(key);
-               })
-               .slice(0, limit);
+@@ -1198,5 +1198,5 @@
+             for (const ref of refs) {
+               const key = runKey(ref);
+-              if (busy.has(key) || hostDeletes.get(key) === "pending") continue;
++              if (busy.has(key)) continue;
+               if (hostDeletes.get(key) === "acknowledged") acknowledged.push(ref);
+               else fresh.push(ref);

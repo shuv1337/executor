@@ -1,9 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1162,5 +1162,5 @@
-             throw cause;
+@@ -1181,5 +1181,5 @@
+             return false;
            }
 -        }).pipe(Effect.timeoutOption(remaining), Effect.interruptible);
 +        }).pipe(Effect.timeoutOption(remaining), Effect.interruptible, Effect.onInterrupt(() => Effect.sync(() => hostDeletes.delete(key))));
-         return Option.isSome(answer);
+         return Option.getOrElse(answer, () => false);
        }),

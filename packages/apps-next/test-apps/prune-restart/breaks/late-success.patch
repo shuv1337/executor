@@ -1,8 +1,8 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1147,5 +1147,4 @@
-       Effect.gen(function* () {
-         const key = runKey(run);
+@@ -1166,5 +1166,4 @@
+         const remaining = until - (yield* Clock.currentTimeMillis);
+         if (remaining <= 0) return false;
 -        if (hostDeletes.get(key) === "acknowledged") return true;
          if (request === undefined) return options.bindWorkflow === undefined;
-         const remaining = until - (yield* Clock.currentTimeMillis);
+         if (hostDeletes.size >= MAX_PENDING_HOST_DELETES) return false;

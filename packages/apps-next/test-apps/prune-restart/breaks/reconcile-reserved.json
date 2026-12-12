@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A cancellation poll overwrites the end time while host deletion is outstanding, preventing the next pass from reconciling the acknowledgement."
+}

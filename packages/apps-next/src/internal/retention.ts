@@ -15,8 +15,8 @@
  * exactly as long as it can work. Pruning is a bounded step inside `wake()`,
  * never a timer.
  *
- * Removing a run awaits the host's `workflowPruned` between clearing its messages and deleting its
- * row. A run restarted under the same key meanwhile would lose its new rows and account scope, so
+ * Removing a run awaits the host's `workflowPruned` before clearing its messages and durable row.
+ * A run restarted under the same key meanwhile would lose its new rows and account scope, so
  * the pass skips runs already being started, and `execute` and `rerun` of every reserved run are
  * refused during removal. A timed-out or interrupted wait leaves that key reserved. The next
  * pass skips pending deletes and finishes acknowledged ones without asking the host again.
@@ -83,8 +83,13 @@ const pass = (
               })),
             ),
           );
+    let stopped = false;
     const remove = (run: WorkflowRunRef) =>
       Effect.gen(function* () {
+        if (!(yield* guard.awaitHostDelete(run, workflowPruned, until))) {
+          stopped = true;
+          return false;
+        }
         const { workflow, executionId } = run;
         const entityId = EntityId.make(executionId);
         for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
@@ -99,13 +104,13 @@ const pass = (
               }),
             );
         }
-        if (!(yield* guard.awaitHostDelete(run, workflowPruned, until))) return false;
         yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${executionId}`;
         return true;
       });
     const removed = yield* guard.pruning(PRUNE_LIMIT, select, remove);
     return {
       scheduled,
+      stopped,
       workflows: removed.length,
       removed: removed.map(({ workflow, executionId }) => ({ workflow, executionId })),
     };
@@ -118,8 +123,9 @@ export const prune = (
   guard: Pick<Recorder, "prunePass" | "pruning" | "awaitHostDelete">,
   deadline?: number,
 ) =>
-  Effect.flatMap(Clock.currentTimeMillis, (now) =>
-    guard.prunePass(
-      pass(periods, workflowPruned, guard, Math.min(deadline ?? Infinity, now + HOST_WAIT_MS)),
-    ),
-  );
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const until = Math.min(deadline ?? Infinity, now + HOST_WAIT_MS);
+    const result = yield* guard.prunePass(until, pass(periods, workflowPruned, guard, until));
+    return result ?? { scheduled: 0, workflows: 0, removed: [], stopped: true };
+  });
