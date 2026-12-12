@@ -279,6 +279,7 @@ const runner = (env: Environment, context: Pick<ExecutionContext, "waitUntil" | 
       report: (reason, attempts) =>
         Effect.runPromise(
           hostRequest(env, { operation: "worker-retirement", reason, attempts }).pipe(
+            Effect.asVoid,
             Effect.catchCause(() => Effect.void),
           ),
         ),
