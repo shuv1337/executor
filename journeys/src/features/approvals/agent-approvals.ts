@@ -83,9 +83,26 @@ export const feature: Feature = {
       id: "resume-unavailable",
       outcome: "refuses",
       observed:
-        "resume on a request that was answered, expired, ended or not found says why and lists the caller's open requests.",
+        "resume on a request that was answered, expired, ended or not found says why and lists only open requests the caller can still see.",
       proof: "No tool call is repeated.",
       surfaces: ["mcp", "cli"],
+    },
+    {
+      id: "pending-access",
+      outcome: "refuses",
+      observed:
+        "An unavailable resume lists only the caller's pending requests under the same verified access.",
+      proof:
+        "After a connection edit only new requests appear, and if access cannot be verified the list is empty.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "browser-access-changed",
+      outcome: "refuses",
+      observed:
+        "A browser resume stops the program if its connection changed or access cannot be verified while waiting.",
+      proof: "The agent receives an ended result without an approval link or pending requests.",
+      surfaces: ["mcp"],
     },
     {
       id: "question-authorization",

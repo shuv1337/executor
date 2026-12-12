@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reusing the request's first access for a live check misses a connection edit during a browser wait."
+}

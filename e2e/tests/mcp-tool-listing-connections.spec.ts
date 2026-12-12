@@ -29,6 +29,7 @@ const Pending = Schema.Struct({
 });
 const Unavailable = Schema.Struct({
   status: Schema.Literal("unavailable"),
+  reason: Schema.String,
   message: Schema.String,
   pending: Schema.Array(Schema.Unknown),
 });
@@ -1001,19 +1002,21 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
       Effect.gen(function* () {
         const api = yield* Api,
           evidence = yield* Evidence;
-        const { actors, lister, entries, connection, session } = yield* fixture;
-        const readOnly = yield* connection([{ ...entries.lister, tools: { kind: "readOnly" } }]);
+        const { actors, org, lister, entries, connection, session } = yield* fixture;
+        const selected = { ...entries.lister, tools: { kind: "readOnly" } };
+        const readOnly = yield* connection([selected, entries.plain]);
         const wide = yield* evidence.step(
           "Full access fills the shared listing, where the tool writes",
           (yield* session("full access")).listed(lister, "seen"),
         );
         expect(wide.seen).toBe("all");
         const scoped = yield* session("read-only connection", readOnly, "browser");
-        const pending = yield* Schema.decodeUnknownEffect(Pending)(
-          yield* scoped.run(
-            "The connection calls the tool its own listing declares read-only",
-            `return await tools[${JSON.stringify(lister.slug)}].act({})`,
-          ),
+        const park = (operation: string) =>
+          scoped
+            .run(operation, `return await tools[${JSON.stringify(lister.slug)}].act({})`)
+            .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Pending)));
+        const pending = yield* park(
+          "The connection calls the tool its own listing declares read-only",
         );
         if (pending.approvalUrl === undefined)
           return yield* Effect.die("A browser-mode call returned no approval link");
@@ -1034,8 +1037,55 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
         );
         expect(resumed.execution).toEqual({
           ok: true,
-          value: `connection:${readOnly.id}:apps=1`,
+          value: `connection:${readOnly.id}:apps=2`,
         });
+
+        const target = yield* park("Open another browser approval");
+        const sibling = yield* park("Keep a sibling pending on the same access");
+        if (target.approvalUrl === undefined)
+          return yield* Effect.die("Missing the approval link for the browser poll");
+        const waiting = yield* Deferred.make<boolean>();
+        const poll = yield* scoped
+          .use("Wait for the browser answer", (client, signal) =>
+            client.callTool(
+              { name: "resume", arguments: { requestId: target.requestId } },
+              undefined,
+              {
+                signal,
+                onprogress: ({ message }) => {
+                  if (message === "Waiting for browser approval")
+                    Deferred.doneUnsafe(waiting, Effect.succeed(true));
+                },
+              },
+            ),
+          )
+          .pipe(Effect.ensuring(Deferred.succeed(waiting, false)), Effect.forkChild);
+        expect(yield* Deferred.await(waiting), "resume must be waiting before the edit").toBe(true);
+        const edited = yield* api.request(
+          actors.owner,
+          "PUT",
+          `${org}/mcp-connections/${readOnly.id}`,
+          {
+            name: readOnly.name,
+            apps: [selected],
+          },
+        );
+        expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+        const answer = yield* api.request(
+          actors.owner,
+          "POST",
+          `/api/mcp/approvals/${encodeURIComponent(target.requestId)}${new URL(target.approvalUrl).search}`,
+          { response: { action: "accept" } },
+        );
+        expect(answer.body).toMatchObject({ status: "answered" });
+        const stopped = (yield* Fiber.join(poll)).structuredContent;
+        expect(stopped).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
+        expect(JSON.stringify(stopped)).toContain("changed while it waited");
+        const again = yield* scoped.tool("Collect the stopped request again", "resume", {
+          requestId: target.requestId,
+        });
+        expect(again).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
+        expect(JSON.stringify(again)).not.toContain(sibling.requestId);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );
@@ -1125,7 +1175,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
       context,
       Effect.gen(function* () {
         const { api, org, actors, lister, entries, connection, session } = yield* fixture;
-        const scoped = yield* connection([entries.lister]);
+        const scoped = yield* connection([entries.lister, entries.plain]);
         const client = yield* session("parked connection", scoped, "model");
         const program = `const before = await tools.search.describe({ paths: [${JSON.stringify(`${lister.slug}.seen`)}] });
 await tools[${JSON.stringify(lister.slug)}].gate({});
@@ -1139,23 +1189,40 @@ return { before, after };`;
         );
         expect(kept.execution.ok, JSON.stringify(kept)).toBe(true);
         expect(declarations(kept.execution.value).map(({ seen }) => seen)).toEqual([
-          `connection:${scoped.id}:apps=1`,
-          `connection:${scoped.id}:apps=1`,
+          `connection:${scoped.id}:apps=2`,
+          `connection:${scoped.id}:apps=2`,
         ]);
         const parked = yield* park("Park a program, then change its connection");
+        const sibling = yield* park("Leave a second program pending under the old revision");
         const updated = yield* api.request(
           actors.owner,
           "PUT",
           `${org}/mcp-connections/${scoped.id}`,
-          { name: scoped.name, apps: [entries.lister, entries.plain] },
+          { name: scoped.name, apps: [entries.lister] },
         );
         expect(updated.status, JSON.stringify(updated.body)).toBe(200);
         const refused = yield* client.resume("Resume it after the change", parked.requestId);
-        expect(JSON.stringify(refused)).not.toContain(`connection:${scoped.id}:apps=1`);
+        expect(JSON.stringify(refused)).not.toContain(`connection:${scoped.id}:apps=2`);
         expect((yield* Schema.decodeUnknownEffect(Unavailable)(refused)).message).toContain(
           "changed while it waited",
         );
-        expect((yield* client.listed(lister, "seen")).seen).toBe(`connection:${scoped.id}:apps=2`);
+        expect(refused).toMatchObject({ reason: "ended", pending: [] });
+        const unknown = `apr_${randomUUID()}`;
+        for (const [id, reason] of [
+          [parked.requestId, "ended"],
+          [unknown, "not-found"],
+        ] as const) {
+          const result = yield* client.resume("Ask again without exposing the sibling", id);
+          expect(result).toMatchObject({ status: "unavailable", reason, pending: [] });
+          expect(JSON.stringify(result)).not.toContain(sibling.requestId);
+        }
+        const current = yield* park("Park a program under the narrowed revision");
+        expect(yield* client.resume("List only current requests", unknown)).toMatchObject({
+          status: "unavailable",
+          reason: "not-found",
+          pending: [{ requestId: current.requestId, tool: "gate" }],
+        });
+        expect((yield* client.listed(lister, "seen")).seen).toBe(`connection:${scoped.id}:apps=1`);
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

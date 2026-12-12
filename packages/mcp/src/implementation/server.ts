@@ -13,7 +13,7 @@ import {
   Tracer,
   type Scope,
 } from "effect";
-import { McpProtocol, McpServer } from "effect/ai";
+import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { ElicitationMode } from "../contracts/elicitation.ts";
 import { defaultToolMode } from "../contracts/tool-mode.ts";
@@ -238,6 +238,19 @@ const withSseHeartbeat = (response: HttpServerResponse.HttpServerResponse) => {
   );
 };
 
+const browserWaitProgress = Effect.gen(function* () {
+  const context = yield* Effect.serviceOption(McpSchema.McpRequestContext);
+  const progressToken = Option.getOrUndefined(context)?.requestMetadata?.progressToken;
+  if (!Schema.is(McpSchema.ProgressToken)(progressToken)) return;
+  const server = yield* Effect.serviceOption(McpServer.McpServer);
+  if (Option.isSome(server))
+    yield* server.value.notifications["notifications/progress"]({
+      progressToken,
+      progress: 0,
+      message: "Waiting for browser approval",
+    }).pipe(Effect.ignore);
+});
+
 const withLink = (
   result: McpExecutionResult,
   sessionId: string,
@@ -261,6 +274,7 @@ export const makeMcp = (options: McpOptions) =>
       options.limits,
       options.beforeExecute,
       options.interactions,
+      options.allowPendingSummaries,
     );
     const skillLoads = yield* makeSkillLoads;
     const handler = (mode: ElicitationMode) =>
@@ -481,6 +495,7 @@ export const makeMcp = (options: McpOptions) =>
                                 id,
                                 requestId,
                                 delivery.pollMs ?? 25_000,
+                                browserWaitProgress,
                               );
                               if (response !== undefined) {
                                 const approver = yield* executions.browserApprover(requestId);
@@ -506,7 +521,7 @@ export const makeMcp = (options: McpOptions) =>
                                 options.backend,
                               );
                               return yield* pending === undefined
-                                ? executions.unavailable(id, requestId)
+                                ? executions.unavailable(id, requestId, options.backend)
                                 : withLink(pending, sessionId, delivery);
                             }),
                           ),

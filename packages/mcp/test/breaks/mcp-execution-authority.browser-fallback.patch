@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -795,6 +795,4 @@
+           const pending = yield* current(caller, id);
+           if (pending === undefined) return undefined;
+-          if (!sameAuthority(pending.run.authority, yield* authorityOf(backend)))
+-            return yield* stopChanged(pending.run, caller, id);
+           return pending.request;
+         }),
