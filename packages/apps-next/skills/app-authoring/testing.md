@@ -8,8 +8,12 @@ dependencies:
 bun add -d @effect/vitest@4.1.6 vitest@5.0.1 @effect/sql-sqlite-node@4.1.6
 ```
 
-`apps/testing` comes with `apps` itself, installed as SKILL.md says
-(`npm install --save-exact apps@2.0.0-next.4 effect@4.1.6`).
+`apps/testing` comes with `apps`. For local tests and typechecking that use
+`Ask.human` or `Session.current`'s `connection`, follow the private registry
+install in SKILL.md for `apps@2.0.0-next.4.shuv.1` after adding the test
+dependencies. Keep `apps` pinned to `2.0.0-next.4` in the deploy manifest.
+The declaration file for public npm only helps `tsc`. It cannot provide
+either addition at runtime.
 
 <!-- sample: samples/testing.ts#testing -->
 

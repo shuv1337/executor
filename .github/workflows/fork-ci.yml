@@ -137,7 +137,7 @@ jobs:
       - name: Cloud MCP write across a role change
         run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1
       - name: Background account and question scope
-        run: bun run e2e:self-host --test-name '^resumed and rerun workflows keep|^a warm detached workflow and its child keep|^answering a new-format app.s question distinguishes' --workers 1
+        run: bun run e2e:self-host --test-name '^resumed and rerun workflows keep|^a warm detached workflow and its child keep|^answering a new-format app.s question distinguishes|^two members each answer the question' --workers 1
       - name: Member managed keys
         run: bun run e2e:self-host --test-name "Executor app's managed key is recreated after an admin becomes a member|Executor installs each user" --workers 1
       # A failed default-app install names its tagged cause in the log, never the registry's URL.

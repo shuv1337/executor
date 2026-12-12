@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A round-wide flag mislabels a later interrupt after a cancelled child or same-fiber question. Both resumed calls return a cancelled tool result where the tests expect JSON-RPC -32603. Manual: tests:check does not read test-apps breaks. Prove with git apply packages/apps-next/test-apps/ask-cancel/breaks/cancel-attribution.patch, then bun run --cwd packages/apps-next test test-apps/ask-cancel."
+}

@@ -84,7 +84,7 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
     behavior: "approvals.agent-approvals/question-cancelled",
     surface: "mcp",
-    seam: "The Lab does not run new-format apps, so no journey reaches a question one asks; packages/apps-next/test-apps/ask-cancel/index.test.ts, which the fork's check job runs with apps-next:test, cancels and declines a question on the app's own MCP server.",
+    seam: "The Lab does not run new-format apps. The fork's self-host scenario in e2e/tests/apps-question-answered.spec.ts checks the cancellation failure through Executor. packages/apps-next/test-apps/ask-cancel/index.test.ts distinguishes cancellation, decline and later independent interrupts on the app's MCP server.",
   },
   ...at("cli", silentStart, ["connections.stdio/local-by-default"]),
   ...at("local-web", webhookStaysListed, ["automation.webhook-setup/remove"]),
