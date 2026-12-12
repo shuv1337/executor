@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Processing a fresh key first lets a rejection block the local removal of an already acknowledged run."
+}

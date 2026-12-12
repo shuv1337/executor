@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1168,5 +1168,4 @@
+         if (hostDeletes.get(key)?.state === "acknowledged") return true;
+         if (request === undefined) return options.bindWorkflow === undefined;
+-        if (hostDeletes.size >= MAX_PENDING_HOST_DELETES) return false;
+         // external: A Worker RPC outlives an interrupted wait. Only its settlement can
+         // authorize the local delete or allow a new invocation to retry the request.

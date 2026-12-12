@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1157,5 +1157,5 @@
+         const remaining = until - (yield* Clock.currentTimeMillis);
+         if (remaining <= 0) return;
+-        const acquired = yield* Effect.timeoutOption(prunePasses.takeScoped(1), remaining);
++        const acquired = yield* Effect.asSome(prunePasses.takeScoped(1));
+         if (Option.isNone(acquired) || (yield* Clock.currentTimeMillis) >= until) return;
+         return yield* effect;

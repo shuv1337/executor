@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A rejected host delete left pending prevents the next authorized wake from removing the retained row."
+}

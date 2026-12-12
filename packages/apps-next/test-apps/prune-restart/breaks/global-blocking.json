@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Waiting indefinitely for the host holds the pass permit past the caller deadline. The first prune must already have returned when the test clock reaches that deadline."
+}

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Discarding partial results after a rejection loses the earlier removal and its state-cleared notification."
+}

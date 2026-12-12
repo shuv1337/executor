@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1182,4 +1182,5 @@
+           }
+         }).pipe(Effect.timeoutOption(remaining), Effect.interruptible);
++        if (Option.isNone(answer)) hostDeletes.delete(key);
+         return Option.getOrElse(answer, () => false);
+       }),
