@@ -22,7 +22,13 @@ import { appCacheNamespace, type HostApiCheck } from "../contracts/host-api.ts";
 import { type AccountId, type OwnerId, StorageError } from "../contracts/shared.ts";
 import type { makeOAuth } from "./oauth.ts";
 import { makeHandoff } from "./handoff.ts";
-import { listingConnection, resolve, type InvocationSnapshot } from "./tools.ts";
+import type { CallerConnectionBinding } from "../contracts/runtime.ts";
+import {
+  boundCallerConnection,
+  listingBinding,
+  resolve,
+  type InvocationSnapshot,
+} from "./tools.ts";
 import { accountAuthority } from "./selection.ts";
 
 export const makeDeclarationCache = (
@@ -101,6 +107,29 @@ export const versionHostApi = (
 
 const JsonText = Schema.fromJsonString(Schema.Unknown);
 
+type DeclarationCommand = "skills" | "tools.list" | "workflows" | "webhooks";
+
+export const declarationScope = (
+  command: DeclarationCommand,
+  state: Parameters<typeof listingBinding>[0],
+) => {
+  const binding =
+    command === "skills"
+      ? boundCallerConnection(state.caller, state.connectionRevision)
+      : listingBinding(state);
+  const { callerConnection: id, callerConnectionRevision: revision } = binding;
+  return {
+    binding,
+    live: id !== undefined && revision === undefined,
+    partition:
+      command === "skills"
+        ? [id ?? null, revision ?? null]
+        : id === undefined
+          ? []
+          : ["connection", id, revision],
+  };
+};
+
 export const makeDeclarations = (options: {
   readonly cache: DeclarationCache;
   readonly durable: DurableDeclarations | undefined;
@@ -114,13 +143,11 @@ export const makeDeclarations = (options: {
 }) => {
   const digest = (bytes: Uint8Array) =>
     options.crypto.digest.digest(Digest.sha256, bytes).pipe(Effect.map(Hex.encode));
-  const listingPartition = (state: InvocationSnapshot) => {
-    const connection = listingConnection(state);
-    return connection === undefined
-      ? []
-      : ["connection", connection.id, connection.revision ?? null];
-  };
-  const key = (command: string, state: InvocationSnapshot) =>
+  const key = (
+    command: DeclarationCommand,
+    state: InvocationSnapshot,
+    scope = declarationScope(command, state),
+  ) =>
     Effect.gen(function* () {
       const selections = state.selections.map(({ slot, accounts }) => [
         slot,
@@ -141,12 +168,7 @@ export const makeDeclarations = (options: {
             appCacheNamespace(state.version.build, versionHostApi(options.hostApi, state.version)),
             state.scope,
             selections,
-
-            ...(command === "skills"
-              ? [state.caller?.provenance?.connectionId ?? null, state.connectionRevision ?? null]
-              : command === "tools.list"
-                ? listingPartition(state)
-                : []),
+            ...scope.partition,
           ]),
         ),
       );
@@ -268,9 +290,11 @@ export const makeDeclarations = (options: {
     recall,
     persist,
     read: <E>(
-      command: string,
+      command: DeclarationCommand,
       state: InvocationSnapshot,
-      evaluate: (context: Effect.Success<ReturnType<typeof resolve>>) => Effect.Effect<unknown, E>,
+      evaluate: (
+        context: Effect.Success<ReturnType<typeof resolve>> & CallerConnectionBinding,
+      ) => Effect.Effect<unknown, E>,
       policy: {
         readonly retain?: (value: unknown) => boolean;
         readonly current?: (value: unknown) => Effect.Effect<boolean>;
@@ -281,12 +305,15 @@ export const makeDeclarations = (options: {
     ) =>
       Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis;
-        const evaluated = resolve(state, options.resolveAccount).pipe(Effect.flatMap(evaluate));
-        if (policy.live === true) {
+        const scope = declarationScope(command, state);
+        const evaluated = resolve(state, options.resolveAccount).pipe(
+          Effect.flatMap((context) => evaluate({ ...context, ...scope.binding })),
+        );
+        if (policy.live === true || scope.live) {
           yield* Effect.annotateCurrentSpan("executor.declarations.cache", "live");
           return yield* evaluated;
         }
-        const id = yield* key(command, state);
+        const id = yield* key(command, state, scope);
         const evaluation = Effect.gen(function* () {
           const value = yield* evaluated;
           if (policy.retain !== undefined && !policy.retain(value))

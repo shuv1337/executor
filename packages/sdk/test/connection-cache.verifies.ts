@@ -4,6 +4,10 @@ export default {
   id: "sdk-connection-cache",
   kind: "invariant",
   tests: {
+    declarations: {
+      title: "each declaration uses the same verified authority for evaluation and reuse",
+      invariant: "connection-declaration-scope",
+    },
     scope: {
       title: "only a verified connection revision names reusable worker and cache state",
       invariant: "connection-execution-scope",

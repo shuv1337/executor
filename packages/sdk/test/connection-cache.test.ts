@@ -9,6 +9,7 @@ import {
   type AppInvocation,
   type AppRunnerHost,
 } from "../src/implementation/app-runner.ts";
+import { declarationScope } from "../src/implementation/declarations.ts";
 import declarations from "./connection-cache.verifies.ts";
 
 const base: AppInvocation = {
@@ -23,6 +24,53 @@ const key = "1".repeat(64);
 const other = "2".repeat(64);
 
 tests(declarations, {
+  declarations: property(
+    { revision: Schema.NonEmptyString, account: Schema.Boolean },
+    ({ revision, account }) =>
+      Effect.sync(() => {
+        const state = {
+          caller: {
+            kind: "agent" as const,
+            subject: "member",
+            channel: "api" as const,
+            email: null,
+            issuer: null,
+            organizationId: null,
+            provenance: { trusted: false as const, connectionId: "selected" },
+          },
+          selections: [{ accounts: account ? [{}] : [] }],
+          connectionRevision: revision,
+        };
+        for (const command of ["tools.list", "workflows", "webhooks", "skills"] as const) {
+          const scoped = account || command === "skills";
+          const scope = declarationScope(command, state);
+          expect(scope.live).toBe(false);
+          expect(scope.binding).toEqual(
+            scoped ? { callerConnection: "selected", callerConnectionRevision: revision } : {},
+          );
+          expect(scope.partition).toEqual(
+            command === "skills"
+              ? ["selected", revision]
+              : account
+                ? ["connection", "selected", revision]
+                : [],
+          );
+          for (const connectionRevision of [undefined, ""]) {
+            const fresh = declarationScope(command, { ...state, connectionRevision });
+            expect(fresh.live).toBe(scoped);
+            expect(fresh.binding).toEqual(scoped ? { callerConnection: "selected" } : {});
+          }
+          const full = declarationScope(command, {
+            ...state,
+            caller: undefined,
+            connectionRevision: undefined,
+          });
+          expect(full.binding).toEqual({});
+          expect(full.live).toBe(false);
+          expect(full.partition).toEqual(command === "skills" ? [null, null] : []);
+        }
+      }),
+  ),
   scope: property(
     { database: Schema.Boolean, shared: Schema.Boolean, revision: Schema.NonEmptyString },
     ({ database, shared, revision }) =>

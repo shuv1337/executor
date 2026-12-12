@@ -88,6 +88,21 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",
   },
   {
+    behavior: "apps.app-ui/scoped-subscription",
+    surface: "self-host-api",
+    seam: "The Lab has no signal for an app data stream's next outbound call. The fork's self-host connection scenario observes live updates and the stream closing on a policy edit.",
+  },
+  {
+    behavior: "automation.workflows/scoped-definitions",
+    surface: "self-host-api",
+    seam: "The Lab has no loopback provider for connection-dependent automation discovery. The fork's self-host connection scenario observes the app's own nested access during setup.",
+  },
+  {
+    behavior: "accounts.manage-account/scoped-health",
+    surface: "self-host-api",
+    seam: "The Lab does not run new-format apps. The fork's self-host account health and scoped connection scenarios exercise both app formats.",
+  },
+  {
     behavior: "tools.find-and-call/connection-cache-scope",
     surface: "mcp",
     seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.",

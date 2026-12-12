@@ -1,5 +1,6 @@
 import { expect, layer } from "@effect/vitest";
-import { Deferred, Effect, Fiber, FileSystem, Redacted, Schema } from "effect";
+import { Deferred, Effect, Fiber, FileSystem, Redacted, Ref, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { randomBytes, randomUUID } from "node:crypto";
 import { eventRpc } from "../support/events.ts";
 import { McpSkillsClient } from "../support/mcp-skills-client.ts";
@@ -342,9 +343,250 @@ const setup = Effect.fn(function* (filesFor: (origin: string) => ReturnType<type
         ).pipe(Effect.flatMap((value) => markers(value, expected)));
       return { listed, probe, run, resume, execute, tool, use: client.use };
     });
-  return { api, org, actors, lister, plain, entries, connection, session, deploy, token };
+  return { api, org, actors, lister, plain, entries, connection, session, deploy, account, token };
 });
 const fixture = setup(listerFiles);
+const restFiles = (origin: string, legacy: boolean, hours = 24) => [
+  {
+    path: "index.ts",
+    content: `import { defineApp, defineProvider, mutation, query, router, secrets, object, string, workflow, userInterval } from "apps";
+const access = async (fetch, token) => {
+  const response = await fetch(${JSON.stringify(`${origin}/mcp/whoami`)}, { headers: { authorization: "Bearer " + token } });
+  if (!response.ok) throw new Error("Identity unavailable: " + response.status);
+  const { access } = await response.json();
+  return access.kind === "connection" ? "scope_" + access.id.replaceAll("-", "") + "_" + access.apps : access.kind;
+};
+const executor = defineProvider({
+  name: "Executor reader",
+  hosts: [${JSON.stringify(new URL(origin).host)}],
+  auth: { token: secrets({ label: "Executor token", fields: object({ token: string() }) }) },
+  async health({ account, fetch }) {
+    return { accountInfo: { displayName: await access(fetch, account.fields.token) } };
+  },
+});
+export default defineApp({ user: { accounts: { executor } } }, async (ctx) => {
+  const seen = await access(ctx.fetch, ctx.user.accounts.executor.fields.token);
+  const observed = (call) => ({
+    seen, identity: call.caller?.provenance?.connectionId ?? null,
+    count: call.sql.exec("SELECT count(*) AS n FROM notes").one().n,
+  });
+  const read = query({ input: object({}) }, async (call) => observed(call));
+  const write = mutation({ input: object({}) }, async (call) => {
+    call.sql.exec("INSERT INTO notes (id) VALUES (?)", crypto.randomUUID());
+    return observed(call);
+  });
+  const verify = (config) => {
+    if (seen !== config.expected) throw new Error("Wrong connection during webhook setup");
+  };
+  return {
+    tools: router({ read, write }),
+    workflows: { [seen]: workflow({ input: object({}) }, async () => seen) },
+    webhooks: { [seen]: {
+      account: { user: "executor" }, config: object({ expected: string() }), state: object({}),
+      register: async (_, { config }) => { verify(config); return {}; },
+      unregister: async (_, { config }) => verify(config),
+      handle: async () => Response.json({ ok: true }),
+    } },
+    schedules: { [seen]: userInterval({ hours: ${hours} }, write, {}) },
+  };
+});`,
+  },
+  legacy
+    ? { path: "package.json", content: JSON.stringify({ dependencies: { apps: "0.0.1-beta.95" } }) }
+    : appsManifest,
+  ...databaseFiles(true),
+];
+
+const restConnection = (legacy: boolean) =>
+  Effect.gen(function* () {
+    const { api, org, actors, lister, entries, connection, account, token } = yield* setup(
+      (origin) => restFiles(origin, legacy),
+    );
+    const path = `${org}/apps/${lister.id}`;
+    const a = yield* connection([entries.lister]);
+    const b = yield* connection([entries.lister]);
+    const label = (id: string, count = 1) => `scope_${id.replaceAll("-", "")}_${count}`;
+    const scoped = (id: string) => ({ "x-executor-caller-connection": id });
+    const expected = { seen: label(a.id), identity: legacy ? null : a.id };
+    const request = (
+      method: "GET" | "POST" | "PATCH" | "DELETE",
+      route: string,
+      data?: unknown,
+      id = a.id,
+    ) => api.request(actors.owner, method, route, data, scoped(id));
+    const ok = (response: Effect.Success<ReturnType<typeof request>>) => {
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body;
+    };
+    const query = () => request("POST", path + "/data/query", { name: "read", input: {} });
+    const write = () => request("POST", path + "/data/mutate", { name: "write", input: {} });
+    expect(ok(yield* query())).toEqual({ ...expected, count: 0 });
+
+    const target = yield* Target;
+    const http = yield* HttpClient.HttpClient;
+    const first = yield* Deferred.make<void>();
+    const updated = yield* Deferred.make<void>();
+    const seen = yield* Ref.make("");
+    const subscribe = HttpClientRequest.post(
+      new URL(path + "/data/subscribe", target.metadata.origin),
+      {
+        headers: { accept: "text/event-stream", ...scoped(a.id) },
+      },
+    ).pipe(
+      HttpClientRequest.bearerToken(Redacted.value(token.key)),
+      HttpClientRequest.bodyJsonUnsafe({ name: "read", input: {} }),
+    );
+    const live = yield* http.execute(subscribe).pipe(
+      Effect.flatMap((response) => {
+        expect(response.status).toBe(200);
+        return response.stream.pipe(
+          Stream.decodeText,
+          Stream.splitLines,
+          Stream.runForEach((line) =>
+            Effect.gen(function* () {
+              yield* Ref.update(seen, (text) => text + line);
+              if (!line.startsWith("data:") || !line.includes('"revision"')) return;
+              const snapshot = yield* Schema.decodeUnknownEffect(
+                Schema.fromJsonString(
+                  Schema.Struct({
+                    revision: Schema.Int,
+                    value: Schema.Unknown,
+                  }),
+                ),
+              )(line.slice(5));
+              expect(snapshot.value).toEqual({ ...expected, count: snapshot.revision });
+              yield* Deferred.succeed(snapshot.revision === 0 ? first : updated, undefined);
+            }),
+          ),
+        );
+      }),
+      Effect.scoped,
+      Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+      Effect.forkScoped,
+    );
+    const snapshot = (ready: Deferred.Deferred<void>) =>
+      Deferred.await(ready).pipe(
+        Effect.raceFirst(
+          Fiber.join(live).pipe(Effect.andThen(Effect.die("Subscription ended before its update"))),
+        ),
+        Effect.timeout("20 seconds"),
+      );
+    yield* snapshot(first);
+    expect(ok(yield* write())).toEqual({ ...expected, count: 1 });
+    yield* snapshot(updated);
+
+    const definitions = (id: string | undefined, name: string) =>
+      Effect.forEach(["workflows", "webhook-definitions"], (route) =>
+        Effect.gen(function* () {
+          const response = yield* api.request(
+            actors.owner,
+            "GET",
+            path + "/" + route,
+            undefined,
+            id === undefined ? {} : scoped(id),
+          );
+          expect(ok(response), route).toMatchObject([{ name }]);
+        }),
+      );
+    yield* definitions(undefined, "all");
+    yield* definitions(a.id, label(a.id));
+    yield* definitions(b.id, label(b.id));
+    yield* definitions(a.id, label(a.id));
+    const changed = yield* api.request(actors.owner, "PUT", `${org}/mcp-connections/${a.id}`, {
+      name: a.name,
+      apps: [entries.lister, entries.plain],
+    });
+    expect(changed.status).toBe(200);
+    const name = label(a.id, 2);
+    yield* definitions(a.id, name);
+    expect(ok(yield* write())).toEqual({ ...expected, seen: name, count: 2 });
+    yield* Fiber.join(live).pipe(Effect.timeout("20 seconds"));
+    expect(yield* Ref.get(seen)).toContain("OrganizationForbidden");
+    expect(yield* Ref.get(seen)).not.toContain(name);
+
+    const info = { displayName: name };
+    expect(ok(yield* request("POST", `${org}/accounts/${account}/health`))).toMatchObject({
+      info,
+      apps: [{ app: lister.id, check: { status: "healthy", current: true } }],
+    });
+    const metadata = yield* body(
+      Schema.Struct({
+        activeVersion: Schema.String,
+        requirements: Schema.Struct({
+          accounts: Schema.Struct({ executor: Schema.Struct({ provider: Schema.String }) }),
+        }),
+      }),
+      yield* api.request(actors.owner, "GET", path),
+    );
+    const checked = yield* request("POST", path + "/credential-checks", {
+      provider: metadata.requirements.accounts.executor.provider,
+      method: "token",
+      fields: { token: Redacted.value(token.key) },
+    });
+    expect(ok(checked)).toMatchObject({ status: "healthy", info });
+
+    const run = yield* request("POST", path + "/workflow-runs", { workflow: name, input: {} });
+    expect(run.body).toMatchObject({
+      _tag: "WorkflowFailure",
+      reason: "unavailable",
+      retryable: false,
+    });
+    const created = yield* request("POST", path + "/webhooks", {
+      name,
+      key: randomUUID(),
+      sourceAccount: account,
+      config: { expected: name },
+    });
+    expect(ok(created)).toMatchObject({ name, status: "active", failure: null });
+    const hook = path + "/webhooks/" + (yield* body(Resource, created)).id;
+    expect(ok(yield* request("POST", hook + "/reconcile"))).toMatchObject({
+      status: "active",
+      failure: null,
+    });
+    expect(ok(yield* request("DELETE", hook))).toMatchObject({ status: "stopped", failure: null });
+
+    const next = yield* api.request(actors.owner, "POST", path + "/deploy", {
+      files: restFiles(target.metadata.origin, legacy, 12),
+    });
+    ok(next);
+    const { version } = yield* body(Schema.Struct({ version: Resource }), next);
+    expect(
+      ok(
+        yield* request("PATCH", path + "/schedules/" + name, {
+          enabled: false,
+          scope: "user",
+        }),
+      ),
+    ).toMatchObject({ name, enabled: false, timing: { milliseconds: 12 * 60 * 60 * 1000 } });
+    const hidden = yield* api.request(actors.owner, "PATCH", path + "/schedules/all", {
+      enabled: true,
+      scope: "user",
+    });
+    expect(ok(hidden)).toMatchObject({ name: "all", enabled: true });
+    ok(
+      yield* request("POST", path + "/activate", {
+        version: metadata.activeVersion,
+        expectedVersion: version.id,
+      }),
+    );
+    const copies = ok(yield* api.request(actors.owner, "GET", path + "/schedules"));
+    expect(copies).toContainEqual(hidden.body);
+    expect(copies).toContainEqual(
+      expect.objectContaining({
+        name,
+        timing: { kind: "interval", milliseconds: 24 * 60 * 60 * 1000 },
+      }),
+    );
+
+    expect(
+      (yield* api.request(actors.owner, "POST", `${org}/mcp-connections/${a.id}/revoke`, {}))
+        .status,
+    ).toBe(200);
+    for (const route of ["/workflows", "/webhook-definitions"])
+      expect((yield* request("GET", path + route)).status).toBe(403);
+    expect((yield* query()).status).toBe(403);
+  }).pipe(Effect.scoped);
+
 const personalTools = [
   memberToolsManifest,
   {
@@ -888,6 +1130,15 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );
+  it.effect(scenarios.restCallerConnection.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.forEach([true, false], restConnection, { discard: true }).pipe(
+        Effect.provide(McpClient.layer),
+      ),
+    ),
+  );
+
   it.effect(scenarios.mcpToolListingScopedConnection.title, (context) =>
     withHostedCase(
       context,

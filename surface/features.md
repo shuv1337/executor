@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 387
+- behaviors: 392
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -371,6 +371,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `DELETE /api/organizations/:organization/accounts/:account`
 - reach `self-host-api` 1 http: `PATCH /api/organizations/:organization/accounts/:account`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/accounts/:account/health`
+- behavior `scoped-health` works: Account checks and credential preflights keep the calling connection when they contact the provider.
+- behavior `scoped-health` proof: An authorized check reports the connection's access and a connection that can only inspect an account makes no provider request.
+- behavior `scoped-health` only on: `self-host-api`
 - behavior `rename` works: Saving a new account name relabels the account.
 - behavior `rename` proof: The Accounts page and the apps using it show the new name.
 - behavior `rename` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -770,6 +773,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/mutate`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/query`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/subscribe`
+- behavior `scoped-subscription` refuses: A live app query ends when its calling connection changes or is revoked.
+- behavior `scoped-subscription` proof: The stream returns updates under the original permissions and requires a new subscription after a policy edit.
+- behavior `scoped-subscription` only on: `self-host-api`
+- behavior `scoped-data` works: Queries and mutations keep the calling connection even when the app has no caller identity.
+- behavior `scoped-data` proof: A query and mutation reuse the same cached value within a connection revision and get fresh values on another connection.
+- behavior `scoped-data` only on: `cloud-api`, `self-host-api`
 - behavior `open-page` works: Open app opens the app's page in a new tab, signed in as you. On self-host, a new-format app's published address follows the configured host format and default organization.
 - behavior `open-page` proof: The app's page loads and shows data from your linked accounts.
 - behavior `open-page` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -1382,6 +1391,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/workflows`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/workflow-runs/:run/terminate`
+- behavior `scoped-definitions` works: The calling connection determines which workflow and webhook definitions an app returns and which schedules it can configure.
+- behavior `scoped-definitions` proof: Each connection gets fresh definitions after an access change. Scoped activation updates visible schedules and preserves saved copies hidden from that connection.
+- behavior `scoped-definitions` only on: `self-host-api`
+- behavior `scoped-start` refuses: A scoped connection cannot launch a workflow that would resume without its permissions.
+- behavior `scoped-start` proof: The start reports that the connection cannot be retained and there is no run for its key.
+- behavior `scoped-start` only on: `cloud-api`, `self-host-api`
 - behavior `start` works: Starting a workflow with input matching its input schema says Workflow started.
 - behavior `start` proof: A new run appears under All runs with its status.
 - behavior `start` only on: `local-web`, `cloud-web`, `self-host-web`

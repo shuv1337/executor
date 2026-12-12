@@ -12,7 +12,13 @@ import {
 import type { Runtime } from "../contracts/runtime.ts";
 import type { ExecutorDatabase } from "./storage.ts";
 import { database } from "./database.ts";
-import { callerContext, resolve, snapshot, type InvocationSnapshot } from "./tools.ts";
+import {
+  boundCallerConnection,
+  callerContext,
+  resolve,
+  snapshot,
+  type InvocationSnapshot,
+} from "./tools.ts";
 import type { makeOAuth } from "./oauth.ts";
 import { ownsDatabase, sharesRuntime } from "../contracts/apps.ts";
 import type { HostApi } from "../contracts/executor.ts";
@@ -60,6 +66,7 @@ export const makeAppData = (
         name: input.name,
         input: input.input,
         ...callerContext(state),
+        ...boundCallerConnection(state.caller, state.connectionRevision),
         ...(observeRevision === undefined ? {} : { observeRevision }),
       }).pipe(
         Effect.mapError((error) =>
