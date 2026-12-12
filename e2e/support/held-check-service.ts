@@ -1,12 +1,14 @@
 import { createServer } from "node:http";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
-import { Deferred, Effect, Layer } from "effect";
+import { Deferred, Effect, Layer, Queue } from "effect";
 import { HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 export const heldCheckService = Effect.gen(function* () {
   const state = { status: 200, held: undefined as Deferred.Deferred<void> | undefined, waiting: 0 };
   let heldUse: { entered: Deferred.Deferred<void>; release: Deferred.Deferred<void> } | undefined;
   const checks: Array<{ readonly app: string; readonly account: string }> = [];
+  const hooks = yield* Queue.unbounded<{ name: string; externalId: string | null }>();
+  let preflights = 0;
   const check = HttpRouter.add(
     "GET",
     "/check",
@@ -15,7 +17,8 @@ export const heldCheckService = Effect.gen(function* () {
       const query = new URL(request.url, "http://check.internal").searchParams;
       const account = query.get("account") ?? "";
       const answered = account === "" ? 200 : state.status;
-      if (account !== "") {
+      if (account === "") preflights++;
+      else {
         checks.push({ app: query.get("app") ?? "", account });
         if (state.held !== undefined) {
           state.waiting += 1;
@@ -27,8 +30,21 @@ export const heldCheckService = Effect.gen(function* () {
   );
   const services = yield* Layer.build(
     HttpRouter.serve(
-      Layer.merge(
+      Layer.mergeAll(
         check,
+        HttpRouter.add(
+          "GET",
+          "/hook",
+          Effect.gen(function* () {
+            const request = yield* HttpServerRequest.HttpServerRequest;
+            const query = new URL(request.url, "http://check.internal").searchParams;
+            yield* Queue.offer(hooks, {
+              name: query.get("name") ?? "",
+              externalId: query.get("externalId"),
+            });
+            return HttpServerResponse.empty({ status: 200 });
+          }),
+        ),
         HttpRouter.add(
           "GET",
           "/use",
@@ -63,6 +79,8 @@ export const heldCheckService = Effect.gen(function* () {
         state.status = status;
       }),
     checks: Effect.sync(() => [...checks]),
+    preflights: Effect.sync(() => preflights),
+    nextHook: Queue.take(hooks),
     holdUse: Effect.gen(function* () {
       const entered = yield* Deferred.make<void>();
       const release = yield* Deferred.make<void>();

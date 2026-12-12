@@ -14,6 +14,7 @@ export interface AccountProof<A extends AccountAction> {
   readonly [evidence]: A;
   readonly owner: OwnerId;
   readonly account: typeof AccountId.Type;
+  readonly canManage: boolean;
 }
 
 export interface AccountTarget<A extends AccountAction> {

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "The prior deployment's identity remains visible after redeployment."
+}

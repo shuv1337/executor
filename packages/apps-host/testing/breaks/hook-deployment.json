@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A late pass from the retired deployment clears the new deployment's refusal of the same credential."
+}

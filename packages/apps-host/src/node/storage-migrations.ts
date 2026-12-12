@@ -7,6 +7,7 @@ import {
   accountUseCall,
   accountEventLastAttempt,
   accountCheckRuns,
+  accountIdentity,
   accountEventSequence,
   accountTables,
   accountUseCaller,
@@ -251,6 +252,7 @@ const migrateAppsHostTables = Effect.gen(function* () {
       "27_approval_revision": approvalRevision,
       "28_approval_human": approvalHuman,
       "29_account_check_runs": accountCheckRuns,
+      "30_account_identity": accountIdentity,
     }),
   });
 });

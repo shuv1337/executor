@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A hook blocked by the broker overwrites the provider's original refusal with the host's reconnection message."
+}

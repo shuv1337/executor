@@ -82,7 +82,7 @@ const linkedApps = (owner: OwnerId, account: AccountId) =>
     return { apps: apps.filter((app) => linked.has(app.id)), newFormat };
   });
 export const getAccount = Effect.gen(function* () {
-  const { owner, account } = yield* AccountGrants.inspect;
+  const { owner, account, canManage } = yield* AccountGrants.inspect;
   const executor = yield* Effect.flatten(HostedExecutor);
   const metadata = yield* executor.accounts.get({ owner, account });
   const provider = yield* executor.accounts.provider({ owner, account });
@@ -101,7 +101,7 @@ export const getAccount = Effect.gen(function* () {
     apps,
     health: visibleHealth(health, apps, newFormat),
     revocation,
-    canManage: true,
+    canManage,
   };
 });
 const visibleHealth = (

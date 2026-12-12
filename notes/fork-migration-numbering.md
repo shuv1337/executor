@@ -30,3 +30,9 @@ upstream's new Cloud migrations as follows (#194):
 `14_drop_account_groups` is deferred. Neither journal records deferred steps.
 `apps_host_migrations` moves to the extracted module with fork IDs 28 and 29
 and their SQL unchanged.
+
+`apps_host_migrations` reserves `30_account_identity` (#188) for nullable `identity_info`, `identity_checked_at`,
+`identity_generation` and `identity_deployment` columns on `apps_host_account_checks`.
+An old profile has no trustworthy identity timestamp; leave these null until
+a passing check supplies an identity. Older writers continue to use `info`.
+Preserve that ID and name on future syncs.

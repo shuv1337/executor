@@ -1,12 +1,14 @@
 import {
   appsHostAgentAccounts,
   appsHostAppView,
+  withLinkedCheckable,
   type AgentLink,
 } from "@executor-js/apps-host/portable";
 import {
   AccountNotFound,
   StorageError,
   accountNeeds,
+  type AccountHealth,
   type AccountId,
   type AccountScope,
   type App,
@@ -22,6 +24,42 @@ const ownerOf = (scope: AccountScope) =>
   scope === "app"
     ? ({ kind: "app" } as const)
     : ({ kind: "user", userId: localOperator.user.id } as const);
+
+export const localHostLinks = (executor: Executor, apps: readonly App[], account?: AccountId) =>
+  appsHostAgentAccounts(executor)?.linkedAmong({
+    among: apps
+      .filter((app) => app.accounts !== undefined || app.hostDeployment !== undefined)
+      .map((app) => app.id),
+    forMember: localOperator.user.id,
+    account,
+  }) ?? Effect.succeed([]);
+
+export const localApiAccounts = (executor: Executor): Executor["accounts"] => {
+  const host = appsHostAgentAccounts(executor);
+  const { accounts } = executor;
+  if (host === undefined) return accounts;
+  const single = (input: Parameters<typeof accounts.health>[0], run: boolean) =>
+    Effect.gen(function* () {
+      const account = yield* accounts.get({ account: input.account, owner: input.owner });
+      const apps = yield* executor.apps.list({ owner: account.owner, ids: input.apps });
+      const refs = yield* localHostLinks(executor, apps, account.id);
+      if (run && refs.length > 0) yield* host.checkLinked(refs);
+      const health: AccountHealth = yield* run ? accounts.check(input) : accounts.health(input);
+      return withLinkedCheckable(apps, refs, [health])[0] ?? health;
+    });
+  return {
+    ...accounts,
+    health: (input) => single(input, false),
+    check: (input) => single(input, true),
+    listHealth: (input) =>
+      Effect.gen(function* () {
+        const ids = [...new Set(input.links.map((link) => link.app))];
+        const apps = yield* executor.apps.list({ owner: input.owner, ids });
+        const refs = yield* localHostLinks(executor, apps);
+        return withLinkedCheckable(apps, refs, yield* accounts.listHealth(input));
+      }),
+  };
+};
 
 const served = (executor: Executor, app: AppId) =>
   Effect.gen(function* () {
@@ -51,8 +89,22 @@ const views = (executor: Executor, app: App, links: ReadonlyArray<AgentLink>) =>
         account,
       ]),
     );
+    const refs = links.flatMap((link) => {
+      const account = accounts.get(link.account);
+      return account === undefined
+        ? []
+        : [{ app: app.id, account: account.id, requirement: link.requirement }];
+    });
+    const health = new Map(
+      withLinkedCheckable(
+        [app],
+        refs,
+        yield* executor.accounts.listHealth({ owner: app.owner, links: refs }),
+      ).map((entry) => [entry.account, entry]),
+    );
     return links.flatMap((link): AppAccountLink[] => {
       const account = accounts.get(link.account);
+      const checks = account === undefined ? undefined : health.get(account.id);
       return account === undefined
         ? []
         : [
@@ -60,6 +112,7 @@ const views = (executor: Executor, app: App, links: ReadonlyArray<AgentLink>) =>
               requirement: link.requirement,
               account,
               createdAt: link.createdAt,
+              ...(checks === undefined ? {} : { health: checks }),
               ...(link.check === undefined ? {} : { check: link.check }),
             },
           ];

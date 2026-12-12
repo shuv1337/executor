@@ -16,8 +16,6 @@ export const accountCheckApp = (name: string) => [
 import { Effect, Layer, Redacted, Schema } from "effect"
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai"
 
-const seen = new Set<string>()
-
 const Revoked = Provider.apiKey({
   name: "Revoking service",
   label: "API key",
@@ -25,10 +23,8 @@ const Revoked = Provider.apiKey({
   check: (account) =>
     Effect.flatMap(account.credential, (credential) => {
       const token = Redacted.value(credential.token)
-      if (!seen.has(token)) {
-        seen.add(token)
-        return Effect.succeed({ displayName: "Revoking member" })
-      }
+      // Preflight has no saved account id. Sealed handles change on every read.
+      if (account.id === undefined) return Effect.succeed({ displayName: "Revoking member" })
       return Provider.fail("unauthorized", "The service says " + token + " is revoked.")
     })
 })

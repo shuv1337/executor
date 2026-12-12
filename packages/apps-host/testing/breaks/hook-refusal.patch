@@ -1,0 +1,17 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -647,5 +647,5 @@
+           rejected_recorded_at = excluded.rejected_recorded_at,
+           rejected_deployment = excluded.rejected_deployment
+-        where not (${origin === "hook"} and apps_host_account_checks.status = 'rejected'
++        where not (${false} and apps_host_account_checks.status = 'rejected'
+           and apps_host_account_checks.generation = excluded.generation)
+         returning 1`),
+@@ -1075,5 +1075,5 @@
+             health_generation = excluded.health_generation,
+             health_deployment = excluded.health_deployment
+-          where not (${origin === "hook"} and apps_host_account_checks.status = 'rejected'
++          where not (${false} and apps_host_account_checks.status = 'rejected'
+             and apps_host_account_checks.generation = excluded.generation)
+           returning 1`,

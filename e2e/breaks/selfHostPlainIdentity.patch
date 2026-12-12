@@ -1,0 +1,9 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -1001,4 +1001,4 @@
+       if (resolved._tag === "None") return undefined;
+       const { fields, confinement, method } = resolved.value;
+-      return secretValues(Redacted.value(fields), confinement.provider.auth[method]?.plain);
++      return secretValues(Redacted.value(fields));
+     });

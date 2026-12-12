@@ -221,12 +221,16 @@
     "id": "new-format-account-health-and-visibility (#170)",
     "security": true,
     "paths": [
-      "apps/hosted/server/src/implementation/{accounts,app-accounts,organization,resource-access}.ts",
-      "packages/apps-host/src/node/{account-health,account-tables,accounts,agent-accounts,executor,pages,storage}.ts",
+      "apps/hosted/server/src/implementation/{accounts,app-account-links,app-accounts,organization,resource-access}.ts",
+      "apps/hosted/server/src/implementation/proofs/account-access.ts",
+      "apps/local/server/src/implementation/{dashboard,new-format-app-accounts,server}.ts",
+      "packages/apps-host/src/node/{account-events,account-health,account-tables,accounts,agent-accounts,capabilities,credential-text,executor,pages,storage,storage-migrations}.ts",
+      "packages/apps-host/src/worker/entry.ts",
       "packages/apps-host/src/portable.ts",
       "packages/apps-host/testing/account-health.test.ts",
       "packages/sdk/src/implementation/account-health.ts",
-      "e2e/support/held-check-service.ts",
+      "e2e/support/{account-check-app,held-check-service}.ts",
+      "e2e/tests/{local,self-host}-apps-account-check.spec.ts",
       "e2e/tests/self-host-apps-account-health.spec.ts"
     ],
     "specTitles": [

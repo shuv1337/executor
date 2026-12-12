@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -220,5 +220,5 @@
+     if (profile.status !== "failed") return undefined;
+     const { fields, method } = bound.credential;
+-    const values = secretValues(fields, bound.confinement.provider.auth[method]?.plain);
++    const values = Object.values(fields);
+     const message = displayText(withoutCredentials(profile.message, values), 500);
+     if (profile.kind !== "unauthorized" && profile.kind !== "forbidden")

@@ -112,7 +112,12 @@ export const makeAccountHealth = (
   const project = (account: HealthAccount, apps: readonly App[], rows: readonly CheckRow[]) =>
     Effect.gen(function* () {
       const latest = rows
-        .filter((row) => row.info !== null && row.infoCheckedAt !== null)
+        .filter(
+          (row) =>
+            row.info !== null &&
+            row.infoCheckedAt !== null &&
+            apps.some((app) => app.id === row.app),
+        )
         .sort((a, b) => (b.infoCheckedAt?.getTime() ?? 0) - (a.infoCheckedAt?.getTime() ?? 0))[0];
       const info =
         latest === undefined ? Option.none() : Schema.decodeUnknownOption(AccountInfo)(latest.info);

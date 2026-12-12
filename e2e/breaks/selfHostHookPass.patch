@@ -1,0 +1,9 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -1023,4 +1023,5 @@
+   ) =>
+     Effect.gen(function* () {
++      if (profile.status === "ok") origin = undefined;
+       if (profile.status === "unchecked")
+         return { status: "unchecked" as const, kind: null, message: null, info: null };

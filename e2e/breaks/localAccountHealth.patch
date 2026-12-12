@@ -1,0 +1,10 @@
+diff --git a/apps/local/server/src/implementation/new-format-app-accounts.ts b/apps/local/server/src/implementation/new-format-app-accounts.ts
+--- a/apps/local/server/src/implementation/new-format-app-accounts.ts
++++ b/apps/local/server/src/implementation/new-format-app-accounts.ts
+@@ -46,5 +46,5 @@
+       if (run && refs.length > 0) yield* host.checkLinked(refs);
+       const health: AccountHealth = yield* run ? accounts.check(input) : accounts.health(input);
+-      return withLinkedCheckable(apps, refs, [health])[0] ?? health;
++      return health;
+     });
+   return {

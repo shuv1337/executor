@@ -2,6 +2,7 @@ import { Data, Duration, Effect, Schedule } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { StorageError } from "@executor-js/sdk/core";
 import type { BoundCredential } from "../contracts/broker-credential.ts";
+import type { CheckRun } from "./accounts.ts";
 import { accountHookLimits, subrequestBudgetReason } from "../contracts/limits.ts";
 import type {
   AccountEvent,
@@ -18,7 +19,12 @@ export type EventCause = AccountEvent["cause"];
 
 export type EventStart =
   | { readonly deliver: false }
-  | { readonly deliver: true; readonly claim: string; readonly remainingMs?: number };
+  | {
+      readonly deliver: true;
+      readonly claim: string;
+      readonly remainingMs?: number;
+      readonly ran?: CheckRun;
+    };
 
 const retryAfterMs = [10_000, 60_000, 5 * 60_000, 30 * 60_000] as const;
 export const unlinkBoundMs = accountHookLimits.hookMs;
@@ -282,6 +288,8 @@ export const makeAccountEvents = (options: {
     app: string,
     account: string,
     profile: AccountProfile,
+    ran: CheckRun | undefined,
+    origin: "hook",
   ) => Effect.Effect<unknown, StorageError>;
 }) => {
   const { sql } = options;
@@ -384,9 +392,9 @@ export const makeAccountEvents = (options: {
 
   const shortestClaimMs = accountHookLimits.resultReserveMs + accountHookLimits.shortestHookMs;
 
-  const start = (app: string, id: string) =>
-    Effect.map(
-      storage(
+  const start = (app: string, id: string, build?: string) =>
+    Effect.gen(function* (): Effect.fn.Return<EventStart, StorageError> {
+      const rows = yield* storage(
         sql`update apps_host_account_events
           set delivering_since = case
             when delivering_since is null then clock_timestamp()
@@ -401,17 +409,28 @@ export const makeAccountEvents = (options: {
           returning delivering_since::text as claim,
             case when kind = 'unlinking' then floor(1000 * extract(epoch from
               delivering_since + ${`${unlinkBoundMs} milliseconds`}::interval - clock_timestamp()))
-            end as remaining_ms`,
-      ),
-      (rows): EventStart => {
-        const row = rows[0];
-        if (row === undefined) return { deliver: false };
-        const remaining = row["remaining_ms"];
-        return remaining === null || remaining === undefined
-          ? { deliver: true, claim: String(row["claim"]) }
-          : { deliver: true, claim: String(row["claim"]), remainingMs: Number(remaining) };
-      },
-    );
+            end as remaining_ms, account`,
+      );
+      const row = rows[0];
+      if (row === undefined) return { deliver: false };
+      const started = { deliver: true as const, claim: String(row["claim"]) };
+      const remaining = row["remaining_ms"];
+      if (remaining != null) return { ...started, remainingMs: Number(remaining) };
+      if (build === undefined) return started;
+      const [run] = yield* storage(sql`select a.credential_generation, v.deployment
+        from executor_accounts a, apps_host_active v
+        join apps_host_deployments d on d.id = v.deployment
+        where a.id = ${String(row["account"])} and v.app = ${app} and d.build = ${build}`);
+      return run === undefined
+        ? started
+        : {
+            ...started,
+            ran: {
+              generation: Number(run["credential_generation"]),
+              deployment: String(run["deployment"]),
+            },
+          };
+    });
 
   const release = (app: string, id: string, claim: string) =>
     Effect.map(
@@ -437,7 +456,13 @@ export const makeAccountEvents = (options: {
     };
   };
 
-  const result = (app: string, id: string, outcome: AccountEventResult, claim: string) =>
+  const result = (
+    app: string,
+    id: string,
+    outcome: AccountEventResult,
+    claim: string,
+    ran?: CheckRun,
+  ) =>
     Effect.gen(function* () {
       const ok = outcome.ok;
       const error = outcome.ok ? null : outcome.error.message.slice(0, 2000);
@@ -486,7 +511,7 @@ export const makeAccountEvents = (options: {
         )
         .pipe(Effect.mapError(() => new StorageError()));
       if (matched !== undefined && matched["kind"] === "linked" && outcome.profile !== undefined)
-        yield* options.recordProfile(app, String(matched["account"]), outcome.profile);
+        yield* options.recordProfile(app, String(matched["account"]), outcome.profile, ran, "hook");
       return { next: yield* nextDue(app) };
     });
 

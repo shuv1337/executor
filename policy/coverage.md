@@ -16,7 +16,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
 | `apps`          | 60        | 5    | 44           | 4         | 7       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
-| `accounts`      | 39        | 0    | 29           | 0         | 10      |
+| `accounts`      | 40        | 0    | 29           | 0         | 11      |
 | `tools`         | 33        | 1    | 25           | 1         | 6       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 25        | 0    | 22           | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 22        | 0    | 16           | 1         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 378       | 8    | 240          | 10        | 120     |
+| all             | 379       | 8    | 240          | 10        | 121     |
 
 ## Entrypoints
 
@@ -652,6 +652,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `accounts.connect-oauth/api-oauth-start` (works; local-api, cloud-api, self-host-api): journey `api-connect.oauth-cloud (cloud-api)`, `api-connect.oauth-local (local-api)`, `api-connect.oauth-self-host (self-host-api)`
 - `accounts.manage-account/rename` (works; local-web, cloud-web, self-host-web): journey `manage-account.rename (local-web)`
 - `accounts.manage-account/check-health` (works; local-web, cloud-web, self-host-web): journey `manage-account.health (local-web)`
+- `accounts.manage-account/linked-app-health` (works; local-web, local-api, cloud-api, self-host-api): neither
 - `accounts.manage-account/disconnect` (works; local-web, cloud-web, self-host-web): neither
 - `accounts.manage-account/disconnect-unused` (works; local-web, cloud-web, self-host-web): journey `manage-account.disconnect-unused (local-web)`
 - `accounts.manage-account/api-manage` (works; local-api, cloud-api, self-host-api): journey `api-accounts.manage-cloud (cloud-api)`, `api-accounts.manage-local (local-api)`

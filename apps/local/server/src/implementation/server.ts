@@ -149,6 +149,7 @@ import {
   localResourceLifecycle,
 } from "./app-accounts.ts";
 import { profileAccounts } from "./mcp-auth-profiles.ts";
+import { localApiAccounts } from "./new-format-app-accounts.ts";
 import {
   localAppAddress,
   localNewFormatAccounts,
@@ -474,6 +475,7 @@ export const localApi = (
           Layer.provide(
             executorHandlers({
               ...api,
+              accounts: localApiAccounts(api),
               tools: {
                 ...api.tools,
                 list: linked(api.tools.list),

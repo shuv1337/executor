@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 378
+- behaviors: 379
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -369,6 +369,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `check-health` works: Checking an account reports Working, Credentials not working, Missing permission, Service unavailable or Check failed.
 - behavior `check-health` proof: The status shown on the Accounts page matches the last check.
 - behavior `check-health` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `linked-app-health` works: A linked Apps v2 account shows the checks its visible apps can run, the identity they verified and whether the results still apply.
+- behavior `linked-app-health` proof: The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results, and a hidden app contributes neither checks nor identity.
+- behavior `linked-app-health` only on: `local-web`, `local-api`, `self-host-api`, `cloud-api`
 - behavior `disconnect` works: Disconnect account removes it, after warning which apps will need another account selected before they can run.
 - behavior `disconnect` proof: The account is gone from the Accounts page and the listed apps show No account linked.
 - behavior `disconnect` only on: `local-web`, `cloud-web`, `self-host-web`
