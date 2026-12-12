@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "With removing a run interruptible, interrupting a prune while the host answers releases the run before the host's delete lands, so a restart binds a scope the late delete then removes. The interruption test fails on the final scope. Manual: tests:check does not read test-apps breaks. Prove with git apply packages/apps-next/test-apps/prune-restart/breaks/interrupted-prune.patch, then bun run --cwd packages/apps-next test test-apps/prune-restart."
+  "why": "Forgetting the pending delete on interruption admits a replacement before the old host delete lands."
 }

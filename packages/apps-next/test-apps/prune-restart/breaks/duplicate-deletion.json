@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Selecting a pending key again sends a second delete and reports the still-pending workflow as removed."
+}

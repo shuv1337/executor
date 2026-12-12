@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the reservation on timeout admits a same-key restart while the old host delete is pending."
+}

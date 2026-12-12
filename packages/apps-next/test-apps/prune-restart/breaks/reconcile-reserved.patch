@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -557,6 +557,4 @@
+       if (
+         !cancelling.has(key) ||
+-        pruningRuns.has(key) ||
+-        hostDeletes.has(key) ||
+         Option.isNone(result) ||
+         result.value._tag !== "Complete"

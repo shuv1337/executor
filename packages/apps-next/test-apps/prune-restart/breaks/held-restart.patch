@@ -1,9 +1,11 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -285,5 +285,5 @@
+@@ -296,7 +296,5 @@
      const key = runKey(ref);
      return Effect.acquireUseRelease(
--      Effect.sync(() => (pruningRuns.has(key) ? undefined : reserveStart(key))),
+-      Effect.sync(() =>
+-        pruningRuns.has(key) || hostDeletes.has(key) ? undefined : reserveStart(key),
+-      ),
 +      Effect.sync(() => reserveStart(key)),
        (release): Effect.Effect<A | B, E | E2, R> => (release === undefined ? busy : start),
        (release) => Effect.sync(() => release?.()),

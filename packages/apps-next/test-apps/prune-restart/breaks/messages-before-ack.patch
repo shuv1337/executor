@@ -1,0 +1,20 @@
+--- a/packages/apps-next/src/internal/retention.ts
++++ b/packages/apps-next/src/internal/retention.ts
+@@ -87,8 +87,4 @@
+     const remove = (run: WorkflowRunRef) =>
+       Effect.gen(function* () {
+-        if (!(yield* guard.awaitHostDelete(run, workflowPruned, until))) {
+-          stopped = true;
+-          return false;
+-        }
+         const { workflow, executionId } = run;
+         const entityId = EntityId.make(executionId);
+@@ -104,4 +100,8 @@
+               }),
+             );
++        }
++        if (!(yield* guard.awaitHostDelete(run, workflowPruned, until))) {
++          stopped = true;
++          return false;
+         }
+         yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${executionId}`;
