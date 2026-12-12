@@ -1,5 +1,5 @@
 import { storedApp, storedVersion } from "./apps.ts";
-import { boundCallerConnection, snapshot as invocation } from "./tools.ts";
+import { snapshot as invocation } from "./tools.ts";
 import { appProviderFailure } from "./provider-error.ts";
 import { AppSkills, ProviderError } from "apps/contracts";
 import { AppEvaluationFailed, evaluationFailure } from "../contracts/tools.ts";
@@ -72,7 +72,6 @@ export const makeSkills = (
         capabilities?.skills === true
           ? yield* Effect.gen(function* () {
               const state = yield* invocation(db, { ...input, version });
-              const binding = boundCallerConnection(state.caller, state.connectionRevision);
               const sources = capabilities.skillSources === true;
               const known = input.revision;
               const catalog = yield* declarations.read(
@@ -87,7 +86,6 @@ export const makeSkills = (
                       hostApi: declarations.hostApi(state.version),
                       sources,
                       ...context,
-                      ...binding,
                     })
                     .pipe(
                       Effect.mapError((error) =>
@@ -101,9 +99,6 @@ export const makeSkills = (
                       ),
                     ),
                 {
-                  live:
-                    binding.callerConnection !== undefined &&
-                    binding.callerConnectionRevision === undefined,
                   ...(read.refreshStale === undefined ? {} : { refreshStale: read.refreshStale }),
                   retain: (value) => Schema.is(Reusable)(value),
                   revalidate: (value) => known === undefined && Schema.is(Published)(value),

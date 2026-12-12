@@ -12,7 +12,8 @@ import { AccountCheckStatus, type AccountHealth } from "../contracts/account.ts"
 import type { AccountScope, App } from "../contracts/apps.ts";
 import type { Executor } from "../contracts/executor.ts";
 import { OAuthReconnectRequired, OAuthRenewalFailed } from "../contracts/oauth.ts";
-import type { Runtime } from "../contracts/runtime.ts";
+import { currentCallerConnection } from "./tools.ts";
+import type { CallerConnectionBinding, Runtime } from "../contracts/runtime.ts";
 import {
   AccountId,
   JsonObject,
@@ -206,7 +207,7 @@ export const makeAccountHealth = (
       );
     }).pipe(Effect.withSpan("sdk.accounts.listHealth"));
 
-  const checkApp = (app: App, account: StoredAccount) =>
+  const checkApp = (app: App, account: StoredAccount, binding: CallerConnectionBinding) =>
     Effect.gen(function* () {
       const target = checkedSlot(app, account);
       if (target === undefined || app.activeVersion === null) return;
@@ -227,6 +228,7 @@ export const makeAccountHealth = (
           build: version.build,
           sharedRuntime: sharesRuntime(version.requirements),
           hostApi: versionHostApi(hostApi, version),
+          ...binding,
           requirement: target.slot,
           deadline,
           accounts: Redacted.make(
@@ -316,12 +318,14 @@ export const makeAccountHealth = (
         Effect.mapError(() => new StorageError()),
       );
       const deadline = (yield* Clock.currentTimeMillis) + checkMillis - reportMillis;
+      const binding = yield* currentCallerConnection;
       const outcome = yield* runtime
         .checkAccount({
           app: app.id,
           build: version.build,
           sharedRuntime: sharesRuntime(version.requirements),
           hostApi: versionHostApi(hostApi, version),
+          ...binding,
           requirement: target.slot,
           deadline,
           accounts: Redacted.make(
@@ -357,13 +361,14 @@ export const makeAccountHealth = (
       ),
     check: (input: Parameters<Executor["accounts"]["check"]>[0]) =>
       Effect.gen(function* () {
+        const binding = yield* currentCallerConnection;
         const [account, apps] = yield* inOrder(
           storedAccount(db, input.account, input.owner),
           input.apps.length === 0
             ? Effect.succeed<readonly App[]>([])
             : listApps({ ids: input.apps }),
         );
-        yield* Effect.forEach(apps, (app) => checkApp(app, account), {
+        yield* Effect.forEach(apps, (app) => checkApp(app, account, binding), {
           concurrency: 4,
           discard: true,
         });

@@ -61,6 +61,24 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "scoped-definitions",
+      outcome: "works",
+      observed:
+        "The calling connection determines which workflow and webhook definitions an app returns and which schedules it can configure.",
+      proof:
+        "Each connection gets fresh definitions after an access change. Scoped activation updates visible schedules and preserves saved copies hidden from that connection.",
+      surfaces: ["self-host-api"],
+    },
+    {
+      id: "scoped-start",
+      outcome: "refuses",
+      observed:
+        "A scoped connection cannot launch a workflow that would resume without its permissions.",
+      proof:
+        "The start reports that the connection cannot be retained and there is no run for its key.",
+      surfaces: ["cloud-api", "self-host-api"],
+    },
+    {
       id: "start",
       outcome: "works",
       observed: "Starting a workflow with input matching its input schema says Workflow started.",

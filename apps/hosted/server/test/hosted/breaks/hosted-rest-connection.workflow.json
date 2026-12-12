@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Removing the launch guard queues the scoped workflow instead of returning an unavailable error before persistence."
+}

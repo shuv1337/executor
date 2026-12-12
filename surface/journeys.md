@@ -8,8 +8,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
 | `local-api`     | 32        | 19             | 8       | 5       |
-| `cloud-api`     | 33        | 19             | 7       | 7       |
-| `self-host-api` | 35        | 17             | 11      | 7       |
+| `cloud-api`     | 35        | 19             | 7       | 9       |
+| `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
 | `mcp`           | 33        | 23             | 10      | 0       |
@@ -626,6 +626,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives
 - `apps.app-page/api-get` (works): blocked: map and product disagree: the map says an unknown app id answers AppNotFound, but Cloud and self-host answer 403 OrganizationForbidden (Your current membership or role does not allow this action in this organization) for an app id that is not in the token's own organization, the same answer as for an organization the person does not belong to; the web page shows the same refusal
 - `apps.app-ui/api-app-data` (works): journey `api-runtime.data-cloud`
+- `apps.app-ui/scoped-data` (works): none
 - `apps.browse-apps/api-list` (works): journey `api-apps.list-cloud`
 - `apps.create-app/api-create` (works): journey `api-apps.create-cloud`
 - `apps.delete-app/api-delete` (works): journey `api-apps.delete-cloud`
@@ -635,6 +636,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `automation.schedules/api-run-now` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives
 - `automation.webhooks/api-subscribe` (works): blocked: map and product disagree: the map says the API subscribes an app to a webhook and removes the subscription; on Cloud, POST /apps/:app/webhooks answers the subscription active at once and the app's Webhooks tab lists it (issues, active), and DELETE /apps/:app/webhooks/:subscription unregisters the hook at the service (the GitHub stand-in received DELETE /repos/admin/notes/hooks/1 and answered 204), but the subscription is kept: the DELETE answers it with status stopped and GET /apps/:app/webhooks still lists it as stopped. This is the same disagreement as automation.webhook-setup/remove, where after Confirm removal the Webhooks tab still lists the subscription as stopped; whether stopped counts as removed is the owner's to say
 - `automation.workflows/api-start` (works): journey `api-runtime.workflows-cloud`
+- `automation.workflows/scoped-start` (refuses): none
 - `connections.manage-connections/app-not-deployed` (refuses): none
 - `connections.manage-connections/approval-permissions` (works): none
 - `connections.manage-connections/choose-tools` (works): none
@@ -657,11 +659,14 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-self-host`
 - `accounts.manage-account/api-manage` (works): blocked: product defect: self-host gives a new app its repository on a 10-second background loop, so whether GET /apps/:app answers repository null depends on how long the journey takes, and in a CPU-starved admission run it read the repository set; nothing in the product says when that loop has given an app its repository
 - `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario exercises the app host and holds a provider reply across credential replacement.
+- `accounts.manage-account/scoped-health` (works): blocked: The Lab does not run new-format apps. The fork's self-host account health and scoped connection scenarios exercise both app formats.
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-self-host`
 - `activity.tool-calls/api-list` (works): journey `api-runtime.activity-self-host`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives
 - `apps.app-page/api-get` (works): blocked: map and product disagree: the map says an unknown app id answers AppNotFound, but Cloud and self-host answer 403 OrganizationForbidden (Your current membership or role does not allow this action in this organization) for an app id that is not in the token's own organization, the same answer as for an organization the person does not belong to; the web page shows the same refusal
 - `apps.app-ui/api-app-data` (works): journey `api-runtime.data-self-host`
+- `apps.app-ui/scoped-data` (works): none
+- `apps.app-ui/scoped-subscription` (refuses): blocked: The Lab has no signal for an app data stream's next outbound call. The fork's self-host connection scenario observes live updates and the stream closing on a policy edit.
 - `apps.browse-apps/api-list` (works): journey `api-apps.list-self-host`
 - `apps.create-app/api-create` (works): journey `api-apps.create-self-host`
 - `apps.delete-app/api-delete` (works): journey `api-apps.delete-self-host`
@@ -671,6 +676,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `automation.schedules/api-run-now` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives
 - `automation.webhooks/api-subscribe` (works): blocked: product gap: on self-host an app's own requests reach only public addresses, so the app cannot register a hook with, or call, a stand-in service; the only setting that lets them admits every private address. Needs app egress on self-host that honours the same exact allowed origins Executor's own egress does
 - `automation.workflows/api-start` (works): journey `api-runtime.workflows-self-host`
+- `automation.workflows/scoped-definitions` (works): blocked: The Lab has no loopback provider for connection-dependent automation discovery. The fork's self-host connection scenario observes the app's own nested access during setup.
+- `automation.workflows/scoped-start` (refuses): none
 - `connections.manage-connections/app-not-deployed` (refuses): none
 - `connections.manage-connections/approval-permissions` (works): none
 - `connections.manage-connections/choose-tools` (works): none

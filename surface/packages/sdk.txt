@@ -1241,6 +1241,9 @@
 @executor-js/sdk  CallbackFailure  const, type
 @executor-js/sdk  CallbackFailure  type: (typeof CallbackFailure)["Type"]
 @executor-js/sdk  CallbackFailure  value: Literals<readonly ["connection_refused", "timeout", "tls_error", "http_4xx", "http_5xx", "challenge_failed"]>
+@executor-js/sdk  CallerConnectionBinding  interface
+@executor-js/sdk  CallerConnectionBinding.callerConnection?: string | undefined
+@executor-js/sdk  CallerConnectionBinding.callerConnectionRevision?: string | undefined
 @executor-js/sdk  CatalogReadOptions  interface
 @executor-js/sdk  CatalogReadOptions.refreshStale?: undefined | boolean
 @executor-js/sdk  CheckOAuthSetup  const
@@ -6478,11 +6481,9 @@
 @executor-js/sdk  Runtime.build{1}.files: CodeFiles
 @executor-js/sdk  Runtime.build{1}.public?: ReadonlyArray<string> | undefined
 @executor-js/sdk  Runtime.build{1}.retain?: undefined | boolean
-@executor-js/sdk  Runtime.call: (input: {1} & HostContext) => Effect<Json, {2}, Requirements>
+@executor-js/sdk  Runtime.call: (input: {1} & HostContext & CallerConnectionBinding) => Effect<Json, {2}, Requirements>
 @executor-js/sdk  Runtime.call{1}.app: string
 @executor-js/sdk  Runtime.call{1}.build: string & Brand<"bld">
-@executor-js/sdk  Runtime.call{1}.callerConnection?: string | undefined
-@executor-js/sdk  Runtime.call{1}.callerConnectionRevision?: string | undefined
 @executor-js/sdk  Runtime.call{1}.database: boolean
 @executor-js/sdk  Runtime.call{1}.hostApi: undefined | {1}
 @executor-js/sdk  Runtime.call{1}.hostApi{1}.documents: ReadonlyArray<string>
@@ -6515,7 +6516,7 @@
 @executor-js/sdk  Runtime.call{2}|_tag="SkillLoadFailed": SkillLoadFailed
 @executor-js/sdk  Runtime.call{2}|_tag="WorkflowFailure": WorkflowFailure
 @executor-js/sdk  Runtime.changes?: (app: string) => Stream<number | void, RuntimeLoadError, never> | undefined
-@executor-js/sdk  Runtime.checkAccount: (input: {1} & HostContext) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostOperationFailed | HostOperationNotFound | HostOutputInvalid | HostRequestInvalid | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | WorkflowFailure, Requirements>
+@executor-js/sdk  Runtime.checkAccount: (input: {1} & HostContext & CallerConnectionBinding) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostOperationFailed | HostOperationNotFound | HostOutputInvalid | HostRequestInvalid | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | WorkflowFailure, Requirements>
 @executor-js/sdk  Runtime.checkAccount{1}.app: string
 @executor-js/sdk  Runtime.checkAccount{1}.build: string & Brand<"bld">
 @executor-js/sdk  Runtime.checkAccount{1}.hostApi: undefined | {1}
@@ -6530,21 +6531,17 @@
 @executor-js/sdk  Runtime.checkAccount{2}.accountInfo?{1}.externalId?: string | undefined
 @executor-js/sdk  Runtime.checkAccount{2}.accountInfo?{1}.profileUrl?: string | undefined
 @executor-js/sdk  Runtime.checkAccount{2}.accountInfo?{1}.username?: string | undefined
-@executor-js/sdk  Runtime.index: (input: {1} & HostContext) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
+@executor-js/sdk  Runtime.index: (input: {1} & HostContext & CallerConnectionBinding) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
 @executor-js/sdk  Runtime.index{1}.app: string
 @executor-js/sdk  Runtime.index{1}.build: string & Brand<"bld">
-@executor-js/sdk  Runtime.index{1}.callerConnection?: string | undefined
-@executor-js/sdk  Runtime.index{1}.callerConnectionRevision?: string | undefined
 @executor-js/sdk  Runtime.index{1}.hostApi: undefined | {1}
 @executor-js/sdk  Runtime.index{1}.hostApi{1}.documents: ReadonlyArray<string>
 @executor-js/sdk  Runtime.index{1}.hostApi{1}.revision: string
 @executor-js/sdk  Runtime.index{1}.sharedRuntime: boolean
 @executor-js/sdk  Runtime.index{2}: same shape as ResolvedAppRuntime.index{2}
-@executor-js/sdk  Runtime.inspect: (input: {1} & HostContext) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
+@executor-js/sdk  Runtime.inspect: (input: {1} & HostContext & CallerConnectionBinding) => Effect<{2}, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
 @executor-js/sdk  Runtime.inspect{1}.app: string
 @executor-js/sdk  Runtime.inspect{1}.build: string & Brand<"bld">
-@executor-js/sdk  Runtime.inspect{1}.callerConnection?: string | undefined
-@executor-js/sdk  Runtime.inspect{1}.callerConnectionRevision?: string | undefined
 @executor-js/sdk  Runtime.inspect{1}.definitions?: "shared" | undefined
 @executor-js/sdk  Runtime.inspect{1}.hostApi: undefined | {1}
 @executor-js/sdk  Runtime.inspect{1}.hostApi{1}.documents: ReadonlyArray<string>
@@ -6581,7 +6578,7 @@
 @executor-js/sdk  Runtime.migrate{3}|_tag="RuntimeProtocolUnsupported": RuntimeProtocolUnsupported
 @executor-js/sdk  Runtime.migrate{3}|_tag="SkillLoadFailed": SkillLoadFailed
 @executor-js/sdk  Runtime.migrate{3}|_tag="WorkflowFailure": WorkflowFailure
-@executor-js/sdk  Runtime.mutate: (input: {1} & HostContext) => Effect<Json, {2}, Requirements>
+@executor-js/sdk  Runtime.mutate: (input: {1} & HostContext & CallerConnectionBinding) => Effect<Json, {2}, Requirements>
 @executor-js/sdk  Runtime.mutate{1}.app: string
 @executor-js/sdk  Runtime.mutate{1}.build: string & Brand<"bld">
 @executor-js/sdk  Runtime.mutate{1}.database: boolean
@@ -6614,7 +6611,7 @@
 @executor-js/sdk  Runtime.mutate{2}|_tag="RuntimeProtocolUnsupported": RuntimeProtocolUnsupported
 @executor-js/sdk  Runtime.mutate{2}|_tag="SkillLoadFailed": SkillLoadFailed
 @executor-js/sdk  Runtime.mutate{2}|_tag="WorkflowFailure": WorkflowFailure
-@executor-js/sdk  Runtime.query: (input: {1} & HostContext) => Effect<Json, {2}, Requirements>
+@executor-js/sdk  Runtime.query: (input: {1} & HostContext & CallerConnectionBinding) => Effect<Json, {2}, Requirements>
 @executor-js/sdk  Runtime.query{1}.app: string
 @executor-js/sdk  Runtime.query{1}.build: string & Brand<"bld">
 @executor-js/sdk  Runtime.query{1}.database: boolean
@@ -6648,17 +6645,15 @@
 @executor-js/sdk  Runtime.query{2}|_tag="RuntimeProtocolUnsupported": RuntimeProtocolUnsupported
 @executor-js/sdk  Runtime.query{2}|_tag="SkillLoadFailed": SkillLoadFailed
 @executor-js/sdk  Runtime.query{2}|_tag="WorkflowFailure": WorkflowFailure
-@executor-js/sdk  Runtime.skills: (input: {1} & HostContext) => Effect<SkillCatalog, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
+@executor-js/sdk  Runtime.skills: (input: {1} & HostContext & CallerConnectionBinding) => Effect<SkillCatalog, HostAccountsInvalid | HostDeclarationInvalid | HostEvaluationFailed | HostRequestInvalid | McpError | ProviderError | RuntimeBuildUnavailable | RuntimeProtocolFailed | RuntimeProtocolUnsupported | SkillLoadFailed, Requirements>
 @executor-js/sdk  Runtime.skills{1}.app: string
 @executor-js/sdk  Runtime.skills{1}.build: string & Brand<"bld">
-@executor-js/sdk  Runtime.skills{1}.callerConnection?: string | undefined
-@executor-js/sdk  Runtime.skills{1}.callerConnectionRevision?: string | undefined
 @executor-js/sdk  Runtime.skills{1}.hostApi: undefined | {1}
 @executor-js/sdk  Runtime.skills{1}.hostApi{1}.documents: ReadonlyArray<string>
 @executor-js/sdk  Runtime.skills{1}.hostApi{1}.revision: string
 @executor-js/sdk  Runtime.skills{1}.sharedRuntime: boolean
 @executor-js/sdk  Runtime.skills{1}.sources?: undefined | boolean
-@executor-js/sdk  Runtime.webhook: (input: {1} & HostContext) => Effect<Json, {2}, Requirements>
+@executor-js/sdk  Runtime.webhook: (input: {1} & HostContext & CallerConnectionBinding) => Effect<Json, {2}, Requirements>
 @executor-js/sdk  Runtime.webhook{1}.app: string
 @executor-js/sdk  Runtime.webhook{1}.build: string & Brand<"bld">
 @executor-js/sdk  Runtime.webhook{1}.command: {1}
@@ -6702,7 +6697,7 @@
 @executor-js/sdk  Runtime.webhook{2}|_tag="RuntimeProtocolUnsupported": RuntimeProtocolUnsupported
 @executor-js/sdk  Runtime.webhook{2}|_tag="SkillLoadFailed": SkillLoadFailed
 @executor-js/sdk  Runtime.webhook{2}|_tag="WorkflowFailure": WorkflowFailure
-@executor-js/sdk  Runtime.workflow: (input: {1} & HostContext) => Effect<Json, {2}, Requirements>
+@executor-js/sdk  Runtime.workflow: (input: {1} & HostContext & CallerConnectionBinding) => Effect<Json, {2}, Requirements>
 @executor-js/sdk  Runtime.workflow{1}.app: string
 @executor-js/sdk  Runtime.workflow{1}.build: string & Brand<"bld">
 @executor-js/sdk  Runtime.workflow{1}.command: {1}

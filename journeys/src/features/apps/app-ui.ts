@@ -69,6 +69,23 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "scoped-subscription",
+      outcome: "refuses",
+      observed: "A live app query ends when its calling connection changes or is revoked.",
+      proof:
+        "The stream returns updates under the original permissions and requires a new subscription after a policy edit.",
+      surfaces: ["self-host-api"],
+    },
+    {
+      id: "scoped-data",
+      outcome: "works",
+      observed:
+        "Queries and mutations keep the calling connection even when the app has no caller identity.",
+      proof:
+        "A query and mutation reuse the same cached value within a connection revision and get fresh values on another connection.",
+      surfaces: ["cloud-api", "self-host-api"],
+    },
+    {
       id: "open-page",
       outcome: "works",
       observed:
