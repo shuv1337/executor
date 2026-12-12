@@ -390,6 +390,8 @@ export const behaviorIds = [
   "tools.find-and-call/router-inventory",
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
+  "tools.find-and-call/stateless-tool-name",
+  "tools.find-and-call/stateless-tool-name-invalid",
   "tools.find-and-call/unavailable-app",
   "tools.find-and-call/worker-restart",
   "tools.find-and-call/workflow-binding-lifecycle",

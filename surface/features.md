@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 399
+- behaviors: 401
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2755,6 +2755,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `mcp` 1 mcp-tool: `call`
 - reach `mcp` 1 mcp-tool: `describe`
 - reach `mcp` 1 mcp-tool: `search`
+- behavior `stateless-tool-name` works: An MCP 2026-07-28 client can call an app router or direct tool using its public name in the request and Mcp-Name header.
+- behavior `stateless-tool-name` proof: Plain and encoded names reach the requested operation once, with or without a mirrored operation header.
+- behavior `stateless-tool-name` only on: `mcp`
+- behavior `stateless-tool-name-invalid` refuses: Executor rejects a missing, malformed or mismatched Mcp-Name header on a stateless app tool call.
+- behavior `stateless-tool-name-invalid` proof: The client receives HTTP 400 with error code -32020 and the app receives no calls.
+- behavior `stateless-tool-name-invalid` only on: `mcp`
 - behavior `router-inventory` works: An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.
 - behavior `router-inventory` proof: The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.
 - behavior `router-inventory` only on: `mcp`

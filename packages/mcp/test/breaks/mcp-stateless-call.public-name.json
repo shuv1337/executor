@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Leaving the public name on a rewritten call makes Effect reject a valid app request before it reaches the tool."
+}

@@ -1,0 +1,13 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -685,9 +685,4 @@
+                 const params = item["params"];
+                 if (!Predicate.isReadonlyObject(params)) return item;
+-                if (statelessCall) {
+-                  const header = request.headers["mcp-name"];
+-                  if (header === undefined || McpServer.decodeNameHeader(header) !== params["name"])
+-                    return item;
+-                }
+                 const resolved = yield* resolveSurfaceCall(
+                   options.backend,

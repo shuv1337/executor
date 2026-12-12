@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 41        | 1    | 25           | 7         | 8       |
+| `tools`         | 43        | 1    | 25           | 9         | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 399       | 8    | 240          | 21        | 130     |
+| all             | 401       | 8    | 240          | 23        | 130     |
 
 ## Entrypoints
 
@@ -696,6 +696,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.executor-app/connection-link` (works; mcp): journey `executor-app.connection-link-mcp (mcp)`
 - `tools.executor-app/send-feedback` (works; mcp): neither
 - `tools.executor-app/feedback-disabled` (refuses; mcp): journey `executor-app.feedback-off (mcp)`
+- `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
+- `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.live-check`
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither

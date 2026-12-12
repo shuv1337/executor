@@ -48,7 +48,7 @@ export const inProcessMcp = (
     const protocolVersion = "2025-06-18";
     let session: string | undefined;
     let id = 0;
-    const post = (body: object) =>
+    const send = (body: object, headers: Readonly<Record<string, string>>) =>
       Effect.gen(function* () {
         const request = HttpServerRequest.fromWeb(
           new Request("http://mcp.test/mcp", {
@@ -56,34 +56,43 @@ export const inProcessMcp = (
             headers: {
               "content-type": "application/json",
               accept: "application/json, text/event-stream",
-              ...(session === undefined
-                ? {}
-                : {
-                    "mcp-session-id": session,
-                    "mcp-protocol-version": protocolVersion,
-                  }),
+              ...headers,
             },
             body: JSON.stringify({ jsonrpc: "2.0", ...body }),
           }),
         );
         let text = "";
+        let status = 0;
         yield* HttpEffect.toHandled(host.http, (_request, response) =>
           Effect.gen(function* () {
             const web = HttpServerResponse.toWeb(response, {
               context: yield* Effect.context<never>(),
             });
+            status = web.status;
             session = web.headers.get("mcp-session-id") ?? session;
             text = yield* Effect.promise(() => web.text());
           }),
         ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request));
-        return (
-          text
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .at(-1)
-            ?.slice(5) ?? text
-        );
+        return {
+          status,
+          text:
+            text
+              .split("\n")
+              .filter((line) => line.startsWith("data:"))
+              .at(-1)
+              ?.slice(5) ?? text,
+        };
       });
+    const post = (body: object) =>
+      send(
+        body,
+        session === undefined
+          ? {}
+          : {
+              "mcp-session-id": session,
+              "mcp-protocol-version": protocolVersion,
+            },
+      ).pipe(Effect.map(({ text }) => text));
     yield* post({
       id,
       method: "initialize",
@@ -105,7 +114,7 @@ export const inProcessMcp = (
       Effect.flatMap(Schema.decodeUnknownEffect(listing)),
       Effect.map(({ result }) => result),
     );
-    return { call, listTools, programs: host.programs };
+    return { call, listTools, send, programs: host.programs };
   });
 
 export const approvalBackend = Effect.gen(function* () {

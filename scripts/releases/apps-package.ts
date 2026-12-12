@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 export const staged = "packages/apps/dist";
 
-const Packed = Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }));
 const Manifest = Schema.Struct({ version: Schema.String });
 
 export class AppsReleaseMismatch extends Schema.TaggedError<AppsReleaseMismatch>()(
@@ -37,18 +36,44 @@ export const pack = (directory: string, destination: string) =>
     const path = yield* Path.Path;
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     yield* fs.makeDirectory(destination, { recursive: true });
-    const packed = yield* processes
-      .string(
-        ChildProcess.make(
-          "npm",
-          ["pack", directory, "--json", "--ignore-scripts", "--pack-destination", destination],
-          { stdout: "pipe", stderr: "ignore" },
-        ),
-      )
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Packed))));
-    const archive = path.join(destination, packed[0].filename);
+    const version = yield* stagedVersion(directory);
+    const filename = `apps-${version}.tgz`;
+    const Archive = Schema.Struct({
+      id: Schema.Literal(`apps@${version}`),
+      name: Schema.Literal("apps"),
+      version: Schema.Literal(version),
+      filename: Schema.Literal(filename),
+    });
+    // external: npm 11 returns an array and npm 12 keys results by package name.
+    const Packed = Schema.Union([
+      Schema.Tuple([Archive]),
+      Schema.Record(Schema.String, Archive).check(
+        Schema.isBetweenProperties(1, 1),
+        Schema.isPropertyNames(Schema.Literal("apps")),
+      ),
+    ]);
+    const child = yield* processes.spawn(
+      ChildProcess.make(
+        "npm",
+        ["pack", directory, "--json", "--ignore-scripts", "--pack-destination", destination],
+        { stdout: "pipe", stderr: "ignore" },
+      ),
+    );
+    const stdout = yield* child.stdout.pipe(Stream.decodeText(), Stream.mkString);
+    const code = yield* child.exitCode;
+    if (code !== 0)
+      return yield* new AppsReleaseMismatch({ message: `npm pack exited with code ${code}.` });
+    yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Packed))(stdout).pipe(
+      Effect.mapError(
+        () =>
+          new AppsReleaseMismatch({
+            message: `Expected npm pack --json to report exactly one archive for apps@${version} (${filename}).`,
+          }),
+      ),
+    );
+    const archive = path.join(destination, filename);
     return { archive, integrity: integrityOf(yield* fs.readFile(archive)) };
-  });
+  }).pipe(Effect.scoped);
 
 export const unpack = (archive: string, target: string) =>
   Effect.gen(function* () {
