@@ -124,6 +124,18 @@ const checkout = (directory: string, commit: string) =>
     else yield* read("git", ["worktree", "add", "--quiet", "--detach", directory, commit]);
   });
 
+export const appsCommands = Effect.gen(function* () {
+  const commands: string[] = [];
+  for (const id of ["lockfile", "host-protocols", "apps-next-pins", "apps-version"]) {
+    const check = checkSteps.find((step) => step.id === id);
+    if (check === undefined)
+      return yield* new PrCheckFailed({ message: `Unknown CI check: ${id}` });
+    if (check.needsAppsBuild) commands.push("bun run apps:build");
+    commands.push(check.command);
+  }
+  return commands;
+});
+
 const program = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -271,18 +283,10 @@ const program = Effect.gen(function* () {
 
   const apps = Effect.gen(function* () {
     let output = "";
-    for (const id of ["lockfile", "host-protocols", "apps-next-pins", "apps-version"]) {
-      const check = checkSteps.find((step) => step.id === id);
-      if (check === undefined)
-        return yield* new PrCheckFailed({ message: `Unknown CI check: ${id}` });
-      for (const command of [
-        ...(check.needsAppsBuild ? ["bun run apps:build"] : []),
-        check.command,
-      ]) {
-        const result = yield* run("sh", ["-c", command]);
-        output += `--- ${command}\n${result.output}`;
-        if (result.exitCode !== 0) return { passed: false, output };
-      }
+    for (const command of yield* appsCommands) {
+      const result = yield* run("sh", ["-c", command]);
+      output += `--- ${command}\n${result.output}`;
+      if (result.exitCode !== 0) return { passed: false, output };
     }
     return { passed: true, output };
   });
@@ -358,11 +362,14 @@ const program = Effect.gen(function* () {
     );
 });
 
-NodeRuntime.runMain(
-  program.pipe(
-    Effect.catchTag("PrCheckFailed", (error) =>
-      Console.error(error.message).pipe(Effect.andThen(Effect.sync(() => (process.exitCode = 2)))),
+if (import.meta.main)
+  NodeRuntime.runMain(
+    program.pipe(
+      Effect.catchTag("PrCheckFailed", (error) =>
+        Console.error(error.message).pipe(
+          Effect.andThen(Effect.sync(() => (process.exitCode = 2))),
+        ),
+      ),
+      Effect.provide(NodeServices.layer),
     ),
-    Effect.provide(NodeServices.layer),
-  ),
-);
+  );

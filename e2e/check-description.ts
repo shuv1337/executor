@@ -126,11 +126,11 @@ const program = Effect.gen(function* () {
 
   const given = option("--main");
   const trunk = yield* trunkFor(baseBranch);
-  baseBranch ??= trunk;
   const main = given ?? "refs/check-description/trunk";
   const base =
-    baseCommit ?? (given === undefined ? "refs/check-description/base" : (explicitBase ?? given));
+    baseCommit ?? (given === undefined ? "refs/check-description/base" : (baseBranch ?? given));
   if (given === undefined) {
+    baseBranch ??= trunk;
     const fetched = yield* run("git", [
       "fetch",
       "--quiet",

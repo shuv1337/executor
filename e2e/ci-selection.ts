@@ -83,7 +83,7 @@ const saveTitles = scenariosForSuite("all")
 const harnessPattern = harnessTitles
   .map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
-const compareFileLimit = 300;
+export const compareFileLimit = 300;
 
 const repeats = 4;
 const repeatLimit = 60;
@@ -317,9 +317,11 @@ const ciRuns = (title: string, target: typeof Target.Type) => [
   ...(target === "cloud" && deployedRuns.has(title) ? ["Cloud tests on main"] : []),
 ];
 
-const coverageProblems = () => {
+type Plan = Readonly<Record<string, (typeof scenarios)[keyof typeof scenarios]>>;
+
+const coverageProblems = (plan: Plan) => {
   const problems: Array<string> = [];
-  for (const [key, scenario] of Object.entries(scenarios)) {
+  for (const [key, scenario] of Object.entries(plan)) {
     const exception = notRunInCi[key as keyof typeof scenarios];
     for (const target of ["local", "self-host", "cloud"] as const) {
       const excepted = exception?.targets.includes(target) === true;
@@ -833,10 +835,29 @@ const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) =
     : `- ${at}: ${file} runs with ${suite.config} in ${suite.workflows.join(" and ")}, not in these jobs, ${nothing} Locally: ${command}.`;
 };
 
-const isTooling = (file: string) =>
-  /^(?:e2e\/|scripts\/|ci\/|lab\/|\.github\/(?:workflows|actions)\/|bun\.lock$|package\.json$|tsconfig.*\.json$|vitest.*\.ts$)/u.test(
+const documentation = (file: string) =>
+  /\.(?:md|mdx)$/iu.test(file) || /^(?:notes|plans|\.agents|skills)\//u.test(file);
+
+const tooling = (file: string) =>
+  /^(?:e2e|scripts|ci|lab|policy|patches|\.github\/(?:workflows|actions))\//u.test(file) ||
+  /(?:^|\/)(?:package\.json|bun\.lock|bunfig\.toml|\.oxlintrc\.jsonc|\.oxfmtrc\.json|tsconfig[^/]*\.json|vitest[^/]*\.ts)$/u.test(
     file,
   );
+
+export const directiveProblem = (
+  selection: string,
+  compared: ReadonlyArray<string> | undefined,
+) => {
+  const truncated = compared === undefined || compared.length >= compareFileLimit;
+  if (selection === "none" && (truncated || !compared.every(documentation)))
+    return "The e2e block may say none only for documentation, notes or skills.";
+  if (selection.startsWith("all:") && !truncated) {
+    const changes = compared.filter((file) => !documentation(file));
+    if (changes.length === 0 || !changes.every(tooling))
+      return "The e2e block may select all only for harness, toolchain, lockfile or workflow changes.";
+  }
+  return undefined;
+};
 
 const blockLine = (block: string, token: string) => {
   const lines = block.split("\n");
@@ -1030,7 +1051,48 @@ const requested = (parsed: Requested, retry: string) =>
     }
   });
 
-const checkNamed = (
+export const validateRequest = (
+  read:
+    | { readonly parsed: Requested; readonly body: string; readonly above: ReadonlyArray<string> }
+    | undefined,
+  fork: boolean,
+  retry: string,
+  plan: Plan = scenarios,
+) =>
+  Effect.gen(function* () {
+    const block = read === undefined ? undefined : yield* requested(read.parsed, retry);
+    if (block === "skip") {
+      if (fork && read?.above.length === 0)
+        return yield* new SelectionFailed({
+          message:
+            "Only a lower layer of a stack may say skip. Check with --pr once both pull requests are open.",
+        });
+      return block;
+    }
+    if (fork && read !== undefined) {
+      const selection = blocksIn(read.body)[0]!;
+      if (Array.isArray(block) && block.length === 0 && selection !== "none")
+        return yield* new SelectionFailed({
+          message: "The e2e block is empty. Name spec files or a directive.",
+        });
+      if (read.parsed._tag === "All" && !selection.startsWith("all:"))
+        return yield* new SelectionFailed({
+          message: "Write all: followed by a reason in the e2e block.",
+        });
+    }
+    const uncovered = coverageProblems(plan);
+    if (uncovered.length > 0)
+      return yield* new SelectionFailed({
+        message: [
+          "Every scenario e2e/test-plan.ts schedules must run in CI, or it goes stale without anyone noticing:",
+          ...uncovered,
+          'Add a scenario to a job pattern in e2e/ci-selection.ts; a Cloud scenario without runtime "managed", "rate-limited" or "rolled-back" runs in Cloud tests on main. Otherwise mark the target not-run with its reason in e2e/test-plan.ts, or add it to notRunInCi in e2e/ci-selection.ts with why no CI job runs it.',
+        ].join("\n"),
+      });
+    return block;
+  });
+
+export const checkNamed = (
   tokens: ReadonlyArray<string>,
   block: string,
   suites: ReadonlyMap<string, Suite>,
@@ -1067,7 +1129,7 @@ const checkNamed = (
     return named;
   });
 
-runMain(
+const program = Effect.provide(
   Effect.gen(function* () {
     const [command, ...args] = process.argv.slice(2);
     if (command === "verify") return yield* verify(args[0], args[1]);
@@ -1101,7 +1163,7 @@ runMain(
       pullRequest === ""
         ? undefined
         : yield* readPullRequest({ repository, number: pullRequest, headRef, wait, poll });
-    const block = read === undefined ? undefined : yield* requested(read.parsed, `${retry}.`);
+    const block = yield* validateRequest(read, fork, `${retry}.`);
     const above = read === undefined ? [] : read.above;
     const draft =
       read === undefined
@@ -1192,11 +1254,6 @@ runMain(
     }
     if (block === "skip") {
       if (above.length === 0 && local && pullRequest === "0") {
-        if (fork)
-          return yield* new SelectionFailed({
-            message:
-              "Only a lower stack layer may say skip. Check with --pr once both pull requests are open.",
-          });
         yield* Console.log(
           `The e2e block says skip (${blockLine(blocksIn(read!.body)[0]!, "skip")}): this layer runs nothing, and the layer above, an open pull request whose base is ${headRef}, checks the combined change. A skip cannot be checked before both pull requests exist. Check the layer above's description now; once both are open, check this one with --pr.`,
         );
@@ -1225,15 +1282,6 @@ runMain(
         yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
       return;
     }
-    const uncovered = fork ? [] : coverageProblems();
-    if (uncovered.length > 0)
-      return yield* new SelectionFailed({
-        message: [
-          "Every scenario e2e/test-plan.ts schedules must run in CI, or it goes stale without anyone noticing:",
-          ...uncovered,
-          'Add a scenario to a job pattern in e2e/ci-selection.ts; a Cloud scenario without runtime "managed", "rate-limited" or "rolled-back" runs in Cloud tests on main. Otherwise mark the target not-run with its reason in e2e/test-plan.ts, or add it to notRunInCi in e2e/ci-selection.ts with why no CI job runs it.',
-        ].join("\n"),
-      });
     const compareBase = yield* Config.String("E2E_COMPARE_BASE").pipe(Config.withDefault(""));
     const compareHead = yield* Config.String("E2E_COMPARE_HEAD").pipe(Config.withDefault(""));
     const compared =
@@ -1377,28 +1425,8 @@ runMain(
         ? { all: `ready for review, and ${broadReason}` }
         : chosen;
     if (fork && read !== undefined) {
-      const selection = blocksIn(read.body)[0]!;
-      if (Array.isArray(chosen) && chosen.length === 0) {
-        if (selection !== "none")
-          return yield* new SelectionFailed({
-            message: "The e2e block is empty. Name spec files or a directive.",
-          });
-        if (broad.length > 0 || stackSpecs.length > 0)
-          return yield* new SelectionFailed({
-            message: "The e2e block may say none only for documentation, notes or skills.",
-          });
-      }
-      if (read.parsed._tag === "All") {
-        if (!selection.startsWith("all:"))
-          return yield* new SelectionFailed({
-            message: "Write all: followed by a reason in the e2e block.",
-          });
-        if (broad.length === 0 || !broad.every(isTooling))
-          return yield* new SelectionFailed({
-            message:
-              "The e2e block may select all only for harness, toolchain, lockfile or workflow changes.",
-          });
-      }
+      const problem = directiveProblem(blocksIn(read.body)[0]!, compared);
+      if (problem !== undefined) return yield* new SelectionFailed({ message: problem });
       yield* Console.log(
         `Upstream jobs are unavailable without checks.yml. Validated the e2e block against ${trunk}. ${broad.length === 0 ? "Changes are within e2e/narrowing.ts." : `The ready PR would run the full suite upstream because it ${broadReason}.`}`,
       );
@@ -1817,5 +1845,8 @@ runMain(
       yield* fs.writeFileString(output.value, keyed(lines, read?.body), { flag: "a" });
     if (Option.isSome(summary))
       yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }),
+  NodeServices.layer,
 );
+
+if (import.meta.main) runMain(program);
