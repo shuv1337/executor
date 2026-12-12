@@ -23,8 +23,10 @@ const Block = Schema.Struct({
 const decodeBlock = Schema.decodeUnknownSync(Block);
 
 class FilesystemError extends Error {
-  constructor(readonly code: number) {
+  readonly code: number;
+  constructor(code: number) {
     super("PostgreSQL filesystem operation failed");
+    this.code = code;
   }
 }
 const fail = (code: number): never => {
