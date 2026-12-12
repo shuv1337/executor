@@ -64,6 +64,7 @@ export default {
         "http local GET /v1/apps/:app/schedules",
         "http local GET /v1/apps/:app/schedules/definitions",
         "http local PATCH /v1/apps/:app/schedules/:name",
+        "http local GET /v1/apps/:app/schedules/:name/scope",
         "http local GET /v1/apps/:app/schedules/:name/copy",
         "http local PATCH /v1/apps/:app/schedules/:name/copies/:copy",
         "http local POST /v1/apps/:app/schedules/:name/copies/:copy/run",
@@ -100,6 +101,7 @@ export default {
         "http local GET /v1/registry/apps",
         "http local GET /v1/registry/source",
         "http local GET /v1/registry/file",
+        "http local GET /v1/registry/icon",
       ],
       knownDefects: {
         "built-in-app-guard-undeclared-403": {

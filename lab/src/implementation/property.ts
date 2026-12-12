@@ -27,6 +27,7 @@ export interface PropertyOptions<V, S> {
   readonly setup?: Effect.Effect<S, unknown, Scope.Scope>;
   readonly regressions?: Readonly<Record<string, V>>;
   readonly known?: Readonly<Record<string, V>>;
+  readonly initialCases?: ReadonlyArray<Arbitrary.Arbitrary<V>>;
   readonly mustReach?: ReadonlyArray<string>;
 }
 
@@ -166,10 +167,10 @@ export const runProperty = <V, S>(
     };
     const evaluate = (values: V, context: PropertyContext<S>) =>
       Effect.scoped(check(values, context)).pipe(Effect.exit, Effect.flatMap(outcomeOf));
-    const traced = (values: V) =>
+    const traced = (values: V, context = quiet) =>
       Effect.gen(function* () {
         const steps: Array<unknown> = [];
-        const outcome = yield* evaluate(values, { ...quiet, trace: (step) => steps.push(step) });
+        const outcome = yield* evaluate(values, { ...context, trace: (step) => steps.push(step) });
         return { steps, outcome };
       });
     for (const [defect, input] of Object.entries(ledger)) {
@@ -211,17 +212,31 @@ export const runProperty = <V, S>(
     const baseRuns = options.runs ?? 100;
     const runs = mode.mode === "explore" ? baseRuns * mode.scale : baseRuns;
     const replay = mode.mode === "replay" ? mode.tokens[target.id] : undefined;
+    const accepted = (outcome: Outcome, context: PropertyContext<S>) => {
+      if (outcome._tag === "Passed") return true;
+      if (outcome._tag === "Known" && ledger[outcome.defect] !== undefined) {
+        context.count(`known: ${outcome.defect}`);
+        return true;
+      }
+      return false;
+    };
+    for (const [index, generator] of (options.initialCases ?? []).entries()) {
+      const [input] = yield* Arbitrary.sampleEffect(generator, { seed: seed + index, count: 1 });
+      const { steps, outcome } = yield* traced(input!, counting);
+      if (!accepted(outcome, counting)) {
+        const reason = outcome._tag === "Falsified" ? outcome.message : "unlisted known defect";
+        return yield* fail(
+          `${target.id}: initial case ${index} (seed ${seed + index}): ${reason}\nInput: ${show(input)}\nTrace: ${show(steps)}`,
+        );
+      }
+    }
     let searching = true;
     const result = yield* Arbitrary.checkEffect(
       arbitrary,
       (values) =>
         evaluate(values, searching ? counting : quiet).pipe(
           Effect.map((outcome) => {
-            if (outcome._tag === "Passed") return true;
-            if (outcome._tag === "Known" && ledger[outcome.defect] !== undefined) {
-              if (searching) counting.count(`known: ${outcome.defect}`);
-              return true;
-            }
+            if (accepted(outcome, searching ? counting : quiet)) return true;
             searching = false;
             return false;
           }),

@@ -21,9 +21,10 @@ const seed = 20261125;
 const shapes = endpointShapes(LocalExecutorApi);
 const byName = new Map(shapes.map((shape) => [shape.name, shape]));
 const known = { app: 1, account: 1, owner: 1 };
-const [first, ...rest] = shapes.map(
+const requests = shapes.map(
   (shape, position) => requestArbitrary(shape, { seed: seed + position, known }).arbitrary,
 );
+const [first, ...rest] = requests;
 const request = first === undefined ? Arbitrary.Constant(undefined) : oneOf(first, rest);
 
 const Listed = Schema.Array(Schema.Struct({ id: Schema.String }));
@@ -182,6 +183,7 @@ tests(declarations, {
         return yield* new Violation({ message: `${route}: ${found}` });
       }),
     {
+      initialCases: requests.map((request) => Arbitrary.all({ request })),
       runs: 10 * shapes.length,
       seed,
       setup,

@@ -64,6 +64,8 @@ jobs:
         run: |
           bun run apps-next:test
           bunx vitest run --root packages/apps-host
+      - name: Apps v2 Ask survives eviction and rejects forged state
+        run: bun run e2e:apps-next e2e/tests/apps-next-runtime.spec.ts --maxWorkers 1 --testNamePattern 'asks from a Toolkit handler with Ask'
       # Self-contained e2e suites (no cloud, browser or Docker). ci-selection and
       # export-public are left out: they assume upstream's main-branch CI layout.
       - name: tests

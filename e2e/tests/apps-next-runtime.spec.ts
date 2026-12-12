@@ -19,10 +19,15 @@ import {
 } from "../support/apps-next.ts";
 
 class Notes extends Context.Service<Notes, Server>()("e2e/apps-next/Notes") {
-  static readonly layer = Layer.effect(Notes, serve(`${packageDir}/example`)).pipe(
-    Layer.provide(NodeServices.layer),
-    Layer.provideMerge(FetchHttpClient.layer),
-  );
+  static readonly layer = (migrate: boolean) =>
+    Layer.effect(
+      Notes,
+      Effect.gen(function* () {
+        const server = yield* serve(`${packageDir}/example`);
+        if (migrate) yield* json(`${server.origin}/__host/migrate`);
+        return server;
+      }),
+    ).pipe(Layer.provide(NodeServices.layer), Layer.provideMerge(FetchHttpClient.layer));
 }
 class Overlap extends Context.Service<Overlap, Server>()("e2e/apps-next/Overlap") {
   static readonly layer = Layer.effect(Overlap, serve(`${packageDir}/testing/overlap`)).pipe(
@@ -173,8 +178,8 @@ const startReminders = (origin: string, prefix: string, count: number, seconds: 
 const reminders = (origin: string, prefix: string) =>
   Effect.map(runs(origin), (all) => all.filter((run) => run.detail.startsWith(`${prefix}-`)));
 
-layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
-  "the example app on workerd",
+layer(Notes.layer(false), { excludeTestServices: true, timeout: "180 seconds" })(
+  "the example app on workerd before deployment",
   (it) => {
     it.effect("bundles with its own Effect 4.1.6", () =>
       Effect.gen(function* () {
@@ -307,7 +312,12 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
         expect(again.value.applied).toEqual([]);
       }),
     );
+  },
+);
 
+layer(Notes.layer(true), { excludeTestServices: true, timeout: "180 seconds" })(
+  "the example app on workerd",
+  (it) => {
     it.effect(
       "serves its request-scoped MCP server: discover, tools/list with a cache hint, tools/call",
       () =>
@@ -367,7 +377,8 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
       () =>
         Effect.gen(function* () {
           const { origin } = yield* up(Notes);
-          yield* callTool(origin, "add_note", { text: "to clear" }, "u3");
+          const added = yield* callTool(origin, "add_note", { text: "to clear" }, "u3");
+          expect(added.result.structuredContent).toMatchObject({ text: "to clear" });
           const asked = yield* callTool(origin, "clear_notes", {}, "u3");
           expect(asked.result.resultType).toBe("input_required");
           expect(asked.result.inputRequests.q0.method).toBe("elicitation/create");
@@ -375,7 +386,7 @@ layer(Notes.layer, { excludeTestServices: true, timeout: "180 seconds" })(
           const requestState = asked.result.requestState as string;
           expect(
             (yield* callTool(origin, "list_notes", {}, "u3")).result.structuredContent,
-          ).toHaveLength(1);
+          ).toMatchObject([{ text: "to clear" }]);
           yield* request(`${origin}/__host/evict`);
           const declined = yield* callTool(origin, "clear_notes", {}, "u3", {
             requestState,

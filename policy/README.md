@@ -47,7 +47,9 @@ test. `apps/local/server/test/breaks/local-apps-model.agrees-with-model.patch` i
   break does not test what it claims. Scratch copies go under `~/.cache/executor-test-breaks` only
   when `TMPDIR` is unset or empty. macOS and some harnesses set `TMPDIR` automatically; if it points
   to tmpfs-backed `/tmp`, use a disk-backed directory to avoid running out of inodes.
-  After a killed run, remove its stale `~/.cache/executor-test-breaks/break-*` directory.
+  On startup in the default cache, the runner removes up to three scratch copies older than
+  a day, leaving copies with a live owner PID alone. Older copies without a PID use age alone.
+  Other `TMPDIR` locations are never swept.
 - `bun run tests:check` fails when a break is missing or no longer applies.
 
 ## Known defects and properties
@@ -57,6 +59,9 @@ id. A case it once failed on is recorded and replayed first. A known product def
 test's `knownDefects` with its smallest case until it is fixed; the list is printed in
 `policy/coverage.md`. Try new inputs outside the gate with
 `bun run explore <test files>`, which writes findings to `.lab/explore/`.
+For coverage that must not depend on a random draw, `initialCases` samples each supplied
+generator once before the random runs. These requests count toward `mustReach` and the
+snapshot without consuming the random budget or changing the random seed.
 
 ## Commands
 
