@@ -1,10 +1,10 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -538,5 +538,6 @@
+@@ -553,5 +553,6 @@
        const executionId = key.slice(split + 1);
        const workflow = workflows.get(name);
 -      if (workflow === undefined || !cancelling.has(key)) continue;
 +      if (workflow === undefined) continue;
 +      cancelling.add(key);
        const result = yield* engine.poll(workflow, executionId);
-       if (!cancelling.has(key) || Option.isNone(result) || result.value._tag !== "Complete")
+       if (

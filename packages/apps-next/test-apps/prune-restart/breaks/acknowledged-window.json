@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Looking for acknowledged keys only in the SQL page leaves every slot occupied when earlier expired rows fill the page. The next pass removes nothing."
+}
