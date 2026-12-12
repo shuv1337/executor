@@ -1,0 +1,9 @@
+--- a/packages/apps-host/src/worker/entry.ts
++++ b/packages/apps-host/src/worker/entry.ts
+@@ -5036,5 +5036,5 @@
+               operation === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call);
+             if (run.kind !== "workflow") return dispatch();
+-            return this.#runs.control(run, operation, dispatch);
++            return dispatch();
+           },
+           request.op === "rerun" ? run : undefined,

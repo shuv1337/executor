@@ -1,0 +1,16 @@
+--- a/packages/apps-next/src/testing.ts
++++ b/packages/apps-next/src/testing.ts
+@@ -671,13 +671,4 @@
+   const key = (account: AccountRef, scope: CallOptions) => {
+     const owned = ownerKey(account);
+-    if (account.owner.kind === "user" && scope.pins !== undefined) {
+-      for (const id of scope.pins.accounts) {
+-        if (account.accountId !== undefined && account.accountId !== id) continue;
+-        const named = `${owned}#${id}`;
+-        if (tokens.has(named)) return named;
+-        if (id === `test:${owned}` && tokens.has(owned)) return owned;
+-      }
+-      return undefined;
+-    }
+     const one = account.accountId === undefined ? undefined : `${owned}#${account.accountId}`;
+     if (one !== undefined && tokens.has(one)) return one;

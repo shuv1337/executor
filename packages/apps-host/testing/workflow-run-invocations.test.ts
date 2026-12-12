@@ -312,17 +312,37 @@ it("cancelling a run bound before runs were recorded ends it too, so neither a w
   expect(scopes.runState(run("never-bound")), "a run the host never knew").toBe("absent");
 });
 
-it("only a lease of a bound open run lives on with use: a scheduled job's or a run's from before runs were recorded keeps its first deadline", () => {
+it.each([{ name: "wake" }, { name: "runJob" }, { name: "rerun", rerun: scheduled }])(
+  "a scheduled lease from $name expires just after its fixed thirty-minute deadline",
+  (hosted) => {
+    const { runs, lease, advance, scopes } = host();
+    const job = lease(scheduled, hosted);
+    const use = () => runs.use(job, member("user-a"), undefined);
+    advance(30 * 60_000);
+    expect(use(), "at the deadline").toMatchObject({ hostCall: hosted.name });
+    expect(message(runs.bind(run("on-time"), job, undefined, {}))).toBe("ok");
+    advance(1);
+    expect(use(), "use cannot extend the scheduled deadline").toBeNull();
+    expect(message(runs.bind(run("late"), job, undefined, {}))).toBe(
+      "The invocation starting this workflow has ended.",
+    );
+    expect(scopes.runState(run("late"))).toBe("absent");
+    const fresh = lease(scheduled, hosted);
+    expect(use(), "the next begin sweeps the expired lease").toBeUndefined();
+    lease(scheduled, hosted);
+    expect(use()).toBeUndefined();
+    expect(runs.use(fresh, member("user-a"), undefined)).toMatchObject({ hostCall: hosted.name });
+  },
+);
+
+it("a lease of a run from before runs were recorded keeps its first deadline", () => {
   const { scopes, runs, lease, advance } = host();
-  const job = lease(scheduled, { name: "wake" });
   const earlier = run("earlier");
   scopes.bind(earlier, scope);
   const replayed = lease(earlier, { name: "wake" });
   advance(RUN_INVOCATION_TTL_MS - 1);
-  expect(runs.use(job, member("user-a"), undefined)).toMatchObject({ hostCall: "wake" });
   expect(runs.use(replayed, member("user-a"), earlier)).toMatchObject({ hostCall: "wake" });
   advance(2);
-  expect(runs.use(job, member("user-a"), undefined), "a scheduled lease").toBeNull();
   expect(runs.use(replayed, member("user-a"), earlier), "a lease of an unrecorded run").toBeNull();
 });
 

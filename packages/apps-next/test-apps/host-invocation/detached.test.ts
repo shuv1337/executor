@@ -92,3 +92,106 @@ it.effect(
       });
     }).pipe(Effect.scoped),
 );
+
+const unlinked = {
+  token: "NotLinked: service:u1 is not linked",
+  rejection: "AccountUnavailable: service:u1 is not linked",
+};
+
+const release = (name: string) =>
+  Effect.promise(() => {
+    openGate(name);
+    return probed(name);
+  });
+
+it.effect("overlapping calls retain their own caller and pins until their bodies retire", () =>
+  Effect.gen(function* () {
+    const test = yield* make;
+    const options = { as: "u1", pins: { by: "grant", accounts: ["test:service:u2"] } };
+    const pinned = yield* test.fetch("/body?name=pinned", options);
+    options.pins.accounts[0] = "test:service:u1";
+    options.as = "u2";
+    const other = yield* test.fetch("/body?name=other", { as: "u2" });
+    expect(yield* release("pinned")).toEqual({ member: unlinked, shared: allowed.shared });
+    expect(
+      (yield* release("other")).member,
+      "a refused rejection leaves the account usable",
+    ).toEqual(allowed.member);
+    yield* Effect.promise(() => pinned.text());
+    yield* Effect.promise(() => other.text());
+  }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a member pin selects exactly one of the caller's linked accounts for both operations",
+  () =>
+    Effect.gen(function* () {
+      const test = yield* Testing.make(app, {
+        tokens: { "mail:u1#home": "a", "mail:u1#work": "b" },
+      });
+      const response = yield* test.fetch("/mail", {
+        as: "u1",
+        pins: { by: "grant", accounts: ["work"] },
+      });
+      expect(yield* Effect.promise(() => response.json())).toEqual([
+        {
+          id: "home",
+          token: "NotLinked: mail:u1 is not linked",
+          rejection: "AccountUnavailable: mail:u1 is not linked",
+        },
+        { id: "work", ...allowed.member },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each([
+  { member: "u1", pin: "test:service:u1", expected: allowed.member },
+  { member: "u1", pin: "test:service:u2", expected: unlinked },
+  { member: "u2", pin: "test:service:u2", expected: refusal },
+])(
+  "a detached child checks $member against the initiating caller and $pin",
+  ({ member, pin, expected }) =>
+    Effect.gen(function* () {
+      const test = yield* make;
+      const options = {
+        as: "u1",
+        pins: { by: "grant", accounts: [pin] },
+        init: { method: "POST" },
+      };
+      const response = yield* test.fetch(`/start?child&name=parent&member=${member}`, options);
+      expect(yield* Effect.promise(() => response.text())).toBe("started");
+      options.as = "u2";
+      options.pins.accounts.length = 0;
+      expect(yield* release("parent/child")).toEqual({ member: expected, shared: allowed.shared });
+      yield* test.settle;
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "an ended workflow denies its background lease but leaves a live foreground call usable",
+  () =>
+    Effect.gen(function* () {
+      const test = yield* make;
+      const response = yield* test.fetch("/ended", { as: "u1" });
+      expect(yield* Effect.promise(() => response.json())).toEqual({
+        background: refusal,
+        foreground: allowed.member,
+      });
+    }).pipe(Effect.scoped),
+);
+
+it.effect.each(["completion", "cancellation", "error", "empty"])(
+  "fetch retires the request on body %s",
+  (exit) =>
+    Effect.gen(function* () {
+      const test = yield* make;
+      const response = yield* test.fetch(`/body?${exit}`, { as: "u1" });
+      if (exit === "empty") expect(response.body).toBeNull();
+      else if (exit === "cancellation") yield* Effect.promise(() => response.body!.cancel());
+      else if (exit === "error") {
+        openGate("error");
+        yield* Effect.promise(() => expect(response.text()).rejects.toThrow("body failed"));
+      } else expect(yield* Effect.promise(() => response.text())).toBe("body");
+      expect(yield* release("body")).toEqual({ member: refusal, shared: refusal });
+    }).pipe(Effect.scoped),
+);

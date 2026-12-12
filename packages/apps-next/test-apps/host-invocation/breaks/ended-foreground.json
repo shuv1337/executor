@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Checking the workflow state before recognizing the live request also refuses the foreground caller when the run ends."
+}

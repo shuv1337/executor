@@ -11,6 +11,9 @@
  * the point: it is what catches replay mistakes, such as reading the clock
  * outside an activity.
  *
+ * `TestApp.fetch` keeps the call active until the response body finishes, errors or is
+ * cancelled. Read or cancel it to retire the invocation. A null body retires it immediately.
+ *
  * ```ts
  * import { it, expect } from "@effect/vitest"
  * import * as Testing from "apps/testing"
@@ -237,6 +240,11 @@ export interface CallOptions {
    */
   readonly as?: string | undefined;
   readonly connection?: string | undefined;
+}
+
+export interface CallOptions {
+  /** Restrict member credentials to these account ids, in order. A single slot uses `test:<slot>:<userId>`. */
+  readonly pins?: { readonly by: string; readonly accounts: ReadonlyArray<string> } | undefined;
 }
 
 export interface TestApp {
@@ -473,21 +481,45 @@ const sameRun = (a: WorkflowRunRef, b: WorkflowRunRef | undefined) =>
  * one, as on Executor.
  */
 const makeInvocations = () => {
-  const openCalls = new Set<string>();
+  const openCalls = new Map<string, CallOptions>();
   const hostCalls = new Map<string, HostCallName>();
   const backgroundCalls = new Set<string>();
-  const boundRuns = new Map<string, "open" | "ended">();
+  const boundRuns = new Map<
+    string,
+    { readonly state: "open" | "ended"; readonly scope: CallOptions }
+  >();
   const runInvocations = new Map<string, RunRef>();
   const verified = (
+    account: AccountRef,
     invocation: string | null | undefined,
     workflow: WorkflowRunRef | undefined,
-  ): boolean => {
-    if (typeof invocation !== "string") return false;
-    if (workflow !== undefined && boundRuns.get(runKey(workflow)) === "ended") return false;
+  ): CallOptions | undefined => {
+    if (typeof invocation !== "string") return undefined;
+    const call = openCalls.get(invocation);
+    if (call !== undefined) {
+      if (
+        account.owner.kind === "user" &&
+        account.owner.userId !== call.as &&
+        (call.as === undefined || call.connection !== undefined || call.pins !== undefined)
+      )
+        return undefined;
+      return call;
+    }
+    const bound = workflow === undefined ? undefined : boundRuns.get(runKey(workflow));
+    if (bound?.state === "ended") return undefined;
     const run = runInvocations.get(invocation);
-    if (run !== undefined)
-      return run.kind === "workflow" ? sameRun(run, workflow) : workflow === undefined;
-    return hostCalls.has(invocation) || openCalls.has(invocation);
+    if (run === undefined) {
+      if (!hostCalls.has(invocation)) return undefined;
+    } else if (run.kind === "workflow" ? !sameRun(run, workflow) : workflow !== undefined)
+      return undefined;
+    const scope = bound?.scope ?? {};
+    if (
+      scope.pins !== undefined &&
+      account.owner.kind === "user" &&
+      account.owner.userId !== scope.as
+    )
+      return undefined;
+    return scope;
   };
   const bindWorkflow: NonNullable<HostAccounts["bindWorkflow"]> = async (
     run,
@@ -503,7 +535,13 @@ const makeInvocations = () => {
       return fail("Unavailable", "A check cannot start a workflow.");
     if (started?.kind === "workflow" && !sameRun(started, parent))
       return fail("Unavailable", "The invocation starting this workflow has ended.");
-    if (!boundRuns.has(runKey(run))) boundRuns.set(runKey(run), "open");
+    const call = openCalls.get(invocation);
+    const inherited = parent === undefined ? undefined : boundRuns.get(runKey(parent));
+    if (call === undefined && inherited?.state === "ended")
+      return fail("Unavailable", "Starting a workflow requires an active verified invocation.");
+    const scope = call ?? inherited?.scope;
+    if (!boundRuns.has(runKey(run)))
+      boundRuns.set(runKey(run), { state: "open", scope: scope?.pins === undefined ? {} : scope });
     return ok(null);
   };
   const beginRun = (
@@ -512,7 +550,7 @@ const makeInvocations = () => {
   ): Result<{ readonly invocation: string }> => {
     const hosted = typeof invocation === "string" ? hostCalls.get(invocation) : undefined;
     if (run.kind === "workflow") {
-      const state = boundRuns.get(runKey(run));
+      const state = boundRuns.get(runKey(run))?.state;
       if (state !== "open" && !(state === undefined && hosted === "wake"))
         return fail("Unavailable", "Workflow run has no active host binding.");
     } else if (hosted !== "wake")
@@ -532,7 +570,7 @@ const makeInvocations = () => {
     if (run === undefined) return;
     runInvocations.delete(invocation);
     if (endOptions?.terminal !== true || run.kind !== "workflow") return;
-    boundRuns.set(runKey(run), "ended");
+    boundRuns.set(runKey(run), { state: "ended", scope: {} });
     for (const [id, other] of runInvocations)
       if (other.kind === "workflow" && sameRun(other, run)) runInvocations.delete(id);
   };
@@ -551,9 +589,13 @@ const makeInvocations = () => {
           backgroundCalls.delete(id);
         }),
     );
-  const openCall = () => {
+  const openCall = ({ as, connection, pins }: CallOptions = {}) => {
     const id = crypto.randomUUID();
-    openCalls.add(id);
+    openCalls.set(id, {
+      as,
+      connection,
+      pins: pins === undefined ? undefined : { by: pins.by, accounts: [...pins.accounts] },
+    });
     return { id, retire: () => void openCalls.delete(id) };
   };
   return {
@@ -626,8 +668,17 @@ const capabilities = (
   const rejected = new Set<string>();
   const ownerKey = (account: AccountRef) =>
     account.owner.kind === "app" ? account.name : `${account.name}:${account.owner.userId}`;
-  const key = (account: AccountRef) => {
+  const key = (account: AccountRef, scope: CallOptions) => {
     const owned = ownerKey(account);
+    if (account.owner.kind === "user" && scope.pins !== undefined) {
+      for (const id of scope.pins.accounts) {
+        if (account.accountId !== undefined && account.accountId !== id) continue;
+        const named = `${owned}#${id}`;
+        if (tokens.has(named)) return named;
+        if (id === `test:${owned}` && tokens.has(owned)) return owned;
+      }
+      return undefined;
+    }
     const one = account.accountId === undefined ? undefined : `${owned}#${account.accountId}`;
     if (one !== undefined && tokens.has(one)) return one;
     if (tokens.has(owned)) return owned;
@@ -644,19 +695,22 @@ const capabilities = (
       beginRun: async (run, invocation) => invocations.beginRun(run, invocation),
       endRun: async (invocation, endOptions) => invocations.endRun(invocation, endOptions),
       token: async (account, use): Promise<Result<AccountCredential>> => {
-        if (!invocations.verified(use.invocation, use.workflow))
+        const scope = invocations.verified(account, use.invocation, use.workflow);
+        if (scope === undefined)
           return fail("Unavailable", "Account token requires an active verified invocation");
-        const found = credential(key(account));
-        if (found === undefined) return fail("NotLinked", `${key(account)} is not linked`);
-        if (rejected.has(key(account)))
-          return fail("NeedsReconnection", `${key(account)} needs to be reconnected`);
+        const entry = key(account, scope);
+        if (entry === undefined) return fail("NotLinked", `${ownerKey(account)} is not linked`);
+        const found = credential(entry);
+        if (found === undefined) return fail("NotLinked", `${entry} is not linked`);
+        if (rejected.has(entry))
+          return fail("NeedsReconnection", `${entry} needs to be reconnected`);
         const methods = Object.keys(
           Accounts.declarations.find((declaration) => declaration.name === account.name)?.provider
             .auth ?? {},
         );
         const method = found.method ?? methods[0];
         if (method === undefined)
-          return fail("Unavailable", `The provider of ${key(account)} declares no sign-in method`);
+          return fail("Unavailable", `The provider of ${entry} declares no sign-in method`);
         return ok({
           method,
           label: found.label ?? "Default",
@@ -701,9 +755,12 @@ const capabilities = (
           url: `https://executor.test/accounts/${name}`,
         }),
       rejected: async (account, _token, invocation, workflow) => {
-        if (!invocations.verified(invocation, workflow))
+        const scope = invocations.verified(account, invocation, workflow);
+        if (scope === undefined)
           return fail("Unavailable", "Credential rejection requires an active verified invocation");
-        rejected.add(key(account));
+        const entry = key(account, scope);
+        if (entry === undefined) return fail("NotLinked", `${ownerKey(account)} is not linked`);
+        rejected.add(entry);
         return ok({ renewed: false });
       },
     },
@@ -882,7 +939,7 @@ export const make = (
       )
         return Effect.succeed(new Response("Sign in to reach this app", { status: 401 }));
       return Effect.acquireUseRelease(
-        Effect.sync(invocations.openCall),
+        Effect.sync(() => invocations.openCall(callOptions)),
         (call) =>
           Effect.promise((signal) =>
             handler(
