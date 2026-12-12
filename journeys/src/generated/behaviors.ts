@@ -368,6 +368,7 @@ export const behaviorIds = [
   "tools.execute/role-change-write",
   "tools.execute/unverified-start",
   "tools.execute/verified-discovery",
+  "tools.execute/write-failure",
   "tools.executor-app/connection-link",
   "tools.executor-app/feedback-disabled",
   "tools.executor-app/manage-from-agent",

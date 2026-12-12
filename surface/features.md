@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 392
+- behaviors: 393
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2688,6 +2688,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `verified-discovery` works: A program discovers tools under the connection revision it starts with and checks current access when calling them.
 - behavior `verified-discovery` proof: A program that pauses after discovery cannot resume after the connection changes.
 - behavior `verified-discovery` only on: `mcp`
+- behavior `write-failure` fails: If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.
+- behavior `write-failure` proof: The response identifies the failed call and includes the non-retryable write warning. A discovery miss has no failed call.
+- behavior `write-failure` only on: `mcp`
 - behavior `unverified-start` refuses: When Executor cannot verify access, execute and call refuse to start.
 - behavior `unverified-start` proof: No program starts and the app receives no discovery or tool requests.
 - behavior `unverified-start` only on: `mcp`

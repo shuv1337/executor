@@ -155,3 +155,35 @@ export const approvalBackend = Effect.gen(function* () {
   };
   return backend;
 });
+
+export const missingToolBackend = (hinted: boolean, mayHaveWritten: boolean) =>
+  Effect.gen(function* () {
+    const { ToolNotFound } = yield* Effect.promise(
+      () => import("../../../packages/sdk/src/core.ts"),
+    );
+    const backend = yield* approvalBackend;
+    const [app] = yield* backend.listApps();
+    if (app?.activeVersion == null) return yield* Effect.die("Missing the lab app");
+    const version = app.activeVersion;
+    return {
+      ...backend,
+      startDiscovery: () =>
+        Effect.succeed({
+          authority: "rev-1",
+          discovery: {
+            ...backend,
+            resolvesCallAccounts: () => Effect.succeed(true),
+            hintAppBySlug: () => Effect.succeed(hinted ? app : undefined),
+          },
+        }),
+      callTool: ({ app, tool }) =>
+        Effect.fail(
+          new ToolNotFound({
+            app,
+            version,
+            tool,
+            ...(mayHaveWritten ? { mayHaveWritten: true } : {}),
+          }),
+        ),
+    } satisfies McpOptions["backend"];
+  });

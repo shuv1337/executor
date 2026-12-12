@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a ToolNotFound after a possible write as a discovery miss discards the failed call and its warning against retrying."
+}

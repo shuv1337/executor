@@ -762,7 +762,7 @@ export const dispatchHostedMcp = <E, R>(
         Effect.flatMap(current, (fresh) =>
           Effect.map(fresh.discoveryAuthority?.() ?? unavailable(), (authority) => ({
             authority,
-            discovery: fresh,
+            discovery: metadataBackend(Effect.succeed(fresh), appsHost),
           })),
         ),
       discoveryAuthority: () => Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority()),
