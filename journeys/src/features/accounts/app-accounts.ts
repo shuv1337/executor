@@ -7,6 +7,7 @@ import {
   orgRoute,
   reach,
   route,
+  tool,
 } from "../../implementation/build.ts";
 
 export const feature: Feature = {
@@ -15,6 +16,7 @@ export const feature: Feature = {
   summary:
     "Choose which saved accounts an app uses: app accounts, linked by its editors for everyone, and your accounts, linked by each person for themselves.",
   reaches: [
+    reach("mcp", ["Call the Executor app's account tools through execute"], [tool("execute")]),
     reach(
       "local-web",
       ["An app", "Accounts", "App accounts, Your accounts"],
@@ -69,6 +71,15 @@ export const feature: Feature = {
     ),
   ],
   behaviors: [
+    {
+      id: "connection-account-pins",
+      outcome: "refuses",
+      observed:
+        "A scoped connection offers only the personal accounts selected for this app. Running as the app allows using its shared account without granting access to link personal accounts.",
+      proof:
+        "Linking an unselected account or removing its user link returns 403 without a provider check or link change. Linking a selected account checks it once.",
+      surfaces: ["self-host-api", "cloud-api", "mcp"],
+    },
     {
       id: "link-existing",
       outcome: "works",
