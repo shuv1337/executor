@@ -1,0 +1,12 @@
+diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
+--- a/apps/local/server/src/implementation/mcp.ts
++++ b/apps/local/server/src/implementation/mcp.ts
+@@ -543,7 +543,7 @@
+         if (
+           calling !== null &&
+           (!Schema.is(ConnectionId)(calling) ||
+-            (address.connection !== undefined && calling !== address.connection))
++            calling !== address.connection)
+         )
+           return yield* new GrantForbidden({ refusal: { reason: "calling_connection" } });
+         if (localBearer(config, authorization)) {

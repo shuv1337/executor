@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Hashing the stored key order evicts the listing for an unchanged policy."
+}

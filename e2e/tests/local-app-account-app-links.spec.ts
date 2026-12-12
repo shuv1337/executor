@@ -30,7 +30,7 @@ import {
   TargetRefusal,
   targetRefusal,
 } from "../support/mcp-connections.ts";
-import { holdTools, untilHeld } from "../support/held-call.ts";
+import { requestGate } from "../support/request-gate.ts";
 import { Target } from "../support/platform.ts";
 import {
   settleWebhookSources,
@@ -62,7 +62,6 @@ const Overview = Schema.Struct({
     }),
   ),
 });
-const Completed = Schema.Struct({ status: Schema.Literal("completed"), value: Schema.Unknown });
 const AccountRequired = Schema.Struct({
   _tag: Schema.Literal("AccountRequired"),
   slot: Schema.String,
@@ -947,15 +946,19 @@ return await tools.executor.appAccounts.userUnlink(${at("mine", mine)});`,
             return operator.send(method, path, data, { ...rest, ...headers });
           },
         };
+        const gate = yield* requestGate;
         const { app, connect } = yield* deployLocal("Swap", [
           {
             path: "index.ts",
-            content: `import { defineApp, defineProvider, query, mutation, object, router, secrets, string, boolean } from "apps";
+            content: `import { defineApp, defineProvider, query, object, router, secrets, string } from "apps";
 const service = ${serviceProvider};
 export default defineApp({ user: { accounts: { service } } }, async () => ({
   tools: router({
     who: query({ description: "Name the account", input: object({}) }, async (ctx) => ctx.user.accounts.service.fields.token),
-    ${holdTools}
+    hold: query({ description: "Wait for the new link", input: object({}) }, async (ctx) => {
+      const response = await ctx.fetch(${JSON.stringify(`${gate.origin}/wait`)}, { signal: ctx.signal });
+      return response.json();
+    }),
   }),
 }));`,
           },
@@ -999,21 +1002,10 @@ return { first, second };`,
             ),
           )
           .pipe(Effect.forkChild);
-        const call = (tool: string, kind: "query" | "mutation") =>
-          api.request(agent, "POST", "/v1/tools/call", { app: app.id, tool, kind, input: {} }).pipe(
-            Effect.tap((response) =>
-              Effect.sync(() => expect(response.status, JSON.stringify(response.body)).toBe(200)),
-            ),
-            Effect.flatMap((response) => body(Completed, response)),
-          );
-        yield* untilHeld(
-          call("holding", "query").pipe(
-            Effect.flatMap((called) => Schema.decodeUnknownEffect(Schema.Boolean)(called.value)),
-          ),
-        );
+        yield* gate.arrived;
         yield* linkLocal(agent, app.id, "service", replacement);
         expect(yield* localLinks(agent, app.id)).toEqual([replacement]);
-        yield* call("release", "mutation");
+        yield* gate.release;
         const result = yield* Fiber.join(run);
         yield* evidence.json("link-swap-execution.json", result.structuredContent);
         const { execution } = yield* Schema.decodeUnknownEffect(

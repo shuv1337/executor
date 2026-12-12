@@ -663,36 +663,56 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
         const client = yield* mcp.connect(yield* consent.tokens, "local-refusals", {
           connection: connection.id,
         });
-        const review = client
-          .use("Start a review that waits for approval", (client, signal) =>
-            client.callTool(
-              {
-                name: "execute",
-                arguments: {
-                  code: `return await tools[${JSON.stringify(app.slug)}].review({})`,
-                },
-              },
-              undefined,
-              { signal },
-            ),
-          )
-          .pipe(
-            Effect.flatMap((result) =>
-              Schema.decodeUnknownEffect(Pending)(result.structuredContent),
-            ),
-          );
-        const pending = yield* Effect.all([review, review, review], { concurrency: 3 });
-        const refusedAfter = (requestId: string, apps: unknown) =>
-          Effect.gen(function* () {
-            const saved = yield* save(apps);
-            expect(saved.status, JSON.stringify(saved.body)).toBe(200);
-            const resumed = yield* client.use("Approve the review", (client, signal) =>
+        const review = (session: typeof client) =>
+          session
+            .use("Start a review that waits for approval", (client, signal) =>
               client.callTool(
-                { name: "resume", arguments: { requestId, response: { action: "accept" } } },
+                {
+                  name: "execute",
+                  arguments: {
+                    code: `return await tools[${JSON.stringify(app.slug)}].review({})`,
+                  },
+                },
                 undefined,
                 { signal },
               ),
+            )
+            .pipe(
+              Effect.flatMap((result) =>
+                Schema.decodeUnknownEffect(Pending)(result.structuredContent),
+              ),
             );
+        const resume = (session: typeof client, requestId: string) =>
+          session.use("Approve the review", (client, signal) =>
+            client.callTool(
+              { name: "resume", arguments: { requestId, response: { action: "accept" } } },
+              undefined,
+              { signal },
+            ),
+          );
+        const waiting = yield* review(client);
+        expect((yield* save([])).status).toBe(200);
+        expect((yield* resume(client, waiting.requestId)).structuredContent).toMatchObject({
+          status: "unavailable",
+          message: expect.stringContaining("changed while it waited"),
+          pending: [],
+        });
+
+        const plain = yield* consentTo(operator, undefined);
+        clients.push(plain.clientId);
+        const direct = yield* mcp.connect(yield* plain.tokens, "local-narrowed-grant");
+        const id = yield* clientGrantId(operator, plain.clientId);
+        const pending = yield* Effect.all([review(direct), review(direct), review(direct)], {
+          concurrency: 3,
+        });
+        const refusedAfter = (requestId: string, apps: unknown) =>
+          Effect.gen(function* () {
+            const saved = yield* api.request(operator, "POST", "/api/auth/mcp/grants/narrow", {
+              id,
+              policy: { kind: "tools", apps, approval: "client" },
+            });
+            expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+            const resumed = yield* resume(direct, requestId);
             const refused = yield* Schema.decodeUnknownEffect(Refused)(resumed.structuredContent);
             expect(refused.execution.error.response).toEqual({
               code: "GrantForbidden",
@@ -701,13 +721,12 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
             return siteless(refused.execution.error.message);
           });
         yield* evidence.step(
-          "A read-only connection names the tool it excludes",
+          "A read-only grant names the tool it excludes",
           Effect.gen(function* () {
             expect(
               yield* refusedAfter(pending[0].requestId, [
                 {
                   app: app.id,
-                  runsAs: [{ kind: "account", id: used }],
                   tools: { kind: "readOnly" },
                 },
               ]),
@@ -717,15 +736,15 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
           }),
         );
         yield* evidence.step(
-          "A connection that runs the app only with another account names the account it excludes",
+          "A grant that runs the app only with another account names the account it excludes",
           Effect.gen(function* () {
             yield* linkLocal(agent, app.id, "service", other);
             expect(
               yield* refusedAfter(pending[1].requestId, [
                 {
                   app: app.id,
-                  runsAs: [{ kind: "account", id: other }],
-                  tools: { kind: "all" },
+                  targets: [{ kind: "account", id: other }],
+                  tools: { kind: "readOnly" },
                 },
               ]),
             ).toBe(
@@ -734,7 +753,7 @@ layer(TestLive, { excludeTestServices: true })("Local scoped MCP connections", (
           }),
         );
         yield* evidence.step(
-          "A connection without the app names the app it excludes",
+          "A grant without the app names the app it excludes",
           Effect.gen(function* () {
             expect(yield* refusedAfter(pending[2].requestId, [])).toBe(
               `GrantForbidden (HTTP 403): This credential’s grant does not include the app ${app.id}. Recovery: Use an app the grant includes, or add this app to its connection or grant, then retry. Retryable (unchanged call): no.`,

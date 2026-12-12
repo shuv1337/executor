@@ -1,0 +1,12 @@
+diff --git a/apps/local/server/src/implementation/mcp.ts b/apps/local/server/src/implementation/mcp.ts
+--- a/apps/local/server/src/implementation/mcp.ts
++++ b/apps/local/server/src/implementation/mcp.ts
+@@ -425,7 +425,7 @@
+         discoveryAuthority: () =>
+           Effect.flatMap(
+             RequestBackend,
+-            (b) => b.discoveryAuthority?.() ?? Effect.succeed(undefined),
++            () => Effect.succeed(undefined),
+           ),
+         listSkills: (input, options) =>
+           Effect.flatMap(RequestBackend, (b) => b.listSkills(input, options)),

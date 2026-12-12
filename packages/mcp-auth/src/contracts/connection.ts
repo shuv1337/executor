@@ -1,7 +1,8 @@
 import { EventScope, RunTarget, ToolScope, type AppPermission } from "@executor-js/authorization";
 import { ApiError } from "@executor-js/utils/api-error";
 import { AppId } from "@executor-js/sdk/core";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { Base64Url } from "effect/encoding";
 import { ConnectionId, GrantPolicy, ToolMode } from "./grant.ts";
 export { ConnectionId, ToolMode, defaultToolMode } from "./grant.ts";
 
@@ -32,6 +33,17 @@ export const canonicalConnectionPolicy = (policy: ConnectionPolicy): string =>
       ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
       : item,
   );
+
+export const connectionRevision = (createdAt: Date, updatedAt: Date, policy: ConnectionPolicy) =>
+  Effect.tryPromise(async () => {
+    const key = JSON.stringify([
+      createdAt.getTime(),
+      updatedAt.getTime(),
+      canonicalConnectionPolicy(policy),
+    ]);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+    return Base64Url.encode(new Uint8Array(digest));
+  });
 
 export const Connection = Schema.Struct({
   id: ConnectionId,

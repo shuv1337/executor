@@ -10159,6 +10159,36 @@ export const scenarios = plan({
       ),
     },
   },
+  localMcpListingScope: {
+    file: "local-mcp-tool-listing-connections.spec.ts",
+    title:
+      "Local MCP connection listings isolate descriptions, workers and caches on a shared account and refresh after edits",
+    targets: {
+      local: scheduled,
+      "self-host": na("Hosted discovery uses the hosted connection listing scenarios."),
+      cloud: na("Hosted discovery uses the hosted connection listing scenarios."),
+    },
+  },
+  localMcpListingApproval: {
+    file: "local-mcp-tool-listing-connections.spec.ts",
+    title:
+      "Local MCP connection listings authorize browser approval as the connection and record the human operator",
+    targets: {
+      local: scheduled,
+      "self-host": na("Hosted discovery uses the hosted connection listing scenarios."),
+      cloud: na("Hosted discovery uses the hosted connection listing scenarios."),
+    },
+  },
+  localMcpListingWaits: {
+    file: "local-mcp-tool-listing-connections.spec.ts",
+    title:
+      "Local MCP connection listings stop waiting programs on edits and reject native answers after revocation",
+    targets: {
+      local: scheduled,
+      "self-host": na("Hosted discovery uses the hosted connection listing scenarios."),
+      cloud: na("Hosted discovery uses the hosted connection listing scenarios."),
+    },
+  },
   localScopedConnections: {
     file: "local-mcp-connections.spec.ts",
     title: "Local scoped connections limit an OAuth client to their tools and revoke it",
@@ -10937,7 +10967,8 @@ export const scenarios = plan({
   },
   localMcpGrantRefusals: {
     file: "local-mcp-connections.spec.ts",
-    title: "Local MCP names the tool, runs-as target or app a narrowed connection excludes",
+    title:
+      "Local MCP stops on connection edits and names the tool, runs-as target or app a narrowed grant excludes",
     targets: {
       local: scheduled,
       "self-host": na("Hosted grant restrictions are covered by liveGrantRestrictions."),

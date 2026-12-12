@@ -1961,6 +1961,13 @@ export const invariants = {
       "Referential identity when no media is present and own `__proto__` descriptor preservation are internal allocation and safety invariants of the MCP result formatter not observable through HTTP JSON responses.",
     imports: ["../src/contracts/media.ts"],
   },
+  "mcp-connection-revision": {
+    file: "packages/mcp-auth/test/connection-revision.test.ts",
+    rule: "Reordering policy keys preserves a connection revision. Changing the creation time, update time or policy changes it.",
+    whyNoSurface:
+      "The revision belongs to the host. OAuth callers cannot read it or set independent timestamps on a connection.",
+    imports: ["../src/contracts/connection.ts"],
+  },
   "mcp-tool-mode-outside-oauth-address": {
     file: "packages/mcp-auth/test/tool-mode.test.ts",
     rule: "For every approval mode, connection and parameter order, an MCP URL's single valid tool_mode is named by namedToolMode and leaves the URL's OAuth address, its RFC 8707 resource and its resource metadata URL exactly as without it; a resource that carries tool_mode is no grant target; and a repeated or unknown tool_mode makes the URL no MCP address at all.",

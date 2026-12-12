@@ -207,14 +207,16 @@ export const localBearer = (
   authorization: string | undefined,
 ) => bearerMatches(authorization, [config.apiKey, config.password]);
 
+export const localHostOrigins = (port: number, browserOrigin?: string) => [
+  `http://127.0.0.1:${port}`,
+  `http://localhost:${port}`,
+  ...(browserOrigin === undefined ? [] : [browserOrigin]),
+];
+
 export const localMcpRequest = (port: number, browserOrigin?: string) =>
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const origins = [
-      `http://127.0.0.1:${port}`,
-      `http://localhost:${port}`,
-      ...(browserOrigin === undefined ? [] : [browserOrigin]),
-    ];
+    const origins = localHostOrigins(port, browserOrigin);
     if (
       !origins.some((origin) => new URL(origin).host === request.headers.host) ||
       (request.headers.origin !== undefined && !origins.includes(request.headers.origin)) ||

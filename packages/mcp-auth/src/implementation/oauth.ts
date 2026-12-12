@@ -49,6 +49,7 @@ import {
   ConnectionName,
   ConnectionPolicy,
   canonicalConnectionPolicy,
+  connectionRevision,
   connectionGrantPlaceholder,
   connectionGrantPolicy,
 } from "../contracts/connection.ts";
@@ -85,6 +86,7 @@ export const GrantAccess = Schema.Struct({
   clientId: Schema.String,
   resource: Schema.String,
   grant: Grant,
+  connectionRevision: Schema.optionalKey(Schema.String),
 });
 export type GrantAccess = typeof GrantAccess.Type;
 const Claims = Schema.Struct({
@@ -386,23 +388,29 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
         return {
           policy: yield* parse(Schema.fromJsonString(GrantPolicy), row.policy),
           toolMode: undefined,
+          revision: undefined,
         };
       const current = yield* ownedConnection(
         context,
         { userId: row.userId, resource: row.resource },
         connection,
       );
+      const policy = yield* connectionPolicy(current);
       return {
-        policy: connectionGrantPolicy(yield* connectionPolicy(current)),
+        policy: connectionGrantPolicy(policy),
         toolMode: current.toolMode,
+        revision: yield* connectionRevision(current.createdAt, current.updatedAt, policy).pipe(
+          Effect.mapError(() => new APIError("SERVICE_UNAVAILABLE")),
+        ),
       };
     }).pipe(
       Effect.mapError((error) => (error.statusCode === 503 ? error : new APIError("UNAUTHORIZED"))),
     );
   const project = (context: GenericEndpointContext, row: typeof Record.Type, target: GrantTarget) =>
     currentAccess(context, row).pipe(
-      Effect.map(({ policy, toolMode }) =>
+      Effect.map(({ policy, toolMode, revision }) =>
         GrantAccess.make({
+          ...(revision === undefined ? {} : { connectionRevision: revision }),
           userId: row.userId,
           clientId: row.clientId,
           resource: row.resource,
@@ -1721,7 +1729,11 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
                     if (consented === undefined) return Effect.fail(new APIError("UNAUTHORIZED"));
                     const target = recordedTarget(record, consented);
                     if (target === undefined) return Effect.succeed(Option.none());
-                    const current = project(ctx, record, target).pipe(Effect.map(Option.some));
+                    const current = project(ctx, record, target).pipe(
+                      Effect.map(({ connectionRevision: _revision, ...access }) =>
+                        Option.some(access),
+                      ),
+                    );
                     return (record.connection ?? undefined) === undefined
                       ? current
                       : current.pipe(

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Requiring a connection in the URL rejects a correctly bound OAuth call to the plain whoami endpoint."
+}

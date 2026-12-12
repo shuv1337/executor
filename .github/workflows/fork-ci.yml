@@ -128,6 +128,8 @@ jobs:
       # dashboard approvals, and parked programs across a connection edit.
       - name: Connection-scoped tool listing scenarios
         run: bun run e2e:self-host --test-name '^A scoped connection lists and searches an account-holding|^Changing a scoped connection.s apps lists|^Sessions of one connection share an app.s tool listing|^A browser approval checks a scoped connection|^A dashboard approval of a scoped connection.s run|^A program parked on a scoped connection|^A prompt held open while its scoped connection changes' --workers 1
+      - name: Local connection-scoped tool listing scenarios
+        run: bun run e2e:local --test-name '^Local MCP connection listings |^Local MCP stops on connection edits|^a local scoped connection refuses a call that runs with an account linked in place|^A Local OAuth connection without a revision' --workers 1
       # executor login's MCP token reaches /api/context, app management and Git, and
       # nothing wider (#167). bearerAuthRefusals is scheduled on managed Cloud only.
       - name: CLI sign-in API audience scenarios
