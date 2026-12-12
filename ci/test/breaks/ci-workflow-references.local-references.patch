@@ -1,8 +1,8 @@
 diff --git a/scripts/check-workflows.ts b/scripts/check-workflows.ts
 --- a/scripts/check-workflows.ts
 +++ b/scripts/check-workflows.ts
-@@ -72,3 +72,3 @@
+@@ -73,3 +73,3 @@
      problems.push(`${file}: uses ${uses}, which is not in the repository`);
--  else fileQueue.push({ file: manifest, kind });
-+  else if (kind === "workflow") fileQueue.push({ file: manifest, kind });
+-  else fileQueue.push({ file: manifest, kind, checkouts });
++  else if (kind === "workflow") fileQueue.push({ file: manifest, kind, checkouts });
  };

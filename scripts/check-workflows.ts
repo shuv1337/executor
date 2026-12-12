@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { isAbsolute, join, relative, sep } from "node:path";
+import { isAbsolute, join, posix, relative, sep } from "node:path";
 import { Validator } from "@cfworker/json-schema";
 import { parse } from "yaml";
 
@@ -27,7 +27,7 @@ if (listed.status !== 0) {
 }
 
 type Kind = "workflow" | "action";
-const fileQueue: Array<{ file: string; kind: Kind }> = [];
+const fileQueue: Array<{ file: string; kind: Kind; checkouts?: ReadonlyArray<string> }> = [];
 for (const file of listed.stdout.split("\0")) {
   if (file !== "")
     fileQueue.push({ file, kind: file.startsWith(".github/actions/") ? "action" : "workflow" });
@@ -40,8 +40,8 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const commitPin =
-  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\/(?!\.{1,2}(?:\/|@))[a-z0-9_.-]+)+@[0-9a-f]{40}$/iu;
-const digestPin = /^docker:\/\/[^\s@/]+(?:\/[^\s@/]+)*@sha256:[0-9a-fA-F]{64}$/u;
+  /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\/(?!\.{1,2}(?:\/|@))[a-z0-9_.-]+(?:\/(?!\.{1,2}(?:\/|@))[^\s@/\\]+)*@[0-9a-f]{40}$/iu;
+const digestPin = /^docker:\/\/[^\s@/]+(?:\/[^\s@/]+)*(?<!:)@sha256:[0-9a-f]{64}$/u;
 
 const checkUses = (
   file: string,
@@ -59,8 +59,9 @@ const checkUses = (
     return;
   }
 
-  const inCheckout = checkouts.find((path) => uses.startsWith(`./${path}/`));
-  const target = inCheckout === undefined ? uses.slice(2) : uses.slice(inCheckout.length + 3);
+  const local = uses.slice(2);
+  const inCheckout = checkouts.find((path) => local === path || local.startsWith(`${path}/`));
+  const target = inCheckout === undefined ? local : local.slice(inCheckout.length + 1);
   if (isAbsolute(target) || uses.includes("\\") || uses.split("/").includes("..")) {
     problems.push(`${file}: uses ${uses}, which must stay inside the repository`);
     return;
@@ -70,20 +71,29 @@ const checkUses = (
   const manifest = candidates.find(existsSync);
   if (manifest === undefined)
     problems.push(`${file}: uses ${uses}, which is not in the repository`);
-  else fileQueue.push({ file: manifest, kind });
+  else fileQueue.push({ file: manifest, kind, checkouts });
 };
 
-const checkSteps = (file: string, body: Record<string, unknown>) => {
+const checkSteps = (
+  file: string,
+  body: Record<string, unknown>,
+  inherited: ReadonlyArray<string> = [],
+) => {
   if (!Array.isArray(body.steps)) return;
   const steps = body.steps.filter(isRecord);
-  const checkouts = steps.flatMap((step) =>
-    typeof step.uses === "string" &&
-    step.uses.startsWith("actions/checkout@") &&
-    isRecord(step.with) &&
-    typeof step.with.path === "string"
-      ? [step.with.path.replace(/^\.\//u, "").replace(/\/$/u, "")]
-      : [],
-  );
+  const paths = new Set(inherited);
+  for (const step of steps) {
+    if (
+      typeof step.uses === "string" &&
+      step.uses.startsWith("actions/checkout@") &&
+      isRecord(step.with) &&
+      typeof step.with.path === "string"
+    ) {
+      const path = posix.normalize(step.with.path).replace(/\/$/u, "");
+      if (path !== "" && path !== ".") paths.add(path);
+    }
+  }
+  const checkouts = [...paths].sort().reverse();
   for (const step of steps) {
     if (typeof step.uses === "string") checkUses(file, step.uses, "action", checkouts);
   }
@@ -133,7 +143,7 @@ const checkArtifactAttempts = (file: string, jobs: Record<string, unknown>) => {
   }
 };
 
-for (const { file, kind } of fileQueue) {
+for (const { file, kind, checkouts = [] } of fileQueue) {
   let document: unknown;
   try {
     const path = relative(process.cwd(), realpathSync(file));
@@ -141,7 +151,7 @@ for (const { file, kind } of fileQueue) {
       problems.push(`${file}: must stay inside the repository`);
       continue;
     }
-    const key = `${kind}:${path}`;
+    const key = JSON.stringify([kind, path, checkouts]);
     if (visited.has(key)) continue;
     visited.add(key);
     document = parse(readFileSync(file, "utf8"));
@@ -152,7 +162,7 @@ for (const { file, kind } of fileQueue) {
     continue;
   }
   if (kind === "action") {
-    if (isRecord(document) && isRecord(document.runs)) checkSteps(file, document.runs);
+    if (isRecord(document) && isRecord(document.runs)) checkSteps(file, document.runs, checkouts);
     continue;
   }
   const result = new Validator(schema, "7", false).validate(document);

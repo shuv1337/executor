@@ -23,22 +23,36 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@${sha}
-        with: { path: './src/' }
+        with: { path: 'src/.' }
       - uses: ./src/tools/demo
         with: { uses: data }
+      - uses: ./src
+  again:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${sha}
+        with: { path: './src/' }
+      - uses: ./src/tools/demo
 `,
           "tools/demo/action.yaml": `runs:
   using: composite
   steps:
     - uses: docker://ghcr.io/org/image@sha256:${digest}
       with: { uses: data }
-    - uses: org/repo/path/to/action@${sha}
-    - uses: ./tools/demo
+    - uses: org/repo/path/build+test@${sha}
+    - uses: ./src/tools/nested
+`,
+          "tools/nested/action.yml":
+            "runs: { using: composite, steps: [{ uses: ./src/tools/demo }] }",
+          "action.yaml": `runs:
+  using: composite
+  steps:
+    - uses: ./src/tools/demo
 `,
         },
       });
       expect(run.exitCode, run.output).toBe(0);
-      expect(run.output).toContain("2 workflow and action files passed");
+      expect(run.output).toContain("4 workflow and action files passed");
     }),
   "invalid-pins": () =>
     Effect.gen(function* () {
@@ -46,9 +60,16 @@ jobs:
         `/repo@${sha}`,
         `owner/@${sha}`,
         `owner/bad repo@${sha}`,
+        `owner/bad+repo@${sha}`,
         `owner/repo//step@${sha}`,
       ];
-      const images = ["docker://image", "docker://image:tag", `docker://image@sha256:${sha}`];
+      const images = [
+        "docker://image",
+        "docker://image:tag",
+        `docker://image@sha256:${sha}`,
+        `docker://image@sha256:${digest.toUpperCase()}`,
+        `docker://image:@sha256:${digest}`,
+      ];
       const reusable = "org/repo/.github/workflows/test.yml@main";
       const run = yield* runCheck("workflows", {
         files: {
@@ -80,6 +101,12 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: ./tools/demo
+  alternate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@${sha}
+        with: { path: tools }
+      - uses: ./tools/tools/demo
 `,
           "tools/demo/action.yml": `runs:
   using: composite
@@ -99,6 +126,7 @@ jobs:
       });
       expect(run.exitCode).toBe(1);
       expect(run.output.split("\n").filter((line) => line.startsWith("  "))).toEqual([
+        "  tools/demo/action.yml: uses ./tools/nested, which is not in the repository",
         "  tools/nested/action.yaml: pin org/repo@main to a full 40-character commit SHA",
         "  tools/nested/action.yaml: uses ./../outside, which must stay inside the repository",
         "  tools/nested/action.yaml: uses ./missing, which is not in the repository",
