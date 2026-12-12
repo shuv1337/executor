@@ -9,10 +9,10 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-web` | 195       | 115            | 75      | 5       |
 | `local-api`     | 32        | 19             | 8       | 5       |
 | `cloud-api`     | 32        | 19             | 7       | 6       |
-| `self-host-api` | 33        | 17             | 10      | 6       |
+| `self-host-api` | 34        | 17             | 11      | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
-| `mcp`           | 32        | 23             | 9       | 0       |
+| `mcp`           | 33        | 23             | 10      | 0       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -681,6 +681,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-self-host`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-self-host`
 - `tools.find-and-call/api-call` (works): journey `api-runtime.call-self-host`
+- `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot resume a dashboard approval under a different ambient connection. The fork's self-host approval scenario checks both resumptions and the original revision's state.
 - `tools.find-and-call/worker-restart` (works): blocked: The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.
 
 ## `desktop`: Desktop app
@@ -827,6 +828,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.executor-app/send-feedback` (works): blocked: feedback is accepted only with product analytics on, which sends to the network; needs a stand-in analytics endpoint
 - `tools.find-and-call/call` (works): journey `find-and-call.call-mcp`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
+- `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.

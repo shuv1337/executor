@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -861,7 +861,7 @@
+           );
+         let cacheChanged = false;
+         const prefetchSession =
+-          worker.kind === "unscoped"
++          worker.kind !== "revisionless"
+             ? makePrefetchSession(capabilities.prefetch, worker.namespace)
+             : undefined;
+         const store =
