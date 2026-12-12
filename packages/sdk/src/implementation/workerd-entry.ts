@@ -278,7 +278,9 @@ const runner = (env: Environment, context: Pick<ExecutionContext, "waitUntil" | 
       idleSeconds: env.APP_WORKER_IDLE_SECONDS ?? defaultAppWorkerIdleSeconds,
       report: (reason, attempts) =>
         Effect.runPromise(
-          hostRequest(env, { operation: "worker-retirement", reason, attempts }).pipe(Effect.ignore),
+          hostRequest(env, { operation: "worker-retirement", reason, attempts }).pipe(
+            Effect.ignore,
+          ),
         ),
     })),
     unloadFacet: (app, identity) =>

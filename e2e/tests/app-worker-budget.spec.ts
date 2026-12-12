@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { Actors } from "../support/actors.ts";
 import { Api, body, type Session } from "../support/api.ts";
 import { HostedLive, TestLive, withCase, withHostedCase } from "../support/case.ts";
+import { Evidence } from "../support/evidence.ts";
 import { Resource } from "../support/contracts.ts";
 import { Target } from "../support/platform.ts";
 import {
@@ -44,6 +45,13 @@ const retirementLogged = (reason: "idle" | "capacity") =>
       expect(Number.isSafeInteger(annotations.attempts)).toBe(true);
       expect(annotations.attempts).toBeGreaterThan(0);
     }
+    yield* (yield* Evidence).json(
+      "worker-retirement.json",
+      entries.map(({ annotations }) => ({
+        reason: annotations.reason,
+        attempts: annotations.attempts,
+      })),
+    );
   });
 
 const Observation = Schema.Struct({
