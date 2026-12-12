@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 379
+- behaviors: 380
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -100,6 +100,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `link-existing` works: Choosing a saved account for an app's requirement links it without copying the credentials.
 - behavior `link-existing` proof: The tab shows the account under the requirement, and the app's tools use it.
 - behavior `link-existing` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `hook-failure-text` fails: The app's Accounts tab lists failed Apps v2 account hooks without revealing the account's credentials.
+- behavior `hook-failure-text` proof: Pending and final failures redact held secrets and sealed handles. If Executor cannot read the credential, it shows a generic failure instead of the hook's message.
+- behavior `hook-failure-text` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `refused-account` works: When the service stops accepting a linked account, the app's Accounts tab shows the account as Credentials not working, and the account's menu offers Reconnect.
 - behavior `refused-account` proof: After the service revokes the grant and a check runs, the linked account shows Credentials not working.
 - behavior `refused-account` only on: `local-web`, `cloud-web`, `self-host-web`

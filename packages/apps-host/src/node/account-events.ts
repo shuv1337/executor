@@ -2,7 +2,7 @@ import { Data, Duration, Effect, Schedule } from "effect";
 import { SqlClient, type Statement } from "effect/sql";
 import { StorageError } from "@executor-js/sdk/core";
 import type { BoundCredential } from "../contracts/broker-credential.ts";
-import type { CheckRun } from "./accounts.ts";
+import type { Broker, CheckRun } from "./accounts.ts";
 import { accountHookLimits, subrequestBudgetReason } from "../contracts/limits.ts";
 import type {
   AccountEvent,
@@ -284,6 +284,7 @@ export const makeAccountEvents = (options: {
   readonly sql: SqlClient.SqlClient;
   readonly retryAfterMs?: ReadonlyArray<number> | undefined;
   readonly overdueAfterMs?: number | undefined;
+  readonly redactHookError: Broker["redactHookError"];
   readonly recordProfile: (
     app: string,
     account: string,
@@ -456,6 +457,24 @@ export const makeAccountEvents = (options: {
     };
   };
 
+  const hookErrorForClaim = (
+    app: string,
+    id: string,
+    claim: string,
+    message: string,
+    ran?: CheckRun,
+  ) =>
+    Effect.gen(function* () {
+      const [event] = yield* sql`select account from apps_host_account_events
+        where id = ${id} and app = ${app} and state = 'pending'
+        and delivering_since = ${claim}::timestamptz`;
+      if (event === undefined) return undefined;
+      return yield* options.redactHookError(app, String(event["account"]), message, ran);
+    }).pipe(
+      Effect.orElseSucceed(() => undefined),
+      Effect.map((redacted) => redacted?.slice(0, 2000) ?? "The account hook failed."),
+    );
+
   const result = (
     app: string,
     id: string,
@@ -465,7 +484,9 @@ export const makeAccountEvents = (options: {
   ) =>
     Effect.gen(function* () {
       const ok = outcome.ok;
-      const error = outcome.ok ? null : outcome.error.message.slice(0, 2000);
+      const error = outcome.ok
+        ? null
+        : yield* hookErrorForClaim(app, id, claim, outcome.error.message, ran);
       const withheld =
         error === null
           ? departedCredentialWithheld

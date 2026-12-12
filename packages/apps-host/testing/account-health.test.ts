@@ -25,7 +25,13 @@ import { aesGcmCredentials } from "../../sdk/src/implementation/credentials.ts";
 import { hostCrypto } from "../../sdk/src/implementation/host-crypto.ts";
 import { makeOAuth } from "../../sdk/src/implementation/oauth.ts";
 import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-health.ts";
-import { makeAccountEvents, recordEvent } from "../src/node/account-events.ts";
+import {
+  beginUnlink,
+  departedCredentialWithheld,
+  makeAccountEvents,
+  recordEvent,
+} from "../src/node/account-events.ts";
+import { subrequestBudgetReason } from "../src/contracts/limits.ts";
 import { makeBroker, onePersonHost } from "../src/node/accounts.ts";
 import { migrateAppsHost } from "../src/node/storage-migrations.ts";
 import { sha256Hex } from "../src/node/settings-cipher.ts";
@@ -482,6 +488,137 @@ it.effect("only a check of the refused credential clears its refusal", () =>
   }).pipe(Effect.provide(pgliteLayer())),
 );
 
+const hookEvents = (
+  sql: SqlClient.SqlClient,
+  broker: ReturnType<typeof makeBroker>,
+  retryAfterMs?: readonly number[],
+) =>
+  makeAccountEvents({
+    sql,
+    retryAfterMs,
+    redactHookError: broker.redactHookError,
+    recordProfile: broker.recordProfile,
+  });
+
+const failedHook = (
+  sql: SqlClient.SqlClient,
+  events: ReturnType<typeof makeAccountEvents>,
+  id: string,
+  message: string,
+  reason = "HookFailed",
+) =>
+  Effect.gen(function* () {
+    const started = yield* events.start(app, id, "build");
+    if (!started.deliver) return yield* Effect.die("The hook was not claimed");
+    yield* events.result(
+      app,
+      id,
+      { ok: false, error: { reason, message } },
+      started.claim,
+      started.ran,
+    );
+    const [stored] =
+      yield* sql`select state, last_error from apps_host_account_events where id = ${id}`;
+    const listed = (yield* events.failures(app)).find((row) => row["id"] === id);
+    expect(listed?.["last_error"], "the overdue-events read returns the stored message").toBe(
+      stored?.["last_error"],
+    );
+    return stored;
+  });
+
+it.effect(
+  "failed link and deploy hooks redact complete credentials before bounding the stored error",
+  () =>
+    Effect.gen(function* () {
+      const { sql, make } = yield* linkedAccount;
+      const secret = "synthetic-access-" + "x".repeat(2100);
+      const broker = make({
+        resolve: (input) => {
+          expect(input).toEqual({ app: { id: app, owner }, account, readOnly: true });
+          return Effect.succeed({
+            ...credential(0),
+            fields: Redacted.make({ access_token: secret, other: "Z", empty: "" }),
+          });
+        },
+      });
+      const events = hookEvents(sql, broker);
+      const link = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause: "link" });
+      expect(
+        yield* failedHook(sql, events, link, `Denied Z exsec_ab12_ exsec2_abcd_ ${secret} Z`),
+      ).toEqual({
+        state: "pending",
+        last_error: "Denied [credential] [credential] [credential] [credential] [credential]",
+      });
+      const deploy = yield* recordEvent(sql, {
+        ...ref,
+        app,
+        account,
+        kind: "linked",
+        cause: "deploy",
+      });
+      const prefix = ".".repeat(1988);
+      expect(yield* failedHook(sql, events, deploy, `${prefix}${secret} trailing text`)).toEqual({
+        state: "pending",
+        last_error: prefix + "[credential]",
+      });
+    }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("failed hooks discard their text if the held credential is unavailable or replaced", () =>
+  Effect.gen(function* () {
+    const { sql, make, broker } = yield* linkedAccount;
+    for (const source of [
+      broker,
+      make({ resolve: () => Effect.succeed(credential(1, "replacement")) }),
+      { ...broker, redactHookError: noCredential },
+    ]) {
+      const id = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause: "deploy" });
+      expect(
+        yield* failedHook(
+          sql,
+          hookEvents(sql, source, []),
+          id,
+          "Denied synthetic-access exsec2_abcd_",
+        ),
+      ).toEqual({
+        state: "failed",
+        last_error: "The account hook failed.",
+      });
+    }
+  }).pipe(Effect.provide(pgliteLayer())),
+);
+
+for (const withheld of [false, true]) {
+  it.effect(
+    `unlink errors redact credentials before adding the ${withheld ? "withheld" : "retry limit"} explanation`,
+    () =>
+      Effect.gen(function* () {
+        const { sql, make } = yield* linkedAccount;
+        const events = hookEvents(sql, make({ resolve: () => Effect.succeed(credential(0)) }), []);
+        const id = yield* beginUnlink(sql, { ...ref, app, account, cause: "unlink" });
+        if (id === undefined) return yield* Effect.die("The unlink hook was not scheduled");
+        if (withheld)
+          yield* sql`update apps_host_account_events set last_error = ${departedCredentialWithheld} where id = ${id}`;
+        const stored = yield* failedHook(
+          sql,
+          events,
+          id,
+          "Denied synthetic-access exsec2_abcd_",
+          subrequestBudgetReason,
+        );
+        const safe = "Denied [credential] [credential]";
+        expect(stored).toEqual({
+          state: "failed",
+          last_error: withheld
+            ? `${departedCredentialWithheld} The hook also failed: ${safe}`
+            : expect.stringMatching(
+                /^Denied \[credential\] \[credential\] Executor ran it 1 times and gives up/u,
+              ),
+        });
+      }).pipe(Effect.provide(pgliteLayer())),
+  );
+}
+
 it.effect("link and deploy hooks bind identity and refusals to their own run", () =>
   Effect.gen(function* () {
     const { sql, make, health, reported, replaceCredential, redeploy } = yield* linkedAccount;
@@ -491,7 +628,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
           ? Effect.succeed(credential(0))
           : Effect.die("redaction must not renew credentials"),
     });
-    const events = makeAccountEvents({ sql, recordProfile: broker.recordProfile });
+    const events = hookEvents(sql, broker);
     const start = (cause: "link" | "deploy", build = "build") =>
       Effect.gen(function* () {
         const id = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause });

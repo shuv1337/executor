@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/account-events.ts b/packages/apps-host/src/node/account-events.ts
+--- a/packages/apps-host/src/node/account-events.ts
++++ b/packages/apps-host/src/node/account-events.ts
+@@ -483,5 +483,5 @@
+       const error = outcome.ok
+         ? null
+-        : yield* hookErrorForClaim(app, id, claim, outcome.error.message, ran);
++        : yield* hookErrorForClaim(app, id, claim, outcome.error.message.slice(0, 2000), ran);
+       const withheld =
+         error === null

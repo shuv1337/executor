@@ -101,7 +101,11 @@ const program = Effect.gen(function* () {
       newFormatAccounts: links,
     },
   } as never);
-  const events = makeAccountEvents({ sql, recordProfile: () => Effect.void });
+  const events = makeAccountEvents({
+    sql,
+    redactHookError: () => Effect.succeed(undefined),
+    recordProfile: () => Effect.void,
+  });
 
   const app = yield* executor.apps.create({
     owner: owner as OwnerId,
