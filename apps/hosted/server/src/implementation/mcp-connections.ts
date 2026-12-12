@@ -9,16 +9,17 @@ import {
   type ConnectionPolicy,
 } from "@executor-js/mcp-auth/connections";
 import { mcpResource } from "@executor-js/mcp-auth";
-import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
+import { appsHostAgentAccounts, type AgentAccounts } from "@executor-js/apps-host/portable";
 import {
   callerConnectionHeader,
   CurrentCaller,
   NewFormatAppAccounts,
   accountNeeds,
   hasDeclaredAccounts,
-  type App,
+  StorageHost,
+  type AccountId,
+  type AppId,
   type Executor,
-  type OwnerId,
 } from "@executor-js/sdk/core";
 import { Effect, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
@@ -30,12 +31,13 @@ import { McpAuthentication, McpOAuthServer, type McpConnectionStore } from "../c
 import { CurrentOrganization, OrganizationForbidden } from "../contracts/organization.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { checkAccounts, currentOwner, usableApp } from "./access.ts";
-import { addLink, linkedAccounts, lockedChange } from "./app-accounts.ts";
+import { addLink, linkedAccounts, lockAppLinks } from "./app-accounts.ts";
 import {
-  currentResourceAuthority,
+  lockCurrentActor,
   policyDatabase,
   requireAccountOwner,
   requireAccountOwnerAs,
+  requireAppAccessAs,
 } from "./resource-policy.ts";
 
 import { audited } from "./security-audit.ts";
@@ -120,146 +122,176 @@ const callerAudit = Effect.gen(function* () {
   };
 });
 
-const resolveApp = (
-  executor: Executor,
-  organizationOwner: OwnerId,
-  userId: string,
-  input: ConnectionApp,
-) =>
+interface LegacyLink {
+  readonly app: AppId;
+  readonly requirement: string;
+  readonly account: AccountId;
+}
+
+type NewFormatLink = Parameters<AgentAccounts["check"]>[0] & { readonly alreadyLinked: boolean };
+
+interface LinkPlan {
+  readonly legacy: readonly LegacyLink[];
+  readonly newFormat: readonly NewFormatLink[];
+}
+
+const invalid = (app: AppId, reason: ConnectionAccessInvalid["reason"]) =>
+  new ConnectionAccessInvalid({ app, reason });
+
+const isLinked = (links: AgentAccounts, input: Parameters<AgentAccounts["check"]>[0]) =>
+  links
+    .links({
+      app: input.app.id,
+      owner: { kind: "user", userId: input.subject },
+      requirement: input.requirement,
+    })
+    .pipe(Effect.map((current) => current.some((link) => link.account === input.account)));
+
+const validatePolicy = (executor: Executor, userId: string, apps: readonly ConnectionApp[]) =>
   Effect.gen(function* () {
-    const invalid = (reason: ConnectionAccessInvalid["reason"]) =>
-      new ConnectionAccessInvalid({ app: input.app, reason });
-    const app: App = yield* usableApp(executor, organizationOwner, input.app).pipe(
-      Effect.catchTags({
-        AppNotFound: () => Effect.fail(invalid("app")),
-        OrganizationForbidden: () => Effect.fail(invalid("app")),
-      }),
-    );
-    if (hasDeclaredAccounts(app)) {
-      const needs = accountNeeds(app).filter((need) => need.scope === "user");
-      if (needs.length > 0 && input.runsAs.some((target) => target.kind === "app"))
-        return yield* invalid("target");
-      const links = appsHostAgentAccounts(executor);
-      if (links === undefined) {
-        if (input.runsAs.some((target) => target.kind !== "app"))
-          return yield* new NewFormatAppAccounts({ app: app.id });
-        return input;
-      }
-      yield* Effect.forEach(input.runsAs, (target) =>
-        Effect.gen(function* () {
-          if (target.kind === "app") return;
-          const account = yield* executor.accounts
-            .get({ owner: organizationOwner, account: target.id })
-            .pipe(Effect.catchTag("AccountNotFound", () => Effect.fail(invalid("account"))));
-          const matching = needs.filter((need) => need.provider === account.provider);
-          if (matching.length === 0) return yield* invalid("account");
-          yield* checkAccounts(organizationOwner, { account: account.id }).pipe(
-            Effect.catchTags({
-              OrganizationForbidden: () => Effect.fail(invalid("account")),
-              AccountNotFound: () => Effect.fail(invalid("account")),
-            }),
-          );
-          yield* requireAccountOwner(account.id).pipe(
-            Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
-          );
-          yield* Effect.forEach(matching, (need) =>
-            Effect.gen(function* () {
-              const current = yield* links.links({
-                app: app.id,
-                owner: { kind: "user", userId },
-                requirement: need.name,
-              });
-              if (current.some((link) => link.account === account.id)) return;
-              yield* links
-                .link({
-                  app: { id: app.id, owner: app.owner },
-                  requirement: need.name,
-                  account: account.id,
-                  subject: userId,
-                })
-                .pipe(
-                  Effect.catchTags({
-                    AccountCheckRefused: () => Effect.fail(invalid("account")),
-                    AccountConnectionRefused: () => Effect.fail(invalid("account")),
-                  }),
-                );
-            }),
-          );
+    const organizationOwner = yield* currentOwner;
+    const legacy: LegacyLink[] = [];
+    const newFormat: NewFormatLink[] = [];
+    const platform = appsHostAgentAccounts(executor);
+    for (const input of apps) {
+      const app = yield* usableApp(executor, organizationOwner, input.app).pipe(
+        Effect.catchTags({
+          AppNotFound: () => invalid(input.app, "app"),
+          OrganizationForbidden: () => invalid(input.app, "app"),
         }),
       );
-      return input;
-    }
-    const requirements = Object.entries(app.requirements.accounts)
-      .filter(([, requirement]) => requirement.scope === "user")
-      .map(([slot, requirement]) => ({ slot, ...requirement }));
-    const sql = yield* policyDatabase;
-    const linked = yield* Effect.forEach(input.runsAs, (target) =>
-      Effect.gen(function* () {
+      const needs = accountNeeds(app).filter((need) => need.scope === "user");
+      const declared = hasDeclaredAccounts(app);
+      const links = declared ? platform : undefined;
+      if (declared && needs.length > 0 && input.runsAs.some((target) => target.kind === "app"))
+        return yield* invalid(app.id, "target");
+      const many =
+        links !== undefined && input.runsAs.length > 1
+          ? yield* links.manyRequirements(app.id)
+          : undefined;
+      const planned = new Map<string, AccountId>();
+      const invalidAccount = () => invalid(app.id, "account");
+      for (const target of input.runsAs) {
         if (target.kind === "app") {
-          if (requirements.length > 0) return yield* invalid("target");
-          return false;
+          if (needs.length > 0) return yield* invalid(app.id, "target");
+          continue;
         }
+        if (declared && links === undefined)
+          return yield* new NewFormatAppAccounts({ app: app.id });
         const account = yield* executor.accounts
           .get({ owner: organizationOwner, account: target.id })
-          .pipe(Effect.catchTag("AccountNotFound", () => Effect.fail(invalid("account"))));
-        if (!requirements.some((requirement) => requirement.provider === account.provider))
-          return yield* invalid("account");
+          .pipe(Effect.catchTag("AccountNotFound", invalidAccount));
+        const matching = needs.filter((need) => need.provider === account.provider);
+        if (matching.length === 0) return yield* invalidAccount();
         yield* checkAccounts(organizationOwner, { account: account.id }).pipe(
           Effect.catchTags({
-            OrganizationForbidden: () => Effect.fail(invalid("account")),
-            AccountNotFound: () => Effect.fail(invalid("account")),
+            OrganizationForbidden: invalidAccount,
+            AccountNotFound: invalidAccount,
           }),
         );
-
-        const actor = yield* currentResourceAuthority.pipe(
-          Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
+        yield* requireAccountOwner(account.id).pipe(
+          Effect.catchTag("OrganizationForbidden", invalidAccount),
         );
-        yield* requireAccountOwnerAs(actor, account.id).pipe(
-          Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
-        );
-        const linked = yield* linkedAccounts(sql, { subject: userId, apps: [app.id] });
-        if (linked.some((link) => link.id === account.id)) return false;
-        return yield* lockedChange(executor, { app: app.id, access: "use" }, (locked, actor) =>
-          Effect.gen(function* () {
-            yield* requireAccountOwnerAs(actor, account.id).pipe(
-              Effect.catchTag("OrganizationForbidden", () => Effect.fail(invalid("account"))),
-            );
-            return yield* Effect.forEach(
-              requirements.filter((requirement) => requirement.provider === account.provider),
-              (requirement) =>
-                addLink(locked, executor.webhooks, {
-                  app: app.id,
-                  requirement: requirement.slot,
-                  account: account.id,
-                  subject: userId,
-                  linkedBy: userId,
-                }),
-            );
-          }),
-        ).pipe(
-          Effect.map((changed) => changed.some(Boolean)),
-          Effect.catchTags({
-            OrganizationForbidden: () => Effect.fail(invalid("app")),
-            RequirementMismatch: () => Effect.fail(invalid("account")),
-            AccountNotFound: () => Effect.fail(invalid("account")),
-          }),
-        );
-      }),
-    );
-    if (linked.some(Boolean)) yield* Effect.flatten(ScheduleWakeup);
-    return input;
+        for (const need of matching) {
+          if (links === undefined) {
+            legacy.push({ app: app.id, requirement: need.name, account: account.id });
+            continue;
+          }
+          const link = {
+            app: { id: app.id, owner: app.owner },
+            requirement: need.name,
+            account: account.id,
+            subject: userId,
+          };
+          const previous = planned.get(need.name);
+          const alreadyLinked =
+            previous === undefined ? yield* isLinked(links, link) : previous === account.id;
+          if (!many?.has(need.name)) planned.set(need.name, account.id);
+          newFormat.push({ ...link, alreadyLinked });
+        }
+      }
+    }
+    if (platform !== undefined) {
+      for (const entry of newFormat) {
+        if (entry.alreadyLinked) continue;
+        yield* platform
+          .check(entry)
+          .pipe(Effect.catchTag("AccountCheckRefused", () => invalid(entry.app.id, "account")));
+      }
+    }
+    return { policy: { apps }, plan: { legacy, newFormat } };
   });
 
-const resolvePolicy = (apps: readonly ConnectionApp[]) =>
+const applyLegacyLinks = (executor: Executor, userId: string, entries: readonly LegacyLink[]) =>
   Effect.gen(function* () {
-    const { userId } = yield* owner;
-    const organizationOwner = yield* currentOwner;
-    const executor = yield* Effect.flatten(HostedExecutor);
-    return {
-      apps: yield* Effect.forEach(apps, (app) =>
-        resolveApp(executor, organizationOwner, userId, app),
-      ),
-    };
+    const first = entries[0];
+    if (first === undefined) return;
+    const sql = yield* policyDatabase;
+    const changed = yield* executor[StorageHost].transaction(
+      Effect.gen(function* () {
+        const apps = [...new Set(entries.map((entry) => entry.app))].sort();
+        for (const app of apps) yield* lockAppLinks(sql, app);
+        const actor = yield* lockCurrentActor.pipe(
+          Effect.catchTag("OrganizationForbidden", () => invalid(first.app, "app")),
+        );
+        for (const app of apps)
+          yield* requireAppAccessAs(actor, app, "use").pipe(
+            Effect.catchTag("OrganizationForbidden", () => invalid(app, "app")),
+          );
+        let changed = false;
+        for (const entry of entries) {
+          const invalidAccount = () => invalid(entry.app, "account");
+          yield* requireAccountOwnerAs(actor, entry.account).pipe(
+            Effect.catchTag("OrganizationForbidden", invalidAccount),
+          );
+          const current = yield* linkedAccounts(sql, { subject: userId, apps: [entry.app] });
+          if (
+            current.some(
+              (link) => link.requirement === entry.requirement && link.id === entry.account,
+            )
+          )
+            continue;
+          const added = yield* addLink(sql, executor.webhooks, {
+            ...entry,
+            subject: userId,
+            linkedBy: userId,
+          }).pipe(
+            Effect.catchTags({
+              RequirementMismatch: invalidAccount,
+              AccountNotFound: invalidAccount,
+            }),
+          );
+          if (added) changed = true;
+        }
+        return changed;
+      }),
+    );
+    if (changed) yield* Effect.flatten(ScheduleWakeup);
+  });
+
+const applyLinks = (executor: Executor, userId: string, plan: LinkPlan) =>
+  Effect.gen(function* () {
+    yield* applyLegacyLinks(executor, userId, plan.legacy);
+    const links = appsHostAgentAccounts(executor);
+    for (const entry of plan.newFormat.toSorted((a, b) =>
+      a.app.id < b.app.id ? -1 : a.app.id > b.app.id ? 1 : 0,
+    )) {
+      if (links === undefined) return yield* new NewFormatAppAccounts({ app: entry.app.id });
+      if (yield* isLinked(links, entry)) continue;
+      const invalidAccount = () => invalid(entry.app.id, "account");
+      if (entry.alreadyLinked) {
+        yield* links.link(entry).pipe(
+          Effect.catchTags({
+            AccountCheckRefused: invalidAccount,
+            AccountConnectionRefused: invalidAccount,
+          }),
+        );
+      } else {
+        yield* links
+          .linkChecked(entry)
+          .pipe(Effect.catchTag("AccountConnectionRefused", invalidAccount));
+      }
+    }
   });
 
 export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
@@ -284,15 +316,16 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
           Effect.gen(function* () {
             yield* requireCallingScope(yield* callingConnection(auth), { apps: payload.apps });
             const current = yield* manager("create", payload.id);
-            const policy = yield* resolvePolicy(payload.apps);
-            return view(
-              yield* auth.connections.create(current, {
-                id: payload.id,
-                name: payload.name,
-                policy,
-                ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
-              }),
-            );
+            const executor = yield* Effect.flatten(HostedExecutor);
+            const validated = yield* validatePolicy(executor, current.userId, payload.apps);
+            const saved = yield* auth.connections.create(current, {
+              id: payload.id,
+              name: payload.name,
+              policy: validated.policy,
+              ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
+            });
+            yield* applyLinks(executor, current.userId, validated.plan);
+            return view(saved);
           }),
         )
         .handle("update", ({ params, payload }) =>
@@ -308,15 +341,16 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
             yield* requireCallingScope(caller, found.policy);
             yield* requireCallingScope(caller, { apps: payload.apps });
             const actor = yield* manager("update", params.connection);
-            const policy = yield* resolvePolicy(payload.apps);
-            return view(
-              yield* auth.connections.update(actor, {
-                id: params.connection,
-                name: payload.name,
-                policy,
-                ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
-              }),
-            );
+            const executor = yield* Effect.flatten(HostedExecutor);
+            const validated = yield* validatePolicy(executor, actor.userId, payload.apps);
+            const saved = yield* auth.connections.update(actor, {
+              id: params.connection,
+              name: payload.name,
+              policy: validated.policy,
+              ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
+            });
+            yield* applyLinks(executor, actor.userId, validated.plan);
+            return view(saved);
           }),
         )
         .handle("revoke", ({ params }) =>

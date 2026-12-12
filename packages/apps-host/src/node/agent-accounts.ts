@@ -8,9 +8,8 @@ import {
   type AccountConnectionRefused,
   AccountId,
   AppId,
-  type OwnerId,
 } from "@executor-js/sdk/core";
-import type { Broker } from "./accounts.ts";
+import { activeDescription, type Broker } from "./accounts.ts";
 import type { CheckSaved } from "./check-saved.ts";
 import type { PagesLinks } from "./pages.ts";
 import type { AppsHost } from "./host-process.ts";
@@ -56,6 +55,7 @@ const Row = Schema.Struct({
 });
 
 export interface AgentAccounts {
+  readonly manyRequirements: (app: AppId) => Effect.Effect<ReadonlySet<string>, StorageError>;
   readonly links: (input: {
     readonly app: AppId;
     readonly owner: AgentLinkOwner;
@@ -73,12 +73,13 @@ export interface AgentAccounts {
     readonly requirement: string;
     readonly account: string;
   }) => Effect.Effect<boolean, StorageError>;
-  readonly link: (input: {
-    readonly app: { readonly id: AppId; readonly owner: OwnerId };
-    readonly requirement: string;
-    readonly account: string;
-    readonly subject: string;
-  }) => Effect.Effect<
+  readonly check: CheckSaved;
+  readonly linkChecked: (
+    input: Parameters<CheckSaved>[0],
+  ) => Effect.Effect<void, StorageError | AccountConnectionRefused>;
+  readonly link: (
+    input: Parameters<CheckSaved>[0],
+  ) => Effect.Effect<
     AccountCheckWarning | undefined,
     StorageError | AccountCheckRefused | AccountConnectionRefused
   >;
@@ -94,8 +95,32 @@ export const makeAgentAccounts = (options: {
   readonly links: PagesLinks;
   readonly checkSaved: CheckSaved;
 }): AgentAccounts => {
-  const { sql } = options;
+  const { sql, checkSaved: check } = options;
+  const linkChecked: AgentAccounts["linkChecked"] = (input) =>
+    options.links
+      .linkExisting(input)
+      .pipe(
+        Effect.mapError((error) =>
+          typeof error === "object" &&
+          error !== null &&
+          (error as { readonly _tag?: unknown })._tag === "AccountConnectionRefused"
+            ? (error as AccountConnectionRefused)
+            : new StorageError(),
+        ),
+      );
   return {
+    manyRequirements: (app) =>
+      activeDescription(sql, app).pipe(
+        Effect.map(
+          (description) =>
+            new Set(
+              description?.accounts
+                .filter((entry) => entry.many === true)
+                .map((entry) => entry.name),
+            ),
+        ),
+        Effect.mapError(() => new StorageError()),
+      ),
     links: ({ app, owner, requirement }) =>
       sql`select l.name as requirement, l.account, l.created_at as "createdAt",
         c.health, c.health_kind as kind, c.health_message as message
@@ -198,20 +223,12 @@ export const makeAgentAccounts = (options: {
           );
         return unlinking;
       }).pipe(Effect.mapError(() => new StorageError())),
+    check,
+    linkChecked,
     link: (input) =>
       Effect.gen(function* () {
-        const warning = yield* options.checkSaved(input);
-        yield* options.links
-          .linkExisting(input)
-          .pipe(
-            Effect.mapError((error) =>
-              typeof error === "object" &&
-              error !== null &&
-              (error as { readonly _tag?: unknown })._tag === "AccountConnectionRefused"
-                ? (error as AccountConnectionRefused)
-                : new StorageError(),
-            ),
-          );
+        const warning = yield* check(input);
+        yield* linkChecked(input);
         return warning;
       }),
   };

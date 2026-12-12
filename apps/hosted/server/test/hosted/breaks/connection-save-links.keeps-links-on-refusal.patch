@@ -1,0 +1,18 @@
+diff --git a/apps/hosted/server/src/implementation/mcp-connections.ts b/apps/hosted/server/src/implementation/mcp-connections.ts
+--- a/apps/hosted/server/src/implementation/mcp-connections.ts
++++ b/apps/hosted/server/src/implementation/mcp-connections.ts
+@@ -303,13 +303,13 @@
+             const current = yield* manager("create", payload.id);
+             const executor = yield* Effect.flatten(HostedExecutor);
+             const validated = yield* validatePolicy(executor, current.userId, payload.apps);
++            yield* applyLinks(executor, current.userId, validated.plan);
+             const saved = yield* auth.connections.create(current, {
+               id: payload.id,
+               name: payload.name,
+               policy: validated.policy,
+               ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
+             });
+-            yield* applyLinks(executor, current.userId, validated.plan);
+             return view(saved);
+           }),
+         )

@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 387
+- behaviors: 388
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1571,6 +1571,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/mcp-connections/:connection/keys/:key/revoke`
 - behavior `create-connection` works: New connection with a name and Use selected apps creates a connection limited to those apps.
 - behavior `create-connection` proof: A client authorized with it finds tools only from the selected apps.
+- behavior `failed-save-keeps-links` refuses: An invalid app or a conflicting connection ID leaves the accounts linked to each app unchanged.
+- behavior `failed-save-keeps-links` proof: The original connection still runs with its account after a refused save. An identical create succeeds again, including after revocation and recreation with a new tool mode. A different mode conflicts on a live connection, and a valid edit switches accounts.
+- behavior `failed-save-keeps-links` only on: `cloud-api`, `self-host-api`
 - behavior `choose-tools` works: For each app, the connection can allow All tools, Read-only tools or Specific tools, and its events.
 - behavior `choose-tools` proof: A tool left out is not found by the client.
 - behavior `approval-permissions` works: A connection can require approval in Executor, or allow its client to approve.
