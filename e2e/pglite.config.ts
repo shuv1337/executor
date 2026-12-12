@@ -7,7 +7,7 @@ export default defineConfig({
     include: [
       "e2e/tests/pglite-results.spec.ts",
       "e2e/tests/local-database-first-start.spec.ts",
-      "scripts/test/stopped-product.spec.ts",
+      "e2e/tests/stopped-product.spec.ts",
     ],
     testTimeout: 60_000,
   },
