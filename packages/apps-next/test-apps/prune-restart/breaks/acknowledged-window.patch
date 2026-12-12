@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1196,5 +1196,5 @@
+             const acknowledged: Array<WorkflowRunRef> = [];
+             for (const [key, { state, run }] of hostDeletes) {
+-              if (state === "acknowledged" && !busy.has(key)) acknowledged.push(run);
++              if (state === "acknowledged" && !busy.has(key) && refs.some((ref) => runKey(ref) === key)) acknowledged.push(run);
+             }
+             const fresh = refs.filter((ref) => {

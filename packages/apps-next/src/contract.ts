@@ -759,7 +759,7 @@ export interface HostAccounts {
     invocation: string | null,
     parent?: WorkflowRunRef,
   ): Promise<Result<null>>;
-  /** Acknowledge a run whose cluster messages were pruned before removing its durable run row. */
+  /** Release the ended run’s account scope before the app removes its messages and durable row. */
   workflowPruned?(run: WorkflowRunRef, invocation: string): Promise<void>;
   /**
    * Start one attempt of a run the host bound (a workflow) or woke (a scheduled job): the host

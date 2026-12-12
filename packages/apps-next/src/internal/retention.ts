@@ -15,11 +15,11 @@
  * exactly as long as it can work. Pruning is a bounded step inside `wake()`,
  * never a timer.
  *
- * Removing a run awaits the host's `workflowPruned` between clearing its messages and deleting its
- * row. A run restarted under the same key meanwhile would lose its new rows and account scope, so
+ * Removing a run awaits the host's `workflowPruned` before clearing its messages and durable row.
+ * A run restarted under the same key meanwhile would lose its new rows and account scope, so
  * the pass skips runs already being started, and `execute` and `rerun` of every reserved run are
- * refused until the pass ends. Removing a run is not interrupted once begun, so the host's delete
- * has answered before its run is released.
+ * refused during removal. A timed-out or interrupted wait leaves that key reserved. The next
+ * pass skips pending deletes and finishes acknowledged ones without asking the host again.
  */
 import { Clock, Duration, Effect } from "effect";
 import { EntityAddress, EntityId, EntityType, MessageStorage, ShardId } from "effect/cluster";
@@ -34,6 +34,7 @@ export const WORKFLOW_RUN_RETENTION = Duration.days(30);
 /** At most this many of each kind are pruned per wake. */
 export const PRUNE_LIMIT = 100;
 
+const HOST_WAIT_MS = 5_000;
 const CLOCK_ENTITY = "Workflow/-/DurableClock";
 
 export interface Periods {
@@ -49,7 +50,8 @@ export const defaultPeriods: Periods = {
 const pass = (
   periods: Periods,
   workflowPruned: ((run: WorkflowRunRef) => Promise<void>) | undefined,
-  guard: Pick<Recorder, "pruning">,
+  guard: Pick<Recorder, "pruning" | "awaitHostDelete">,
+  until: number,
 ) =>
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
@@ -67,12 +69,12 @@ const pass = (
     }
     const tables = yield* sql<{ n: number }>`
       SELECT count(*) AS n FROM sqlite_master WHERE type = 'table' AND name = ${RUNS_TABLE}`;
-    const select =
+    const select = (limit: number) =>
       tables[0]!.n === 0
         ? Effect.succeed([])
         : sql<{ workflow: string; execution_id: string }>`
        SELECT workflow, execution_id FROM ${sql(RUNS_TABLE)}
-       WHERE ended_at IS NOT NULL AND ended_at < ${now - periods.workflowMs} LIMIT ${PRUNE_LIMIT}`.pipe(
+       WHERE ended_at IS NOT NULL AND ended_at < ${now - periods.workflowMs} LIMIT ${limit}`.pipe(
             Effect.map((ended) =>
               ended.map(({ workflow, execution_id }): WorkflowRunRef => ({
                 kind: "workflow",
@@ -81,8 +83,13 @@ const pass = (
               })),
             ),
           );
+    let stopped = false;
     const remove = (run: WorkflowRunRef) =>
       Effect.gen(function* () {
+        if (!(yield* guard.awaitHostDelete(run, workflowPruned, until))) {
+          stopped = true;
+          return false;
+        }
         const { workflow, executionId } = run;
         const entityId = EntityId.make(executionId);
         for (const type of [`Workflow/${workflow}`, CLOCK_ENTITY]) {
@@ -97,12 +104,13 @@ const pass = (
               }),
             );
         }
-        if (workflowPruned !== undefined) yield* Effect.promise(() => workflowPruned(run));
         yield* sql`DELETE FROM ${sql(RUNS_TABLE)} WHERE workflow = ${workflow} AND execution_id = ${executionId}`;
+        return true;
       });
-    const removed = yield* guard.pruning(select, remove);
+    const removed = yield* guard.pruning(PRUNE_LIMIT, select, remove);
     return {
       scheduled,
+      stopped,
       workflows: removed.length,
       removed: removed.map(({ workflow, executionId }) => ({ workflow, executionId })),
     };
@@ -112,5 +120,12 @@ const pass = (
 export const prune = (
   periods: Periods,
   workflowPruned: ((run: WorkflowRunRef) => Promise<void>) | undefined,
-  guard: Pick<Recorder, "prunePass" | "pruning">,
-) => guard.prunePass(pass(periods, workflowPruned, guard));
+  guard: Pick<Recorder, "prunePass" | "pruning" | "awaitHostDelete">,
+  deadline?: number,
+) =>
+  Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const until = Math.min(deadline ?? Infinity, now + HOST_WAIT_MS);
+    const result = yield* guard.prunePass(until, pass(periods, workflowPruned, guard, until));
+    return result ?? { scheduled: 0, workflows: 0, removed: [], stopped: true };
+  });

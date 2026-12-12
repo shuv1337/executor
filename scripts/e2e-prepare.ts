@@ -55,7 +55,7 @@ const steps: ReadonlyArray<Step> = [
     name: "e2e:apps",
     command: ["bun", "run", "e2e:apps"],
     packages: ["packages/apps-next"],
-    files: ["scripts/pack-test-apps.ts"],
+    files: ["scripts/pack-test-apps.ts", "e2e/bounded-output.ts"],
     after: ["apps:build"],
     outputs: [".local/test-runtime/apps.tgz", ".local/test-runtime/apps-next.tgz"],
   },
@@ -128,7 +128,7 @@ if (listOutputs) {
     if (!skipped.has(step.name)) for (const output of step.outputs) console.log(output);
   process.exit(0);
 }
-const bunVersion = await Effect.runPromise(
+const toolchain = await Effect.runPromise(
   checkToolchain.pipe(Effect.provide(NodeServices.layer)),
 ).catch((error: Error) => {
   console.error(error.message);
@@ -241,8 +241,8 @@ const keyOf = (step: Step) => {
       command: step.command,
       outputs: step.outputs,
       after: step.after.map((name) => keys.get(name)),
-      node: process.version,
-      bun: bunVersion,
+      node: toolchain.node,
+      bun: toolchain.bun,
       platform: process.platform,
       arch: process.arch,
       env: Object.entries(process.env)

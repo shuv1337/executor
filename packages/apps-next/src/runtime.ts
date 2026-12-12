@@ -32,6 +32,7 @@ import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
 import * as SqliteMigrator from "@effect/sql-sqlite-do/SqliteMigrator";
 import {
   Cause,
+  Clock,
   ConfigProvider,
   Context,
   Cron,
@@ -1682,13 +1683,14 @@ export const makeApp = (
       return this.#settled();
     }
 
-    #prune(call: HostCall | undefined) {
+    #prune(call: HostCall | undefined, until: number) {
       return Retention.prune(
         retention,
         this.env.EXECUTOR_WORKFLOW_ACCOUNT_SCOPE === true && call !== undefined
           ? (run) => this.env.EXECUTOR.accounts.workflowPruned!(run, call.invocation)
           : undefined,
         this.#recorder,
+        until,
       );
     }
 
@@ -1700,19 +1702,19 @@ export const makeApp = (
         ]),
         Layer.provideMerge(this.#sqlLayer()),
       );
-      const until = Date.now() + CLEANUP_MS;
       const recorder = this.#recorder;
-      const prune = this.#prune(call);
+      const prune = (until: number) => this.#prune(call, until);
       const pruned = await Effect.runPromise(
         Effect.gen(function* () {
           let scheduled = 0;
           let workflows = 0;
-          while (Date.now() < until) {
-            const step = yield* prune;
+          const until = (yield* Clock.currentTimeMillis) + CLEANUP_MS;
+          while ((yield* Clock.currentTimeMillis) < until) {
+            const step = yield* prune(until);
             scheduled += step.scheduled;
             workflows += step.workflows;
             recorder.stateCleared(step.removed);
-            if (step.scheduled + step.workflows === 0) break;
+            if (step.stopped || step.scheduled + step.workflows === 0) break;
           }
           return { scheduled, workflows };
         }).pipe(Effect.provide(storage)),
@@ -1769,7 +1771,7 @@ export const makeApp = (
             await this.#run(poll);
           }
           await this.#run(
-            this.#prune(call).pipe(
+            this.#prune(call, until).pipe(
               Effect.tap(({ scheduled, workflows, removed }) =>
                 scheduled + workflows === 0
                   ? Effect.void

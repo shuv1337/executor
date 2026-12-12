@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1200,5 +1200,5 @@
+             const fresh = refs.filter((ref) => {
+               const key = runKey(ref);
+-              return !busy.has(key) && !hostDeletes.has(key);
++              return !busy.has(key);
+             });
+             const selected = acknowledged.concat(fresh).slice(0, limit);

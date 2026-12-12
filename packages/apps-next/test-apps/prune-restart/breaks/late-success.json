@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring the late acknowledgement repeats the host deletion when reconciling the retained row. The host must receive only one request."
+}

@@ -1,0 +1,9 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1202,5 +1202,5 @@
+               return !busy.has(key) && !hostDeletes.has(key);
+             });
+-            const selected = acknowledged.concat(fresh).slice(0, limit);
++            const selected = fresh.concat(acknowledged).slice(0, limit);
+             for (const ref of selected) {
+               const key = runKey(ref);

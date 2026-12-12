@@ -1,0 +1,8 @@
+--- a/packages/apps-next/src/internal/records.ts
++++ b/packages/apps-next/src/internal/records.ts
+@@ -1166,5 +1166,4 @@
+         const remaining = until - (yield* Clock.currentTimeMillis);
+         if (remaining <= 0) return false;
+-        if (hostDeletes.get(key)?.state === "acknowledged") return true;
+         if (request === undefined) return options.bindWorkflow === undefined;
+         if (hostDeletes.size >= MAX_PENDING_HOST_DELETES) return false;

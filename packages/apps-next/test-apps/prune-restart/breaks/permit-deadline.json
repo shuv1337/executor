@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Waiting indefinitely for a permit keeps the second caller blocked after its own deadline."
+}

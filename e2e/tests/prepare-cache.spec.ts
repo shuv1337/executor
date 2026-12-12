@@ -143,7 +143,15 @@ const stub = (input: Repository, name: string, body: string) =>
     return { PATH: `${input.repo}:${process.env.PATH ?? ""}` };
   });
 
+const pathNode = (input: Repository, version = "v24.22.2") =>
+  stub(
+    input,
+    "node",
+    `if [ "$1" = --version ]; then echo ${version}; else exec "${process.execPath}" "$@"; fi`,
+  );
+
 type RunOptions = {
+  readonly runtime?: "bun";
   readonly env?: Record<string, string>;
   readonly args?: ReadonlyArray<string>;
   readonly nodeVersion?: string;
@@ -164,7 +172,7 @@ const runScript = (input: Repository, script: string, options: RunOptions = {}) 
           ];
     const child = yield* processes.spawn(
       ChildProcess.make(
-        process.execPath,
+        options.runtime ?? process.execPath,
         [...preload, path.resolve(script), ...(options.args ?? [])],
         {
           cwd: input.repo,
@@ -211,12 +219,15 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cached e2e:prepare", (
   it.effect("prepare and the runner reject unsupported tools before starting work", () =>
     Effect.gen(function* () {
       const input = yield* repository;
+      yield* pathNode(input);
       const env = yield* stub(input, "bun", 'test "$1" = --version && echo 1.3.9');
       for (const script of ["scripts/e2e-prepare.ts", "e2e/run.ts"]) {
         const args = script === "e2e/run.ts" ? ["--part", "2/1"] : ["--no-cache"];
         const node = yield* runScript(input, script, { args, env, nodeVersion: "v26.0.0" });
         expect(node.exitCode).not.toBe(0);
-        expect(node.stdout + node.stderr).toMatch(/Node v26\.0\.0.*Node 24\.x/u);
+        expect(node.stdout + node.stderr).toMatch(
+          /running under Node v26\.0\.0.*PATH has Node v24.*Node 24\.x/u,
+        );
         expect(node.ran).toEqual([]);
         const bun = yield* runScript(input, script, { args, env, nodeVersion: "v24.0.0" });
         expect(bun.exitCode).not.toBe(0);
@@ -226,11 +237,73 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cached e2e:prepare", (
     }).pipe(Effect.scoped),
   );
 
+  it.effect("Node 24 cannot run scenarios with Node 26 on PATH", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* pathNode(input, "v26.0.0");
+      const run = yield* runScript(input, "e2e/run.ts", {
+        args: ["--part", "2/1"],
+        env,
+        nodeVersion: "v24.22.2",
+      });
+      expect(run.exitCode).not.toBe(0);
+      expect(run.stdout + run.stderr).toContain("Node v26.0.0 on PATH. Use Node 24.x");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("Bun and Node parents reach runner argument validation with Node 24 on PATH", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* pathNode(input);
+      for (const parent of [{ runtime: "bun" }, { nodeVersion: "v24.22.2" }] as const) {
+        const run = yield* runScript(input, "e2e/run.ts", {
+          ...parent,
+          args: ["--part", "2/1"],
+          env,
+        });
+        expect(run.exitCode).not.toBe(0);
+        expect(run.stdout + run.stderr).toContain("--part 2/1: the selected scenarios split into");
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("missing commands name the failed PATH probe", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const options = { env: { PATH: input.repo }, nodeVersion: "v24.22.2" };
+      const missingNode = yield* prepare(input, options);
+      expect(missingNode.exitCode).not.toBe(0);
+      expect(missingNode.stderr).toContain("Cannot run node --version on PATH");
+      yield* pathNode(input);
+      const missingBun = yield* prepare(input, options);
+      expect(missingBun.exitCode).not.toBe(0);
+      expect(missingBun.stderr).toContain("Cannot run bun --version on PATH");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("oversized version output is drained and rejected even with a valid prefix", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      for (const [tool, version] of [
+        ["node", "v24.22.2"],
+        ["bun", "1.4.4"],
+      ] as const) {
+        yield* pathNode(input);
+        const env = yield* stub(input, tool, `echo ${version}; printf "%1000000s" ""`);
+        const run = yield* prepare(input, { env, nodeVersion: "v24.22.2" });
+        expect(run.exitCode).not.toBe(0);
+        expect(run.stderr).toContain(`${tool} --version output exceeded`);
+        expect(run.ran).toEqual([]);
+      }
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("a failed Bun probe stops preparation even if it prints a supported version", () =>
     Effect.gen(function* () {
       const input = yield* repository;
+      yield* pathNode(input);
       const env = yield* stub(input, "bun", "echo 1.4.4; exit 9");
-      const run = yield* prepare(input, { env });
+      const run = yield* prepare(input, { env, nodeVersion: "v24.22.2" });
       expect(run.exitCode).not.toBe(0);
       expect(run.stderr).toContain("bun --version exited 9");
       expect(run.ran).toEqual([]);
@@ -254,6 +327,7 @@ layer(NodeServices.layer, { excludeTestServices: true })("Cached e2e:prepare", (
   it.effect("Node 24 and Bun 1.4 can prepare without the cache", () =>
     Effect.gen(function* () {
       const input = yield* repository;
+      yield* pathNode(input);
       const env = yield* stub(
         input,
         "bun",
@@ -293,18 +367,39 @@ exit 17`,
         "unexpected banner" + "x".repeat(500) + "omitted",
         "[]",
         '[{"filename":42}]',
+        '[{"filename":""}]',
       ]) {
         const run = yield* runScript(input, "scripts/pack-test-apps.ts", {
           env: { ...env, PACK_OUTPUT: output },
         });
         expect(run.exitCode).not.toBe(0);
         const error = run.stdout + run.stderr;
-        expect(error).toContain("npm pack --json for packages/apps/dist");
+        expect(error).toContain("npm pack --json for packages/apps/dist exited with code 0");
         expect(error).toContain("non-empty JSON array");
         expect(error).toContain("stderr: npm notice");
         expect(error).toContain(`stdout preview: ${output.slice(0, 20)}`);
         expect(error).not.toContain("omitted");
       }
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("npm pack drains oversized pipes, rejects truncated JSON and bounds diagnostics", () =>
+    Effect.gen(function* () {
+      const input = yield* repository;
+      const env = yield* stub(
+        input,
+        "npm",
+        `printf 'diagnostic%1000000sEND_STDERR' "" >&2
+echo '[{"filename":"valid.tgz"}]'
+printf '%5000000s' ""`,
+      );
+      const run = yield* runScript(input, "scripts/pack-test-apps.ts", { env });
+      expect(run.exitCode).not.toBe(0);
+      const error = run.stdout + run.stderr;
+      expect(error).toContain("exited with code 0. stdout exceeded");
+      expect(error).toContain("stderr: diagnostic [truncated]");
+      expect(error).not.toContain("END_STDERR");
+      expect(error.length).toBeLessThan(8192);
     }).pipe(Effect.scoped),
   );
 
@@ -376,6 +471,7 @@ echo '[{"filename":"archive.tgz","size":100}]'`,
         ["playground/demo-apps/live-inbox/index.ts", ["apps:build", "e2e:apps"]],
         ["apps/hosted/self-host/package.json", ["hosted:self-host:web:build"]],
         ["scripts/pack-test-apps.ts", ["e2e:apps"]],
+        ["e2e/bounded-output.ts", ["e2e:apps"]],
         ["e2e/npm-packages.json", ["e2e:npm"]],
         ["packages/sdk/new.ts", ["e2e:runtime", "web:build"]],
         ["bun.lock", steps],

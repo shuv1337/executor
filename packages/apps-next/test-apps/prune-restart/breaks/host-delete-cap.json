@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A wedged host can collect another pending request on every pass. A full recorder must stop issuing new deletes."
+}

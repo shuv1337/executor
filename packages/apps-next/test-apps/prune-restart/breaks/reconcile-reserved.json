@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A cancellation poll reports a completed run and overwrites its end time while host deletion is outstanding."
+}

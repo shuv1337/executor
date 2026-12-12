@@ -1,11 +1,9 @@
 --- a/packages/apps-next/src/internal/records.ts
 +++ b/packages/apps-next/src/internal/records.ts
-@@ -1140,7 +1140,7 @@
-     rerun,
-     runJob,
-     reconcile,
--    prunePass: (effect) => prunePasses.withPermit(effect),
-+    prunePass: (effect) => effect,
-     pruning: (select, remove) =>
-       Effect.acquireUseRelease(
-         Effect.sync(() => {
+@@ -1157,5 +1157,5 @@
+         const remaining = until - (yield* Clock.currentTimeMillis);
+         if (remaining <= 0) return;
+-        const acquired = yield* Effect.timeoutOption(prunePasses.takeScoped(1), remaining);
++        const acquired = Option.some(undefined);
+         if (Option.isNone(acquired) || (yield* Clock.currentTimeMillis) >= until) return;
+         return yield* effect;

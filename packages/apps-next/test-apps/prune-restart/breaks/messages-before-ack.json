@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Clearing workflow and clock messages before the host acknowledges deletion makes a refused prune destroy the stored result needed by rerun."
+}
