@@ -1,6 +1,6 @@
 {
  "version": "2.0.0-next.4",
- "digest": "435b292dd153dc2649acbb01080f9967213ea5d1c04a61110797b32ddd815acc",
+ "digest": "d1c7b5058959b64707d495d2411b73c00461af9b06141776b4169a1777f7d9bb",
  "entries": [
   {
    "symbol": "apps.Access.AccessDeclaration",
@@ -2873,6 +2873,20 @@
    "related": [
     "apps.Webhooks.Handshake"
    ],
+   "examples": [
+    "template"
+   ]
+  },
+  {
+   "symbol": "apps.WorkflowRunPruning",
+   "kind": "class",
+   "summary": "A workflow start was refused while retention removes the previous run under\nthe same key. Retry after cleanup. Effect's `execute` signature omits this\nrefusal. Narrow an unknown failure with `error instanceof WorkflowRunPruning`.",
+   "signatures": [],
+   "definition": "export class WorkflowRunPruning extends Schema.TaggedError<WorkflowRunPruning>()(\n  \"WorkflowRunPruning\",\n  { workflow: Schema.String, executionId: Schema.String, message: Schema.String },\n) {}",
+   "tags": [],
+   "docs": "background.md",
+   "source": "packages/apps-next/src/WorkflowRunPruning.ts",
+   "related": [],
    "examples": [
     "template"
    ]

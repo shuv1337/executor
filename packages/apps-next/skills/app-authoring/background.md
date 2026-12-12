@@ -89,6 +89,17 @@ Start one with `Digest.execute(payload)` (waits for the result) or
 `idempotencyKey` names the run: executing the same key again returns the same
 run.
 
+**Restart during cleanup.** When retention is removing the previous run
+under that key, `execute` can fail before the new run starts. The private
+builds `2.0.0-next.4.shuv.1` and `2.0.0-next.4.shuv.2` both lack the
+`WorkflowRunPruning` export. Import it from `"apps"` only when your SDK
+and host both support it.
+
+Effect's `execute` type omits this refusal. Use `Effect.result`,
+then in the failure branch take `const error: unknown = result.failure`.
+If `error instanceof WorkflowRunPruning`, retry the same key after cleanup.
+Preserve other failures.
+
 **Failures.** Give an activity an `error` schema, and `Workflow.make` one too:
 a failure the schema covers is stored as the activity's outcome, can be caught
 in the body, and ends the run with that error, message and fields intact. A

@@ -24,7 +24,7 @@ const modules = {
 };
 const providerDocs = "accounts.md";
 const hostModules = new Set(["./contract", "./runtime", "./theme.css", "./package.json"]);
-const namespaceDocs = {
+const rootDocs = {
   Session: "identity.md",
   App: "SKILL.md",
   Accounts: "accounts.md",
@@ -39,6 +39,7 @@ const namespaceDocs = {
   Parts: "mcp.md",
   Skills: "mcp.md",
   Webhooks: "webhooks.md",
+  WorkflowRunPruning: "background.md",
 };
 
 const flags =
@@ -156,13 +157,13 @@ export async function generateFrameworkReference() {
     for (const exported of checker.getExportsOfModule(moduleSymbol)) {
       const symbol = resolveAlias(exported);
       const id = `${module}.${exported.name}`;
+      const pageOf = docs ?? rootDocs[exported.name];
+      if (typeof pageOf !== "string")
+        throw new Error(`Name the skill page for apps 2's ${id} in scripts/reference.mjs`);
       if (isNamespace(symbol)) {
-        const pageOf = docs ?? namespaceDocs[exported.name];
-        if (pageOf === undefined)
-          throw new Error(`Name the skill page for apps 2's ${id} in scripts/reference.mjs`);
         for (const member of checker.getExportsOfModule(symbol))
           describe(`${id}.${member.name}`, resolveAlias(member), pageOf);
-      } else describe(id, symbol, docs ?? "SKILL.md");
+      } else describe(id, symbol, pageOf);
     }
   }
   entries.sort((a, b) => a.symbol.localeCompare(b.symbol));

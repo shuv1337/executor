@@ -20,3 +20,4 @@ export * as Changes from "./Changes.ts";
 export * as McpServer from "./McpServer.ts";
 export * as RemoteMcp from "./RemoteMcp.ts";
 export * as Parts from "./Parts.ts";
+export { WorkflowRunPruning } from "./WorkflowRunPruning.ts";
