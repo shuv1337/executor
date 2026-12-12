@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect } from "effect";
+import { checkToolchain } from "../e2e/toolchain.ts";
 
 type Step = {
   readonly name: string;
@@ -52,7 +55,7 @@ const steps: ReadonlyArray<Step> = [
     name: "e2e:apps",
     command: ["bun", "run", "e2e:apps"],
     packages: ["packages/apps-next"],
-    files: ["scripts/pack-test-apps.ts"],
+    files: ["scripts/pack-test-apps.ts", "e2e/bounded-output.ts"],
     after: ["apps:build"],
     outputs: [".local/test-runtime/apps.tgz", ".local/test-runtime/apps-next.tgz"],
   },
@@ -125,6 +128,12 @@ if (listOutputs) {
     if (!skipped.has(step.name)) for (const output of step.outputs) console.log(output);
   process.exit(0);
 }
+const toolchain = await Effect.runPromise(
+  checkToolchain.pipe(Effect.provide(NodeServices.layer)),
+).catch((error: Error) => {
+  console.error(error.message);
+  process.exit(1);
+});
 const cacheRoot =
   process.env.EXECUTOR_E2E_CACHE ?? path.join(os.homedir(), ".cache", "executor-e2e-prepare");
 
@@ -232,8 +241,8 @@ const keyOf = (step: Step) => {
       command: step.command,
       outputs: step.outputs,
       after: step.after.map((name) => keys.get(name)),
-      node: process.version,
-      bun: execFileSync("bun", ["--version"], { encoding: "utf8" }).trim(),
+      node: toolchain.node,
+      bun: toolchain.bun,
       platform: process.platform,
       arch: process.arch,
       env: Object.entries(process.env)

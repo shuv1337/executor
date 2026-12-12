@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -1045,5 +1045,5 @@
+           : ran === undefined
+             ? undefined
+-            : yield* heldValues(app, account, ran.generation);
++            : yield* heldValues(app, account);
+       const info =
+         profile.status === "ok" && values !== undefined ? displayInfo(profile.info, values) : null;

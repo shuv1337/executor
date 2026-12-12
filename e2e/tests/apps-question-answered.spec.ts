@@ -88,32 +88,37 @@ layer(HostedLive, { excludeTestServices: true })("A new-format app's question", 
                   }),
                   (result) => Schema.decodeUnknownEffect(Pending)(result.structuredContent),
                 ),
-              resume: (step: string, requestId: string, answer: string) =>
-                send(step, "resume", {
-                  requestId,
-                  response: { action: "accept", content: { answer } },
-                }),
+              resume: (
+                step: string,
+                requestId: string,
+                response: { action: "accept"; content: { answer: string } } | { action: "cancel" },
+              ) => send(step, "resume", { requestId, response }),
             };
           });
         const asAdmin = yield* connect(actors.admin, "admin");
         const asMember = yield* connect(actors.member, "member");
         const adminAsked = yield* asAdmin.ask("admin asks");
         const memberAsked = yield* asMember.ask("member asks");
-        const memberAnswered = yield* asMember.resume(
-          "member answers",
-          memberAsked.requestId,
-          "from the member",
-        );
-        const adminAnswered = yield* asAdmin.resume(
-          "admin answers",
-          adminAsked.requestId,
-          "from the admin",
-        );
+        const memberAnswered = yield* asMember.resume("member answers", memberAsked.requestId, {
+          action: "accept",
+          content: { answer: "from the member" },
+        });
+        const adminAnswered = yield* asAdmin.resume("admin answers", adminAsked.requestId, {
+          action: "accept",
+          content: { answer: "from the admin" },
+        });
+        const fresh = yield* asMember.ask("member asks again");
+        expect(fresh.status).toBe("input-required");
+        const cancelled = yield* asMember.resume("member cancels", fresh.requestId, {
+          action: "cancel",
+        });
         yield* evidence.json("questions.json", {
           adminAsked,
           memberAsked,
           memberAnswered: memberAnswered.structuredContent ?? memberAnswered.content,
           adminAnswered: adminAnswered.structuredContent ?? adminAnswered.content,
+          fresh,
+          cancelled: cancelled.structuredContent ?? cancelled.content,
         });
         const valueOf = (result: { readonly [key: string]: unknown }) =>
           Effect.map(
@@ -122,6 +127,19 @@ layer(HostedLive, { excludeTestServices: true })("A new-format app's question", 
           );
         expect(yield* valueOf(memberAnswered)).toBe(`${member.id}:from the member`);
         expect(yield* valueOf(adminAnswered)).toBe(`${admin.id}:from the admin`);
+        expect(cancelled.structuredContent).toMatchObject({
+          status: "completed",
+          execution: {
+            ok: true,
+            value: {
+              ok: false,
+              error: {
+                kind: "ToolFailure",
+                response: { message: "The question was cancelled, so the call stopped." },
+              },
+            },
+          },
+        });
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

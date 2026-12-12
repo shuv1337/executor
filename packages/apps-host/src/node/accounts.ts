@@ -1042,7 +1042,9 @@ export const makeBroker = (options: {
       const values =
         profile.status === "ok" && Object.keys(profile.info).length === 0
           ? []
-          : yield* heldValues(app, account);
+          : ran === undefined
+            ? undefined
+            : yield* heldValues(app, account, ran.generation);
       const info =
         profile.status === "ok" && values !== undefined ? displayInfo(profile.info, values) : null;
       const message =

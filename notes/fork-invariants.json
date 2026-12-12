@@ -19,16 +19,18 @@
     ]
   },
   {
-    "id": "apps-2-ask-human-session-connection-and-ask-cancel (#138, #175)",
+    "id": "apps-2-ask-human-session-connection-and-ask-cancel (#138, #175, #185)",
     "security": true,
     "paths": [
       "packages/apps-next/src/{Ask,McpServer,Session}.ts",
       "packages/apps-next/test-apps/ask-cancel/**",
-      "packages/apps-next/skills/app-authoring/{SKILL,mcp,identity}.md",
+      "packages/apps-next/skills/app-authoring/{SKILL,mcp,identity,testing}.md",
       "packages/apps-next/skills/app-authoring/samples/{ask,session}.ts",
-      "e2e/tests/apps-next-runtime.spec.ts"
+      "e2e/tests/apps-next-runtime.spec.ts",
+      "e2e/tests/apps-question-answered.spec.ts"
     ],
     "specTitles": [
+      "two members each answer the question a new-format app asked them through the gateway's call, and each call gets its own answer",
       "a cancelled question stops the call, which answers that the question was cancelled"
     ]
   },

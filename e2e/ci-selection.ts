@@ -24,6 +24,7 @@ import { packagedEngineDependency } from "./packaged-engine.ts";
 import { savePathFiles } from "./save-path.ts";
 import { blocksIn, parseRequested, type Requested } from "./ci-block.ts";
 import { fileGuards } from "./file-guards.ts";
+import { forkWorkflows } from "./preflight.ts";
 import { broadChanges } from "./narrowing.ts";
 import { selectionKey, workerGrowthKey } from "./ci-key.ts";
 import { mcpSearchChanged, mcpSearchTitles } from "./mcp-search-guard.ts";
@@ -82,7 +83,7 @@ const saveTitles = scenariosForSuite("all")
 const harnessPattern = harnessTitles
   .map((title) => title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
-const compareFileLimit = 300;
+export const compareFileLimit = 300;
 
 const repeats = 4;
 const repeatLimit = 60;
@@ -316,9 +317,11 @@ const ciRuns = (title: string, target: typeof Target.Type) => [
   ...(target === "cloud" && deployedRuns.has(title) ? ["Cloud tests on main"] : []),
 ];
 
-const coverageProblems = () => {
+type Plan = Readonly<Record<string, (typeof scenarios)[keyof typeof scenarios]>>;
+
+const coverageProblems = (plan: Plan) => {
   const problems: Array<string> = [];
-  for (const [key, scenario] of Object.entries(scenarios)) {
+  for (const [key, scenario] of Object.entries(plan)) {
     const exception = notRunInCi[key as keyof typeof scenarios];
     for (const target of ["local", "self-host", "cloud"] as const) {
       const excepted = exception?.targets.includes(target) === true;
@@ -723,7 +726,7 @@ const SuiteConfig = Schema.Struct({
   default: Schema.Struct({ test: Schema.Struct({ include: Schema.Array(Schema.String) }) }),
 });
 
-const separateSuites = Effect.gen(function* () {
+const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const e2e = yield* path.fromFileUrl(new URL(".", import.meta.url));
@@ -794,7 +797,7 @@ const separateSuites = Effect.gen(function* () {
       passesConfig.test(text) ||
       commands.some((command) => new RegExp(`${escape(command)}(?![\\w:-])`).test(text));
     const listed = Object.hasOwn(notRunInChecks, name);
-    if (workflows.some(({ text }) => runs(text)) === listed)
+    if (!fork && workflows.some(({ text }) => runs(text)) === listed)
       unrun.push(
         listed
           ? `${config} is run by a workflow, so remove it from notRunInChecks in e2e/node-suites.ts.`
@@ -830,6 +833,30 @@ const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) =
   return suite.everyPullRequest
     ? `- ${at}: ${file} runs with ${suite.config} in Checks on every pull request anyway, ${where === undefined ? "so these jobs do not run it." : `so the e2e block cannot select it. Remove ${file} from the e2e block.`} Locally: ${command}.`
     : `- ${at}: ${file} runs with ${suite.config} in ${suite.workflows.join(" and ")}, not in these jobs, ${nothing} Locally: ${command}.`;
+};
+
+const documentation = (file: string) =>
+  /\.(?:md|mdx)$/iu.test(file) || /^(?:notes|plans|\.agents|skills)\//u.test(file);
+
+const tooling = (file: string) =>
+  /^(?:e2e|scripts|ci|lab|policy|patches|\.github\/(?:workflows|actions))\//u.test(file) ||
+  /(?:^|\/)(?:package\.json|bun\.lock|bunfig\.toml|\.oxlintrc\.jsonc|\.oxfmtrc\.json|tsconfig[^/]*\.json|vitest[^/]*\.ts)$/u.test(
+    file,
+  );
+
+export const directiveProblem = (
+  selection: string,
+  compared: ReadonlyArray<string> | undefined,
+) => {
+  const truncated = compared === undefined || compared.length >= compareFileLimit;
+  if (selection === "none" && (truncated || !compared.every(documentation)))
+    return "The e2e block may say none only for documentation, notes or skills.";
+  if (selection.startsWith("all:") && !truncated) {
+    const changes = compared.filter((file) => !documentation(file));
+    if (changes.length === 0 || !changes.every(tooling))
+      return "The e2e block may select all only for harness, toolchain, lockfile or workflow changes.";
+  }
+  return undefined;
 };
 
 const blockLine = (block: string, token: string) => {
@@ -1024,7 +1051,48 @@ const requested = (parsed: Requested, retry: string) =>
     }
   });
 
-const checkNamed = (
+export const validateRequest = (
+  read:
+    | { readonly parsed: Requested; readonly body: string; readonly above: ReadonlyArray<string> }
+    | undefined,
+  fork: boolean,
+  retry: string,
+  plan: Plan = scenarios,
+) =>
+  Effect.gen(function* () {
+    const block = read === undefined ? undefined : yield* requested(read.parsed, retry);
+    if (block === "skip") {
+      if (fork && read?.above.length === 0)
+        return yield* new SelectionFailed({
+          message:
+            "Only a lower layer of a stack may say skip. Check with --pr once both pull requests are open.",
+        });
+      return block;
+    }
+    if (fork && read !== undefined) {
+      const selection = blocksIn(read.body)[0]!;
+      if (Array.isArray(block) && block.length === 0 && selection !== "none")
+        return yield* new SelectionFailed({
+          message: "The e2e block is empty. Name spec files or a directive.",
+        });
+      if (read.parsed._tag === "All" && !selection.startsWith("all:"))
+        return yield* new SelectionFailed({
+          message: "Write all: followed by a reason in the e2e block.",
+        });
+    }
+    const uncovered = coverageProblems(plan);
+    if (uncovered.length > 0)
+      return yield* new SelectionFailed({
+        message: [
+          "Every scenario e2e/test-plan.ts schedules must run in CI, or it goes stale without anyone noticing:",
+          ...uncovered,
+          'Add a scenario to a job pattern in e2e/ci-selection.ts; a Cloud scenario without runtime "managed", "rate-limited" or "rolled-back" runs in Cloud tests on main. Otherwise mark the target not-run with its reason in e2e/test-plan.ts, or add it to notRunInCi in e2e/ci-selection.ts with why no CI job runs it.',
+        ].join("\n"),
+      });
+    return block;
+  });
+
+export const checkNamed = (
   tokens: ReadonlyArray<string>,
   block: string,
   suites: ReadonlyMap<string, Suite>,
@@ -1061,7 +1129,7 @@ const checkNamed = (
     return named;
   });
 
-runMain(
+const program = Effect.provide(
   Effect.gen(function* () {
     const [command, ...args] = process.argv.slice(2);
     if (command === "verify") return yield* verify(args[0], args[1]);
@@ -1087,6 +1155,7 @@ runMain(
         message:
           "E2E_LOCAL_CHECK is set in a GitHub Actions run. It is the mode of e2e/check-description.ts, which passes a skip that has no layer above; a workflow must never set it. Remove it from the workflow, runner or repository variables that set it.",
       });
+    const fork = local && (yield* forkWorkflows);
     const retry = local
       ? "Edit the description and check it again"
       : `CI waited ${spoken(wait)} for the description. Once it is fixed, rerun the whole workflow: gh run rerun ${runId}`;
@@ -1094,7 +1163,7 @@ runMain(
       pullRequest === ""
         ? undefined
         : yield* readPullRequest({ repository, number: pullRequest, headRef, wait, poll });
-    const block = read === undefined ? undefined : yield* requested(read.parsed, `${retry}.`);
+    const block = yield* validateRequest(read, fork, `${retry}.`);
     const above = read === undefined ? [] : read.above;
     const draft =
       read === undefined
@@ -1213,15 +1282,6 @@ runMain(
         yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
       return;
     }
-    const uncovered = coverageProblems();
-    if (uncovered.length > 0)
-      return yield* new SelectionFailed({
-        message: [
-          "Every scenario e2e/test-plan.ts schedules must run in CI, or it goes stale without anyone noticing:",
-          ...uncovered,
-          'Add a scenario to a job pattern in e2e/ci-selection.ts; a Cloud scenario without runtime "managed", "rate-limited" or "rolled-back" runs in Cloud tests on main. Otherwise mark the target not-run with its reason in e2e/test-plan.ts, or add it to notRunInCi in e2e/ci-selection.ts with why no CI job runs it.',
-        ].join("\n"),
-      });
     const compareBase = yield* Config.String("E2E_COMPARE_BASE").pipe(Config.withDefault(""));
     const compareHead = yield* Config.String("E2E_COMPARE_HEAD").pipe(Config.withDefault(""));
     const compared =
@@ -1276,7 +1336,7 @@ runMain(
             "--jq",
             ".[].filename",
           ]);
-    const suites = yield* separateSuites;
+    const suites = yield* separateSuites(fork);
     const changedSpecs = changed
       .split("\n")
       .map((file) => /^e2e\/tests\/([\w.-]+\.spec\.ts)$/.exec(file.trim())?.[1])
@@ -1352,17 +1412,26 @@ runMain(
         )
       : block;
     const ready = draft === false;
+    const trunk = defaultBranch || "main";
     const broad =
       read === undefined
         ? []
         : compared === undefined || compared.length >= compareFileLimit
-          ? ["(more files than the comparison with main lists)"]
+          ? [`(more files than the comparison with ${trunk} lists)`]
           : broadChanges(compared);
-    const broadReason = `changes files outside e2e/narrowing.ts since main: ${broad.slice(0, 5).join(", ")}${broad.length > 5 ? ` and ${broad.length - 5} more` : ""}`;
+    const broadReason = `changes files outside e2e/narrowing.ts since ${trunk}: ${broad.slice(0, 5).join(", ")}${broad.length > 5 ? ` and ${broad.length - 5} more` : ""}`;
     const named =
       ready && Array.isArray(chosen) && broad.length > 0
         ? { all: `ready for review, and ${broadReason}` }
         : chosen;
+    if (fork && read !== undefined) {
+      const problem = directiveProblem(blocksIn(read.body)[0]!, compared);
+      if (problem !== undefined) return yield* new SelectionFailed({ message: problem });
+      yield* Console.log(
+        `Upstream jobs are unavailable without checks.yml. Validated the e2e block against ${trunk}. ${broad.length === 0 ? "Changes are within e2e/narrowing.ts." : `The ready PR would run the full suite upstream because it ${broadReason}.`}`,
+      );
+      return;
+    }
     const changedElsewhere = stackSpecs.filter(
       (file) =>
         (specFiles.has(file) || suites.has(file)) &&
@@ -1776,5 +1845,8 @@ runMain(
       yield* fs.writeFileString(output.value, keyed(lines, read?.body), { flag: "a" });
     if (Option.isSome(summary))
       yield* fs.writeFileString(summary.value, `${report}\n`, { flag: "a" });
-  }).pipe(Effect.provide(NodeServices.layer)),
+  }),
+  NodeServices.layer,
 );
+
+if (import.meta.main) runMain(program);

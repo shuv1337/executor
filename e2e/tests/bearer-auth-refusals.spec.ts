@@ -713,7 +713,7 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
           "MCP grants reach only the CLI's API routes, within their own authority",
           Effect.gen(function* () {
             const scoped = (path: string) => `/api/organizations/${organization}${path}`;
-            const git = `/git/${organization}/${app.slug}.git/info/refs?service=git-upload-pack`;
+            const git = `${targetHosts(target).edge}/git/${organization}/${app.slug}.git/info/refs?service=git-upload-pack`;
             const retired = Effect.suspend(() =>
               oauthCase(() => [], { resource: `/mcp/apps/${unique("retired-")}` }),
             );
@@ -788,15 +788,19 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
               const created = yield* create.pipe(Effect.orDie);
               yield* expectStatus(name, yield* status(path, created.token, headers), expected);
             }
+            const grant = yield* full.pipe(Effect.orDie);
+            const refs = yield* rawRequest(git, {
+              headers: { authorization: `Bearer ${grant.token}` },
+            }).pipe(Effect.orDie);
+            yield* expectStatus("full MCP grant on App Git", refs.status, accepted);
+
             const named = yield* connectionNamingApp.pipe(Effect.orDie);
             const bearer = { headers: { authorization: `Bearer ${named.token}` } };
             const listed = yield* rawRequest(`${origin}${scoped("/apps")}`, bearer).pipe(
               Effect.orDie,
             );
             yield* expectStatus("connection grant naming the app on apps", listed.status, accepted);
-            const refused = yield* rawRequest(`${targetHosts(target).edge}${git}`, bearer).pipe(
-              Effect.orDie,
-            );
+            const refused = yield* rawRequest(git, bearer).pipe(Effect.orDie);
             yield* expectStatus(
               "connection grant naming the app on App Git",
               refused.status,

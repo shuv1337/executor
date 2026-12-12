@@ -70,6 +70,33 @@ const readinessDeadline = "10 minutes";
 
 const collectorShards = 4;
 
+const unpackLocalArtifacts = (directory: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const vendor = path.resolve("lab/vendor");
+    const [archive, ...others] = (yield* fs.readDirectory(vendor)).filter((file) =>
+      /^miniflare-artifacts-.*\.tgz$/u.test(file),
+    );
+    if (archive === undefined || others.length !== 0)
+      return yield* new CloudStartFailed({
+        operation: "Find one Miniflare Artifacts archive in lab/vendor",
+      });
+    const localArtifacts = yield* fs.makeTempDirectoryScoped({
+      directory,
+      prefix: "local-artifacts-",
+    });
+    const unpacked = yield* processes.exitCode(
+      cloudCommand("tar", ["-xzf", path.join(vendor, archive), "-C", localArtifacts], {
+        stdout: "ignore",
+        stderr: "inherit",
+      }),
+    );
+    if (unpacked !== 0) return yield* new CloudStartFailed({ operation: `Unpack ${archive}` });
+    return path.join(localArtifacts, "miniflare-artifacts");
+  });
+
 export const startCloudEnvironment = (input: {
   readonly directory: string;
   readonly origin: string;
@@ -369,6 +396,7 @@ export const startCloudEnvironment = (input: {
           );
     if (built !== 0)
       return yield* new CloudStartFailed({ operation: "Build the actual Cloud Worker" });
+    const localArtifacts = yield* unpackLocalArtifacts(directory);
     const server = yield* processes.spawn(
       cloudCommand(
         "node",
@@ -384,6 +412,7 @@ export const startCloudEnvironment = (input: {
           cwd: cloud,
           env: {
             ...env,
+            ALCHEMY_LOCAL_ARTIFACTS: localArtifacts,
             AUTH_TRUSTED_ORIGINS: [sso.origin, ...(input.trustedOrigins ?? [])].join(","),
           },
           extendEnv: false,

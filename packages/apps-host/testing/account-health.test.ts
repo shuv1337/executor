@@ -428,40 +428,54 @@ it.effect("a refusal an earlier server writes over a recorded one is not reporte
   }).pipe(Effect.provide(pgliteLayer())),
 );
 
-it.effect(
-  "a refusal answered for a credential replaced meanwhile is not held against the new one",
-  () =>
-    Effect.gen(function* () {
-      const { sql, broker, reported, replaceCredential } = yield* linkedAccount;
-      const ran = yield* broker.checkRun(app, account);
-      yield* replaceCredential;
-      yield* broker.recordProfile(app, account, refused, ran);
-      expect(
-        yield* marksPresentCredentialRejected(sql),
-        "the new credential is not marked rejected",
-      ).toBe(false);
-      expect(yield* reported, "the refusal is reported for the earlier credential only").toEqual({
-        status: "credentials_rejected",
-        current: false,
-      });
-    }).pipe(Effect.provide(pgliteLayer())),
-);
+const echoedRefusal = { ...refused, message: "Provider refused synthetic-access" };
+const echoedIdentity = {
+  status: "ok",
+  info: { displayName: "Member synthetic-access", externalId: "id-synthetic-access" },
+} as const;
 
-it.effect("a refusal that does not say which credential it checked marks none rejected", () =>
-  Effect.gen(function* () {
-    const { sql, broker, reported, replaceCredential } = yield* linkedAccount;
-    yield* replaceCredential;
-    yield* broker.recordProfile(app, account, refused);
-    expect(
-      yield* marksPresentCredentialRejected(sql),
-      "a hook's late refusal leaves the replaced credential usable",
-    ).toBe(false);
-    expect(yield* reported, "the refusal is still recorded as a check result").toEqual({
-      status: "credentials_rejected",
-      current: false,
-    });
-  }).pipe(Effect.provide(pgliteLayer())),
-);
+const storedIdentity = (sql: SqlClient.SqlClient) =>
+  sql`select c.info, c.identity_info, l.external_id from apps_host_account_checks c
+    join apps_host_account_links l using (app, account)
+    where c.app = ${app} and c.account = ${account}`;
+
+for (const run of ["stale", "missing"] as const) {
+  it.effect(
+    `a manual check with a ${run} run discards provider text and leaves the replacement usable`,
+    () =>
+      Effect.gen(function* () {
+        const { sql, make, health, replaceCredential } = yield* linkedAccount;
+        let held = credential(0);
+        const broker = make({ resolve: () => Effect.succeed(held) });
+        const ran = run === "stale" ? yield* broker.checkRun(app, account) : undefined;
+        yield* replaceCredential;
+        held = credential(1, "synthetic-replacement");
+        expect(yield* broker.recordProfile(app, account, echoedRefusal, ran)).toEqual({
+          status: "failed",
+          kind: "unauthorized",
+          message: "The check failed.",
+          info: null,
+        });
+        const saved = yield* health.health({ account, apps: [app] });
+        expect(saved.apps[0]?.check).toMatchObject({
+          status: "credentials_rejected",
+          current: false,
+          message: "The check failed.",
+        });
+        expect(yield* marksPresentCredentialRejected(sql)).toBe(false);
+        expect((yield* broker.token(app, ref, use)).ok).toBe(true);
+        expect(yield* broker.recordProfile(app, account, echoedIdentity, ran)).toEqual({
+          status: "ok",
+          kind: null,
+          message: null,
+          info: null,
+        });
+        expect(yield* storedIdentity(sql)).toEqual([
+          { info: null, identity_info: null, external_id: null },
+        ]);
+      }).pipe(Effect.provide(pgliteLayer())),
+  );
+}
 
 it.effect("only a check of the refused credential clears its refusal", () =>
   Effect.gen(function* () {
@@ -694,14 +708,54 @@ for (const withheld of [false, true]) {
   );
 }
 
+it.effect(
+  "hooks without a verified build discard profile content without reading credentials",
+  () =>
+    Effect.gen(function* () {
+      const { sql, make, health, reported } = yield* linkedAccount;
+      let reads = 0;
+      const broker = make({
+        resolve: () => {
+          reads++;
+          return Effect.succeed(credential(0));
+        },
+      });
+      const events = hookEvents(sql, broker);
+      for (const [cause, build, profile] of [
+        ["link", undefined, echoedRefusal],
+        ["deploy", "retired-build", echoedIdentity],
+      ] as const) {
+        const id = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause });
+        const started = yield* events.start(app, id, build);
+        if (!started.deliver) return yield* Effect.die("The hook was not claimed");
+        expect(started.ran).toBeUndefined();
+        yield* events.result(app, id, { ok: true, profile }, started.claim, started.ran);
+        if (profile.status === "failed") {
+          const saved = yield* health.health({ account, apps: [app] });
+          expect(saved.apps[0]?.check).toMatchObject({
+            status: "credentials_rejected",
+            current: false,
+            message: "The check failed.",
+          });
+          expect(yield* marksPresentCredentialRejected(sql)).toBe(false);
+        } else {
+          expect(yield* reported).toEqual({ status: "healthy", current: false });
+          expect(yield* storedIdentity(sql)).toEqual([
+            { info: null, identity_info: null, external_id: null },
+          ]);
+        }
+      }
+      expect(reads).toBe(0);
+    }).pipe(Effect.provide(pgliteLayer())),
+);
+
 it.effect("link and deploy hooks bind identity and refusals to their own run", () =>
   Effect.gen(function* () {
     const { sql, make, health, reported, replaceCredential, redeploy } = yield* linkedAccount;
+    let held = credential(0);
     const broker = make({
       resolve: ({ readOnly }) =>
-        readOnly
-          ? Effect.succeed(credential(0))
-          : Effect.die("redaction must not renew credentials"),
+        readOnly ? Effect.succeed(held) : Effect.die("redaction must not renew credentials"),
     });
     const events = hookEvents(sql, broker);
     const start = (cause: "link" | "deploy", build = "build") =>
@@ -714,7 +768,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
       });
     const passed = {
       status: "ok",
-      info: { displayName: "Member synthetic-access exsec2_abcd_" },
+      info: { displayName: "Member synthetic-access exsec2_abcd_", externalId: "member-id" },
     } as const;
     const read = health.health({ account, apps: [app] });
     yield* (yield* start("link"))(passed);
@@ -723,9 +777,12 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
       current: true,
     });
     const verified = yield* read;
-    expect(verified.info).toEqual({ displayName: "Member [credential] [credential]" });
+    expect(verified.info).toEqual({
+      displayName: "Member [credential] [credential]",
+      externalId: "member-id",
+    });
     expect(verified.infoCheckedAt).not.toBeNull();
-    yield* (yield* start("deploy"))(refused);
+    yield* (yield* start("deploy"))(echoedRefusal);
     expect(yield* reported).toEqual({ status: "credentials_rejected", current: true });
     expect(yield* marksPresentCredentialRejected(sql)).toBe(true);
     const denied = yield* broker.token(app, ref, { ...use, hostCall: "hook:linked:key" });
@@ -735,7 +792,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
     expect(
       (yield* read).apps[0]?.check?.message,
       "a blocked hook preserves the provider's refusal",
-    ).toBe(refused.message);
+    ).toBe("Provider refused [credential]");
     yield* (yield* start("link"))({
       status: "ok",
       info: { displayName: "Invented identity", externalId: "wrong-id" },
@@ -777,14 +834,25 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
     yield* broker.recordProfile(app, account, passed, yield* broker.checkRun(app, account));
     expect(yield* marksPresentCredentialRejected(sql)).toBe(false);
     const lateFailure = yield* start("link");
+    const lateIdentity = yield* start("deploy");
     yield* replaceCredential;
-    yield* lateFailure(refused);
+    held = credential(1, "synthetic-replacement");
+    yield* lateFailure(echoedRefusal);
     expect(
       yield* marksPresentCredentialRejected(sql),
       "a late hook cannot reject a replacement",
     ).toBe(false);
-    expect(yield* reported).toEqual({ status: "credentials_rejected", current: false });
+    expect((yield* read).apps[0]?.check).toMatchObject({
+      status: "credentials_rejected",
+      current: false,
+      message: "The check failed.",
+    });
+    yield* lateIdentity(echoedIdentity);
+    expect(yield* reported).toEqual({ status: "healthy", current: false });
     expect((yield* read).info).toBeNull();
+    expect(yield* storedIdentity(sql)).toEqual([
+      { info: verified.info, identity_info: verified.info, external_id: "member-id" },
+    ]);
   }).pipe(Effect.provide(pgliteLayer())),
 );
 

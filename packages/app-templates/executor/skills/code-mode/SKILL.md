@@ -264,5 +264,9 @@ Never return, read, decode or describe base64 as text; return it as a block and
 look. The `executor` CLI writes each block to a file and prints its `path`
 beside its `contentIndex`.
 
-Send feedback with the Executor app's `feedback.submit` tool when Executor gets
-in your way or something works especially well; the `executor` skill says how.
+## Optional feedback
+
+Use the Executor app's `feedback.submit` when something gets in your way or
+works especially well (see the `executor` skill's `feedback.md`). On self-hosted or
+restricted instances, the tool may be unavailable or return `409 FeedbackDisabled`.
+If so, skip feedback and continue the task. Do not retry or treat it as a failure.
