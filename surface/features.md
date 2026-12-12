@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 379
+- behaviors: 380
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2725,6 +2725,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call` works: call runs one tool, or several independent ones concurrently, returning each result in order with ok and its value or error.
 - behavior `call` proof: The calls appear in the activity log with the same results.
 - behavior `call` only on: `mcp`, `cli`
+- behavior `connection-cache-scope` works: An app sees current access after a connection policy edit. A dashboard approval without a verified revision can reuse cached data only within that invocation.
+- behavior `connection-cache-scope` proof: Ordinary and SQL-backed tools reuse cached values and worker state for one revision, refresh both after an edit and keep approval writes out of later calls while retaining database rows.
+- behavior `connection-cache-scope` only on: `mcp`, `self-host-api`
 - behavior `resumed-workflow-pins` works: A new-format app workflow started from a connection with pinned accounts keeps that account scope when it resumes or is run again.
 - behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
 - behavior `resumed-workflow-pins` only on: `mcp`

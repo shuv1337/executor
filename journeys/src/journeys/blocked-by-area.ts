@@ -67,6 +67,16 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",
   },
   {
+    behavior: "tools.find-and-call/connection-cache-scope",
+    surface: "mcp",
+    seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's self-host MCP connection revision scenario observes both warm worker state and app cache values alongside live whoami results.",
+  },
+  {
+    behavior: "tools.find-and-call/connection-cache-scope",
+    surface: "self-host-api",
+    seam: "The Lab cannot resume a dashboard approval under a different ambient connection. The fork's self-host approval scenario checks both resumptions and the original revision's state.",
+  },
+  {
     behavior: "tools.find-and-call/resumed-workflow-pins",
     surface: "mcp",
     seam: "The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.",

@@ -76,6 +76,7 @@ export const invocationBuildLoader = <R>(
     | "run"
     | "hostApi"
     | "callerConnection"
+    | "callerConnectionRevision"
     | "caller"
   >,
   read: Effect.Effect<LoadedWorkerBuild, RuntimeBuildUnavailable, R>,
@@ -117,7 +118,7 @@ export const invocationBuildLoader = <R>(
                 "executor.app.id": invocation.app,
                 "executor.build.id": invocation.build,
                 "executor.runtime.mode": worker.mode,
-                "executor.worker.identity": worker.name,
+                "executor.worker.identity": worker.name ?? "anonymous",
                 ...(invocation.run === undefined ? {} : { "executor.run.id": invocation.run }),
               },
             }),
@@ -200,7 +201,11 @@ export const appRuntime = (host: AppRuntimeHost) =>
           const loader = yield* invocationBuildLoader(invocation, host.loadBuild(build));
           const prefetchCall = yield* CachePrefetchCalls;
           const prefetched: CachePrefetchCall =
-            prefetchCall === undefined || command.operation !== "call" ? {} : prefetchCall;
+            callerConnection !== undefined ||
+            prefetchCall === undefined ||
+            command.operation !== "call"
+              ? {}
+              : prefetchCall;
           const capabilities: AppCapabilities = {
             ...prefetched,
             load: loader.load,

@@ -7,6 +7,7 @@ import type {
   WebSocket,
 } from "@cloudflare/workers-types";
 import { Clock, Deferred, Effect, Exit, Result, Schema, Semaphore } from "effect";
+import { invocationCache } from "./implementation/invocation-cache.ts";
 import { fingerprint } from "./implementation/fingerprint.ts";
 import { AppDatabaseError } from "./contracts/database.ts";
 import { HostApiCheck } from "./contracts/host-api.ts";
@@ -22,6 +23,8 @@ import type {
   EvaluatedWritten,
 } from "./contracts/evaluated.ts";
 
+export { invocationCache };
+
 export const FacetBundle = WorkerBundle;
 export const FacetInvocation = Schema.Struct({
   id: Schema.NonEmptyString,
@@ -29,6 +32,7 @@ export const FacetInvocation = Schema.Struct({
   identity: Schema.NonEmptyString,
   body: Schema.String,
   cacheNamespace: Schema.optionalKey(Schema.String),
+  ephemeral: Schema.optionalKey(Schema.Literal(true)),
   hostApi: Schema.optionalKey(HostApiCheck),
   write: Schema.Boolean,
   concurrent: Schema.Boolean,
@@ -287,6 +291,14 @@ export const makeFacetSupervisor = (
       starts: FacetStarts,
     ) =>
       Effect.gen(function* () {
+        if (invocation.ephemeral) {
+          state.facets.abort("data", "Invocation-local execution");
+          active = undefined;
+          yield* Effect.addFinalizer(() =>
+            Effect.sync(() => state.facets.abort("data", "Invocation complete")),
+          );
+          return yield* select(null, invocation, load, starts);
+        }
         const supervisor = state.id.toString();
         const name = `${supervisor}:${invocation.identity}`;
         const loaded = workerName(name);
@@ -309,7 +321,7 @@ export const makeFacetSupervisor = (
         return yield* select(name, invocation, load, starts);
       });
     const select = (
-      name: string,
+      name: string | null,
       invocation: Pick<typeof FacetInvocation.Type, "app" | "hostApi" | "callerConnection">,
       load: () => Promise<typeof FacetBundle.Type>,
       starts: FacetStarts,
@@ -319,7 +331,7 @@ export const makeFacetSupervisor = (
           Schema.decodeUnknownSync(FacetEntrypoint)(
             state.facets.get("data", () => {
               starts.facet = true;
-              const { worker } = loadWorker(loader, name, async () => {
+              const code = async (): Promise<WorkerLoaderWorkerCode> => {
                 starts.worker = true;
                 const bundle = Schema.decodeUnknownSync(Schema.toType(FacetBundle))(await load());
                 return {
@@ -333,7 +345,9 @@ export const makeFacetSupervisor = (
                     invocation.callerConnection,
                   ),
                 };
-              });
+              };
+              const worker =
+                name === null ? loader.get(null, code) : loadWorker(loader, name, code).worker;
               return { class: worker.getDurableObjectClass("ExecutorAppData") };
             }),
           ),
@@ -436,9 +450,10 @@ export const makeFacetSupervisor = (
     ) =>
       Effect.scoped(
         Effect.gen(function* () {
-          yield* admit(invocation.identity, invocation.concurrent).pipe(
-            Effect.withSpan("runtime.app.data.admit"),
-          );
+          yield* admit(
+            invocation.ephemeral ? invocation.id : invocation.identity,
+            invocation.concurrent,
+          ).pipe(Effect.withSpan("runtime.app.data.admit"));
           const entrypoint = yield* acquire(invocation, load, starts);
           const observedRevision = yield* revision;
           let cacheChanged = false;
@@ -446,8 +461,9 @@ export const makeFacetSupervisor = (
             yield* Effect.acquireRelease(begin, () => finish.pipe(Effect.catch(() => Effect.void)));
           const run = Effect.gen(function* () {
             const namespace = invocation.cacheNamespace;
-            const leases =
-              namespace === undefined
+            const leases = invocation.ephemeral
+              ? yield* invocationCache
+              : namespace === undefined
                 ? undefined
                 : yield* holdLeases((command) => store(namespace, command));
             const closeLeases = () =>
@@ -472,7 +488,8 @@ export const makeFacetSupervisor = (
                                 Effect.flatMap(leases.transport),
                                 Effect.tap(() =>
                                   Effect.sync(() => {
-                                    if (discardsEvaluated(command)) cacheChanged = true;
+                                    if (!invocation.ephemeral && discardsEvaluated(command))
+                                      cacheChanged = true;
                                   }),
                                 ),
                                 Effect.match({
@@ -493,7 +510,11 @@ export const makeFacetSupervisor = (
                   if (Exit.isFailure(exit) && !invocation.concurrent) {
                     state.facets.abort("data", "App invocation cancelled");
                   }
-                  if (Exit.isSuccess(exit) && entrypoint.finish !== undefined) {
+                  if (
+                    !invocation.ephemeral &&
+                    Exit.isSuccess(exit) &&
+                    entrypoint.finish !== undefined
+                  ) {
                     if (finishing++ === 0)
                       finished = new Promise<void>((resolve) => {
                         settle = resolve;
