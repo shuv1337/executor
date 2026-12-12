@@ -1,0 +1,9 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -604,5 +604,4 @@
+                 cache?.callback ?? null,
+               );
+-              signal.addEventListener("abort", () => startup[Symbol.dispose](), { once: true });
+               return startup;
+             },

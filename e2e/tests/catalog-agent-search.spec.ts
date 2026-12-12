@@ -273,7 +273,7 @@ layer(HostedLive, { excludeTestServices: true })("Catalog document cached on bet
         const release = yield* publishedRelease("0.0.1-beta.9");
         const deployed = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: `Executor document ${randomUUID().slice(0, 8)}`,
-          files: documentApp(upstream.origin, release.url),
+          files: documentApp(upstream.origin, release.version),
         });
         expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
         expect((yield* release.requests)[release.route]).toBeGreaterThan(0);

@@ -1,23 +1,23 @@
-import { InMemoryFileSystem, createApp, installDependencies } from "@cloudflare/worker-bundler";
+import {
+  InMemoryFileSystem,
+  createApp,
+  registryDependencyProblem,
+} from "@cloudflare/worker-bundler";
 import { takesBuiltInBuild } from "../contracts/page-route.ts";
 import type { BuiltInPage, PageVendorSet } from "./page-built-in.ts";
 import type { BuildOutcome } from "../contracts/host-api.ts";
 import { defaultInstallLimits } from "../contracts/limits.ts";
+import { installForBuild } from "./install.ts";
 import { codeTooLarge } from "./code-size.ts";
 import { CompiledFileTooLarge, compiledFileSize } from "./compiled-file-size.ts";
 import type { Plugin } from "esbuild";
 import satisfies from "semver/functions/satisfies.js";
 import maxSatisfying from "semver/ranges/max-satisfying.js";
-import validRange from "semver/ranges/valid.js";
 import { entrySource } from "../../../apps-next/src/entry.ts";
 import { servedSourceFile } from "../../../apps-next/src/internal/source-rule.ts";
 import { VENDORED, buildVendor, externalsFor, vendorKeyFor, vendoredPackage } from "./vendor.ts";
 
 export const ENTRY = "__executor_app.ts";
-
-const registrySpecifier = (specifier: string) =>
-  /^[a-z][a-z0-9._-]*$/iu.test(specifier) ||
-  (!/[:/\\]/u.test(specifier) && validRange(specifier) !== null);
 
 type Outcome = BuildOutcome;
 
@@ -287,6 +287,7 @@ const inputDeadline = (
       );
     },
     done: () => {
+      controller.abort();
       clearTimeout(total);
       clearTimeout(timer);
       builder?.removeEventListener("abort", builderStopped);
@@ -294,7 +295,11 @@ const inputDeadline = (
   };
 };
 
-const boundedText = async (response: Response, heard: () => void) => {
+const boundedText = async (
+  response: Response,
+  heard: () => void,
+  spend: (bytes: number) => void,
+) => {
   const reader = response.body?.getReader();
   if (reader === undefined) return null;
   const chunks: Array<Uint8Array> = [];
@@ -304,6 +309,7 @@ const boundedText = async (response: Response, heard: () => void) => {
       const { done, value } = await reader.read();
       if (done) break;
       heard();
+      spend(value.length);
       length += value.length;
       if (length > METADATA_BYTES)
         throw new Error(`its metadata is larger than ${megabytes(METADATA_BYTES)}`);
@@ -400,6 +406,7 @@ const registryRead = async (
   signal: AbortSignal,
   heard: () => void,
   packuments: Packuments,
+  spend: (bytes: number) => void,
 ): Promise<unknown> => {
   const known = packuments.read(url);
   if (known !== undefined) return JSON.parse(known) as unknown;
@@ -420,7 +427,7 @@ const registryRead = async (
           await response.body?.cancel();
           return { answered: false } as const;
         }
-        return { answered: true, metadata: await boundedText(response, heard) } as const;
+        return { answered: true, metadata: await boundedText(response, heard, spend) } as const;
       }
       await response.body?.cancel();
       const next = URL.parse(location, current);
@@ -465,23 +472,30 @@ const resolvedTree = async (
   packuments: Packuments,
 ): Promise<ReadonlyArray<Resolved> | undefined> => {
   const base = registry.endsWith("/") ? registry : `${registry}/`;
-  const seen = new Set<string>();
+  const scheduled = new Set(roots.map(([name]) => name));
   const resolved: Array<Resolved> = [];
+  let remaining = defaultInstallLimits.downloadBytes;
+  const spend = (bytes: number) => {
+    remaining -= bytes;
+    if (remaining < 0) throw new Error("Dependency metadata exceeds the build's download limit.");
+  };
   let pending: ReadonlyArray<readonly [string, string]> = roots;
   while (pending.length > 0) {
-    const next: Array<readonly [string, string]> = [];
+    if (scheduled.size > defaultInstallLimits.packages)
+      throw new Error(`The install needs more than ${defaultInstallLimits.packages} packages.`);
+    const batch = pending.slice(0, 8);
+    const next = pending.slice(batch.length);
     const answers = await Promise.all(
-      pending.map(async ([declared, specifier]) => {
-        const alias = specifier.startsWith("npm:") ? specifier.slice(4) : undefined;
-        const at = alias === undefined ? -1 : alias.lastIndexOf("@");
-        const name = alias === undefined ? declared : at > 0 ? alias.slice(0, at) : alias;
-        const range = alias === undefined ? specifier : at > 0 ? alias.slice(at + 1) : "latest";
+      batch.map(async ([name, range]) => {
+        const problem = registryDependencyProblem(name, range);
+        if (problem !== undefined) throw new Error(`Invalid dependency: ${problem}.`);
         const read = await registryRead(
           `${base}${name.replace("/", "%2f")}`,
           step,
           signal,
           heard,
           packuments,
+          spend,
         );
         if (read === undefined) return undefined;
         const metadata = record(read);
@@ -502,14 +516,24 @@ const resolvedTree = async (
     );
     for (const answer of answers) {
       if (answer === undefined) return undefined;
-      const key = `${answer.name}@${answer.version}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
       resolved.push({ name: answer.name, version: answer.version, bytes: answer.bytes });
-      for (const [name, specifier] of Object.entries(answer.dependencies))
-        if (!covered(name, shared) && typeof specifier === "string") next.push([name, specifier]);
+      if (Object.keys(answer.dependencies).length > defaultInstallLimits.packages)
+        throw new Error(`The install needs more than ${defaultInstallLimits.packages} packages.`);
+      for (const [name, specifier] of Object.entries(answer.dependencies)) {
+        const problem = registryDependencyProblem(name, specifier);
+        if (problem !== undefined)
+          throw new Error(`Invalid dependency of ${answer.name}: ${problem}.`);
+        if (!covered(name, shared) && typeof specifier === "string" && !scheduled.has(name)) {
+          scheduled.add(name);
+          if (scheduled.size > defaultInstallLimits.packages)
+            throw new Error(
+              `The install needs more than ${defaultInstallLimits.packages} packages.`,
+            );
+          next.push([name, specifier]);
+        }
+      }
     }
-    pending = next.filter(([name]) => !resolved.some((done) => done.name === name));
+    pending = next;
   }
   return resolved;
 };
@@ -657,13 +681,15 @@ export const buildApp = async (
       `Source files may not include node_modules (${uploaded.slice(0, 3).join(", ")}${uploaded.length > 3 ? ", ..." : ""}). Declare each package in package.json dependencies with a registry version range; the build installs it.`,
     );
   const dependencies = record(manifest.dependencies) ?? {};
-  const unusual = Object.entries(dependencies).filter(
-    ([, specifier]) => typeof specifier !== "string" || !registrySpecifier(specifier),
-  );
-  if (unusual.length > 0)
-    return failed(
-      `package.json dependencies may name only registry version ranges, such as "^4.1.6", or a tag such as "latest": ${unusual.map(([name, specifier]) => `"${name}": ${JSON.stringify(specifier)}`).join(", ")} is not one. Addresses, git, file and link specifiers and npm: aliases are refused; publish the package and depend on its version.`,
-    );
+  if (Object.keys(dependencies).length > defaultInstallLimits.packages)
+    return failed(`An app may declare at most ${defaultInstallLimits.packages} dependencies.`);
+  for (const [name, specifier] of Object.entries(dependencies)) {
+    const problem = registryDependencyProblem(name, specifier);
+    if (problem !== undefined)
+      return failed(
+        `Invalid package.json dependency: ${problem}. Dependencies may name only registry version ranges or tags.`,
+      );
+  }
   if (dependencies.effect === undefined)
     return failed(
       'The app must declare "effect" in package.json dependencies. Apps bring their own Effect.',
@@ -787,6 +813,7 @@ export const buildApp = async (
   inputs.heard();
   const registry = options.registry === "" ? "https://registry.npmjs.org/" : options.registry;
   const packuments = packumentsFor(registry);
+  const install = installForBuild();
   try {
     const fileSystem = new InMemoryFileSystem(input);
     if (shipped !== undefined && Object.keys(others).length > 0) {
@@ -811,7 +838,8 @@ export const buildApp = async (
             .join(", ")}); the installer's own byte limits bound them`,
         );
       const limit = options.dependencyBytes ?? DEPENDENCY_BYTES;
-      if (tree !== undefined && total > limit)
+      if (tree !== undefined && total > limit) {
+        inputs.done();
         return failed(
           `The app's own dependencies unpack to ${megabytes(total)} against the ${megabytes(limit)} a build here may hold, before anything was fetched. The largest: ${[
             ...tree,
@@ -821,6 +849,7 @@ export const buildApp = async (
             .map((entry) => `${entry.name}@${entry.version} (${megabytes(entry.bytes ?? 0)})`)
             .join(", ")}. Effect and the SQL packages come from the host and do not count.`,
         );
+      }
     }
     inputs.installing();
     const installed =
@@ -828,15 +857,9 @@ export const buildApp = async (
         ? { warnings: [] }
         : await inputs.by(
             packuments.serving(inputs.signal, () =>
-              installDependencies(fileSystem, {
+              install(fileSystem, {
                 ...(options.registry === "" ? {} : { registry: options.registry }),
-                limits: defaultInstallLimits,
-                tarballFetch: (input: RequestInfo | URL) =>
-                  Promise.reject(
-                    new Error(
-                      `The build fetches packages only from the registry, not from ${new URL(input instanceof Request ? input.url : String(input)).origin}.`,
-                    ),
-                  ),
+                signal: inputs.signal,
               }),
             ),
           );
@@ -1048,6 +1071,8 @@ export const buildApp = async (
         const pageBuild = (surface: boolean) =>
           buildBuiltInPage(fileSystem, files, {
             registry: options.registry,
+            install,
+            signal: options.signal,
             effectVersion,
             effectInstalled: shipped === undefined,
             vendor: pageVendor,

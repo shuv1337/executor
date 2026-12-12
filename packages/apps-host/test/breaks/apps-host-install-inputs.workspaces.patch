@@ -1,0 +1,9 @@
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -164,5 +164,4 @@
+     return `A page may declare at most ${defaultInstallLimits.packages} dependencies.`;
+   const found = [
+-    ...(Object.hasOwn(manifest, "workspaces") ? ["workspaces are not supported"] : []),
+     ...lockfileProblems(source, registry.endsWith("/") ? registry : `${registry}/`),
+     ...dependencies.flatMap(([name, specifier]) => {

@@ -258,7 +258,11 @@ export const workerdApps = (options: {
       .start({
         name: "executor-apps",
         compatibilityDate: "2026-07-30",
-        compatibilityFlags: ["nodejs_compat", "no_brotli_content_encoding"],
+        compatibilityFlags: [
+          "nodejs_compat",
+          "no_brotli_content_encoding",
+          "rpc_dispose_cancels_call",
+        ],
         modules: yield* workerdHostModules,
         durableObjectNamespaces: [
           { className: "AppDataSupervisor", sql: true, uniqueKey: "executor-app-data" },

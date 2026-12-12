@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -191,5 +191,5 @@
+     if (appsPackage !== undefined) written["package.json"] = withoutApps(source);
+     for (const [file, content] of Object.entries(written)) {
+-      if (ignoredLock.test(file)) {
++      if (false) {
+         yield* Effect.logInfo(
+           "Ignoring a Yarn or pnpm lockfile. Use bun.lock or package-lock.json to pin page dependencies.",

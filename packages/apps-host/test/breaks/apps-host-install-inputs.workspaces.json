@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Allowing workspaces passes dependencies outside the root manifest to Bun."
+}

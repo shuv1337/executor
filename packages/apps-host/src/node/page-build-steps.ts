@@ -1,4 +1,7 @@
 import { Effect, FileSystem, Option, Path, Stream } from "effect";
+import { registryDependencyProblem } from "@cloudflare/worker-bundler";
+import { visit } from "jsonc-parser";
+import { defaultInstallLimits } from "../contracts/limits.ts";
 import {
   PAGE_LIMITS,
   PageBuildFailed,
@@ -8,7 +11,8 @@ import {
   type PageSource,
 } from "./page-build.ts";
 
-const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"];
+const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json"];
+const ignoredLock = /(?:^|\/)(?:yarn\.lock|pnpm-lock\.yaml)$/iu;
 const OUTPUT_LIMIT = 8_000;
 
 // eslint-disable-next-line no-control-regex
@@ -99,6 +103,7 @@ export const sourceProblem = (source: PageSource): string | undefined => {
 
 const REGISTRY_SETTINGS = new Set([
   "bunfig.toml",
+  ".bunfig.toml",
   ".npmrc",
   ".yarnrc",
   ".yarnrc.yml",
@@ -106,14 +111,7 @@ const REGISTRY_SETTINGS = new Set([
 ]);
 
 export const isRegistrySetting = (path: string) =>
-  REGISTRY_SETTINGS.has(path.slice(path.lastIndexOf("/") + 1));
-
-const registrySpecifier = (specifier: string) => {
-  const target = specifier.startsWith("npm:")
-    ? specifier.slice(specifier.lastIndexOf("@") > 4 ? specifier.lastIndexOf("@") + 1 : 4)
-    : specifier;
-  return !/^(?:[a-z][\w+.-]*:|\.{0,2}\/|~|[\w.-]+\/[\w.-]+(?:#.*)?$)/iu.test(target);
-};
+  REGISTRY_SETTINGS.has(path.slice(path.lastIndexOf("/") + 1).toLowerCase());
 
 const DEPENDENCY_FIELDS = [
   "dependencies",
@@ -123,34 +121,62 @@ const DEPENDENCY_FIELDS = [
 ] as const;
 
 const offRegistry = (value: unknown, at: string): ReadonlyArray<string> => {
-  if (typeof value === "string") return registrySpecifier(value) ? [] : [`${at}: ${value}`];
+  if (typeof value === "string")
+    return registryDependencyProblem("override", value) === undefined ? [] : [at];
   if (value !== null && typeof value === "object")
     return Object.entries(value).flatMap(([name, nested]) => offRegistry(nested, `${at}.${name}`));
   return [];
 };
 
-const lockfileAddresses = (source: PageSource, registry: string) =>
-  LOCKFILES.flatMap((name) => {
-    const lockfile = source[name];
-    if (lockfile === undefined) return [];
+const lockfileProblems = (source: PageSource, registry: string) =>
+  Object.entries(source).flatMap(([path, lockfile]) => {
+    const name = path.toLowerCase();
+    if (!LOCKFILES.includes(name)) return [];
+    if (name === "bun.lockb") return ["replace binary bun.lockb with a text lockfile"];
     const text = typeof lockfile === "string" ? lockfile : new TextDecoder().decode(lockfile);
-    return [...text.matchAll(/(?:git\+|git:|github:|https?:\/\/)[^"'\s,]*/giu)]
-      .map((match) => match[0])
-      .filter((address) => !address.startsWith(registry))
-      .map((address) => `${name}: ${address}`);
+    let invalid = false;
+    const check = (value: unknown) => {
+      if (typeof value !== "string") return;
+      for (const [address] of value.matchAll(
+        /(?:file|link|portal|patch|ssh|npm|git[\w+.-]*|bitbucket|https?):[^\s"',]*/giu,
+      ))
+        if (!address.startsWith(registry)) invalid = true;
+    };
+    if (name === "bun.lock" || name === "package-lock.json")
+      visit(
+        text,
+        {
+          onObjectProperty: check,
+          onLiteralValue: check,
+          onError: () => {
+            invalid = true;
+          },
+        },
+        { allowTrailingComma: name === "bun.lock" },
+      );
+    return invalid ? [`${name} must contain only registry sources`] : [];
   });
 
 export const registryOnlyProblem = (source: PageSource, registry: string): string | undefined => {
   const manifest = manifestOf(source) ?? {};
+  if (Object.keys(source).some((path) => /(?:^|\/)pnpm-workspace\.yaml$/iu.test(path)))
+    return "The page is built only from the package registry: pnpm workspaces are not supported.";
+  const dependencies = DEPENDENCY_FIELDS.flatMap((field) => Object.entries(manifest[field] ?? {}));
+  if (dependencies.length > defaultInstallLimits.packages)
+    return `A page may declare at most ${defaultInstallLimits.packages} dependencies.`;
   const found = [
-    ...lockfileAddresses(source, registry.endsWith("/") ? registry : `${registry}/`),
-    ...DEPENDENCY_FIELDS.flatMap((field) => offRegistry(manifest[field], field)),
+    ...(Object.hasOwn(manifest, "workspaces") ? ["workspaces are not supported"] : []),
+    ...lockfileProblems(source, registry.endsWith("/") ? registry : `${registry}/`),
+    ...dependencies.flatMap(([name, specifier]) => {
+      const problem = registryDependencyProblem(name, specifier);
+      return problem === undefined ? [] : [problem];
+    }),
     ...offRegistry(manifest.overrides, "overrides"),
     ...offRegistry(manifest.resolutions, "resolutions"),
   ];
   return found.length === 0
     ? undefined
-    : `The page is built only from the package registry, and the app asks for packages from elsewhere: ${found.slice(0, 5).join(", ")}. Use registry versions (an npm: alias to a registry package is fine), or build ui/ yourself and deploy ui/dist/.`;
+    : `The page is built only from the package registry: ${found.slice(0, 5).join(", ")}. Use registry versions or build ui/ yourself and deploy ui/dist/.`;
 };
 
 export const writeSource = (
@@ -164,6 +190,12 @@ export const writeSource = (
     const written: Record<string, string | Uint8Array> = { ...source };
     if (appsPackage !== undefined) written["package.json"] = withoutApps(source);
     for (const [file, content] of Object.entries(written)) {
+      if (ignoredLock.test(file)) {
+        yield* Effect.logInfo(
+          "Ignoring a Yarn or pnpm lockfile. Use bun.lock or package-lock.json to pin page dependencies.",
+        );
+        continue;
+      }
       if (isRegistrySetting(file)) continue;
       const target = path.join(directory, file);
       if (!target.startsWith(`${directory}${path.sep}`))

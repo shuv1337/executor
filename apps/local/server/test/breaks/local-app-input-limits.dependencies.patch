@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/worker-dependencies.ts b/packages/sdk/src/implementation/worker-dependencies.ts
+--- a/packages/sdk/src/implementation/worker-dependencies.ts
++++ b/packages/sdk/src/implementation/worker-dependencies.ts
+@@ -16,7 +16,7 @@
+   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
+ });
+
+-const maximumPackages = 1_000;
++const maximumPackages = 2_000;
+
+ export const workerDependencies = (
+   filesystem: InMemoryFileSystem,

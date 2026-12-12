@@ -1,4 +1,8 @@
-import { installDependencies, type InMemoryFileSystem } from "@cloudflare/worker-bundler";
+import {
+  installDependencies,
+  registryDependencyProblem,
+  type InMemoryFileSystem,
+} from "@cloudflare/worker-bundler";
 import { captureTelemetry } from "@executor-js/telemetry";
 import { Effect, Schema, Semaphore } from "effect";
 import type { WorkerHost } from "./worker-build.ts";
@@ -12,22 +16,43 @@ const Package = Schema.Struct({
   dependencies: Schema.optional(Schema.Record(Schema.String, Schema.String)),
 });
 
-export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerHost) =>
+const maximumPackages = 1_000;
+
+export const workerDependencies = (
+  filesystem: InMemoryFileSystem,
+  host: WorkerHost,
+  signal: AbortSignal,
+  report: (stage: "dependencies" | "compile") => void,
+) =>
   Effect.gen(function* () {
     const registry = host.registry?.replace(/\/+$/u, "");
-    const { tarballFetch } = host;
     const manifest = filesystem.read("package.json");
     const dependencies =
       manifest === null
         ? {}
         : ((yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Package))(manifest))
             .dependencies ?? {});
+    const invalid = (message: string) =>
+      new RuntimeBuildFailed({
+        stage: "dependencies",
+        location: { file: "package.json" },
+        message,
+      });
+    if (Object.keys(dependencies).length > maximumPackages)
+      return yield* invalid(`An app may declare at most ${maximumPackages} dependencies.`);
+    for (const [name, version] of Object.entries(dependencies)) {
+      const problem = registryDependencyProblem(name, version);
+      if (problem !== undefined)
+        return yield* invalid(`Invalid package.json dependency: ${problem}.`);
+    }
+    const usage = { packages: 0, downloadBytes: 0, unpackedBytes: 0, entries: 0 };
     const installLock = yield* Semaphore.make(1);
     const { context } = yield* captureTelemetry;
     const install = (name: string, version: string, transitive = true) =>
       installLock.withPermits(1)(
         Effect.gen(function* () {
           if (filesystem.read(`node_modules/${name}/package.json`) !== null) return;
+          report("dependencies");
           const result = yield* Effect.tryPromise({
             try: () =>
               installDependencies(
@@ -43,8 +68,10 @@ export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerH
                 },
                 {
                   transitive,
+                  limits: { packages: maximumPackages },
+                  usage,
+                  signal,
                   ...(registry === undefined ? {} : { registry }),
-                  ...(tarballFetch === undefined ? {} : { tarballFetch }),
                 },
               ),
             catch: (cause) =>
@@ -58,6 +85,7 @@ export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerH
                 ),
               }),
           });
+          report("compile");
           if (
             result.warnings.length > 0 ||
             filesystem.read(`node_modules/${name}/package.json`) === null
@@ -89,6 +117,7 @@ export const workerDependencies = (filesystem: InMemoryFileSystem, host: WorkerH
             }),
           ),
         ),
+        { signal },
       );
     const plugin: Plugin = {
       name: "executor-imported-dependencies",

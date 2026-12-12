@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Raising the package budget allows a deploy with one declaration over the limit."
+}

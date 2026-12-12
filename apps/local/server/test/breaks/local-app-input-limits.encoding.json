@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Raising the uncompressed limit passes a small gzip expanding beyond 16 MiB through to Git."
+}

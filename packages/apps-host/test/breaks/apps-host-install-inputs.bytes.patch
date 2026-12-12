@@ -1,0 +1,12 @@
+diff --git a/packages/apps-host/src/worker/install.ts b/packages/apps-host/src/worker/install.ts
+--- a/packages/apps-host/src/worker/install.ts
++++ b/packages/apps-host/src/worker/install.ts
+@@ -4,4 +4,7 @@
+ export const installForBuild = (limits = defaultInstallLimits): typeof installDependencies => {
+   const usage = { packages: 0, downloadBytes: 0, unpackedBytes: 0, entries: 0 };
+-  return (files, options) => installDependencies(files, { ...options, limits, usage });
++  return (files, options) => {
++    usage.unpackedBytes = 0;
++    return installDependencies(files, { ...options, limits, usage });
++  };
+ };

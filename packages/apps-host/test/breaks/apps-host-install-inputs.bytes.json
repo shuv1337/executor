@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Resetting the unpacked byte count before each install lets the third archive exceed the shared budget."
+}

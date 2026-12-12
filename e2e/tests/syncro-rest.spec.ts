@@ -121,7 +121,7 @@ layer(HostedLive, { excludeTestServices: true })("Syncro REST", (it) => {
         const beta35 = yield* publishedRelease("0.0.1-beta.35");
         const published = {
           path: "package.json",
-          content: JSON.stringify({ dependencies: { apps: beta35.url } }),
+          content: JSON.stringify({ dependencies: { apps: beta35.version } }),
         };
         for (const manifest of [appsManifest, published]) {
           received.length = 0;

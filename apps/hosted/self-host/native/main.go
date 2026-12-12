@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -280,6 +281,7 @@ func lockVolume(directory string, originalStderr io.Writer) (func(), error) {
 }
 
 type bridge struct {
+	gitPushBytes            int64
 	config                  map[string]string
 	repositories, temporary string
 	indexes                 sync.Map
@@ -356,19 +358,58 @@ func (b *bridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Output []byte `json:"output"`
 		}{code, output.Bytes()})
 	case "/git/http-backend":
-		// One Git HTTP request, streamed both ways so neither the pack nor a clone is held
-		// in memory. The request's own context ends the process when the client goes away.
+		// Apply the pack limit at invocation, including repositories created before
+		// this setting existed. Git reports refusals via sideband and drops the
+		// quarantined objects. Leave room for the command list in the body cap.
 		var environment map[string]string
 		if err := json.Unmarshal([]byte(r.Header.Get("executor-git-environment")), &environment); err != nil {
 			http.Error(w, "Invalid host request", 400)
 			return
 		}
-		command := exec.CommandContext(r.Context(), "git", "-c", "core.hooksPath=/dev/null", "http-backend")
+		var input io.Reader = http.MaxBytesReader(w, r.Body, b.gitPushBytes+(4<<20))
+		encoding, encoded := environment["HTTP_CONTENT_ENCODING"]
+		if header := r.Header.Get("Content-Encoding"); header != "" {
+			if encoded {
+				http.Error(w, "Multiple Git encodings", 415)
+				return
+			}
+			encoding, encoded = header, true
+		}
+		if strings.HasSuffix(environment["PATH_INFO"], "/git-upload-pack") {
+			const limit = 16 << 20
+			input = http.MaxBytesReader(w, r.Body, limit)
+			if encoded {
+				if !strings.EqualFold(encoding, "gzip") {
+					http.Error(w, "Unsupported Git encoding", 415)
+					return
+				}
+				stream, err := gzip.NewReader(input)
+				if err != nil {
+					http.Error(w, "Invalid gzip", 400)
+					return
+				}
+				defer stream.Close()
+				input = stream
+			}
+			data, err := io.ReadAll(io.LimitReader(input, limit+1))
+			if err != nil || len(data) > limit {
+				http.Error(w, "Invalid or oversized Git request", 413)
+				return
+			}
+			delete(environment, "HTTP_CONTENT_ENCODING")
+			environment["CONTENT_LENGTH"] = strconv.Itoa(len(data))
+			input = bytes.NewReader(data)
+		} else if encoded {
+			http.Error(w, "Encoded Git requests are not supported", http.StatusUnsupportedMediaType)
+			return
+		}
+		command := exec.CommandContext(r.Context(), "git", "-c", "core.hooksPath=/dev/null",
+			"-c", "receive.maxInputSize="+strconv.FormatInt(b.gitPushBytes, 10), "http-backend")
 		if !b.gitEnvironment(command, environment) {
 			http.Error(w, "Invalid Git environment", 400)
 			return
 		}
-		command.Stdin = r.Body
+		command.Stdin = input
 		command.Stderr = io.Discard
 		output, err := command.StdoutPipe()
 		if err != nil {
@@ -480,6 +521,11 @@ func (b *limitedOutput) Write(data []byte) (int, error) {
 const appsPlatformSetting = "EXECUTOR_APPS_PLATFORM"
 
 func serve(mode string, originalStderr io.Writer, bounds []string) error {
+	// Matches gitPushBytes in app-source/node: a full public tree plus source and overhead.
+	gitPushBytes, err := strconv.ParseInt(setting("EXECUTOR_GIT_MAX_PUSH_BYTES", "1073741824"), 10, 64)
+	if err != nil || gitPushBytes < 1 || gitPushBytes > (1<<53)-1-(4<<20) {
+		return errors.New("EXECUTOR_GIT_MAX_PUSH_BYTES must be a positive safe byte count with room for Git commands")
+	}
 	switch os.Getenv(appsPlatformSetting) {
 	case "", "true", "false":
 	default:
@@ -587,7 +633,7 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 		return err
 	}
 	defer listener.Close()
-	server := &http.Server{Handler: &bridge{config: values, repositories: repositories, temporary: temporary}, ReadHeaderTimeout: 10 * time.Second}
+	server := &http.Server{Handler: &bridge{config: values, repositories: repositories, temporary: temporary, gitPushBytes: gitPushBytes}, ReadHeaderTimeout: 10 * time.Second}
 	closeBridge := func() { server.Close() }
 	if mode == "serve" {
 		base, cancel := context.WithCancel(context.Background())

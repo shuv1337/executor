@@ -594,15 +594,18 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const closeCache = cache?.close ?? Effect.void;
         const call = yield* Effect.acquireRelease(
           Effect.tryPromise({
-            try: () =>
-              entry.start(
+            try: (signal) => {
+              const startup = entry.start(
                 options.body,
                 options.headers,
                 delivery,
                 workflow,
                 options.controls,
                 cache?.callback ?? null,
-              ),
+              );
+              signal.addEventListener("abort", () => startup[Symbol.dispose](), { once: true });
+              return startup;
+            },
             catch: (cause) => cause,
           }).pipe(
             Effect.catch((cause): Effect.Effect<never, RuntimeProtocolFailed | ColdStartFailed> =>
@@ -619,6 +622,8 @@ export const makeAppRunner = (host: AppRunnerHost) => {
             Effect.onError(() => closeCache),
           ),
           (call, exit) => {
+            if (name === null && Exit.isFailure(exit))
+              return Effect.sync(() => call[Symbol.dispose]());
             let released: Promise<void> | undefined;
             const release = attempt(
               () =>
@@ -665,6 +670,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               ),
             );
           },
+          { interruptible: name === null },
         );
         return yield* attempt(() => call.result(), options.explain).pipe(
           options.waiting,

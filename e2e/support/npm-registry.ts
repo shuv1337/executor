@@ -174,6 +174,50 @@ interface Staged {
 const lockedReply = (staged: Staged) =>
   Effect.gen(function* () {
     const { lock, read } = yield* lockedPackages;
+    const requests = new Map<string, number>();
+    const fixtures = new Map<
+      string,
+      { name: string; version: string; dependencies: Record<string, string>; body: Uint8Array }
+    >();
+    for (const [name, version, dependencies, files] of [
+      [
+        "direct-fixture",
+        "1.0.0",
+        { "transitive-fixture": "^1.0.0" },
+        { "index.js": 'export { value } from "transitive-fixture";' },
+      ],
+      [
+        "transitive-fixture",
+        "1.0.0",
+        {},
+        { "index.js": 'export const value = "transitive-package";' },
+      ],
+      [
+        "apps",
+        "0.0.1-unsupported.99",
+        {},
+        {
+          "runtime.json": JSON.stringify({
+            version: "0.0.1-unsupported.99",
+            protocol: 99,
+            server: {},
+            browser: {},
+          }),
+        },
+      ],
+    ] as const) {
+      const body = yield* packArchive({
+        "package.json": JSON.stringify({
+          name,
+          version,
+          type: "module",
+          main: "index.js",
+          dependencies,
+        }),
+        ...files,
+      });
+      fixtures.set(tarballPath(name, version), { name, version, dependencies, body });
+    }
     const archives = new Map(
       Object.entries(lock.packages).flatMap(([name, entry]) =>
         Object.keys(entry.versions).map(
@@ -207,11 +251,35 @@ const lockedReply = (staged: Staged) =>
           ]),
         ),
         ...(name === "apps" ? staged.entries(base) : {}),
+        ...Object.fromEntries(
+          [...fixtures]
+            .filter(([, fixture]) => fixture.name === name)
+            .map(([path, fixture]) => [
+              fixture.version,
+              {
+                name,
+                version: fixture.version,
+                dependencies: fixture.dependencies,
+                dist: { tarball: `${base}${path}`, integrity: integrityOf(fixture.body) },
+              },
+            ]),
+        ),
       },
     });
     const largeArchivePath = tarballPath(largeModulePackage.name, largeModulePackage.version);
     const largeArchive = yield* largeModuleArchive;
     const replies: Replies = (url, base) => {
+      if (url === "/-/fixture/requests")
+        return Effect.succeed(json(200, Object.fromEntries(requests)));
+      if (url.startsWith("/apps/-/") || url.includes("-fixture"))
+        requests.set(url, (requests.get(url) ?? 0) + 1);
+      const fixture = fixtures.get(url);
+      if (fixture !== undefined)
+        return Effect.succeed({
+          status: 200,
+          type: "application/octet-stream",
+          body: fixture.body,
+        });
       const own = staged.at(url);
       if (own !== undefined)
         return Effect.succeed({
@@ -254,7 +322,7 @@ const lockedReply = (staged: Staged) =>
         );
       const name = decodeURIComponent(url.slice(1));
       const pinned = lock.packages[name];
-      if (pinned !== undefined || name === "apps")
+      if (pinned !== undefined || [...fixtures.values()].some((fixture) => fixture.name === name))
         return Effect.succeed(json(200, packument(name, base, pinned)));
       const error = `${name} is not in e2e/npm-packages.json. Add it to the roots in scripts/e2e-npm-packages.ts and run node scripts/e2e-npm-packages.ts --update.`;
       return Console.error(`e2e npm registry: ${error}`).pipe(Effect.as(json(404, { error })));

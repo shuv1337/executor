@@ -22,7 +22,12 @@ through the same resolver before the existing browser/WASM plugins.
 
 `installDependencies` also accepts `transitive: false` for a selected `apps`
 archive whose Worker runtime is self-contained. It still resolves and downloads
-that exact package through the normal registry or HTTP tarball path. Ordinary
+that exact package through the configured registry. Names and registry ranges
+or tags are checked before resolution, including transitive dependencies.
+Tarballs and redirects must stay on the registry origin. The installer bounds
+packages, metadata, downloads, unpacked bytes and archive entries by default;
+`usage` shares counters across lazy imports and `signal` cancels reads when
+the build ends. Ordinary
 imports retain recursive dependency installation. Both options default to the
 previous behavior for other consumers. The patch retains binary-WASM support.
 Recheck these options and the pinned plugin hook when updating worker-bundler.

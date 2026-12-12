@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 374
+- behaviors: 378
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -976,6 +976,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/deploy`
 - reach `cli` 1: Run executor apps deploy --app with --commit, or with --files and --message
 - reach `cli` 1 cli: `executor apps deploy`
+- behavior `registry-dependency-limits` fails: Deploy refuses invalid npm package names, non-registry versions and dependency trees over the build budget.
+- behavior `registry-dependency-limits` proof: The response identifies the dependencies stage and explains the refusal.
+- behavior `registry-dependency-limits` only on: `local-api`
 - behavior `deploy-latest` works: Deploy latest builds the newest saved commit and makes it the active version.
 - behavior `deploy-latest` proof: Versions lists the new version as active, and the Tools tab reflects the new code.
 - behavior `deploy-latest` only on: `local-web`, `cloud-web`, `self-host-web`, `cli`
@@ -1083,6 +1086,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cli` 2 cli: `executor apps commit`
 - reach `cli` 3: Configure executor apps credential as Git's credential helper › git clone, pull and push
 - reach `cli` 3 cli: `executor apps credential`
+- behavior `compressed-clone` works: Git can clone a repository with enough tags to gzip the upload-pack request.
+- behavior `compressed-clone` proof: A fresh clone receives every release tag.
+- behavior `compressed-clone` only on: `local-api`
+- behavior `encoded-upload` fails: The Git remote refuses unsupported encodings and upload-pack requests over 16 MiB after decompression.
+- behavior `encoded-upload` proof: Authenticated requests report an unsupported format or a size limit.
+- behavior `encoded-upload` only on: `local-api`
+- behavior `push-size-limit` fails: Git refuses an app push whose pack exceeds the configured size limit.
+- behavior `push-size-limit` proof: Git reports the size limit and the remote still points to the last accepted commit.
+- behavior `push-size-limit` only on: `local-api`
 - behavior `browse-files` works: Source lists the working source files and shows a chosen file's contents.
 - behavior `browse-files` proof: The files match what executor apps source prints for the same app.
 - behavior `browse-files` only on: `local-web`, `cloud-web`, `self-host-web`, `cli`

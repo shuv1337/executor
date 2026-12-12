@@ -1,10 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { join } from "node:path";
-import { Effect, Exit, FileSystem, Path, Scope, Stream } from "effect";
+import { Config, Effect, Exit, FileSystem, Path, Schema, Scope, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as PlatformError from "effect/PlatformError";
 import { SourceError, type RepositoryBackend } from "@executor-js/sdk/core";
 import { gitRepositories } from "./implementation/git-repositories.ts";
+import { uploadPackBody } from "./implementation/protected-git.ts";
 
 export interface NativeGit {
   readonly executable: string;
@@ -76,25 +77,67 @@ const gitEnvironment = {
   GIT_CONFIG_GLOBAL: "/dev/null",
 };
 
+// external: Git counts only the pack in receive.maxInputSize; the HTTP body also includes the commands.
+export const gitPushBytes = Config.schema(
+  Schema.Int.check(
+    Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER - 4 * 1024 ** 2 }),
+  ),
+  "EXECUTOR_GIT_MAX_PUSH_BYTES",
+).pipe(Config.withDefault(1024 ** 3));
+
 const httpBackend = (
   git: NativeGit,
+  maximum: number,
   environment: Record<string, string>,
   body: ReadableStream<Uint8Array> | null,
 ) =>
   Effect.gen(function* () {
+    const upload = environment.PATH_INFO?.endsWith("/git-upload-pack");
+    const env = { ...environment };
+    let remaining = maximum + 4 * 1024 ** 2;
+    let input = body;
+    if (upload) {
+      const bytes = yield* uploadPackBody(body, env.HTTP_CONTENT_ENCODING ?? null);
+      delete env.HTTP_CONTENT_ENCODING;
+      env.CONTENT_LENGTH = String(bytes.byteLength);
+      input = new Response(bytes).body;
+      remaining = bytes.byteLength;
+    } else if (env.HTTP_CONTENT_ENCODING !== undefined)
+      return yield* new SourceError({ reason: "protected" });
+    const bounded = input?.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, controller) {
+          if (chunk.length > remaining) {
+            controller.enqueue(chunk.subarray(0, remaining));
+            controller.terminate();
+            return;
+          }
+          remaining -= chunk.length;
+          controller.enqueue(chunk);
+        },
+      }),
+    );
     const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
     const scope = yield* Scope.make();
     const process = yield* spawner
       .spawn(
         ChildProcess.make(
           git.executable,
-          ["-c", "core.hooksPath=/dev/null", "-c", "core.longpaths=true", "http-backend"],
+          [
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.longpaths=true",
+            "-c",
+            `receive.maxInputSize=${maximum}`,
+            "http-backend",
+          ],
           {
             stdin:
-              body === null
+              bounded === undefined
                 ? "ignore"
                 : Stream.fromReadableStream({
-                    evaluate: () => body,
+                    evaluate: () => bounded,
                     onError: (cause) =>
                       PlatformError.systemError({
                         _tag: "Unknown",
@@ -107,7 +150,7 @@ const httpBackend = (
             stdout: "pipe",
             stderr: "ignore",
             extendEnv: true,
-            env: { ...gitEnvironment, ...git.environment, ...environment },
+            env: { ...gitEnvironment, ...git.environment, ...env },
           },
         ),
       )
@@ -118,19 +161,24 @@ const httpBackend = (
     return yield* Stream.toReadableStreamEffect(
       process.stdout.pipe(Stream.onExit((exit) => Scope.close(scope, exit))),
     );
-  }).pipe(Effect.mapError(() => new SourceError({ reason: "git" })));
+  }).pipe(
+    Effect.mapError((error) =>
+      error instanceof SourceError ? error : new SourceError({ reason: "git" }),
+    ),
+  );
 
 export const nativeRepositories = (
   directory: string,
   git: NativeGit,
   newFormat: boolean,
+  maximum: number,
 ): RepositoryBackend => {
   const provide = Effect.provide(NodeServices.layer);
   return gitRepositories({
     directory,
     newFormat,
     git: (args, input, environment) => run(git, args, input, environment).pipe(provide),
-    httpBackend: (environment, body) => httpBackend(git, environment, body).pipe(provide),
+    httpBackend: (environment, body) => httpBackend(git, maximum, environment, body).pipe(provide),
     createDirectory: (path) =>
       FileSystem.FileSystem.use((fs) =>
         fs.makeDirectory(path, { recursive: true, mode: 0o700 }),

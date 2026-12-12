@@ -25,6 +25,7 @@ EXECUTOR_ENVIRONMENT  read through Effect Config
 EXECUTOR_EVALUATION_MEMORY_MB  read through Effect Config
 EXECUTOR_FEEDBACK_GITHUB_REPOSITORY  read through Effect Config
 EXECUTOR_FEEDBACK_WEBHOOK_URL  read through Effect Config
+EXECUTOR_GIT_MAX_PUSH_BYTES  read through Effect Config
 EXECUTOR_INSTALL_ID  read through Effect Config
 EXECUTOR_MCP_CLIENTS  read through Effect Config
 EXECUTOR_MCP_CLIENTS_PER_USER  read through Effect Config

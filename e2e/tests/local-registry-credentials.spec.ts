@@ -71,15 +71,19 @@ export default defineApp({}, { tools: router({
                 secret,
               );
 
-            expect(failed.stage).toBe("compile");
+            expect(failed.stage).toBe("dependencies");
             expect(failed.package).toBe(name);
             expect(failed.version).toBe(reportedVersion);
             expect(failed.registry).toBe(new URL(registry.url).origin);
             expect(failed.status).toBe(status);
 
             expect(failed.message).toContain(`Installing ${name}@${version} failed`);
-            expect(failed.message).toContain(registry.location);
-            expect(failed.message).toContain("HTTP 404");
+            if (name === redirectedPackage)
+              expect(failed.message).toContain("outside the configured registry");
+            else {
+              expect(failed.message).toContain(registry.location);
+              expect(failed.message).toContain("HTTP 404");
+            }
           }
         }),
       ),

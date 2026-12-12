@@ -390,7 +390,7 @@ const deployPinned = (
   Effect.gen(function* () {
     const { deploy, pinnedTo } = yield* harness;
     const release = yield* publishedRelease(version);
-    const deployed = yield* deploy(name, [...files, pinnedTo(release.url)]);
+    const deployed = yield* deploy(name, [...files, pinnedTo(release.version)]);
     expect((yield* release.requests)[release.route]).toBeGreaterThan(0);
     return deployed;
   });

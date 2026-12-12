@@ -40,6 +40,8 @@ export type LocalJob = keyof typeof localJobs;
 
 export interface LocalHostOptions {
   readonly registryUrl?: string;
+  readonly gitPushBytes?: number;
+  readonly npmRegistry?: string;
 }
 
 const configuration = (directory: string, options: LocalHostOptions = {}) =>
@@ -47,6 +49,10 @@ const configuration = (directory: string, options: LocalHostOptions = {}) =>
     ...offlineEnvironment,
     EXECUTOR_DATA_DIR: directory,
     EXECUTOR_KEY_STORAGE: "file",
+    ...(options.npmRegistry === undefined ? {} : { EXECUTOR_NPM_REGISTRY: options.npmRegistry }),
+    ...(options.gitPushBytes === undefined
+      ? {}
+      : { EXECUTOR_GIT_MAX_PUSH_BYTES: String(options.gitPushBytes) }),
     ...(options.registryUrl === undefined ? {} : { EXECUTOR_REGISTRY_URL: options.registryUrl }),
   });
 

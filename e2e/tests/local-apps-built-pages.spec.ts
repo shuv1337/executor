@@ -1805,6 +1805,8 @@ layer(TestLive, { excludeTestServices: true })("Local built pages", (it) => {
           swapped: swapped.status,
           overridden: overridden.status,
         });
+        yield* refusedFromElsewhere(swapped);
+        yield* refusedFromElsewhere(overridden);
 
         const registryPort = new URL(yield* Config.String("E2E_NPM_REGISTRY")).port;
         const marker = (name: string) =>

@@ -867,7 +867,7 @@ layer(HostedLive, { excludeTestServices: true })("Credential placement", (it) =>
         const release = yield* publishedRelease("0.0.1-beta.59");
         const pinnedManifest = {
           path: "package.json",
-          content: JSON.stringify({ dependencies: { apps: release.url } }),
+          content: JSON.stringify({ dependencies: { apps: release.version } }),
         };
         const userRead = { authorizationParams: { user_scope: "users:read" } };
         const variants = {
@@ -1265,7 +1265,7 @@ layer(HostedLive, { excludeTestServices: true })("Credential placement", (it) =>
             ),
             deploy(`${name} protocol 11`, mailApp({ ...options, legacy: true }), {
               path: "package.json",
-              content: JSON.stringify({ dependencies: { apps: release.url } }),
+              content: JSON.stringify({ dependencies: { apps: release.version } }),
             }),
           ],
           { concurrency: "unbounded" },

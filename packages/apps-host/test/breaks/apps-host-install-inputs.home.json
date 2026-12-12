@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Putting HOME in the source and copying the app’s .bunfig.toml lets it redirect a scoped install."
+}

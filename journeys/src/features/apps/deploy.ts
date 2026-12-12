@@ -93,6 +93,14 @@ export const feature: Feature = {
   ],
   behaviors: [
     {
+      id: "registry-dependency-limits",
+      outcome: "fails",
+      observed:
+        "Deploy refuses invalid npm package names, non-registry versions and dependency trees over the build budget.",
+      proof: "The response identifies the dependencies stage and explains the refusal.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "deploy-latest",
       outcome: "works",
       observed: "Deploy latest builds the newest saved commit and makes it the active version.",

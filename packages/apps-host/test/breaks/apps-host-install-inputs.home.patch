@@ -1,0 +1,19 @@
+diff --git a/packages/apps-host/src/node/page-build-development.ts b/packages/apps-host/src/node/page-build-development.ts
+--- a/packages/apps-host/src/node/page-build-development.ts
++++ b/packages/apps-host/src/node/page-build-development.ts
+@@ -136,5 +136,5 @@
+             });
+             const directory = path.join(root, "app");
+-            const home = path.join(root, "home");
++            const home = path.join(directory, ".home");
+             yield* fs.makeDirectory(directory);
+             yield* fs.makeDirectory(home);
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -103,5 +103,4 @@
+ const REGISTRY_SETTINGS = new Set([
+   "bunfig.toml",
+-  ".bunfig.toml",
+   ".npmrc",
+   ".yarnrc",

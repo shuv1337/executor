@@ -189,7 +189,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps from before routers", (it
         const beta0 = yield* publishedRelease("0.0.1-beta.0");
         const deployed = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: `Protocol one ${randomUUID().slice(0, 8)}`,
-          files: [...legacy("first"), pinnedTo(beta0.url)],
+          files: [...legacy("first"), pinnedTo(beta0.version)],
         });
         expect(deployed.status, JSON.stringify(deployed.body)).toBe(200);
         const app = yield* body(App, deployed);
@@ -354,7 +354,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps from before routers", (it
         for (const version of ["0.0.1-beta.0", "0.0.1-beta.1"] as const) {
           const release = yield* publishedRelease(version);
           const pinned = yield* saveAndDeploy(actors.owner, path, {
-            files: [...legacy(version), pinnedTo(release.url)],
+            files: [...legacy(version), pinnedTo(release.version)],
           });
           expect(pinned.status, JSON.stringify(pinned.body)).toBe(200);
           expect((yield* release.requests)[release.route]).toBeGreaterThan(0);
@@ -431,7 +431,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps from before routers", (it
         const beta4 = yield* publishedRelease("0.0.1-beta.4");
         const pinned = {
           path: "package.json",
-          content: JSON.stringify({ dependencies: { apps: beta4.url } }),
+          content: JSON.stringify({ dependencies: { apps: beta4.version } }),
         };
         const deployed = yield* api.request(actors.owner, "POST", `${prefix}/apps/deploy`, {
           name: `Protocol two ${randomUUID().slice(0, 8)}`,
@@ -589,7 +589,7 @@ layer(HostedLive, { excludeTestServices: true })("Apps from before routers", (it
             ...detailed("first"),
             {
               path: "package.json",
-              content: JSON.stringify({ dependencies: { apps: beta5.url } }),
+              content: JSON.stringify({ dependencies: { apps: beta5.version } }),
             },
           ],
         });

@@ -1,0 +1,10 @@
+diff --git a/packages/app-source/src/implementation/protected-git.ts b/packages/app-source/src/implementation/protected-git.ts
+--- a/packages/app-source/src/implementation/protected-git.ts
++++ b/packages/app-source/src/implementation/protected-git.ts
+@@ -148,5 +148,5 @@
+         throw new SourceError({ reason: "protected" });
+       const bounded = () => {
+-        let remaining = 16 * 1024 ** 2;
++        let remaining = 32 * 1024 ** 2;
+         return new TransformStream<Uint8Array, Uint8Array<ArrayBuffer>>({
+           transform(chunk, controller) {

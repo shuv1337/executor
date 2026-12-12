@@ -21,19 +21,20 @@ index fa559109c179700e47dd94029abea7d76a00fb50..aa562a81a15e168b321e063ce668d85f
    list(prefix?: string): string[];
    flush(): Promise<void>;
 diff --git a/dist/index.d.ts b/dist/index.d.ts
-index 53dd55f4cd0292a11050505c4824afe0cac15d33..0498063618ed7803a4f76f450ed7a5e871d42f4f 100644
+index 53dd55f4cd0292a11050505c4824afe0cac15d33..6a92f2a540a572827b25754f2d51db931ac5fef6 100644
 --- a/dist/index.d.ts
 +++ b/dist/index.d.ts
-@@ -331,6 +331,8 @@ declare function handleAssetRequest(
+@@ -331,6 +331,9 @@ declare function handleAssetRequest(
   * Options for createApp
   */
  interface CreateAppOptions {
++  signal?: AbortSignal;
 +  /** Set false when an import resolver owns dependency installation. */
 +  installDependencies?: boolean;
    /**
     * Input files — keys are paths relative to project root, values are file contents.
     * Accepts a plain object (which is wrapped in an InMemoryFileSystem automatically)
-@@ -495,10 +497,42 @@ interface InstallResult {
+@@ -495,10 +498,38 @@ interface InstallResult {
     * Warnings encountered during installation
     */
    warnings: string[];
@@ -49,38 +50,40 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..0498063618ed7803a4f76f450ed7a5e8
  }
  //#endregion
  //#region src/installer.d.ts
++export declare function registryDependencyProblem(name: string, version: unknown): string | undefined;
  interface InstallOptions {
 +  /** Skip dependency traversal for a self-contained framework archive. Default: true. */
 +  transitive?: boolean;
++  /** Cancel in-flight registry reads, including response bodies. */
++  signal?: AbortSignal;
++  /** Share these counters across lazy installs belonging to one build. */
++  usage?: { packages: number; downloadBytes: number; unpackedBytes: number; entries: number };
 +  /**
-+   * Fetches every request, and every redirect hop, whose origin is not the
-+   * registry's: tarball URL versions at any depth, and tarballs or redirects
-+   * registry metadata sends elsewhere. Requests on the registry's origin use the
-+   * global fetch. Reject with an error named `NetworkRefused` for a destination
-+   * the host's network policy refuses. Default: the global fetch.
-+   */
-+  tarballFetch?: (input: string, init?: RequestInit) => Promise<Response>;
-+  /**
-+   * What one install may use: packages installed, bytes downloaded, bytes unpacked, entries in
-+   * one tarball, and bytes of one package's metadata. A limit passed refuses the package that
-+   * passed it, as a warning. Without `limits` an install is not counted, its package names are
-+   * not checked and its metadata is read whole; with it, unset limits take the installer's defaults.
++   * What one install may use: packages installed, bytes downloaded, bytes unpacked, entries across
++   * all tarballs, and bytes of one package's metadata. A limit passed refuses the package that
++   * passed it, as a warning. Unset limits take the installer's defaults.
 +   */
 +  limits?: {
 +    readonly packages?: number;
 +    readonly downloadBytes?: number;
 +    readonly unpackedBytes?: number;
-+    readonly entriesPerTarball?: number;
++    readonly entries?: number;
 +    readonly metadataBytes?: number;
 +  };
    /**
     * Include devDependencies (default: false)
     */
 diff --git a/dist/index.js b/dist/index.js
-index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d32413719983c2e98d 100644
+index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88c889b73f 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -78,7 +78,7 @@ function resolvePackage(specifier, files, conditions, extensions) {
+@@ -1,4 +1,5 @@
+ import { n as hasDependencies, r as installDependencies } from "./installer-DDvaMqav.js";
++export { registryDependencyProblem } from "./installer-DDvaMqav.js";
+ import * as esbuild from "esbuild-wasm/lib/browser.js";
+ import { parse } from "es-module-lexer/js";
+ import * as resolveExports from "resolve.exports";
+@@ -78,7 +79,7 @@ function resolvePackage(specifier, files, conditions, extensions) {
  			}
  		}
  	} catch {}
@@ -89,7 +92,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  	if (legacyEntry && typeof legacyEntry === "string") {
  		const fullPath = `node_modules/${packageName}/${normalizeRelativePath(legacyEntry)}`;
  		if (files.read(fullPath) !== null) return {
-@@ -231,7 +231,28 @@ function bundlerOnlyOptionsWarning(opts) {
+@@ -231,7 +232,28 @@ function bundlerOnlyOptionsWarning(opts) {
  /**
  * Bundle files using esbuild-wasm
  */
@@ -118,7 +121,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  	const { files, entryPoint, externals, target, minify, sourcemap, nodejsCompat, jsx, jsxImportSource, define, loader: loaderOverrides, conditions, virtualModules, plugins: extraPlugins = [] } = options;
  	await initializeEsbuild();
  	const virtualFsPlugin = {
-@@ -255,7 +276,7 @@ async function bundleWithEsbuild(options) {
+@@ -255,7 +277,7 @@ async function bundleWithEsbuild(options) {
  						external: true
  					};
  					try {
@@ -127,7 +130,34 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  						if (!result.external) return {
  							path: result.path,
  							namespace: "virtual"
-@@ -857,7 +878,12 @@ var InMemoryFileSystem = class {
+@@ -318,3 +340,3 @@ async function bundleWithEsbuild(options) {
+ 	const userPlugins = extraPlugins;
+-	const result = await esbuild.build({
++	const buildOptions = {
+ 		entryPoints: [entryPoint],
+@@ -337,3 +359,4 @@ async function bundleWithEsbuild(options) {
+ 		...conditions !== void 0 ? { conditions } : {}
+-	});
++	};
++	const result = options.signal ? await cancellableBuild(buildOptions, options.signal) : await esbuild.build(buildOptions);
+ 	const output = result.outputFiles?.[0];
+@@ -352,2 +375,15 @@ async function bundleWithEsbuild(options) {
+ }
++async function cancellableBuild(options, signal) {
++	signal.throwIfAborted();
++	const context = await esbuild.context(options);
++	const cancel = () => { context.cancel().catch(() => {}); };
++	try {
++		signal.throwIfAborted();
++		signal.addEventListener("abort", cancel, { once: true });
++		return await context.rebuild();
++	} finally {
++		signal.removeEventListener("abort", cancel);
++		await context.dispose();
++	}
++}
+ /**
+@@ -857,7 +893,12 @@ var InMemoryFileSystem = class {
  		this.files = files instanceof Map ? files : new Map(Object.entries(files));
  	}
  	read(path) {
@@ -141,7 +171,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  	}
  	write(path, content) {
  		this.files.set(path, content);
-@@ -1516,7 +1542,7 @@ async function createApp(options) {
+@@ -1516,7 +1557,7 @@ async function createApp(options) {
  	const wranglerConfig = parseWranglerConfig(fileSystem);
  	const nodejsCompat = hasNodejsCompat(wranglerConfig);
  	const installWarnings = [];
@@ -150,23 +180,22 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..2f2667088015a158ebd9f1d324137199
  		const installResult = await installDependencies(fileSystem, { ...registry ? { registry } : {} });
  		installWarnings.push(...installResult.warnings);
  	}
+@@ -1528,2 +1569,3 @@ async function createApp(options) {
+ 		const bundleModule = (await bundleWithEsbuild({
++			signal: options.signal,
+ 			files: fileSystem,
+@@ -1560,2 +1602,3 @@ async function createApp(options) {
+ 	if (bundle) serverResult = await bundleWithEsbuild({
++		signal: options.signal,
+ 		files: fileSystem,
 diff --git a/dist/installer-DDvaMqav.js b/dist/installer-DDvaMqav.js
-index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a5f16787a 100644
+index 5ed55da1726ab87d1c11932262f972cf39c3dd45..340e840b422f19b8a0f3b6f790c2c2b30e956c8f 100644
 --- a/dist/installer-DDvaMqav.js
 +++ b/dist/installer-DDvaMqav.js
-@@ -49,21 +49,72 @@ function isTextFile(path) {
- * Fetch with a timeout.
- * Throws an error if the request takes longer than the specified timeout.
- */
--async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS) {
-+async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_MS, send = fetch) {
- 	const controller = new AbortController();
- 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
- 	try {
--		return await fetch(url, {
-+		return await send(url, {
+@@ -57,13 +57,62 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
  			...options,
- 			signal: controller.signal
+-			signal: controller.signal
++			signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal
  		});
  	} catch (error) {
 -		if (error instanceof Error && error.name === "AbortError") throw new Error(`Request to ${url} timed out after ${timeoutMs}ms (npm registry slow or unreachable from this Worker)`);
@@ -189,13 +218,11 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +	}
 +};
 +/**
-+* Why a request failed to send. A fetch hook rejects with an error named
-+* `NetworkRefused` for a destination its network policy refuses. workerd
++* Why a request failed to send. workerd
 +* reports DNS, TLS and address-policy failures alike as an internal error
 +* whose reference names the cause in workerd's own log.
 +*/
 +function networkFailure(error) {
-+	if (error instanceof Error && error.name === "NetworkRefused") return "the network policy refused its address";
 +	const reference = error instanceof Error ? /^internal error; reference = ([0-9a-z]+)$/.exec(error.message)?.[1] : void 0;
 +	if (reference !== void 0) return `the connection failed in a DNS lookup, a TLS handshake or the network's address policy (workerd error reference ${reference})`;
 +	return "the connection failed";
@@ -203,23 +230,23 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 +const MAX_REDIRECTS = 10;
 +/**
-+* Fetch `url`, following each redirect here. Every hop on the registry's
-+* origin uses the global fetch, the host's own network; every other hop,
-+* where a redirect lands included, uses `network.elsewhere`.
++* Check every hop, including redirects and registry-provided tarballs.
 +*/
 +async function fetchFrom(url, options, timeoutMs, network) {
 +	let current = url;
 +	for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-+		const onRegistry = URL.parse(current)?.origin === network.registryOrigin;
-+		const send = onRegistry ? fetch : network.elsewhere;
++		const destination = URL.parse(current);
++		if (network && (!destination || !["https:", "http:"].includes(destination.protocol) || destination.origin !== network.registryOrigin)) throw new InstallFailure("the package address is outside the configured registry");
++		network?.signal.throwIfAborted();
 +		const response = await fetchWithTimeout(current, {
 +			...options,
++			signal: network?.signal,
 +			redirect: "manual"
-+		}, timeoutMs, send);
++		}, timeoutMs);
 +		const location = REDIRECT_STATUSES.has(response.status) ? response.headers.get("location") : null;
 +		if (location === null) return {
 +			response,
-+			registryStatus: onRegistry && network.registryOrigin !== void 0 ? response.status : void 0
++			registryStatus: network ? response.status : void 0
 +		};
 +		response.body?.cancel().catch(() => {});
 +		const next = URL.parse(location, current);
@@ -231,22 +258,23 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
  //#endregion
  //#region src/installer-python.ts
  const PYODIDE_VERSION = "v0.27.5";
-@@ -380,8 +431,75 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
+@@ -380,8 +429,77 @@ const NPM_REGISTRY = "https://registry.npmjs.org";
  * @param options - Installation options
  * @returns Metadata about the installation
  */
-+/** What one install may use: packages, downloaded bytes, unpacked bytes, entries in one tarball, and the bytes of one package's metadata. */
++/** What one install may use: packages, downloaded bytes, unpacked bytes, entries across tarballs, and the bytes of one package's metadata. */
 +const DEFAULT_INSTALL_LIMITS = {
 +	packages: 1e3,
 +	downloadBytes: 256 * 1024 * 1024,
 +	unpackedBytes: 512 * 1024 * 1024,
-+	entriesPerTarball: 5e4,
++	entries: 5e4,
 +	metadataBytes: 32 * 1024 * 1024
 +};
-+const PACKAGE_NAME = /^(?:@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
-+/** An npm package name: lower case, at most 214 characters, no path segments beyond its scope. */
-+function validPackageName(name) {
-+	return typeof name === "string" && name.length > 0 && name.length <= 214 && PACKAGE_NAME.test(name);
++const PACKAGE_NAME = /^(?:@[a-z0-9-][a-z0-9._-]*\/[a-z0-9_-]|[a-z0-9-])[a-z0-9._-]*$/;
++/** Validate before using a name as a path, even for cached or transitive dependencies. */
++export function registryDependencyProblem(name, version) {
++	if (name.length > 214 || name === "node_modules" || name === "favicon.ico" || !PACKAGE_NAME.test(name)) return "it is not a valid npm package name";
++	if (typeof version !== "string" || !version.trim() || /[\x00-\x1f\x7f-\x9f:/\\]|(?:\.tgz|\.tar\.gz)$/i.test(version) || !/^[a-z0-9][a-z0-9._-]*$/i.test(version) && semver.validRange(version) === null) return "use a registry version range or dist-tag";
 +}
 +function spend(budget, kind, amount, what) {
 +	if (budget === void 0) return;
@@ -289,27 +317,32 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +}
  async function installDependencies(fileSystem, options = {}) {
 -	const { dev = false, registry = NPM_REGISTRY } = options;
-+	const { dev = false, registry = NPM_REGISTRY, transitive = true, tarballFetch = fetch } = options;
++	const { dev = false, registry = NPM_REGISTRY, transitive = true } = options;
 +	const network = {
 +		registryOrigin: URL.parse(registry)?.origin,
-+		elsewhere: tarballFetch,
-+		budget: options.limits === void 0 ? void 0 : {
++		signal: options.signal ?? AbortSignal.timeout(240000),
++		budget: {
 +			limits: {
 +				...DEFAULT_INSTALL_LIMITS,
 +				...options.limits
 +			},
-+			used: {
++			used: options.usage ?? {
 +				packages: 0,
 +				downloadBytes: 0,
-+				unpackedBytes: 0
++				unpackedBytes: 0,
++				entries: 0
 +			}
 +		}
 +	};
  	const result = {
  		installed: [],
  		warnings: []
-@@ -407,14 +525,23 @@ async function installDependencies(fileSystem, options = {}) {
+@@ -407,14 +525,28 @@ async function installDependencies(fileSystem, options = {}) {
  		if (Object.keys(depsToInstall).length === 0) return result;
++		if (Object.keys(depsToInstall).length > network.budget.limits.packages) {
++			result.warnings.push(`the install needs more than ${network.budget.limits.packages} packages`);
++			return result;
++		}
  		const installedPackages = /* @__PURE__ */ new Set();
  		const inProgress = /* @__PURE__ */ new Map();
 -		await Promise.all(Object.entries(depsToInstall).map(([name, versionRange]) => installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry)));
@@ -327,14 +360,15 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
  */
 -async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry) {
 +async function installPackage(name, versionRange, result, fileSystem, installedPackages, inProgress, registry, transitive, extract, network, root) {
-+	if (network?.budget !== void 0 && !validPackageName(name)) {
-+		result.warnings.push(root === void 0 ? `Failed to install ${JSON.stringify(name)}: it is not a valid npm package name` : `Failed to install a dependency of ${root}: ${JSON.stringify(name)} is not a valid npm package name`);
++	const problem = registryDependencyProblem(name, versionRange);
++	if (problem) {
++		result.warnings.push(root === void 0 ? `Failed to install a package: ${problem}` : `Failed to install a dependency of ${root}: ${problem}`);
 +		return;
 +	}
  	if (installedPackages.has(name)) return;
  	if (fileSystem.read(`node_modules/${name}/package.json`) !== null) {
  		installedPackages.add(name);
-@@ -422,28 +549,57 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -422,28 +554,40 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  	}
  	const existing = inProgress.get(name);
  	if (existing) return existing;
@@ -343,25 +377,8 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +		let failedVersion;
  		try {
 -			const metadata = await fetchPackageMetadata(name, registry);
-+			// npm permits HTTP tarballs, including pinned framework dependencies.
-+			// Read their manifest from the archive; do not execute package scripts.
-+			if (/^https?:\/\//.test(versionRange)) {
-+				spend(network?.budget, "packages", 1, `the install needs more than ${network?.budget?.limits.packages} packages`);
-+				const packageFiles = await extract(versionRange);
-+				let manifest;
-+				try {
-+					manifest = JSON.parse(packageFiles["package.json"]);
-+				} catch {
-+					throw new InstallFailure("the tarball has no valid package.json");
-+				}
-+				if (typeof manifest !== "object" || manifest === null || manifest.name !== name || typeof manifest.version !== "string") throw new InstallFailure("the tarball's package.json names another package");
-+				const deps = dependencyMap(manifest.dependencies, "the tarball's package.json lists invalid dependencies");
-+				installedPackages.add(name);
-+				for (const [filePath, content] of Object.entries(packageFiles)) fileSystem.write(`node_modules/${name}/${filePath}`, content);
-+				result.installed.push(`${name}@${manifest.version}`);
-+				if (transitive) await Promise.all(Object.entries(deps).map(([depName, depVersion]) => installDependency(depName, depVersion)));
-+				return;
-+			}
++			const maximum = network.budget.limits.packages;
++			spend(network.budget, "packages", 1, `the install needs more than ${maximum} packages`);
 +			failedVersion = versionRange;
 +			const metadata = await fetchPackageMetadata(name, registry, network);
  			const version = resolveVersion(versionRange, metadata);
@@ -369,7 +386,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 -				result.warnings.push(`Could not resolve version for ${name}@${versionRange}`);
 -				return;
 -			}
-+			if (!version) throw new InstallFailure("no version in the registry matches its declared range");
++			if (typeof version !== "string" || !semver.valid(version)) throw new InstallFailure("no version in the registry matches its declared range");
 +			failedVersion = version;
  			const versionMetadata = metadata.versions[version];
 -			if (!versionMetadata) {
@@ -378,7 +395,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 -			}
 +			if (typeof versionMetadata !== "object" || versionMetadata === null || typeof versionMetadata.dist?.tarball !== "string") throw new InstallFailure("the registry's metadata names no tarball for the version it resolved");
 +			const deps = dependencyMap(versionMetadata.dependencies, "the registry's metadata lists invalid dependencies");
-+			spend(network?.budget, "packages", 1, `the install needs more than ${network?.budget?.limits.packages} packages`);
++			if (transitive && Object.keys(deps).length > maximum) throw new InstallFailure(`the install needs more than ${maximum} packages`);
  			installedPackages.add(name);
  			result.installed.push(`${name}@${version}`);
 -			const packageFiles = await fetchPackageFiles(name, versionMetadata);
@@ -392,7 +409,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 -			result.warnings.push(`Failed to install ${name}: ${message}`);
 +			// A dependency's name and range came from a server or an archive: only
 +			// the declared package is named.
-+			const reason = error instanceof InstallFailure ? error.message : "it failed unexpectedly";
++			const reason = network.signal.aborted ? "the dependency install timed out or was cancelled" : error instanceof InstallFailure ? error.message : "it failed unexpectedly";
 +			result.warnings.push(root === void 0 ? `Failed to install ${name}: ${reason}` : `Failed to install a dependency of ${root}: ${reason}`);
 +			if (result.failure === void 0) {
 +				const configured = URL.parse(registry);
@@ -406,7 +423,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
  		}
  	})();
  	inProgress.set(name, installPromise);
-@@ -453,104 +609,133 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
+@@ -453,104 +597,134 @@ async function installPackage(name, versionRange, result, fileSystem, installedP
  		inProgress.delete(name);
  	}
  }
@@ -429,10 +446,10 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +	const { response, registryStatus } = await fetchFrom(url, { headers: { Accept: "application/vnd.npm.install-v1+json; q=1.0, application/json; q=0.8" } }, DEFAULT_TIMEOUT_MS, network);
 +	if (response.status === 404) throw new InstallFailure(`the registry at ${registry} has no such package (HTTP 404)`, registryStatus);
 +	if (!response.ok) throw new InstallFailure(`the registry at ${registry} answered HTTP ${response.status}`, registryStatus);
-+	const body = network?.budget === void 0 ? void 0 : await boundedBody(response, network.budget.limits.metadataBytes, network.budget);
++	const body = await boundedBody(response, network.budget.limits.metadataBytes, network.budget);
 +	let metadata;
 +	try {
-+		metadata = body === void 0 ? await response.json() : JSON.parse(new TextDecoder().decode(body));
++		metadata = JSON.parse(new TextDecoder().decode(body));
 +	} catch {
 +		throw new InstallFailure("the registry's metadata is not valid JSON");
  	}
@@ -445,11 +462,12 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
  */
  function resolveVersion(range, metadata) {
 -	if (range === "latest" || range === "*") return metadata["dist-tags"]["latest"];
+-	if (metadata.versions[range]) return range;
+-	if (metadata["dist-tags"][range]) return metadata["dist-tags"][range];
 +	const tags = typeof metadata["dist-tags"] === "object" && metadata["dist-tags"] !== null ? metadata["dist-tags"] : {};
 +	if (range === "latest" || range === "*") return tags["latest"];
- 	if (metadata.versions[range]) return range;
--	if (metadata["dist-tags"][range]) return metadata["dist-tags"][range];
-+	if (tags[range]) return tags[range];
++	if (Object.hasOwn(metadata.versions, range)) return range;
++	if (Object.hasOwn(tags, range)) return tags[range];
  	const versions = Object.keys(metadata.versions);
  	return semver.maxSatisfying(versions, range) ?? void 0;
  }
@@ -491,10 +509,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +async function fetchPackageFiles(name, metadata, options = {}) {
 +	const tarballUrl = metadata.dist?.tarball;
 +	if (typeof tarballUrl !== "string") throw new InstallFailure("the registry's metadata names no tarball");
-+	const { response, registryStatus } = await fetchFrom(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2, options.network ?? {
-+		registryOrigin: void 0,
-+		elsewhere: fetch
-+	});
++	const { response, registryStatus } = await fetchFrom(tarballUrl, {}, DEFAULT_TIMEOUT_MS * 2, options.network);
 +	if (!response.ok) throw new InstallFailure(`the tarball download answered HTTP ${response.status}`, registryStatus);
 +	if (response.body === null) throw new InstallFailure("the tarball download has no body");
 +	try {
@@ -560,8 +575,10 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 -*/
 -function parseTar(data) {
 +async function extractTarball(body, keep, budget) {
-+	let entries = 0;
-+	const reader = body.pipeThrough(new DecompressionStream("gzip")).getReader();
++	const reader = body.pipeThrough(new DecompressionStream("gzip")).pipeThrough(new TransformStream({ transform(chunk, controller) {
++		spend(budget, "unpackedBytes", chunk.byteLength, `the install unpacks more than ${budget?.limits.unpackedBytes} bytes`);
++		controller.enqueue(chunk);
++	} })).getReader();
 +	const queue = new TarByteQueue(reader);
  	const textDecoder = new TextDecoder();
  	const regularFilePaths = [];
@@ -585,15 +602,17 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
 +	try {
 +		while (await queue.fill(512)) {
 +			const header = queue.take(512);
-+			if (header.every((b) => b === 0)) break;
++			if (header.every((b) => b === 0)) {
++				while (!(await reader.read()).done) {}
++				break;
++			}
 +			const filePath = normalizeTarEntryPath(readTarEntryPath(header));
 +			const sizeStr = readString(header, 124, 12);
 +			const typeFlag = header[156];
 +			const size = parseInt(sizeStr.trim(), 8) || 0;
++			if (size < 0) throw new InstallFailure("a tarball entry has an invalid size");
 +			const padded = Math.ceil(size / 512) * 512;
-+			entries += 1;
-+			if (budget !== void 0 && entries > budget.limits.entriesPerTarball) throw new InstallFailure(`a tarball holds more than ${budget.limits.entriesPerTarball} entries`);
-+			spend(budget, "unpackedBytes", size, `the install unpacks more than ${budget?.limits.unpackedBytes} bytes`);
++			spend(budget, "entries", 1, `the install holds more than ${budget?.limits.entries} entries`);
 +			const isRegularFile = typeFlag === 48 || typeFlag === 0;
 +			if (isRegularFile && filePath !== "") regularFilePaths.push(filePath);
 +			const wasm = isRegularFile && size > 0 && filePath.endsWith(".wasm");
@@ -614,7 +633,7 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..60467367ad0d0f4d4b90a567195b603a
  	}
  	const archiveRoot = findSharedTarRootDirectory(regularFilePaths);
  	const files = {};
-@@ -560,6 +745,70 @@ function parseTar(data) {
+@@ -560,6 +734,70 @@ function parseTar(data) {
  	}
  	return files;
  }
