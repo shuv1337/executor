@@ -226,6 +226,7 @@ export const behaviorIds = [
   "install.install-cli/unsupported-system-refused",
   "install.self-host-telemetry/invalid-limits-refused",
   "install.self-host-telemetry/uses-configured-limits",
+  "install.self-host-telemetry/worker-retirement",
   "install.self-host-update/notice-when-newer",
   "install.self-host-update/update-steps",
   "install.upgrade/downgrade-needs-confirmation",

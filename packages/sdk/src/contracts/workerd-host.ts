@@ -112,7 +112,12 @@ export interface WorkerdAppApi {
   invoke(input: string, callbacks: AppHostCallbacks): Promise<string>;
 }
 /** Background runs use finite host requests; no step callback or Promise lives in Node. */
-export const WorkflowHostCommand = Schema.Union([
+export const WorkerdHostCommand = Schema.Union([
+  Schema.Struct({
+    operation: Schema.Literal("worker-retirement"),
+    reason: Schema.Literals(["idle", "capacity"]),
+    attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+  }),
   Schema.Struct({ operation: Schema.Literal("prepare"), run: WorkflowRunId }),
   /**
    * The run's body reached a durable point: a step's work began, or the body is about to sleep.
@@ -145,7 +150,7 @@ export const WorkflowHostCommand = Schema.Union([
     ]),
   }),
 ]);
-export type WorkflowHostCommand = typeof WorkflowHostCommand.Type;
+export type WorkerdHostCommand = typeof WorkerdHostCommand.Type;
 /** A completed run can return immediately even if the engine lost its final checkpoint. */
 export const PreparedWorkflow = Schema.Union([
   Schema.Struct({ state: Schema.Literal("complete"), output: WorkflowValue }),

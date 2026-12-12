@@ -26,6 +26,11 @@ export const hostedBlocked: ReadonlyArray<Blocked> = [
     surface: "cli",
     seam: "the journey harness does not expose the native host's startup failure or volume before boot; the fork's native Go startup test checks both",
   },
+  {
+    behavior: "install.self-host-telemetry/worker-retirement",
+    surface: "cli",
+    seam: "the self-host lab cannot advance workerd's idle clock or read the operator log after exceeding the worker limit; expose both to check idle and capacity attempt records through the CLI",
+  },
   ...on("cloud-web", frontPageCallsGitHub, ["sign-in.web-sign-in/sign-out"]),
   ...on("cloud-web", unknownApp, ["apps.app-page/unknown-app"]),
   ...on("cloud-web", provisioning, [

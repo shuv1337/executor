@@ -3,12 +3,13 @@ import { reach } from "../../implementation/build.ts";
 
 export const feature: Feature = {
   id: "install.self-host-telemetry",
-  title: "Set self-host telemetry limits",
-  summary: "Choose how much telemetry a self-hosted server keeps and for how long.",
+  title: "Manage self-host telemetry",
+  summary: "Set retention limits and inspect app worker retirement attempts in the server log.",
   reaches: [
     reach("cli", [
       "Set EXECUTOR_TELEMETRY_MAX_STORE_MB and EXECUTOR_TELEMETRY_RETENTION_HOURS in the server environment",
       "Start the self-hosted server",
+      "Inspect the server log with docker logs",
     ]),
   ],
   behaviors: [
@@ -25,6 +26,14 @@ export const feature: Feature = {
       observed: "The server refuses to start with an invalid limit and names the setting to fix.",
       proof:
         "The host exits with the validation error before opening the product volume or persistent log.",
+    },
+    {
+      id: "worker-retirement",
+      outcome: "works",
+      observed:
+        "The server logs how many app workers it tried to retire for idle expiry or capacity.",
+      proof:
+        "Each retirement entry reports the reason and a positive attempt count without identifying workers or claiming a successful shutdown.",
     },
   ],
 };

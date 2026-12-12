@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 76        | 59             | 12      | 5       |
+| `cli`           | 77        | 59             | 13      | 5       |
 | `mcp`           | 41        | 23             | 11      | 7       |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -762,6 +762,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.stdio/serve-host` (works): journey `stdio.serve-host`
 - `install.self-host-telemetry/invalid-limits-refused` (refuses): blocked: the journey harness does not expose the native host's startup failure or volume before boot; the fork's native Go startup test checks both
 - `install.self-host-telemetry/uses-configured-limits` (works): blocked: the journey harness does not expose the native host's startup environment or collector socket; the fork's native telemetry E2E scenario reads the configured limits from the collector
+- `install.self-host-telemetry/worker-retirement` (works): blocked: the self-host lab cannot advance workerd's idle clock or read the operator log after exceeding the worker limit; expose both to check idle and capacity attempt records through the CLI
 - `install.upgrade/downgrade-needs-confirmation` (refuses): blocked: executor upgrade replaces a real installation with a release it downloads; journeys run the CLI from source, which is no installation. Needs a journey-owned standalone install (a built release under runtime/versions) and a stand-in npm registry that serves release tarballs
 - `install.upgrade/outdated-cli-notice` (works): journey `upgrade.outdated-notice`
 - `install.upgrade/rollback-standalone` (works): blocked: executor upgrade replaces a real installation with a release it downloads; journeys run the CLI from source, which is no installation. Needs a journey-owned standalone install (a built release under runtime/versions) and a stand-in npm registry that serves release tarballs
