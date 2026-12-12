@@ -528,7 +528,7 @@ export const buildBuiltInPage = async (
       {
         transitive,
         signal,
-        ...(options.registry === "" ? {} : { registry: options.registry }),
+        registry: options.registry,
       },
     );
     if (installed.warnings.length > 0) throw new Error(installed.warnings.join("\n"));
