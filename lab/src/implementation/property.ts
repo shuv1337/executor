@@ -52,6 +52,8 @@ export interface Finding {
   readonly trace: ReadonlyArray<unknown>;
 }
 
+export const tallySnapshot = "what the generated inputs reached";
+
 export type PropertyMode =
   | { readonly mode: "gate" }
   | { readonly mode: "explore"; readonly seed: number; readonly scale: number }
@@ -260,7 +262,7 @@ export const runProperty = <V, S>(
     if (result._tag === "Passed") {
       if (initialCases.length === 0) yield* requireCoverage;
       if (mode.mode === "gate" && Object.keys(tally).length > 0)
-        expect(tally).toMatchSnapshot("what the generated inputs reached");
+        expect(tally).toMatchSnapshot(tallySnapshot);
       return;
     }
     if (result._tag === "Falsified") {

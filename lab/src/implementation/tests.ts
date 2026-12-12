@@ -1,8 +1,10 @@
 import { describe, it } from "@effect/vitest";
 import { Arbitrary, Effect, Schema, type Effect as EffectType, type Scope } from "effect";
-import { expect } from "vitest";
+import { beforeEach, expect } from "vitest";
 import {
+  propertyMode,
   runProperty,
+  tallySnapshot,
   type PropertyContext,
   type PropertyOptions,
   type PropertyTarget,
@@ -78,14 +80,18 @@ const isProperty = (body: Property | SurfaceBody): body is Property => propertyT
 
 export const tests = <const File extends Declared>(file: File, bodies: Bodies<File>) => {
   const only = process.env[breakTestVariable];
+  const { mode } = propertyMode();
   const path = expect.getState().testPath ?? "";
   describe(file.id, () => {
+    const gateTallies: Array<string> = [];
     for (const [key, test] of Object.entries(file.tests)) {
       const id = `${file.id}.${key}`;
-      if (only !== undefined && only !== id) continue;
       const body = (bodies as Readonly<Record<string, Property | SurfaceBody>>)[key];
-      if (body === undefined) throw new Error(`${id} is declared but has no body.`);
       const name = `${id}: ${test.title}`;
+      if (mode !== "gate" && body !== undefined && isProperty(body))
+        gateTallies.push(`${file.id} > ${name} > ${tallySnapshot}`);
+      if (only !== undefined && only !== id) continue;
+      if (body === undefined) throw new Error(`${id} is declared but has no body.`);
       if (isProperty(body))
         body[propertyTag](name, {
           id,
@@ -94,6 +100,11 @@ export const tests = <const File extends Declared>(file: File, bodies: Bodies<Fi
         });
       else it.effect(name, () => Effect.scoped(body()));
     }
+    if (gateTallies.length > 0)
+      beforeEach(() => {
+        const { snapshotState } = expect.getState();
+        for (const tally of gateTallies) snapshotState.markSnapshotsAsCheckedForTest(tally);
+      });
   });
 };
 
