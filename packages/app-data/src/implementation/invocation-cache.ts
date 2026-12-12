@@ -14,6 +14,7 @@ interface Row {
   readonly lease?: { readonly id: string; readonly until: number };
 }
 
+const invocationBytes = 16 * 1024 * 1024;
 const size = (value: unknown) => new TextEncoder().encode(JSON.stringify(value)).byteLength;
 const capacity = (limit: NonNullable<CacheError["limit"]>) =>
   new CacheError({ reason: "capacity", limit });
@@ -56,10 +57,10 @@ export const invocationCache = Effect.gen(function* () {
           bytes: size(entry),
         });
       }
-      if (next.size > cacheLimits.batchEntries) throw capacity("totalEntries");
+      if (next.size > cacheLimits.totalEntries) throw capacity("totalEntries");
       let total = 0;
       for (const row of next.values()) total += row.bytes;
-      if (total > cacheLimits.batchBytes) throw capacity("totalBytes");
+      if (total > invocationBytes) throw new CacheError({ reason: "capacity" });
       rows = next;
     };
     switch (command.operation) {
@@ -94,7 +95,7 @@ export const invocationCache = Effect.gen(function* () {
           !leased &&
           (command.version === undefined || command.version === (entry?.version ?? null))
         ) {
-          if (row === undefined && rows.size >= cacheLimits.batchEntries)
+          if (row === undefined && rows.size >= cacheLimits.totalEntries)
             throw capacity("totalEntries");
           lease = String(++nextLease);
           rows.set(command.key, {

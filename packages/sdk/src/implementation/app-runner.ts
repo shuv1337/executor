@@ -601,8 +601,12 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                 Schema.encodeSync(ElicitationReply)(
                   Schema.decodeUnknownSync(ElicitationReply)(await elicit(input)),
                 );
-        const cache = options.cache === null ? undefined : yield* options.cache;
-        const closeCache = cache?.close ?? Effect.void;
+        const cache =
+          options.cache === null
+            ? undefined
+            : yield* Effect.acquireRelease(options.cache, (session) =>
+                held ? Effect.void : session.close,
+              );
         const call = yield* Effect.acquireRelease(
           Effect.tryPromise({
             try: (signal) => {
@@ -630,7 +634,6 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               ),
             ),
             Effect.withSpan("runtime.app.rpc.start"),
-            Effect.onError(() => closeCache),
           ),
           (call, exit) => {
             if (name === null && cache === undefined && Exit.isFailure(exit))
@@ -660,7 +663,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
               Effect.withSpan("runtime.app.rpc.release"),
               Effect.catchCause(() => Effect.void),
             );
-            if (Exit.isFailure(exit)) return release.pipe(Effect.ensuring(closeCache));
+            if (Exit.isFailure(exit)) return release;
             held = true;
             const settled = Effect.promise(
               () => released?.catch(() => undefined) ?? Promise.resolve(),
@@ -672,7 +675,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                     Effect.runPromiseWith(services)(
                       release.pipe(
                         Effect.ensuring(settled),
-                        Effect.ensuring(closeCache),
+                        Effect.ensuring(cache?.close ?? Effect.void),
                         Effect.ensuring(unhold),
                       ),
                     ),

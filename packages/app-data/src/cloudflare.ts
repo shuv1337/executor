@@ -452,7 +452,7 @@ export const makeFacetSupervisor = (
         Effect.gen(function* () {
           yield* admit(
             invocation.ephemeral ? invocation.id : invocation.identity,
-            invocation.concurrent,
+            invocation.ephemeral ? false : invocation.concurrent,
           ).pipe(Effect.withSpan("runtime.app.data.admit"));
           const entrypoint = yield* acquire(invocation, load, starts);
           const observedRevision = yield* revision;
@@ -462,7 +462,7 @@ export const makeFacetSupervisor = (
           const run = Effect.gen(function* () {
             const namespace = invocation.cacheNamespace;
             const leases = invocation.ephemeral
-              ? yield* invocationCache
+              ? yield* Effect.acquireRelease(invocationCache, (cache) => cache.close)
               : namespace === undefined
                 ? undefined
                 : yield* holdLeases((command) => store(namespace, command));
@@ -534,7 +534,7 @@ export const makeFacetSupervisor = (
                     Promise.resolve().then(() => entrypoint.cancel(id)),
                     result,
                   ]);
-                  await closeLeases();
+                  if (!invocation.ephemeral) await closeLeases();
                 }),
             );
             const from = yield* Clock.currentTimeNanos;

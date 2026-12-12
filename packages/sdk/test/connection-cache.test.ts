@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { property, tests } from "@executor-js/lab";
-import { Clock, Effect, Schema } from "effect";
+import { Array as Arr, Clock, Deferred, Effect, Fiber, Schema } from "effect";
 import { CacheAcquired, cacheLimits } from "@executor-js/app-cache/contracts";
 import { invocationCache } from "@executor-js/app-data/cloudflare";
 import {
@@ -97,6 +97,28 @@ tests(declarations, {
         expect(yield* Effect.flip(send({ operation: "write", entries: batch }))).toMatchObject({
           limit: "batchEntries",
         });
+        const catalog = Array.from({ length: 3000 }, (_, index) => ({
+          key: index.toString(16).padStart(64, "0"),
+          entry: { ...entry, value: { name: `tool-${index}` } },
+        }));
+        for (const entries of Arr.chunksOf(catalog, cacheLimits.batchEntries))
+          yield* send({ operation: "write", entries });
+        const first = catalog[0]!;
+        const last = catalog.at(-1)!;
+        expect(yield* send({ operation: "read", keys: [first.key, last.key] })).toEqual([
+          first.entry,
+          last.entry,
+        ]);
+        expect(yield* send(acquire)).toMatchObject({ lease: expect.any(String) });
+        const large = { ...entry, value: "x".repeat(1_900_000) };
+        for (const { key } of catalog.slice(0, 8))
+          yield* send({ operation: "write", entries: [{ key, entry: large }] });
+        const full = yield* Effect.flip(
+          send({ operation: "write", entries: [{ key: last.key, entry: large }] }),
+        );
+        expect(full.reason).toBe("capacity");
+        expect(full.limit).toBeUndefined();
+        expect(yield* send({ operation: "read", keys: [last.key] })).toEqual([last.entry]);
         const next = yield* Effect.acquireRelease(invocationCache, (cache) => cache.close);
         expect(yield* next.transport(read)).toEqual([null, null]);
         yield* local.close;
@@ -111,24 +133,43 @@ tests(declarations, {
         const durable: string[] = [];
         const hints: unknown[] = [];
         const pending: Promise<unknown>[] = [];
+        const names: (string | null)[] = [];
+        type CacheCallback = (command: unknown) => Promise<unknown>;
+        const acquired = yield* Deferred.make<{ cache: CacheCallback; reply: unknown }>();
+        let finish: (() => void) | undefined;
         const start = (
           _body: string,
-          _headers: unknown,
+          headers: Readonly<Record<string, string>>,
           _elicit: unknown,
           _workflow: unknown,
           _controls: unknown,
-          cache: (command: unknown) => Promise<unknown>,
+          cache: CacheCallback,
         ) =>
           Promise.resolve({
-            result: async () => ({
-              first: await cache({ operation: "read", keys: [key] }),
-              second: await cache({ operation: "read", keys: [other] }),
-            }),
-            cancel: async () => {},
+            result: async () => {
+              if (headers["hold"]) {
+                const reply = await cache({ operation: "acquire", key, refresh: false });
+                return new Promise<void>((resolve) => {
+                  finish = resolve;
+                  Deferred.doneUnsafe(acquired, Effect.succeed({ cache, reply }));
+                });
+              }
+              return {
+                first: await cache({ operation: "read", keys: [key] }),
+                second: await cache({ operation: "read", keys: [other] }),
+              };
+            },
+            cancel: async () => finish?.(),
             [Symbol.dispose]() {},
           });
+        // external: The WorkerLoader stub supplies only the entrypoint and cache RPCs used by this non-database invocation.
         const runner = makeAppRunner({
-          loader: { get: () => ({ getEntrypoint: () => ({ start }) }) },
+          loader: {
+            get: (name: string | null) => {
+              names.push(name);
+              return { getEntrypoint: () => ({ start }) };
+            },
+          },
           data: () => ({
             cache: (namespace: string) =>
               Effect.sync(() => {
@@ -172,7 +213,21 @@ tests(declarations, {
           second: miss,
         });
         expect(hints).toEqual([{ keys: [key, other] }]);
+        const unscoped = yield* appWorker(base);
+        expect(names).toEqual([null, `${unscoped.name}:c:r`, unscoped.name]);
         yield* Effect.promise(() => Promise.all(pending));
+        const running = yield* probe({ ...scoped, headers: { hold: "yes" } }, bound).pipe(
+          Effect.forkChild,
+        );
+        const { cache, reply } = yield* Deferred.await(acquired);
+        expect(reply).toMatchObject({ ok: true, value: { lease: expect.any(String) } });
+        yield* Fiber.interrupt(running);
+        expect(
+          yield* Effect.promise(() => cache({ operation: "read", keys: [key] })),
+        ).toMatchObject({
+          ok: false,
+          error: { reason: "unavailable" },
+        });
       }),
     { runs: 1 },
   ),
