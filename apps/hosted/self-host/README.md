@@ -559,9 +559,11 @@ and call the intended tool, or use `executor call` with its exact path from
 used by `executor apps call`. If it returns `CallCredentialRejected` (HTTP 401),
 check the host, organization, credential validity and grant for that endpoint.
 The credential may have expired or the OAuth grant may cover only other routes.
-`NotSignedIn` before a request means the CLI could not obtain a sign-in for
-the selected host. Check the host and sign in with `executor login --host <origin>`
-if needed.
+
+If `NotSignedIn` appears before the CLI sends a request, check the selected
+host and how you supplied credentials. With `EXECUTOR_ACCESS_TOKEN`, pass
+`--organization <id-or-slug>` to `executor apps call`. To use a saved sign-in,
+unset `EXECUTOR_ACCESS_TOKEN` and run `executor login --host <origin>` if needed.
 
 To build and start an updated version:
 
