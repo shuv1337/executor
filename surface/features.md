@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 400
+- behaviors: 401
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -1002,6 +1002,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/deploy`
 - reach `cli` 1: Run executor apps deploy --app with --commit, or with --files and --message
 - reach `cli` 1 cli: `executor apps deploy`
+- behavior `registry-trailing-slash` works: Local deploys a new-format app with scoped and unscoped dependencies when the configured npm registry URL ends in a slash.
+- behavior `registry-trailing-slash` proof: The registry serves the package metadata and tarballs under its configured path and the deployed app answers a tool call.
+- behavior `registry-trailing-slash` only on: `local-api`
 - behavior `registry-dependency-limits` fails: Deploy refuses invalid npm package names, non-registry versions and dependency trees over the build budget.
 - behavior `registry-dependency-limits` proof: The response identifies the dependencies stage and explains the refusal.
 - behavior `registry-dependency-limits` only on: `local-api`

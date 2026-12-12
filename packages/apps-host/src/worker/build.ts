@@ -471,7 +471,6 @@ const resolvedTree = async (
   heard: () => void,
   packuments: Packuments,
 ): Promise<ReadonlyArray<Resolved> | undefined> => {
-  const base = registry.endsWith("/") ? registry : `${registry}/`;
   const scheduled = new Set(roots.map(([name]) => name));
   const resolved: Array<Resolved> = [];
   let remaining = defaultInstallLimits.downloadBytes;
@@ -490,7 +489,7 @@ const resolvedTree = async (
         const problem = registryDependencyProblem(name, range);
         if (problem !== undefined) throw new Error(`Invalid dependency: ${problem}.`);
         const read = await registryRead(
-          `${base}${name.replace("/", "%2f")}`,
+          `${registry}/${name.replace("/", "%2f")}`,
           step,
           signal,
           heard,
@@ -811,7 +810,8 @@ export const buildApp = async (
     options.signal,
   );
   inputs.heard();
-  const registry = options.registry === "" ? "https://registry.npmjs.org/" : options.registry;
+  const registry =
+    options.registry === "" ? "https://registry.npmjs.org" : options.registry.replace(/\/+$/u, "");
   const packuments = packumentsFor(registry);
   const install = installForBuild();
   try {
@@ -857,10 +857,7 @@ export const buildApp = async (
         ? { warnings: [] }
         : await inputs.by(
             packuments.serving(inputs.signal, () =>
-              install(fileSystem, {
-                ...(options.registry === "" ? {} : { registry: options.registry }),
-                signal: inputs.signal,
-              }),
+              install(fileSystem, { registry, signal: inputs.signal }),
             ),
           );
     inputs.done();
@@ -876,7 +873,7 @@ export const buildApp = async (
               .map(([name, version]) => `${name} ${version}`)
               .join(
                 " and ",
-              )} for apps ${offered.apps}, but ${whyTheRegistry(locked, wanted, offered)}, so the build installs from the npm registry at ${options.registry === "" ? "https://registry.npmjs.org" : options.registry}, and that install failed.`,
+              )} for apps ${offered.apps}, but ${whyTheRegistry(locked, wanted, offered)}, so the build installs from the npm registry at ${registry}, and that install failed.`,
       );
     const installMs = Date.now() - started;
     step(`dependencies ready; ${held(fileSystem)}; ${memory()}`);
@@ -1070,7 +1067,7 @@ export const buildApp = async (
         const pageMode = options.pageMode ?? "files";
         const pageBuild = (surface: boolean) =>
           buildBuiltInPage(fileSystem, files, {
-            registry: options.registry,
+            registry,
             install,
             signal: options.signal,
             effectVersion,

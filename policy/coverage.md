@@ -14,7 +14,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
-| `apps`          | 62        | 5    | 44           | 5         | 8       |
+| `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
 | `tools`         | 43        | 1    | 25           | 9         | 8       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 400       | 8    | 240          | 23        | 129     |
+| all             | 401       | 8    | 240          | 23        | 130     |
 
 ## Entrypoints
 
@@ -587,6 +587,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `apps.delete-app/delete` (works; local-web, cloud-web, self-host-web): journey `delete-app.delete (local-web)`
 - `apps.delete-app/managed-app-kept` (refuses; local-web): journey `delete-app.managed-kept (local-web)`
 - `apps.delete-app/api-delete` (works; local-api, cloud-api, self-host-api): journey `api-apps.delete-cloud (cloud-api)`, `api-apps.delete-local (local-api)`, `api-apps.delete-self-host (self-host-api)`; test `local-apps-model.agrees-with-model`
+- `apps.deploy/registry-trailing-slash` (works; local-api): neither
 - `apps.deploy/registry-dependency-limits` (fails; local-api): test `local-app-input-limits.dependencies`
 - `apps.deploy/deploy-latest` (works; local-web, cloud-web, self-host-web, cli): journey `deploy.cli-latest (cli)`, `deploy.web-latest (local-web)`, `hosted-app.deploy-cloud (cloud-web)`, `hosted-app.deploy-self-host (self-host-web)`
 - `apps.deploy/deploy-files-from-cli` (works; cli): journey `deploy.cli-files (cli)`

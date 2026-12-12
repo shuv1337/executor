@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 32        | 19             | 8       | 5       |
+| `local-api`     | 33        | 19             | 9       | 5       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -596,6 +596,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `apps.delete-app/api-delete` (works): journey `api-apps.delete-local`
 - `apps.deploy/api-deploy` (works): journey `api-apps.deploy-local`
 - `apps.deploy/registry-dependency-limits` (fails): none
+- `apps.deploy/registry-trailing-slash` (works): blocked: Local journeys need a new-format Apps host and a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.
 - `apps.rename-app/api-rename` (works): journey `api-apps.rename-local`
 - `apps.source/api-commit` (works): journey `api-apps.commit-local`
 - `apps.source/compressed-clone` (works): none

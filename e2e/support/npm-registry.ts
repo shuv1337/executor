@@ -486,7 +486,12 @@ const serveRegistry = Effect.fnUntraced(function* <E, R>(
     entries: (base) =>
       Object.fromEntries(archives.map((archive) => [archive.version, archive.entry(base)])),
   };
-  const reply = yield* replies(staged);
+  const respond = yield* replies(staged);
+  const reply: Replies = (url, base) => {
+    if (!url.includes("//")) return respond(url, base);
+    const error = `Malformed npm registry path ${url}: expected a single slash between path segments.`;
+    return Console.error(`e2e npm registry: ${error}`).pipe(Effect.as(json(400, { error })));
+  };
   const slowBytes = yield* slowArchive;
   const slowArchivePath = tarballPath(slowPackage, "1.0.0");
   const stalledArchivePath = tarballPath(stalledTarballPackage, "1.0.0");

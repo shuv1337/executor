@@ -52,6 +52,11 @@ export const apiBlocked: ReadonlyArray<Blocked> = [
   ...on(["cloud-api"], cloudWebhookSubscribe, ["automation.webhooks/api-subscribe"]),
   ...on(["self-host-api"], selfHostAppEgress, ["automation.webhooks/api-subscribe"]),
   ...on(["local-api"], localWebhookTab, ["automation.webhooks/api-subscribe"]),
+  {
+    behavior: "apps.deploy/registry-trailing-slash",
+    surface: "local-api",
+    seam: "Local journeys need a new-format Apps host and a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.",
+  },
   ...on(["local-api"], registryStandIn, [
     "publishing.install-published/api-registry",
     "publishing.publish/api-publish",
