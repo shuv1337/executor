@@ -1,6 +1,6 @@
-import { AccountId } from "@executor-js/sdk/core";
+import { AccountId, accountNeeds } from "@executor-js/sdk/core";
 import { permittedAppIds } from "@executor-js/authorization";
-import { callerLinkedAccounts } from "../app-accounts.ts";
+import { callerLinkedAccounts, newFormatLinks } from "../app-accounts.ts";
 import { Effect, Layer, Schema } from "effect";
 import { HttpRouter, type HttpServerResponse } from "effect/http";
 import {
@@ -22,7 +22,7 @@ import {
   visibleAppsAs,
 } from "../resource-policy.ts";
 
-const checkAccountAccess = (account: AccountId) =>
+const checkAccountAccess = (account: AccountId, action: AccountAction) =>
   Effect.gen(function* () {
     const actor = yield* currentResourceAuthority;
     yield* requireAccountOwnerAs(actor, account);
@@ -33,14 +33,29 @@ const checkAccountAccess = (account: AccountId) =>
       const apps = yield* executor.apps.list({ owner, ids: permittedAppIds(scope) });
       const reachable = yield* visibleAppsAs(actor, apps);
       const linked = yield* callerLinkedAccounts(reachable.map((app) => app.id));
-      if (!linked.some((entry) => entry.id === account)) return yield* new OrganizationForbidden();
+      if (!linked.some((entry) => entry.id === account)) {
+        if (action !== "inspect") return yield* new OrganizationForbidden();
+        const refs = yield* newFormatLinks(executor, reachable, account);
+        const permitted = refs.some((link) => {
+          if (link.owner.kind !== "user" || link.account !== account) return false;
+          const app = reachable.find((candidate) => candidate.id === link.app);
+          return (
+            app !== undefined &&
+            accountNeeds(app).some(
+              (need) => need.scope === "user" && need.name === link.requirement,
+            )
+          );
+        });
+        if (!permitted) return yield* new OrganizationForbidden();
+        return { owner, account, canManage: false };
+      }
     }
-    return { owner, account };
+    return { owner, account, canManage: true };
   });
 
 const grant = <A extends AccountAction>(action: A) =>
   Effect.flatMap(AccountTargets[action], ({ account }) =>
-    Effect.map(checkAccountAccess(account), (checked) => checked as AccountProof<A>),
+    Effect.map(checkAccountAccess(account, action), (checked) => checked as AccountProof<A>),
   );
 
 export const AccountGrants = {

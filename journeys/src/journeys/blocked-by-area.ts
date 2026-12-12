@@ -42,6 +42,26 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.",
   },
   {
+    behavior: "accounts.manage-account/linked-app-health",
+    surface: "local-api",
+    seam: "The Lab does not run Apps v2. The fork's local account check scenario reads and rechecks a linked account through the SDK HTTP API.",
+  },
+  {
+    behavior: "accounts.manage-account/linked-app-health",
+    surface: "local-web",
+    seam: "The Lab does not run Apps v2. The fork's local account check scenario reads the dashboard and linked account over HTTP.",
+  },
+  {
+    behavior: "accounts.manage-account/linked-app-health",
+    surface: "self-host-api",
+    seam: "The Lab does not run Apps v2. The fork's self-host account health scenario exercises the app host and holds a provider reply across credential replacement.",
+  },
+  {
+    behavior: "accounts.manage-account/linked-app-health",
+    surface: "cloud-api",
+    seam: "The Lab does not run Apps v2. The fork exercises these shared hosted handlers on self-host.",
+  },
+  {
     behavior: "tools.find-and-call/late-account-refusal",
     surface: "mcp",
     seam: "The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.",

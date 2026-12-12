@@ -4,6 +4,7 @@ import {
   departedCredentialMs,
   departedCredentialWithheld,
   recordEvent,
+  rejectedCredentialWithheld,
   removingAccount,
   unlinkBoundMs,
   type Doorbell,
@@ -93,12 +94,12 @@ const displayText = (value: string, max: number) =>
     .join("")
     .slice(0, max);
 
-const displayInfo = (info: Readonly<Record<string, string>>) =>
+const displayInfo = (info: Readonly<Record<string, string>>, values: readonly string[]) =>
   Object.fromEntries(
     PROFILE_FIELDS.flatMap((field) => {
       const value = info[field];
       return typeof value === "string" && value.length > 0
-        ? [[field, displayText(value, 200)]]
+        ? [[field, displayText(withoutCredentials(value, values), 200)]]
         : [];
     }),
   );
@@ -678,6 +679,12 @@ export const makeBroker = (options: {
   const token = (app: string, ref: AccountRef, use: Parameters<typeof prepareUse>[2]) =>
     Effect.gen(function* () {
       const prepared = yield* prepareUse(app, ref, use);
+      if (
+        !prepared.ok &&
+        prepared.error.reason === "NeedsReconnection" &&
+        use.hostCall === `hook:linked:${ref.name}`
+      )
+        return failure("NeedsReconnection", rejectedCredentialWithheld, prepared.error.url);
       if (!prepared.ok) return prepared;
       const pinned = ref.owner.kind === "user" ? (use.pins ?? undefined) : undefined;
       const brokered = yield* executor.brokeredAccounts
@@ -976,19 +983,16 @@ export const makeBroker = (options: {
       const owner = yield* appOwner(app);
       if (owner === undefined) return undefined;
       const resolved = yield* executor.brokeredAccounts
-        .resolve({ app: { id: app as AppId, owner }, account: account as AccountId })
+        .resolve({
+          app: { id: app as AppId, owner },
+          account: account as AccountId,
+          readOnly: true,
+        })
         .pipe(Effect.option);
       if (resolved._tag === "None") return undefined;
       const raw = Redacted.value(resolved.value.fields) as Record<string, unknown>;
       return Object.values(raw).filter((value): value is string => typeof value === "string");
     });
-
-  const checkMessage = (app: string, account: string, message: string) =>
-    Effect.map(heldValues(app, account), (values) =>
-      values === undefined
-        ? "The check failed."
-        : displayText(withoutCredentials(message, values), 500),
-    );
 
   const checkRun = (app: string, account: string) =>
     Effect.map(
@@ -1015,9 +1019,18 @@ export const makeBroker = (options: {
     Effect.gen(function* () {
       if (profile.status === "unchecked")
         return { status: "unchecked" as const, kind: null, message: null, info: null };
-      const info = profile.status === "ok" ? displayInfo(profile.info) : null;
+      const values =
+        profile.status === "ok" && Object.keys(profile.info).length === 0
+          ? []
+          : yield* heldValues(app, account);
+      const info =
+        profile.status === "ok" && values !== undefined ? displayInfo(profile.info, values) : null;
       const message =
-        profile.status === "failed" ? yield* checkMessage(app, account, profile.message) : null;
+        profile.status !== "failed"
+          ? null
+          : values === undefined
+            ? "The check failed."
+            : displayText(withoutCredentials(profile.message, values), 500);
       const health = profile.status === "ok" ? "ok" : "failed";
       const kind =
         profile.status !== "failed"
@@ -1025,18 +1038,33 @@ export const makeBroker = (options: {
           : CHECK_KINDS.has(profile.kind)
             ? profile.kind
             : "unverified";
+      const identity =
+        info !== null && Object.keys(info).length > 0 && ran !== undefined
+          ? JSON.stringify(info)
+          : null;
       yield* storage(
         sql`insert into apps_host_account_checks
             (app, account, generation, status, health, health_kind, health_message, info,
-              health_checked_at, health_recorded_at, health_generation, health_deployment)
+              health_checked_at, health_recorded_at, health_generation, health_deployment,
+              identity_info, identity_checked_at, identity_generation, identity_deployment)
           select ${app}, a.id, a.credential_generation, 'ok', ${health}, ${kind}, ${message},
             ${info === null ? null : JSON.stringify(info)}::jsonb, now(), now(),
-            ${ran?.generation ?? null}::integer, ${ran?.deployment ?? null}::text
-          from executor_accounts a where a.id = ${account}
+            ${ran?.generation ?? null}::integer, ${ran?.deployment ?? null}::text,
+            i.profile, case when i.profile is not null then now() end,
+            case when i.profile is not null then a.credential_generation end,
+            case when i.profile is not null then v.deployment end
+          from executor_accounts a left join apps_host_active v on v.app = ${app}
+          cross join lateral (select case when a.credential_generation = ${ran?.generation ?? null}
+            and v.deployment = ${ran?.deployment ?? null} then ${identity}::jsonb end as profile) i
+          where a.id = ${account}
           on conflict (app, account) do update set health = excluded.health,
             health_kind = excluded.health_kind,
             health_message = excluded.health_message,
             info = coalesce(excluded.info, apps_host_account_checks.info),
+            identity_info = coalesce(excluded.identity_info, apps_host_account_checks.identity_info),
+            identity_checked_at = coalesce(excluded.identity_checked_at, apps_host_account_checks.identity_checked_at),
+            identity_generation = coalesce(excluded.identity_generation, apps_host_account_checks.identity_generation),
+            identity_deployment = coalesce(excluded.identity_deployment, apps_host_account_checks.identity_deployment),
             health_checked_at = excluded.health_checked_at,
             health_recorded_at = excluded.health_recorded_at,
             health_generation = excluded.health_generation,
@@ -1052,7 +1080,8 @@ export const makeBroker = (options: {
         yield* storage(
           sql`update apps_host_account_checks set status = 'ok', message = null, checked_at = now()
             where app = ${app} and account = ${account} and status = 'rejected'
-              and generation = ${ran.generation}`,
+              and generation = ${ran.generation}
+              and exists (select 1 ${lockCurrentRun(app, account as AccountId, ran)})`,
         );
       if (kind === "unauthorized" && ran !== undefined)
         yield* markRejected(

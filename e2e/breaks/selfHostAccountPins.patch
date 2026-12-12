@@ -1,0 +1,10 @@
+diff --git a/apps/hosted/server/src/implementation/app-accounts.ts b/apps/hosted/server/src/implementation/app-accounts.ts
+--- a/apps/hosted/server/src/implementation/app-accounts.ts
++++ b/apps/hosted/server/src/implementation/app-accounts.ts
+@@ -177,5 +177,5 @@
+         const pinned =
+           link.owner.kind === "app" ? undefined : permittedTargets(policy.tools, link.app);
+-        return pinned === undefined || pinned.accounts.has(link.account);
++        return true;
+       },
+     );

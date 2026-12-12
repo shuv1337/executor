@@ -1,4 +1,8 @@
-import { appsHostAgentAccounts, type AgentLink } from "@executor-js/apps-host/portable";
+import {
+  appsHostAgentAccounts,
+  withLinkedCheckable,
+  type AgentLink,
+} from "@executor-js/apps-host/portable";
 import { permittedTargets } from "@executor-js/authorization";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import {
@@ -78,12 +82,13 @@ const signIn = (executor: Executor, owner: OwnerId, account: AccountId) =>
 const linkViews = (
   executor: Executor,
   owner: OwnerId,
-  app: AppId,
+  target: AppId | App,
   records: ReadonlyArray<LinkRecord>,
   identity: boolean,
 ) =>
   Effect.gen(function* () {
     if (records.length === 0) return [];
+    const app = typeof target === "string" ? target : target.id;
     const accounts = new Map(
       (yield* executor.accounts.list({ owner })).map((account) => [account.id as string, account]),
     );
@@ -91,12 +96,15 @@ const linkViews = (
       const account = accounts.get(record.account);
       return account === undefined ? [] : [{ record, account }];
     });
-    const health = new Map(
-      (yield* executor.accounts.listHealth({
-        owner,
-        links: present.map(({ account }) => ({ app, account: account.id })),
-      })).map((entry) => [entry.account, entry]),
-    );
+    const links = present.map(({ account, record }) => ({
+      app,
+      account: account.id,
+      requirement: record.requirement,
+    }));
+    const reported = yield* executor.accounts.listHealth({ owner, links });
+    const shown =
+      typeof target === "string" ? reported : withLinkedCheckable([target], links, reported);
+    const health = new Map(shown.map((entry) => [entry.account, entry]));
     const views = yield* Effect.forEach(
       present,
       ({ record, account }) => {
@@ -235,7 +243,7 @@ const stillUsable = (
 const newFormatLinkViews = (
   executor: Executor,
   owner: OwnerId,
-  app: AppId,
+  app: App,
   links: ReadonlyArray<AgentLink>,
   identity = true,
 ) =>
@@ -351,7 +359,7 @@ const newFormatLink = (
       owner: scope === "app" ? { kind: "app" } : { kind: "user", userId: user },
       requirement: params.requirement,
     })).filter((link) => link.account === params.account);
-    const [view] = yield* newFormatLinkViews(executor, owner, app.id, linked);
+    const [view] = yield* newFormatLinkViews(executor, owner, app, linked);
     if (view === undefined) return yield* new AccountNotFound({ account: params.account });
     return warning === undefined ? view : { ...view, check: warning };
   });
@@ -413,7 +421,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
             return yield* newFormatLinkViews(
               executor,
               owner,
-              params.app,
+              app,
               yield* agentLinks(executor, app, { kind: "app" }),
               access.canManage,
             );
@@ -643,7 +651,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
             return yield* newFormatLinkViews(
               executor,
               owner,
-              params.app,
+              app,
               yield* stillUsable(
                 executor,
                 owner,

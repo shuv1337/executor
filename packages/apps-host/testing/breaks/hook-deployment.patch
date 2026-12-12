@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -1082,5 +1082,5 @@
+             where app = ${app} and account = ${account} and status = 'rejected'
+               and generation = ${ran.generation}
+-              and exists (select 1 ${lockCurrentRun(app, account as AccountId, ran)})`,
++              and true`,
+         );
+       if (kind === "unauthorized" && ran !== undefined)

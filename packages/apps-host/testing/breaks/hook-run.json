@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Discarding the run captured by the worker's claim makes the successful link hook read as not current."
+}

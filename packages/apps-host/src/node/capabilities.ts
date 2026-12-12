@@ -32,7 +32,7 @@ const TokenCall = Schema.Struct({ account: Ref, use: Use });
 const OwnersCall = Schema.Struct({ name: Schema.String });
 const ListCall = Schema.Struct({ name: Schema.String, owner: Owner });
 const RejectedCall = Schema.Struct({ account: Ref, token: Schema.String, use: Use });
-const EventStart = Schema.Struct({ id: Schema.String });
+const EventStart = Schema.Struct({ id: Schema.String, build: Schema.optionalKey(Schema.String) });
 const EventRelease = Schema.Struct({ id: Schema.String, claim: Schema.String });
 const Profile = Schema.Union([
   Schema.Struct({
@@ -56,6 +56,7 @@ const Profile = Schema.Union([
 const EventResult = Schema.Struct({
   id: Schema.String,
   claim: Schema.String,
+  ran: Schema.optionalKey(Schema.Struct({ generation: Schema.Int, deployment: Schema.String })),
   result: Schema.Union([
     Schema.Struct({ ok: Schema.Literal(true), profile: Schema.optionalKey(Profile) }),
     Schema.Struct({
@@ -125,7 +126,7 @@ export const capabilityRoute = (options: {
           if (match[4] === "due") return yield* options.events.due(app);
           if (match[4] === "start") {
             const call = yield* Schema.decodeUnknownEffect(EventStart)(body);
-            return yield* options.events.start(app, call.id);
+            return yield* options.events.start(app, call.id, call.build);
           }
           if (match[4] === "release") {
             const call = yield* Schema.decodeUnknownEffect(EventRelease)(body);
@@ -133,7 +134,7 @@ export const capabilityRoute = (options: {
           }
           if (match[4] === "result") {
             const call = yield* Schema.decodeUnknownEffect(EventResult)(body);
-            return yield* options.events.result(app, call.id, call.result, call.claim);
+            return yield* options.events.result(app, call.id, call.result, call.claim, call.ran);
           }
           return yield* options.settings.read(app);
       }

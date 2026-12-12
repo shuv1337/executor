@@ -25,6 +25,7 @@ import { aesGcmCredentials } from "../../sdk/src/implementation/credentials.ts";
 import { hostCrypto } from "../../sdk/src/implementation/host-crypto.ts";
 import { makeOAuth } from "../../sdk/src/implementation/oauth.ts";
 import { makeHostAccountHealth, withLinkedCheckable } from "../src/node/account-health.ts";
+import { makeAccountEvents, recordEvent } from "../src/node/account-events.ts";
 import { makeBroker, onePersonHost } from "../src/node/accounts.ts";
 import { migrateAppsHost } from "../src/node/storage-migrations.ts";
 import { sha256Hex } from "../src/node/settings-cipher.ts";
@@ -171,7 +172,7 @@ const setupLinkedAccount = (oauth?: {
     const replaceCredential = sql`update executor_accounts
     set credential_generation = credential_generation + 1 where id = ${account}`;
     const redeploy = retireDeployment(sql);
-    return { sql, broker: make(), make, reported, replaceCredential, redeploy };
+    return { sql, broker: make(), make, health, reported, replaceCredential, redeploy };
   }).pipe(Effect.provide([Digest.layerWebCrypto, SecureRandom.layerWebCrypto]));
 
 const linkedAccount = setupLinkedAccount();
@@ -478,6 +479,88 @@ it.effect("only a check of the refused credential clears its refusal", () =>
       yield* marksPresentCredentialRejected(sql),
       "a pass of the refused credential clears it",
     ).toBe(false);
+  }).pipe(Effect.provide(pgliteLayer())),
+);
+
+it.effect("link and deploy hooks bind identity and refusals to their own run", () =>
+  Effect.gen(function* () {
+    const { sql, make, health, reported, replaceCredential, redeploy } = yield* linkedAccount;
+    const broker = make({
+      resolve: ({ readOnly }) =>
+        readOnly
+          ? Effect.succeed(credential(0))
+          : Effect.die("redaction must not renew credentials"),
+    });
+    const events = makeAccountEvents({ sql, recordProfile: broker.recordProfile });
+    const start = (cause: "link" | "deploy", build = "build") =>
+      Effect.gen(function* () {
+        const id = yield* recordEvent(sql, { ...ref, app, account, kind: "linked", cause });
+        const claimed = yield* events.start(app, id, build);
+        if (!claimed.deliver) return yield* Effect.die("The hook was not claimed");
+        return (profile: Parameters<typeof broker.recordProfile>[2]) =>
+          events.result(app, id, { ok: true, profile }, claimed.claim, claimed.ran);
+      });
+    const passed = {
+      status: "ok",
+      info: { displayName: "Member synthetic-access exsec2_abcd_" },
+    } as const;
+    const read = health.health({ account, apps: [app] });
+    yield* (yield* start("link"))(passed);
+    expect(yield* reported, "the link hook is current").toEqual({
+      status: "healthy",
+      current: true,
+    });
+    const verified = yield* read;
+    expect(verified.info).toEqual({ displayName: "Member [credential] [credential]" });
+    expect(verified.infoCheckedAt).not.toBeNull();
+    yield* (yield* start("deploy"))(refused);
+    expect(yield* reported).toEqual({ status: "credentials_rejected", current: true });
+    expect(yield* marksPresentCredentialRejected(sql)).toBe(true);
+    const denied = yield* broker.token(app, ref, { ...use, hostCall: "hook:linked:key" });
+    if (denied.ok) return yield* Effect.die("A hook cannot use the rejected credential");
+    expect(denied.error.reason).toBe("NeedsReconnection");
+    yield* (yield* start("link"))({ ...refused, message: denied.error.message });
+    expect(
+      (yield* read).apps[0]?.check?.message,
+      "a blocked hook preserves the provider's refusal",
+    ).toBe(refused.message);
+    expect(
+      yield* read,
+      "a refusal preserves the verified identity and its original time",
+    ).toMatchObject({
+      info: verified.info,
+      infoCheckedAt: verified.infoCheckedAt,
+    });
+    yield* (yield* start("link", "retired-build"))(passed);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a mismatched build cannot clear a refusal",
+    ).toBe(true);
+    const latePass = yield* start("deploy");
+    yield* redeploy;
+    expect((yield* read).info).toBeNull();
+    yield* (yield* start("deploy"))({ ...refused, message: denied.error.message });
+    expect(yield* reported, "a blocked hook cannot refresh the old deployment's refusal").toEqual({
+      status: "credentials_rejected",
+      current: false,
+    });
+    yield* broker.recordProfile(app, account, refused, yield* broker.checkRun(app, account));
+    yield* latePass(passed);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a retired deployment cannot clear a new refusal",
+    ).toBe(true);
+    yield* (yield* start("deploy"))(passed);
+    expect(yield* marksPresentCredentialRejected(sql)).toBe(false);
+    const lateFailure = yield* start("link");
+    yield* replaceCredential;
+    yield* lateFailure(refused);
+    expect(
+      yield* marksPresentCredentialRejected(sql),
+      "a late hook cannot reject a replacement",
+    ).toBe(false);
+    expect(yield* reported).toEqual({ status: "credentials_rejected", current: false });
+    expect((yield* read).info).toBeNull();
   }).pipe(Effect.provide(pgliteLayer())),
 );
 

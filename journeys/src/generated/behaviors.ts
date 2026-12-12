@@ -32,6 +32,7 @@ export const behaviorIds = [
   "accounts.manage-account/check-health",
   "accounts.manage-account/disconnect",
   "accounts.manage-account/disconnect-unused",
+  "accounts.manage-account/linked-app-health",
   "accounts.manage-account/rename",
   "accounts.oauth-clients/api-register",
   "accounts.oauth-clients/edit-applies-to-new-connections",

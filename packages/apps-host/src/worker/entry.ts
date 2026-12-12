@@ -3243,7 +3243,8 @@ export class AppHost extends DurableObject<Environment> {
       readonly deliver?: unknown;
       readonly claim?: unknown;
       readonly remainingMs?: unknown;
-    }>(this.env, CapabilityPaths.events(app, "start"), { id: event.id });
+      readonly ran?: unknown;
+    }>(this.env, CapabilityPaths.events(app, "start"), { id: event.id, build });
     if (started.deliver !== true) return { next: undefined };
     const claim = typeof started.claim === "string" ? started.claim : undefined;
     const hookMs =
@@ -3356,7 +3357,9 @@ export class AppHost extends DurableObject<Environment> {
     const recorded = await controlCall<{ next: number | null }>(
       this.env,
       CapabilityPaths.events(app, "result"),
-      claim === undefined ? { id: event.id, result } : { id: event.id, claim, result },
+      claim === undefined
+        ? { id: event.id, result }
+        : { id: event.id, claim, ran: started.ran, result },
     );
     return { next: recorded.next };
   }

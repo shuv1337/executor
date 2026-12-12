@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/account-health.ts b/packages/apps-host/src/node/account-health.ts
+--- a/packages/apps-host/src/node/account-health.ts
++++ b/packages/apps-host/src/node/account-health.ts
+@@ -92,5 +92,5 @@
+       const rows = yield* sql`select l.app, l.account, v.deployment,
+           case when c.identity_generation = a.credential_generation
+-            and c.identity_deployment = v.deployment then c.identity_info end as identity_info,
++            then c.identity_info end as identity_info,
+           c.identity_checked_at,
+           c.status, c.message, c.checked_at, c.rejected_deployment,

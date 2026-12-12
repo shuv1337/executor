@@ -79,6 +79,55 @@ layer(TestLive, { excludeTestServices: true })("Local account checks", (it) => {
             "a check that fails says its own kind and message, the token replaced",
           ).toEqual({ status: "failed", kind: "unauthorized", message: revokedMessage });
 
+          const detail = `/dashboard/api/accounts/${keyAccount}`;
+          const health = {
+            apps: [
+              {
+                app: app.id,
+                checkable: true,
+                check: { status: "credentials_rejected", current: true },
+              },
+            ],
+          };
+          expect(
+            (yield* send("GET", detail)).body,
+            "Local lists the app and its current check",
+          ).toMatchObject({
+            apps: [{ id: app.id }],
+            health,
+          });
+          expect(
+            (yield* send("GET", `/dashboard/api/apps/${app.id}/accounts/user`)).body,
+            "the app's Accounts tab uses its linked slot",
+          ).toMatchObject([{ requirement: "key", health }]);
+          const overview = yield* body(
+            Schema.Struct({
+              accounts: Schema.Array(
+                Schema.Struct({ id: Schema.String, health: Schema.optionalKey(Schema.Unknown) }),
+              ),
+            }),
+            yield* send("GET", "/dashboard/api/overview"),
+          );
+          expect(overview.accounts.find((item) => item.id === keyAccount)?.health).toMatchObject(
+            health,
+          );
+          expect((yield* send("POST", `${detail}/health`)).body).toMatchObject(health);
+          const sdk = `/v1/accounts/${keyAccount}/health`;
+          const query = encodeURIComponent(JSON.stringify([app.id]));
+          expect((yield* send("GET", `${sdk}?apps=${query}`)).body).toMatchObject(health);
+          expect((yield* send("POST", sdk, { apps: [app.id] })).body).toMatchObject(health);
+          const links = encodeURIComponent(JSON.stringify([{ app: app.id, account: keyAccount }]));
+          const listed = yield* body(
+            Schema.Array(
+              Schema.Struct({
+                account: Schema.String,
+                apps: Schema.Array(Schema.Unknown),
+              }),
+            ),
+            yield* send("GET", `/v1/account-health?links=${links}`),
+          );
+          expect(listed.find((item) => item.account === keyAccount)).toMatchObject(health);
+
           const slowAccount = yield* linkKey("slow", `slow-${randomUUID()}`);
           const slow = yield* send("POST", `${base}/accounts/slow/check`, { account: slowAccount });
           expect(slow.status, JSON.stringify(slow.body)).toBe(200);

@@ -4,12 +4,12 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 | Surface         | Behaviors | With a journey | Blocked | Without |
 | --------------- | --------- | -------------- | ------- | ------- |
-| `local-web`     | 138       | 107            | 25      | 6       |
+| `local-web`     | 139       | 107            | 26      | 6       |
 | `cloud-web`     | 216       | 128            | 83      | 5       |
 | `self-host-web` | 194       | 115            | 74      | 5       |
-| `local-api`     | 31        | 19             | 7       | 5       |
-| `cloud-api`     | 30        | 19             | 5       | 6       |
-| `self-host-api` | 31        | 17             | 8       | 6       |
+| `local-api`     | 32        | 19             | 8       | 5       |
+| `cloud-api`     | 31        | 19             | 6       | 6       |
+| `self-host-api` | 32        | 17             | 9       | 6       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 76        | 59             | 12      | 5       |
 | `mcp`           | 31        | 23             | 8       | 0       |
@@ -43,6 +43,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.manage-account/check-health` (works): journey `manage-account.health`
 - `accounts.manage-account/disconnect` (works): blocked: product defect: after Disconnect account, the app's Accounts tab still lists the deleted account as linked on a settled page, while the accounts API already returns none; a reload clears it (2 of 3 probe runs, 3 of 9 journey runs)
 - `accounts.manage-account/disconnect-unused` (works): journey `manage-account.disconnect-unused`
+- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's local account check scenario reads the dashboard and linked account over HTTP.
 - `accounts.manage-account/rename` (works): journey `manage-account.rename`
 - `activity.tool-calls/empty` (works): journey `local-activity.empty`
 - `activity.tool-calls/filter-local` (works): journey `local-activity.filter`
@@ -580,6 +581,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-local`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-local`
 - `accounts.manage-account/api-manage` (works): journey `api-accounts.manage-local`
+- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's local account check scenario reads and rechecks a linked account through the SDK HTTP API.
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-local`
 - `approvals.agent-approvals/api-resume` (works): journey `api-runtime.resume-local`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: map and product disagree: Local's API answers 403 with an empty body to every request for /v1/scheduled-runs/:run/approval (the server's access middleware refuses that path to API-key callers, apps/local/server/src/implementation/server.ts), so the API can neither read nor answer a scheduled run's approval on Local
@@ -614,6 +616,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-cloud`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-cloud`
 - `accounts.manage-account/api-manage` (works): journey `api-accounts.manage-cloud`
+- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork exercises these shared hosted handlers on self-host.
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-cloud`
 - `activity.tool-calls/api-list` (works): journey `api-runtime.activity-cloud`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives
@@ -647,6 +650,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-self-host`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-self-host`
 - `accounts.manage-account/api-manage` (works): blocked: product defect: self-host gives a new app its repository on a 10-second background loop, so whether GET /apps/:app answers repository null depends on how long the journey takes, and in a CPU-starved admission run it read the repository set; nothing in the product says when that loop has given an app its repository
+- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's self-host account health scenario exercises the app host and holds a provider reply across credential replacement.
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-self-host`
 - `activity.tool-calls/api-list` (works): journey `api-runtime.activity-self-host`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: a client can only learn of the run by polling: on Cloud and self-host, run now answers with the schedule (activeRun null, nextAt moved) and no run id, and GET /scheduled-runs straight after lists nothing; the run is started later by the scheduler with no signal the API gives

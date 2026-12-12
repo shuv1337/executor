@@ -138,3 +138,12 @@ export const accountCheckRuns = Effect.gen(function* () {
     add column rejected_deployment text,
     add column rejected_recorded_at timestamp with time zone`;
 });
+
+export const accountIdentity = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`alter table apps_host_account_checks
+    add column identity_info jsonb,
+    add column identity_checked_at timestamp with time zone,
+    add column identity_generation integer,
+    add column identity_deployment text`;
+});

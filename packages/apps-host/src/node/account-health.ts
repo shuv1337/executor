@@ -1,11 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
   StorageError,
   accountNeeds,
   type AccountAppHealth,
   type AccountCheckStatus,
-  type AccountHealth,
+  AccountHealth,
   type App,
   type Executor,
 } from "@executor-js/sdk/core";
@@ -50,6 +50,7 @@ const lastProfileCheck = (row: Row): AccountAppHealth["check"] => {
 };
 
 const pair = (app: string, account: string) => `${app}\u0000${account}`;
+const decodeInfo = Schema.decodeUnknownOption(AccountHealth.fields.info);
 
 export const withLinkedCheckable = <Health extends AccountHealth>(
   apps: ReadonlyArray<Pick<App, "id" | "requirements" | "accounts">>,
@@ -89,6 +90,9 @@ export const makeHostAccountHealth = (options: {
       const apps = [...new Set(healths.flatMap((health) => health.apps.map((entry) => entry.app)))];
       if (apps.length === 0) return healths;
       const rows = yield* sql`select l.app, l.account, v.deployment,
+          case when c.identity_generation = a.credential_generation
+            and c.identity_deployment = v.deployment then c.identity_info end as identity_info,
+          c.identity_checked_at,
           c.status, c.message, c.checked_at, c.rejected_deployment,
           (c.rejected_recorded_at >= c.checked_at) as refusal_recorded,
           c.health, c.health_kind, c.health_message, c.health_checked_at,
@@ -106,19 +110,26 @@ export const makeHostAccountHealth = (options: {
             "l.account",
             healths.map((health) => health.account),
           )}`.pipe(Effect.mapError(() => new StorageError()));
-      const checks = new Map(
-        rows.map((row) => [
-          pair(String(row["app"]), String(row["account"])),
-          refusedCurrentCredential(row) ?? lastProfileCheck(row),
-        ]),
+      const byPair = new Map(
+        rows.map((row) => [pair(String(row["app"]), String(row["account"])), row]),
       );
-      return healths.map((health): AccountHealth => ({
-        ...health,
-        apps: health.apps.map((entry) => {
-          const check = checks.get(pair(entry.app, health.account));
-          return check === undefined ? entry : { ...entry, check };
-        }),
-      }));
+      return healths.map((health): AccountHealth => {
+        let { info, infoCheckedAt } = health;
+        const apps = health.apps.map((entry) => {
+          const row = byPair.get(pair(entry.app, health.account));
+          if (row === undefined) return entry;
+          if (row["identity_info"] != null && row["identity_checked_at"] != null) {
+            const at = date(row["identity_checked_at"]);
+            const identity = Option.getOrNull(decodeInfo(row["identity_info"]));
+            if (identity !== null && (infoCheckedAt === null || at > infoCheckedAt)) {
+              info = identity;
+              infoCheckedAt = at;
+            }
+          }
+          return { ...entry, check: refusedCurrentCredential(row) ?? lastProfileCheck(row) };
+        });
+        return { ...health, apps, info, infoCheckedAt };
+      });
     });
 
   return {

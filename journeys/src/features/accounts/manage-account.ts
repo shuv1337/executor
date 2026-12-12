@@ -70,6 +70,15 @@ export const feature: Feature = {
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },
     {
+      id: "linked-app-health",
+      outcome: "works",
+      observed:
+        "A linked Apps v2 account shows the checks its visible apps can run, the identity they verified and whether the results still apply.",
+      proof:
+        "The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results, and a hidden app contributes neither checks nor identity.",
+      surfaces: ["local-web", "local-api", "self-host-api", "cloud-api"],
+    },
+    {
       id: "disconnect",
       outcome: "works",
       observed:

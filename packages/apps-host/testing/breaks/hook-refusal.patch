@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/account-events.ts b/packages/apps-host/src/node/account-events.ts
+--- a/packages/apps-host/src/node/account-events.ts
++++ b/packages/apps-host/src/node/account-events.ts
+@@ -519,5 +519,5 @@
+           profile.kind === "unauthorized" &&
+           profile.message === rejectedCredentialWithheld;
+-        if (!blockedByBroker) yield* options.recordProfile(app, account, profile, ran);
++        yield* options.recordProfile(app, account, profile, ran);
+       }
+       return { next: yield* nextDue(app) };

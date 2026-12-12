@@ -1,7 +1,9 @@
 import { orNewFormatAccounts, refuseServedApp } from "@executor-js/apps-host";
+import { appsHostAgentAccounts, withLinkedCheckable } from "@executor-js/apps-host/portable";
 import { recordCallDetails } from "@executor-js/sdk/tool-call-log";
 import type { LocalToolCallLog } from "./tool-call-log.ts";
 import {
+  localHostLinks,
   newFormatLink,
   newFormatLinks,
   newFormatRequireRequirement,
@@ -286,7 +288,7 @@ export const dashboard = (
       return { ...pending, appName: found.name };
     });
   const overview = Effect.gen(function* () {
-    const [{ apps, accounts, providers }, all] = yield* Effect.all(
+    const [{ apps, accounts, providers }, legacy] = yield* Effect.all(
       [
         Effect.all(
           {
@@ -304,6 +306,14 @@ export const dashboard = (
       ],
       { concurrency: "unbounded" },
     );
+    const hosted = yield* localHostLinks(executor, apps);
+    const all = [
+      ...legacy,
+      ...hosted.map((link) => ({
+        ...link,
+        subject: link.owner.kind === "app" ? null : link.owner.userId,
+      })),
+    ];
     const pairs = (subjectScoped: boolean) => {
       const seen = new Set<string>();
       return all.flatMap((link) => {
@@ -339,7 +349,9 @@ export const dashboard = (
       ],
       { concurrency: "unbounded" },
     );
-    const checks = new Map(health.map((entry) => [entry.account, entry]));
+    const checks = new Map(
+      withLinkedCheckable(apps, hosted, health).map((entry) => [entry.account, entry]),
+    );
     const signInsById = new Map(accounts.map((account, index) => [account.id, signIns[index]]));
     const definitions = new Map(providers.map((provider) => [provider.id, provider.definition]));
     const display = [];
@@ -393,10 +405,12 @@ export const dashboard = (
   const linkedApps = (account: AccountId) =>
     Effect.gen(function* () {
       const found = yield* executor.accounts.get({ account });
+      const apps = yield* executor.apps.list();
+      const hosted = yield* localHostLinks(executor, apps, found.id);
       const linked = new Set(
-        (yield* accountLinks(sql, executor, found.id)).map((link) => link.app),
+        [...(yield* accountLinks(sql, executor, found.id)), ...hosted].map((link) => link.app),
       );
-      return (yield* executor.apps.list()).filter((app) => linked.has(app.id));
+      return { apps: apps.filter((app) => linked.has(app.id)), hosted };
     });
   const resolved = (appId: AppId) =>
     Effect.gen(function* () {
@@ -406,7 +420,7 @@ export const dashboard = (
   const accountDetail = (accountId: AccountId) =>
     Effect.gen(function* () {
       const account = yield* executor.accounts.get({ account: accountId });
-      const [provider, apps, revocation] = yield* Effect.all(
+      const [provider, { apps, hosted }, revocation] = yield* Effect.all(
         [
           executor.accounts
             .provider({ account: accountId })
@@ -437,7 +451,7 @@ export const dashboard = (
         },
         provider,
         apps,
-        health,
+        health: withLinkedCheckable(apps, hosted, [health])[0] ?? health,
         revocation: revocation.revocation,
         canManage: account.id !== managedAccount,
       };
@@ -691,11 +705,16 @@ export const dashboard = (
       )
       .handle("account", ({ params }) => accountDetail(params.account))
       .handle("checkAccount", ({ params }) =>
-        linkedApps(params.account).pipe(
-          Effect.flatMap((apps) =>
-            executor.accounts.check({ ...params, apps: apps.map((app) => app.id) }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const { apps, hosted } = yield* linkedApps(params.account);
+          if (hosted.length > 0)
+            yield* appsHostAgentAccounts(executor)?.checkLinked(hosted) ?? Effect.void;
+          const health = yield* executor.accounts.check({
+            ...params,
+            apps: apps.map((app) => app.id),
+          });
+          return withLinkedCheckable(apps, hosted, [health])[0] ?? health;
+        }),
       )
       .handle("checkCredentials", ({ params, payload }) =>
         executor.apps.checkCredentials({ ...params, ...payload }),
