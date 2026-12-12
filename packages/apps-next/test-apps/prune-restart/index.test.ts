@@ -1,5 +1,6 @@
 import * as SqliteClient from "@effect/sql-sqlite-node/SqliteClient";
 import { expect, it } from "@effect/vitest";
+import { WorkflowRunPruning } from "apps";
 import {
   Clock,
   Context,
@@ -10,6 +11,7 @@ import {
   Fiber,
   Layer,
   Option,
+  Result,
   Schema,
 } from "effect";
 import { ShardId, Sharding, ShardingConfig, Snowflake, SqlMessageStorage } from "effect/cluster";
@@ -193,7 +195,12 @@ it.effect(
       const { recorder, scopes, binds, started, executionId, run, startPrune, answer, start } =
         yield* setup;
       const pruning = yield* startPrune;
-      expect(yield* Effect.result(start)).toMatchObject({ _tag: "Failure", failure: refusal });
+      const result = yield* Effect.result(start);
+      expect(result).toMatchObject({ _tag: "Failure", failure: refusal });
+      const error: unknown = Result.isFailure(result) ? result.failure : undefined;
+      expect(error instanceof WorkflowRunPruning && error.message).toBe(
+        "Retention is removing the ended run under this key. Try again shortly.",
+      );
       expect(yield* recorder.rerun(run)).toMatchObject({
         ok: false,
         error: { reason: "RunPruning" },

@@ -140,7 +140,7 @@ export const feature: Feature = {
       observed:
         "Cancelling a new-format app workflow ends its credential binding. An earlier attempt cannot end a rerun’s binding. Retention protects in-progress restarts and keeps cleaning other runs while one host deletion is pending.",
       proof:
-        "A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key until reconciled, while another workflow and a scheduled run are pruned.",
+        "A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key while another workflow and a scheduled run are pruned. The app recognizes the refusal with the SDK’s WorkflowRunPruning class and restarts after cleanup.",
       surfaces: ["mcp"],
     },
     {
@@ -156,9 +156,9 @@ export const feature: Feature = {
       id: "call-host-error-detail",
       outcome: "fails",
       observed:
-        "When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.",
+        "When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt when it can be shown safely.",
       proof:
-        "The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.",
+        "The excerpt is bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.",
       surfaces: ["cli"],
     },
     {

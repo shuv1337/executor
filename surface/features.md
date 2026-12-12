@@ -1606,7 +1606,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `local-by-default` works: Without a hosted sign-in, executor mcp serves the local Executor, starting it if needed.
 - behavior `local-by-default` proof: The client finds the local apps' tools.
 - behavior `host-error-detail` fails: When the host answers a request with an unexpected HTTP error, the MCP client sees the status and a short, cleaned excerpt when it can be shown safely.
-- behavior `host-error-detail` proof: The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered.
+- behavior `host-error-detail` proof: The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered or the encoding is ambiguous.
 - behavior `host-unreachable` fails: When the host cannot be reached, the command fails with a message instead of serving no tools.
 - behavior `host-unreachable` proof: The client reports the server failed to start.
 
@@ -2787,13 +2787,13 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `resumed-workflow-pins` proof: After a durable sleep, the workflow can use its pinned external account and is refused another linked account of the same member.
 - behavior `resumed-workflow-pins` only on: `mcp`
 - behavior `workflow-binding-lifecycle` works: Cancelling a new-format app workflow ends its credential binding. An earlier attempt cannot end a rerun’s binding. Retention protects in-progress restarts and keeps cleaning other runs while one host deletion is pending.
-- behavior `workflow-binding-lifecycle` proof: A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key until reconciled, while another workflow and a scheduled run are pruned.
+- behavior `workflow-binding-lifecycle` proof: A cancelled run cannot obtain credentials. Reruns and admitted restarts keep their bindings. A delayed deletion blocks only its own key while another workflow and a scheduled run are pruned. The app recognizes the refusal with the SDK’s WorkflowRunPruning class and restarts after cleanup.
 - behavior `workflow-binding-lifecycle` only on: `mcp`
 - behavior `late-account-refusal` works: An Apps v2 tool can use a replacement credential even if the service refused the previous credential just before the replacement.
 - behavior `late-account-refusal` proof: After releasing the old refusal, the next tool call uses the replacement without asking the account owner to reconnect.
 - behavior `late-account-refusal` only on: `mcp`
-- behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt of what the host said.
-- behavior `call-host-error-detail` proof: The excerpt is the host's stated message, without terminal escapes, control characters or the CLI's credential, and no longer than its limit.
+- behavior `call-host-error-detail` fails: When the host answers a call with an error status in a form the CLI does not recognise, such as a gateway's HTTP 502, the CLI reports the status and a short, cleaned excerpt when it can be shown safely.
+- behavior `call-host-error-detail` proof: The excerpt is bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.
 - behavior `call-host-error-detail` only on: `cli`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.

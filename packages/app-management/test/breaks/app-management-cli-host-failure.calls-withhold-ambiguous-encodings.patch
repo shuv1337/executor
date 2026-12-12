@@ -1,0 +1,9 @@
+diff --git a/packages/app-management/src/implementation/host-diagnostic.ts b/packages/app-management/src/implementation/host-diagnostic.ts
+--- a/packages/app-management/src/implementation/host-diagnostic.ts
++++ b/packages/app-management/src/implementation/host-diagnostic.ts
+@@ -161,5 +161,4 @@
+   return secrets.some((secret) => {
+     if (secret === "") return false;
+-    if (probed.ambiguous) return true;
+     const { form } = probe(secret);
+     if (form !== "" && probed.form.includes(form)) return true;
