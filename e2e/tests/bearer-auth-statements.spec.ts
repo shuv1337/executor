@@ -1,15 +1,56 @@
 import { expect, layer } from "@effect/vitest";
-import { Effect, Layer, Redacted, Schedule, Schema } from "effect";
+import { Effect, Layer, Redacted, Schema } from "effect";
 import { Actors } from "../support/actors.ts";
 import { Api, body } from "../support/api.ts";
 import { Browser } from "../support/browser.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
-import { Evidence, Telemetry } from "../support/evidence.ts";
+import { type DeliveredSpan, Evidence, Telemetry } from "../support/evidence.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import { McpOAuth } from "../support/mcp-oauth.ts";
 import { scenarios } from "../test-plan.ts";
 
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
+
+const KeyList = Schema.Struct({
+  apiKeys: Schema.Array(
+    Schema.Struct({ id: Schema.String, lastRequest: Schema.NullOr(Schema.String) }),
+  ),
+});
+
+const authStatements = (spans: ReadonlyArray<DeliveredSpan>) => {
+  const byId = new Map(spans.map((span) => [span.spanId, span]));
+  const roots = new Map(
+    spans
+      .filter((span) => span.operationName === "auth.authenticate")
+      .map((span) => [
+        span.spanId,
+        {
+          organization: span.tags["executor.organization.id"],
+          grantStatements: 0,
+          bookkeepingStatements: 0,
+        },
+      ]),
+  );
+  for (const span of spans) {
+    if (span.operationName !== "sql.execute") continue;
+    let underBookkeeping = false;
+    let parent = span.parentSpanId;
+    const visited = new Set<string>();
+    while (parent !== null && !visited.has(parent)) {
+      visited.add(parent);
+      const root = roots.get(parent);
+      if (root !== undefined) {
+        if (underBookkeeping) root.bookkeepingStatements++;
+        else root.grantStatements++;
+        break;
+      }
+      const ancestor = byId.get(parent);
+      if (ancestor?.operationName === "auth.api_key.bookkeeping") underBookkeeping = true;
+      parent = ancestor?.parentSpanId ?? null;
+    }
+  }
+  return [...roots.values()];
+};
 
 layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) => {
   it.effect(scenarios.bearerAuthStatements.title, (context) =>
@@ -25,60 +66,51 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
           mcp = yield* McpClient;
         const organization = actors.organization.id;
 
-        const statements = (traceId: string) =>
-          telemetry.query(traceId).pipe(
-            Effect.flatMap((result) => {
-              const roots = result.data.filter(
-                (entry) => entry.span.operationName === "auth.authenticate",
-              );
-              const complete = result.data.some(
-                (entry) => entry.span.tags["http.response.status_code"] === "200",
-              );
-              if (roots.length === 0 || !complete)
-                return Effect.fail(
-                  new Error("The completed server trace must reach the collector"),
-                );
-              const byId = new Map(result.data.map(({ span }) => [span.spanId, span]));
-              const under = (root: string, spanId: string | null) => {
-                const visited = new Set<string>();
-                let parent = spanId;
-                while (parent !== null && !visited.has(parent)) {
-                  if (parent === root) return true;
-                  visited.add(parent);
-                  parent = byId.get(parent)?.parentSpanId ?? null;
-                }
-                return false;
-              };
-              return Effect.succeed(
-                roots.map((root) => ({
-                  statements: result.data.filter(
-                    ({ span }) =>
-                      span.operationName === "sql.execute" &&
-                      under(root.span.spanId, span.parentSpanId),
-                  ).length,
-                  organization: root.span.tags["executor.organization.id"],
-                })),
-              );
-            }),
-            Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 40 }),
-            Effect.timeout("25 seconds"),
-          );
-        const lastMcpRequest = evidence.requests.pipe(
-          Effect.map((requests) => requests.filter((request) => request.path === "/mcp").at(-1)),
+        const lastMcpPost = evidence.requests.pipe(
+          Effect.map((requests) =>
+            requests.findLast(({ method, path }) => method === "POST" && path === "/mcp"),
+          ),
           Effect.flatMap((request) =>
             request === undefined
-              ? Effect.die(new Error("MCP request evidence missing"))
+              ? Effect.die(new Error("MCP POST evidence missing"))
               : Effect.succeed(request),
           ),
         );
-        const expectOneStatement = (label: string, traceId: string) =>
+        const expectOneGrant = (label: "pat-api" | "pat-mcp" | "oauth-mcp", traceId: string) =>
           Effect.gen(function* () {
-            const roots = yield* statements(traceId);
+            const spans = yield* telemetry.settled(traceId, (delivered) => {
+              const complete = delivered.some(
+                (span) =>
+                  span.operationName.startsWith("http.server ") &&
+                  span.tags["http.response.status_code"] === "200",
+              );
+              if (!complete) return false;
+              const roots = authStatements(delivered);
+              return (
+                roots.length > 0 &&
+                roots.every((root) => root.grantStatements > 0) &&
+                (label !== "pat-api" || roots.some((root) => root.bookkeepingStatements > 0))
+              );
+            });
+            const roots = authStatements(spans);
             yield* evidence.json(`${label}-auth-statements.json`, { traceId, roots });
             expect(
-              roots.map((root) => root.statements),
-              `${label} authenticates with one SQL statement`,
+              roots.map((root) => root.grantStatements),
+              `${label} reads each grant with one SQL statement`,
             ).toEqual(roots.map(() => 1));
+            const writes = roots.map((root) => root.bookkeepingStatements);
+            if (label === "pat-api") {
+              const total = writes.reduce((sum, count) => sum + count, 0);
+              expect(total, "Fresh PAT use is recorded once").toBe(1);
+            } else if (label === "oauth-mcp") {
+              expect(writes, "OAuth does no PAT bookkeeping").toEqual(roots.map(() => 0));
+            } else {
+              for (const count of writes)
+                expect(
+                  count,
+                  "A reused PAT records use at most once per authentication",
+                ).toBeLessThanOrEqual(1);
+            }
             expect(
               roots.map((root) => root.organization),
               `${label} records the organization it authenticated for`,
@@ -97,7 +129,7 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
         );
 
         yield* evidence.step(
-          "A PAT authenticates the Executor API with one statement",
+          "The API reads the fresh PAT in one statement and records its use separately",
           Effect.gen(function* () {
             const anonymous = yield* api.session();
             const context = yield* api.request(anonymous, "GET", "/api/context", undefined, {
@@ -108,16 +140,22 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
             const request = (yield* evidence.requests).at(-1);
             if (request === undefined)
               return yield* Effect.die(new Error("Request evidence missing"));
-            yield* expectOneStatement("pat-api", request.traceId);
+            yield* expectOneGrant("pat-api", request.traceId);
+            const keys = yield* body(
+              KeyList,
+              yield* api.request(actors.owner, "GET", "/api/auth/api-key/list?offset=0"),
+            );
+            const recorded = keys.apiKeys.find((item) => item.id === key.id)?.lastRequest;
+            expect(recorded, "The fresh PAT shows its first use").toBeTypeOf("string");
           }),
         );
 
         yield* evidence.step(
-          "A PAT authenticates MCP with one statement",
+          "MCP reads the PAT grant in one statement",
           Effect.gen(function* () {
             const client = yield* mcp.connect(key.key, "pat", { organization });
             yield* client.use("List tools with the PAT", (client) => client.listTools());
-            yield* expectOneStatement("pat-mcp", (yield* lastMcpRequest).traceId);
+            yield* expectOneGrant("pat-mcp", (yield* lastMcpPost).traceId);
           }),
         );
 
@@ -127,14 +165,14 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication", (it) =
           oauth.authorize,
         );
         yield* evidence.step(
-          "An OAuth grant authenticates MCP with one statement",
+          "MCP reads the OAuth grant in one statement",
           Effect.gen(function* () {
             const client = yield* mcp.connect(
               Redacted.make(Redacted.value(grant.tokens).access_token),
               "oauth",
             );
             yield* client.use("List tools with the OAuth grant", (client) => client.listTools());
-            yield* expectOneStatement("oauth-mcp", (yield* lastMcpRequest).traceId);
+            yield* expectOneGrant("oauth-mcp", (yield* lastMcpPost).traceId);
           }),
         );
       }).pipe(Effect.provide(Layer.mergeAll(McpOAuth.layer, McpClient.layer))),
