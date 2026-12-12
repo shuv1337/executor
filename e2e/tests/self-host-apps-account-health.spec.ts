@@ -486,6 +486,8 @@ const inspectAppPins = (
         `return await tools[${JSON.stringify(shared.slug)}].use_key({})`,
       ),
     ).toBe("used");
+    yield* ok(yield* unlinkAccountResponse(appOnly.scoped, sharedPath, "shared", pinned, "app"));
+    expect(yield* accountLinks(owner, sharedPath, "app")).toEqual([]);
 
     yield* ok(yield* linkAccountResponse(owner, path, "checked", other, "app"));
     expect(yield* service.preflights).toBe(linked + 1);
