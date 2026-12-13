@@ -37,7 +37,8 @@ const fixture = (onTestFinished: (cleanup: () => void) => void) => {
   git("config", "user.email", "fixture@example.com");
   mkdirSync(join(cwd, ".github/workflows"), { recursive: true });
   write(".github/workflows/fork-ci.yml", "name: fork-ci\n");
-  symlinkSync(join(root, "e2e"), join(cwd, "e2e"));
+  mkdirSync(join(cwd, "e2e/tests"), { recursive: true });
+  symlinkSync(join(root, "e2e/check-description.ts"), join(cwd, "e2e/check-description.ts"));
   git("add", ".github", "e2e");
   git("commit", "-qm", "Fork baseline");
   git("branch", "main", git("commit-tree", "HEAD^{tree}", "-m", "Unrelated main"));
@@ -124,14 +125,27 @@ it.effect("checks scenario selectors against selectable jobs and separate suites
         },
       ],
     ]);
-    const check = (token: string) => checkNamed([token], token, suites, new Set(), "");
+    const check = (token: string, fork?: { compared: string[] | undefined }) =>
+      checkNamed([token], token, suites, new Set(), "", fork);
     expect(yield* check("e2e/tests/groups.spec.ts")).toEqual(["groups.spec.ts"]);
     expect((yield* Effect.flip(check("missing.spec.ts"))).message).toContain(
       "no spec file has this name",
     );
-    expect((yield* Effect.flip(check("ci-selection.spec.ts"))).message).toContain(
-      "naming them here tests nothing",
-    );
+    const upstream = yield* Effect.flip(check("ci-selection.spec.ts"));
+    expect(upstream.message).toContain("naming them here tests nothing");
+    expect(upstream.message).toContain("or write none.");
+    const docs = yield* Effect.flip(check("ci-selection.spec.ts", { compared: ["README.md"] }));
+    expect(docs.message).toContain("or write none.");
+    for (const compared of [
+      ["product.ts"],
+      ["product.ts", "bun.lock"],
+      undefined,
+      Array.from({ length: compareFileLimit }, (_, i) => `scripts/check-${i}.ts`),
+    ]) {
+      const failure = yield* Effect.flip(check("ci-selection.spec.ts", { compared }));
+      expect(failure.message).toContain("Name the spec files");
+      expect(failure.message).not.toMatch(/\bnone\b|all:/);
+    }
   }),
 );
 
@@ -218,6 +232,30 @@ it("checks the draft against v2 with unrelated main and only fork-ci.yml", ({ on
   const log = run("scripts/pr-check.ts", ["--only", "description", "--description", "body"], 0);
   expect(log).toContain("against v2");
   expect(log).toContain("Upstream jobs are unavailable");
+});
+
+it("suggests a valid tooling block when fork CI runs the named suite separately", ({
+  onTestFinished,
+}) => {
+  const { cwd, write, commit, run } = fixture(onTestFinished);
+  mkdirSync(join(cwd, "scripts/releases"), { recursive: true });
+  commit("scripts/releases/apps-package.ts", "Update the package check");
+  commit("e2e/tests/apps-published.spec.ts", "Cover the package check");
+  const check = (body: string, status: number) => {
+    write("body", body);
+    return run(
+      "scripts/pr-check.ts",
+      ["--base", "v2", "--description", "body", "--only", "description"],
+      status,
+    );
+  };
+  const log = check(block("e2e/tests/apps-published.spec.ts"), 1);
+  expect(log).toContain("apps-published.spec.ts runs with e2e/apps-published.config.ts in fork-ci");
+  expect(log).not.toContain("write none");
+  const suggested = log.match(/^```e2e\nall: [^\n]+\n```$/m)?.[0];
+  expect(suggested, log).toBeDefined();
+  expect(check(suggested!, 0)).toContain("pass  description");
+  expect(check(block("none"), 1)).toContain("only for documentation");
 });
 
 it("--pr keeps the stacked base when --main supplies the comparison trunk", ({
