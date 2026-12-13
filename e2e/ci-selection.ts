@@ -1092,12 +1092,32 @@ export const validateRequest = (
     return block;
   });
 
+interface ForkComparison {
+  readonly compared: ReadonlyArray<string> | undefined;
+}
+
+const selectionAdvice = (retry: string, fork?: ForkComparison) => {
+  const name = "Name the spec files these jobs run that exercise the change";
+  if (fork === undefined || directiveProblem("none", fork.compared) === undefined)
+    return `${name}, or write none. ${retry}`;
+  const { compared } = fork;
+  const all = "all: changes repository tooling";
+  if (
+    compared !== undefined &&
+    compared.length < compareFileLimit &&
+    directiveProblem(all, compared) === undefined
+  )
+    return `${name}, or use this block for the tooling change:\n\`\`\`e2e\n${all}\n\`\`\`\n${retry}`;
+  return `${name}. ${retry}`;
+};
+
 export const checkNamed = (
   tokens: ReadonlyArray<string>,
   block: string,
   suites: ReadonlyMap<string, Suite>,
   changedDeployedOnly: ReadonlySet<string>,
   retry: string,
+  fork?: ForkComparison,
 ) =>
   Effect.gen(function* () {
     const named = tokens.map((token) => token.replace(/^e2e\/tests\//, ""));
@@ -1123,7 +1143,7 @@ export const checkNamed = (
           ...elsewhere.map((file) =>
             runsElsewhere(file, suites.get(file), blockLine(block, tokens[named.indexOf(file)]!)),
           ),
-          `Name the spec files these jobs run that exercise the change, or write none. ${retry}`,
+          selectionAdvice(retry, fork),
         ].join("\n"),
       });
     return named;
@@ -1409,6 +1429,7 @@ const program = Effect.provide(
           suites,
           new Set([...deployedOnlyRun].map((title) => fileOf.get(title)!)),
           `${retry}.`,
+          fork ? { compared } : undefined,
         )
       : block;
     const ready = draft === false;
