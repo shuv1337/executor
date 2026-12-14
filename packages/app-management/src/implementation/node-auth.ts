@@ -1,3 +1,4 @@
+import { closeSync, constants, futimesSync, openSync, rmSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import type { AsyncEntry } from "@napi-rs/keyring";
 import { lock } from "proper-lockfile";
@@ -88,12 +89,37 @@ type OsEntry = {
 // external: a locked Secret Service collection waits on its unlock prompt with no deadline of its
 // own; ten seconds leaves a person at the desktop time to answer that prompt.
 const secretServiceDeadline = Duration.seconds(10);
-const lockRetriesPastKeyringDeadline = 18;
 // external: an aborted @napi-rs/keyring call keeps running on a libuv worker thread until the
 // Secret Service answers, and Node's exit waits for that thread.
 const runningOsCalls = new Set<Promise<unknown>>();
 const overdueOsCalls = new Set<Promise<unknown>>();
 export const credentialStoreCallRunning = () => runningOsCalls.size > 0;
+const heldLockMarks = new Set<string>();
+const sessionLockStaleMs = 30000;
+// external: synchronous, because a stuck keyring call can hold the libuv pool async fs uses; times
+// use Date.now(), the clock proper-lockfile judges the lock's staleness by.
+const setMark = (mark: string, onKeyring: boolean) => {
+  try {
+    if (!onKeyring) return rmSync(mark, { force: true });
+    const fd = openSync(mark, constants.O_CREAT | constants.O_WRONLY | constants.O_NOFOLLOW, 0o600);
+    futimesSync(fd, new Date(), new Date());
+    closeSync(fd);
+  } catch {
+    return;
+  }
+};
+const markHeldLocks = (onKeyring: boolean) => {
+  for (const mark of heldLockMarks) setMark(mark, onKeyring);
+};
+const keyringMarked = (mark: string) => {
+  try {
+    return statSync(mark).mtimeMs >= Date.now() - sessionLockStaleMs;
+  } catch {
+    return false;
+  }
+};
+const storageLocked = (error: unknown) =>
+  error instanceof Error && error.message.startsWith("Couldn't access platform storage");
 // external: without a pinned store, @napi-rs/keyring falls back on Linux to the kernel keyring,
 // which is lost on restart and refuses writes once the user's key quota is spent.
 const osEntry = (service: string, account: string) =>
@@ -119,21 +145,23 @@ const osCall = <A>(
   const attempt = Effect.tryPromise({
     try: (signal) => {
       const running = call(os.entry, signal);
-      const settled = () => {
+      const marks = os.deadline !== undefined;
+      const settled = (unlocked: boolean) => {
         runningOsCalls.delete(running);
         overdueOsCalls.delete(running);
+        if (marks && unlocked && runningOsCalls.size === 0) markHeldLocks(false);
       };
       started = running;
       runningOsCalls.add(running);
-      running.then(settled, settled);
+      if (marks) markHeldLocks(true);
+      running.then(
+        () => settled(true),
+        (error) => settled(!storageLocked(error)),
+      );
       return running;
     },
     catch: (error) =>
-      os.deadline !== undefined &&
-      error instanceof Error &&
-      error.message.startsWith("Couldn't access platform storage")
-        ? new KeyringLocked()
-        : authError(),
+      os.deadline !== undefined && storageLocked(error) ? new KeyringLocked() : authError(),
   });
   if (os.deadline === undefined) return attempt;
   return attempt.pipe(
@@ -321,21 +349,30 @@ const withSessionLock = <A, E, R>(host: string, work: Effect.Effect<A, E, R>) =>
       const directory = yield* authDirectory;
       yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
       const key = yield* digest(host);
+      const mark = path.join(directory, `${key}.keyring`);
       yield* Effect.acquireRelease(
         Effect.tryPromise({
           try: () =>
             lock(directory, {
               lockfilePath: path.join(directory, `${key}.lock`),
-              stale: 30000,
-              retries: {
-                retries: lockRetriesPastKeyringDeadline,
-                minTimeout: 100,
-                maxTimeout: 1000,
-              },
+              stale: sessionLockStaleMs,
+              retries: { retries: 12, minTimeout: 100, maxTimeout: 1000 },
             }),
-          catch: () => (runningOsCalls.size > 0 ? new KeyringLocked() : authError()),
-        }),
-        (release) => Effect.promise(() => release()),
+          catch: authError,
+        }).pipe(
+          Effect.catchTag("AppClientError", (error) =>
+            Effect.gen(function* () {
+              if (process.platform === "linux" && (runningOsCalls.size > 0 || keyringMarked(mark)))
+                return yield* new KeyringLocked();
+              return yield* error;
+            }),
+          ),
+          Effect.tap(() => Effect.sync(() => heldLockMarks.add(mark))),
+        ),
+        (release) =>
+          Effect.sync(() => heldLockMarks.delete(mark)).pipe(
+            Effect.andThen(Effect.promise(() => release())),
+          ),
       );
       return yield* work;
     }),
