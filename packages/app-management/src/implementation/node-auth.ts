@@ -88,6 +88,7 @@ type OsEntry = {
 // external: a locked Secret Service collection waits on its unlock prompt with no deadline of its
 // own; ten seconds leaves a person at the desktop time to answer that prompt.
 const secretServiceDeadline = Duration.seconds(10);
+const lockRetriesPastKeyringDeadline = 18;
 // external: an aborted @napi-rs/keyring call keeps running on a libuv worker thread until the
 // Secret Service answers, and Node's exit waits for that thread.
 const runningOsCalls = new Set<Promise<unknown>>();
@@ -97,18 +98,19 @@ export const credentialStoreCallRunning = () => runningOsCalls.size > 0;
 // which is lost on restart and refuses writes once the user's key quota is spent.
 const osEntry = (service: string, account: string) =>
   Effect.gen(function* () {
+    if (overdueOsCalls.size > 0) return yield* new KeyringLocked();
     const entry = yield* Effect.tryPromise({
       try: async () => {
         const { AsyncEntry } = await import("@napi-rs/keyring");
         return new AsyncEntry(service, account, { linux: { store: "secret-service" } });
       },
       catch: authError,
-    });
-    return {
+    }).pipe(Effect.option);
+    return Option.map(entry, (entry): OsEntry => ({
       entry,
       deadline: process.platform === "linux" ? secretServiceDeadline : undefined,
-    } satisfies OsEntry;
-  }).pipe(Effect.option);
+    }));
+  });
 const osCall = <A>(
   os: OsEntry,
   call: (entry: OsEntry["entry"], signal: AbortSignal) => Promise<A>,
@@ -134,7 +136,7 @@ const osCall = <A>(
         : authError(),
   });
   if (os.deadline === undefined) return attempt;
-  const bounded = attempt.pipe(
+  return attempt.pipe(
     Effect.timeoutOrElse({
       duration: os.deadline,
       orElse: () =>
@@ -142,9 +144,6 @@ const osCall = <A>(
           Effect.andThen(Effect.fail(new KeyringLocked())),
         ),
     }),
-  );
-  return Effect.suspend(() =>
-    overdueOsCalls.size > 0 ? Effect.fail(new KeyringLocked()) : bounded,
   );
 };
 const credentialFile = (service: string, account: string) =>
@@ -328,9 +327,13 @@ const withSessionLock = <A, E, R>(host: string, work: Effect.Effect<A, E, R>) =>
             lock(directory, {
               lockfilePath: path.join(directory, `${key}.lock`),
               stale: 30000,
-              retries: { retries: 12, minTimeout: 100, maxTimeout: 1000 },
+              retries: {
+                retries: lockRetriesPastKeyringDeadline,
+                minTimeout: 100,
+                maxTimeout: 1000,
+              },
             }),
-          catch: authError,
+          catch: () => (runningOsCalls.size > 0 ? new KeyringLocked() : authError()),
         }),
         (release) => Effect.promise(() => release()),
       );
