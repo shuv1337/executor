@@ -124,7 +124,7 @@ const McpRefusal = Schema.fromJsonString(
 );
 
 const organizationHint =
-  "Pass --organization <organization> to name the organization a full-account access token works in.";
+  "If this is a full-account access token, pass --organization <organization> to name the organization it works in.";
 
 const forbidden = <E>(
   target: ToolsTarget<E>,

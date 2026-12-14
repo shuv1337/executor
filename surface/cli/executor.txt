@@ -216,12 +216,16 @@ executor call  flag --input  description: The tool's input as JSON. Default: {}
 executor call  flag --input-file  description: Read the input JSON from this file, or from standard input with -
 executor call  flag --input-file: string, optional
 executor call  flag --input: string, optional
+executor call  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor call  flag --organization: string, optional
 executor describe  argument 1 <path>  description: Exact tool paths from executor search, at most 20
 executor describe  argument 1 <path>: string, required, repeatable 1..any
 executor describe  command
 executor describe  description: Print the whole description and TypeScript signature of tools at exact paths. Prints the result as JSON
 executor describe  flag --host  description: Executor origin, such as https://api.executor.sh. Defaults to EXECUTOR_HOST, then the host you signed in to last, then the local background Executor, which starts if needed
 executor describe  flag --host: string, optional, Config
+executor describe  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor describe  flag --organization: string, optional
 executor execute  command
 executor execute  description: Run a JavaScript program over your apps, where app tools are async functions such as tools.github.issues.list(input); return only what you need. Prints the result as JSON, with the path of each image, audio or file it holds, written to a new temporary directory unless --files names one. A paused call prints its pending request, with an approvalUrl when the host gives one; continue it with executor resume
 executor execute  example 1: executor execute --code 'return await tools.search({ query: "github" })' — Search for tools inside a program
@@ -234,6 +238,8 @@ executor execute  flag --files  description: Write images, audio and files the r
 executor execute  flag --files: string, optional
 executor execute  flag --host  description: Executor origin, such as https://api.executor.sh. Defaults to EXECUTOR_HOST, then the host you signed in to last, then the local background Executor, which starts if needed
 executor execute  flag --host: string, optional, Config
+executor execute  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor execute  flag --organization: string, optional
 executor login  command
 executor login  description: Sign in to a host, with a code approved in any browser. The tool commands, executor mcp and executor apps all use this sign-in. Choose which apps it reaches and how approvals are answered on the approval page; creating, changing and deploying apps needs All apps. Later commands use this host by default
 executor login  example 1: executor login — Sign in to hosted Executor
@@ -248,6 +254,8 @@ executor mcp  command
 executor mcp  description: Serve the resolved host's MCP endpoint over stdio, with this CLI's sign-in, for MCP clients such as `claude mcp add executor -- executor mcp`
 executor mcp  flag --host  description: Executor origin, such as https://api.executor.sh. Defaults to EXECUTOR_HOST, then the host you signed in to last, then the local background Executor, which starts if needed
 executor mcp  flag --host: string, optional, Config
+executor mcp  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor mcp  flag --organization: string, optional
 executor resume  argument 1 <request-id>  description: The requestId of the paused call or program
 executor resume  argument 1 <request-id>: string, required
 executor resume  command
@@ -264,6 +272,8 @@ executor resume  flag --files  description: Write images, audio and files the re
 executor resume  flag --files: string, optional
 executor resume  flag --host  description: Executor origin, such as https://api.executor.sh. Defaults to EXECUTOR_HOST, then the host you signed in to last, then the local background Executor, which starts if needed
 executor resume  flag --host: string, optional, Config
+executor resume  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor resume  flag --organization: string, optional
 executor search  argument 1 <query>  description: Words matched against tool paths, descriptions, input names, and app, account and router labels. Omit it to list a namespace
 executor search  argument 1 <query>: string, optional
 executor search  command
@@ -278,6 +288,8 @@ executor search  flag --namespace  description: App slug, such as axiom, or a na
 executor search  flag --namespace: string, optional
 executor search  flag --offset  description: Matches to skip, from a previous page's next.offset
 executor search  flag --offset: integer, optional
+executor search  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor search  flag --organization: string, optional
 executor serve  command
 executor serve  description: Start without opening a browser
 executor serve  flag --service  description: Run as the background server for this data directory
@@ -332,6 +344,8 @@ executor skills  flag --host  description: Executor origin, such as https://api.
 executor skills  flag --host: string, optional, Config
 executor skills  flag --name  description: Skill to read, such as executor. Requires --app
 executor skills  flag --name: string, optional
+executor skills  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor skills  flag --organization: string, optional
 executor skills  flag --revision  description: Skill revision a previous read returned, to read that exact copy
 executor skills  flag --revision: string, optional
 executor skills  flag --version  description: App version to read the skill from, instead of the active one
@@ -353,3 +367,5 @@ executor whoami  command
 executor whoami  description: Print the host, its organization, what the sign-in reaches and how its approvals are answered, as JSON
 executor whoami  flag --host  description: Executor origin, such as https://api.executor.sh. Defaults to EXECUTOR_HOST, then the host you signed in to last, then the local background Executor, which starts if needed
 executor whoami  flag --host: string, optional, Config
+executor whoami  flag --organization  description: Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used
+executor whoami  flag --organization: string, optional

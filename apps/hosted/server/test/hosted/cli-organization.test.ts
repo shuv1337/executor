@@ -27,7 +27,7 @@ const Described = Schema.fromJsonString(
 );
 const Skills = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(Schema.Unknown) }));
 const path = "tools.lab.ping";
-const hint = "Pass --organization <organization>";
+const hint = "If this is a full-account access token, pass --organization <organization>";
 
 const fixture = Effect.gen(function* () {
   const host = yield* hostedTestHost;
@@ -45,8 +45,8 @@ const fixture = Effect.gen(function* () {
     cli.run(args, { environment }).pipe(
       Effect.tap((result) =>
         Effect.sync(() => {
-          for (const secret of [key, pinned])
-            expect(result.rawStdout + result.stderr).not.toContain(secret);
+          const output = result.rawStdout + result.stderr;
+          expect([key, pinned].some((secret) => output.includes(secret))).toBe(false);
         }),
       ),
     );
@@ -75,10 +75,11 @@ tests(declarations, {
           return yield* Schema.decodeUnknownEffect(schema)(result.rawStdout);
         });
 
-      for (const named of [id, slug])
-        expect(
-          (yield* answered(["whoami", "--organization", named], Whoami)).organization,
-        ).toMatchObject({ id, slug });
+      const byId = (yield* answered(["whoami", "--organization", id], Whoami)).organization;
+      expect(byId.slug).toBe(slug);
+      expect((yield* answered(["whoami", "--organization", slug], Whoami)).organization).toEqual(
+        byId,
+      );
       expect((yield* answered(["search", "ping", "--organization", slug], Searched)).items).toEqual(
         [],
       );
@@ -94,7 +95,7 @@ tests(declarations, {
 
       expect(
         (yield* answered(["whoami"], Whoami, { EXECUTOR_ACCESS_TOKEN: pinned })).organization,
-      ).toMatchObject({ id, slug });
+      ).toEqual(byId);
     }),
   "access-token-without-organization": () =>
     Effect.gen(function* () {
