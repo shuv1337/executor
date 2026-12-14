@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import type { AsyncEntry } from "@napi-rs/keyring";
 import { lock } from "proper-lockfile";
@@ -88,12 +89,24 @@ type OsEntry = {
 // external: a locked Secret Service collection waits on its unlock prompt with no deadline of its
 // own; ten seconds leaves a person at the desktop time to answer that prompt.
 const secretServiceDeadline = Duration.seconds(10);
-const lockRetriesPastKeyringDeadline = 18;
 // external: an aborted @napi-rs/keyring call keeps running on a libuv worker thread until the
 // Secret Service answers, and Node's exit waits for that thread.
 const runningOsCalls = new Set<Promise<unknown>>();
 const overdueOsCalls = new Set<Promise<unknown>>();
 export const credentialStoreCallRunning = () => runningOsCalls.size > 0;
+const heldLockMarks = new Set<string>();
+// external: synchronous, because a stuck keyring call can hold the libuv pool async fs uses.
+const setMark = (mark: string, onKeyring: boolean) => {
+  try {
+    if (onKeyring) writeFileSync(mark, "", { mode: 0o600 });
+    else rmSync(mark, { force: true });
+  } catch {
+    return;
+  }
+};
+const markHeldLocks = (onKeyring: boolean) => {
+  for (const mark of heldLockMarks) setMark(mark, onKeyring);
+};
 // external: without a pinned store, @napi-rs/keyring falls back on Linux to the kernel keyring,
 // which is lost on restart and refuses writes once the user's key quota is spent.
 const osEntry = (service: string, account: string) =>
@@ -122,9 +135,11 @@ const osCall = <A>(
       const settled = () => {
         runningOsCalls.delete(running);
         overdueOsCalls.delete(running);
+        if (runningOsCalls.size === 0) markHeldLocks(false);
       };
       started = running;
       runningOsCalls.add(running);
+      markHeldLocks(true);
       running.then(settled, settled);
       return running;
     },
@@ -321,21 +336,39 @@ const withSessionLock = <A, E, R>(host: string, work: Effect.Effect<A, E, R>) =>
       const directory = yield* authDirectory;
       yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
       const key = yield* digest(host);
+      const mark = path.join(directory, `${key}.keyring`);
+      const stale = 30000;
+      const keyringStuck = Effect.gen(function* () {
+        const marked = yield* fs.stat(mark).pipe(Effect.option);
+        const now = yield* Clock.currentTimeMillis;
+        return Option.exists(
+          Option.flatMap(marked, (stat) => stat.mtime),
+          (mtime) => mtime.getTime() >= now - stale,
+        );
+      });
       yield* Effect.acquireRelease(
         Effect.tryPromise({
           try: () =>
             lock(directory, {
               lockfilePath: path.join(directory, `${key}.lock`),
-              stale: 30000,
-              retries: {
-                retries: lockRetriesPastKeyringDeadline,
-                minTimeout: 100,
-                maxTimeout: 1000,
-              },
+              stale,
+              retries: { retries: 12, minTimeout: 100, maxTimeout: 1000 },
             }),
-          catch: () => (runningOsCalls.size > 0 ? new KeyringLocked() : authError()),
-        }),
-        (release) => Effect.promise(() => release()),
+          catch: authError,
+        }).pipe(
+          Effect.catchTag("AppClientError", (error) =>
+            Effect.gen(function* () {
+              if (runningOsCalls.size > 0 || (yield* keyringStuck))
+                return yield* new KeyringLocked();
+              return yield* error;
+            }),
+          ),
+          Effect.tap(() => Effect.sync(() => heldLockMarks.add(mark))),
+        ),
+        (release) =>
+          Effect.sync(() => heldLockMarks.delete(mark)).pipe(
+            Effect.andThen(Effect.promise(() => release())),
+          ),
       );
       return yield* work;
     }),

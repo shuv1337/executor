@@ -2488,7 +2488,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `renewal-host-failed` fails: When the host fails while renewing the CLI's sign-in, the command says the host failed rather than that the CLI is signed out.
 - behavior `renewal-host-failed` proof: Once the host answers again, the next command works without executor login.
 - behavior `renewal-host-failed` only on: `cli`
-- behavior `keyring-locked` fails: On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out; executor mcp answers each request with the same message.
+- behavior `keyring-locked` fails: On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out, also when several such commands run at once; executor mcp answers each request with the same message.
 - behavior `keyring-locked` proof: Once the keyring answers again, the next command works without executor login.
 - behavior `keyring-locked` only on: `cli`
 - behavior `api-context` works: With a token, the context endpoint names the organization and role the token acts as.

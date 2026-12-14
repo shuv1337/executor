@@ -165,6 +165,6 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
     behavior: "sign-in.cli-sign-in/keyring-locked",
     surface: "cli",
-    seam: "needs a test-owned clock for the CLI process: the 10 second Secret Service deadline is a real timer in the child process that the test clock cannot reach. It needs an Effect Clock in the CLI driven over stdin that runs due sleeps and then acknowledges, stdin control lines for cli.start in the lab, and a stand-in keyring whose calls the test releases (https://github.com/shuv1337/executor/issues/263). Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull request for issue #259).",
+    seam: "needs a test-owned clock for the CLI process: the 10 second Secret Service deadline is a real timer in the child process that the test clock cannot reach. It needs an Effect Clock in the CLI driven over stdin that runs due sleeps and then acknowledges, stdin control lines for cli.start in the lab, and a stand-in keyring whose calls the test releases (https://github.com/shuv1337/executor/issues/263). Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #259 and #264).",
   },
 ];
