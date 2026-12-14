@@ -113,6 +113,10 @@ export const targets: Readonly<Record<string, Target>> = {
     "patCliOrganization",
     "the CLI reaches the organization --organization names",
   ),
+  workerRetirementApp: selfHost(
+    "appWorkerBudget",
+    "capacity retirement names a worker by its app id",
+  ),
   localAccountHealth: { kind: "local", scenario: "localAppsAccountCheckFailures", assertion: 117 },
   selfHostNativeAppLimits: limits(538),
   workerAuthorization: limits(464),

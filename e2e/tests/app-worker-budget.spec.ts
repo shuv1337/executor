@@ -40,7 +40,45 @@ const Retirement = Schema.fromJsonString(
   }),
 );
 
-const retirementLogged = (reason: "idle" | "capacity") =>
+const retiredLimit = 64;
+const RetiredWorker = Schema.Struct({
+  app: Schema.NonEmptyString,
+  kind: Schema.Literals(["worker", "facet"]),
+  idleSeconds: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+});
+type RetiredWorker = typeof RetiredWorker.Type;
+const retiredWorkers = Schema.decodeUnknownSync(Schema.Array(RetiredWorker), {
+  onExcessProperty: "error",
+});
+
+interface Retired {
+  readonly apps: ReadonlyArray<string>;
+  readonly kind: RetiredWorker["kind"];
+  readonly idleAtLeast?: number;
+}
+
+const named = (logged: ReadonlyArray<RetiredWorker>, wanted: Retired) =>
+  logged.some(
+    (entry) =>
+      wanted.apps.includes(entry.app) &&
+      entry.kind === wanted.kind &&
+      entry.idleSeconds >= (wanted.idleAtLeast ?? 0),
+  );
+
+const mentionsApp = (retired: unknown, wanted: Retired) =>
+  Array.isArray(retired) &&
+  retired.some(
+    (entry: unknown) =>
+      typeof entry === "object" &&
+      entry !== null &&
+      "app" in entry &&
+      "kind" in entry &&
+      typeof entry.app === "string" &&
+      entry.kind === wanted.kind &&
+      wanted.apps.some((app) => (entry.app as string).includes(app)),
+  );
+
+const retirementLogged = (reason: "idle" | "capacity", expected: ReadonlyArray<Retired>) =>
   Effect.gen(function* () {
     const target = yield* Target,
       fs = yield* FileSystem.FileSystem;
@@ -56,21 +94,44 @@ const retirementLogged = (reason: "idle" | "capacity") =>
           .filter((line) => line.includes(JSON.stringify(retirementMessage)))
           .map((line) => Schema.decodeUnknownSync(Retirement)(line)),
       ),
-      Stream.filter((rows) => rows.length > 0),
+      Stream.filter((rows) =>
+        expected.every((wanted) =>
+          rows.some(
+            ({ annotations }) =>
+              annotations.reason === reason && mentionsApp(annotations.retired, wanted),
+          ),
+        ),
+      ),
       Stream.runHead,
       Effect.map(Option.getOrThrow),
     );
     expect(entries.length, `the host logged ${reason} retirement attempts`).toBeGreaterThan(0);
+    const batches = entries.filter(({ annotations }) => annotations.reason === reason);
     for (const { annotations } of entries) {
-      expect(annotations).toEqual({ reason, attempts: expect.any(Number) });
+      expect(annotations).toEqual({
+        reason: expect.stringMatching(/^(idle|capacity)$/),
+        attempts: expect.any(Number),
+        retired: expect.any(Array),
+      });
       expect(Number.isSafeInteger(annotations.attempts)).toBe(true);
       expect(annotations.attempts).toBeGreaterThan(0);
+      expect(
+        retiredWorkers(annotations.retired).length,
+        "each batch names its Workers by app and kind, up to the limit",
+      ).toBe(Math.min(annotations.attempts as number, retiredLimit));
     }
+    const logged = batches.flatMap(({ annotations }) => retiredWorkers(annotations.retired));
+    for (const wanted of expected)
+      expect(
+        named(logged, wanted),
+        `${reason} retirement names a ${wanted.kind} by its app id`,
+      ).toBe(true);
     yield* (yield* Evidence).json(
       "worker-retirement.json",
-      entries.map(({ annotations }) => ({
+      batches.map(({ annotations }) => ({
         reason: annotations.reason,
         attempts: annotations.attempts,
+        kinds: retiredWorkers(annotations.retired).map((entry) => entry.kind),
       })),
     );
   });
@@ -169,6 +230,7 @@ export default defineApp({ user: { accounts: { service } } }, {
 });`;
 
 interface Selection {
+  readonly app: string;
   readonly label: string;
   readonly token: string;
   readonly observe: (gate?: string) => Effect.Effect<Observation, unknown, never>;
@@ -288,6 +350,7 @@ const hostedSelections = ({ apps, accountsPerApp, database }: Workload) =>
               Effect.flatMap((response) => body(Schema.Json, response)),
             );
         selections.push({
+          app: app.id,
           label: `app ${index} account ${account}`,
           token,
           query,
@@ -390,6 +453,7 @@ const localSelections = ({ apps, accountsPerApp, database }: Workload) =>
               Effect.map((completed) => completed.value),
             );
         selections.push({
+          app: app.id,
           label: `app ${index} account ${account}`,
           token,
           query,
@@ -604,7 +668,11 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
           const workers = yield* hostedSelections(idleWorkers);
           const facets = yield* hostedSelections(idleFacet);
           yield* idleUnloaded(workers, facets);
-          yield* retirementLogged("idle");
+          const idleAtLeast = appWorkerIdleSeconds;
+          yield* retirementLogged("idle", [
+            { apps: [workers[0]!.app], kind: "worker", idleAtLeast },
+            { apps: [facets[0]!.app], kind: "facet", idleAtLeast },
+          ]);
         }),
       ),
     { timeout: 120_000 },
@@ -613,8 +681,12 @@ layer(HostedLive, { excludeTestServices: true })("App Worker budget", (it) => {
     withHostedCase(
       context,
       hostedSelections(beyondLimit).pipe(
-        Effect.flatMap(boundedByConfiguration),
-        Effect.andThen(retirementLogged("capacity")),
+        Effect.tap(boundedByConfiguration),
+        Effect.flatMap((selections) =>
+          retirementLogged("capacity", [
+            { apps: selections.map((selection) => selection.app), kind: "worker" },
+          ]),
+        ),
       ),
     ),
   );

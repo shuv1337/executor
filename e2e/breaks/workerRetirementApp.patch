@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -558,7 +558,7 @@
+                   namedWorker(host.loader, resident.name),
+                   host.waitUntil,
+                   {
+-                    app: resident.app,
++                    app: resident.name,
+                     kind: "worker",
+                   },
+                 ),

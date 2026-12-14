@@ -856,8 +856,15 @@ startup and health.
 Look for `App worker retirement attempted` in `docker logs` or the product's
 telemetry logs. Each entry gives the number of `attempts` in one batch and its
 `reason`, either `idle` for workers past the idle limit or `capacity` for workers
-selected to make room. Delivery is best effort. These counts cannot confirm
-shutdown or explain an individual workerd termination line.
+selected to make room. Its `retired` list names up to 64 workers of the batch,
+each by `app` id, `kind` (`worker` for the app's code, `facet` for its data
+facet) and `idleSeconds` since its last call ended. A batch larger than 64 lists
+the first 64 and still counts every worker in `attempts`. Entries never carry
+account or connection ids.
+
+The server sends each entry before it starts that batch's unloads, so it usually
+appears just before the workerd termination lines it explains. Delivery is best
+effort. An entry cannot confirm shutdown.
 
 ## Unresponsive app code
 

@@ -75,6 +75,7 @@ can reject the mismatch.
 | `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings mask the plain tenant ID.             |
 | `patCliOrganization`            | `PAT CLI with --organization describes, calls`            | The CLI stops sending the named organization, so describe gets HTTP 403.  |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                 |
+| `workerRetirementApp`           | `at most the configured number of app Workers stay`       | A capacity retirement names the Worker instead of its app id.             |
 
 The hosted `hosted-browser-telemetry.requires-session` policy break also makes
 the first scenario accept an anonymous report instead of returning 401.

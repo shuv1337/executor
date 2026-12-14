@@ -1,4 +1,5 @@
 import { RuntimeProtocolFailed } from "../contracts/runtime.ts";
+import { retiredReportLimit } from "../contracts/workerd-host.ts";
 import type { WorkerLoader } from "@cloudflare/workers-types";
 import { Clock, Config, type Context, Effect, Option, Schema } from "effect";
 import { replaceWorker, unloadWorker } from "@executor-js/app-data/cloudflare";
@@ -16,11 +17,21 @@ export const appWorkerIdleSeconds = Config.schema(
 const unloadLimit = "10 seconds";
 const waitLimit = 15_000;
 
+export interface WorkerLabel {
+  readonly app: string;
+  readonly kind: "worker" | "facet";
+}
+
+export interface RetiredWorker extends WorkerLabel {
+  readonly idleSeconds: number;
+}
+
 interface Resident {
   active: number;
   lastUsed: number;
   unloading: Promise<void> | undefined;
   readonly unload: Unload;
+  readonly label: WorkerLabel;
 }
 
 export interface Unload {
@@ -41,13 +52,18 @@ export interface AppWorkerResidency {
     name: string,
     unload: Unload,
     waitUntil: WaitUntil,
+    label: WorkerLabel,
   ) => Effect.Effect<Effect.Effect<void>, RuntimeProtocolFailed>;
 }
 
 export interface AppWorkerResidencyOptions {
   readonly limit: number;
   readonly idleSeconds: number;
-  readonly report: (reason: RetirementReason, attempts: number) => Promise<void>;
+  readonly report: (
+    reason: RetirementReason,
+    attempts: number,
+    retired: ReadonlyArray<RetiredWorker>,
+  ) => Promise<void>;
 }
 
 export const makeAppWorkerResidency = ({
@@ -89,25 +105,41 @@ export const makeAppWorkerResidency = ({
     );
 
   // external: aborting the isolate can make workerd's retire RPC throw even on an expected unload
-  const finishBatch = (
-    unloads: Array<Promise<void>>,
+  const retire = (
+    services: Context.Context<never>,
+    batch: ReadonlyArray<readonly [string, Resident]>,
     reason: RetirementReason,
+    now: number,
     waitUntil: WaitUntil,
   ) => {
-    if (unloads.length === 0) return Effect.void;
+    if (batch.length === 0) return Effect.void;
+    const retired = batch.slice(0, retiredReportLimit).map(([, { label, lastUsed }]) => ({
+      app: label.app,
+      kind: label.kind,
+      idleSeconds: Math.max(0, Math.floor((now - lastUsed) / 1000)),
+    }));
+    let send = () => {};
+    const sent = new Promise<void>((resolve) => {
+      send = () => resolve(report(reason, batch.length, retired));
+    });
     let registered = false;
     try {
-      waitUntil(
-        Promise.resolve().then(() => (registered ? report(reason, unloads.length) : undefined)),
-      );
+      waitUntil(sent);
       registered = true;
     } catch {
       // external: a closed workerd context can refuse background logging
     }
+    // external: workerd logs an isolate's termination as soon as its unload aborts it
+    if (registered) send();
+    const unloads = batch.map(([name, resident]) => {
+      const unloading = Effect.runPromiseWith(services)(unload(name, resident));
+      resident.unloading = unloading;
+      return unloading;
+    });
     return Effect.promise(() => Promise.all(unloads));
   };
 
-  const trim = (waitUntil: WaitUntil) =>
+  const trim = (now: number, waitUntil: WaitUntil) =>
     Effect.contextWith((services: Context.Context<never>) => {
       let loaded = 0;
       const idle: Array<[string, Resident]> = [];
@@ -117,28 +149,25 @@ export const makeAppWorkerResidency = ({
         if (entry[1].active === 0) idle.push(entry);
       }
       idle.sort((a, b) => a[1].lastUsed - b[1].lastUsed);
-      const unloads: Array<Promise<void>> = [];
-      for (const [name, resident] of idle) {
+      const batch: Array<[string, Resident]> = [];
+      for (const entry of idle) {
         if (loaded <= limit) break;
         loaded--;
-        const unloading = Effect.runPromiseWith(services)(unload(name, resident));
-        resident.unloading = unloading;
-        unloads.push(unloading);
+        batch.push(entry);
       }
-      return finishBatch(unloads, "capacity", waitUntil);
+      return retire(services, batch, "capacity", now, waitUntil);
     });
 
   const expire = (now: number, waitUntil: WaitUntil) =>
     Effect.contextWith((services: Context.Context<never>) => {
-      const unloads: Array<Promise<void>> = [];
-      for (const [name, resident] of residents) {
+      const batch: Array<[string, Resident]> = [];
+      for (const entry of residents) {
+        const resident = entry[1];
         if (resident.unloading !== undefined || resident.active > 0) continue;
         if (now - resident.lastUsed < idleMillis) continue;
-        const unloading = Effect.runPromiseWith(services)(unload(name, resident));
-        resident.unloading = unloading;
-        unloads.push(unloading);
+        batch.push(entry);
       }
-      return finishBatch(unloads, "idle", waitUntil);
+      return retire(services, batch, "idle", now, waitUntil);
     });
 
   const nextExpiry = () => {
@@ -179,7 +208,7 @@ export const makeAppWorkerResidency = ({
       );
     });
 
-  const hold = (name: string, unload: Unload, waitUntil: WaitUntil) =>
+  const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: WorkerLabel) =>
     Effect.gen(function* () {
       let resident: Resident | undefined;
       while (resident === undefined) {
@@ -199,13 +228,14 @@ export const makeAppWorkerResidency = ({
           lastUsed: now,
           unloading: undefined,
           unload,
+          label,
         };
         resident.active++;
         resident.lastUsed = now;
         residents.set(name, resident);
       }
       const held = resident;
-      yield* trim(waitUntil);
+      yield* trim(held.lastUsed, waitUntil);
       let released = false;
       return Clock.currentTimeMillis.pipe(
         Effect.flatMap((now) =>
@@ -214,7 +244,7 @@ export const makeAppWorkerResidency = ({
             released = true;
             held.active--;
             held.lastUsed = now;
-            return trim(waitUntil).pipe(Effect.andThen(arm(now, waitUntil)));
+            return trim(now, waitUntil).pipe(Effect.andThen(arm(now, waitUntil)));
           }),
         ),
       );

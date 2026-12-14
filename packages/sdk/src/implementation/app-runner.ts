@@ -526,7 +526,7 @@ const runnerTiming = (within: AppRunnerHost["within"]) => {
 
 export const makeAppRunner = (host: AppRunnerHost) => {
   const startOnce = (
-    name: string | null,
+    resident: { readonly name: string; readonly app: string } | null,
     code: () => Promise<WorkerBundle>,
     options: {
       readonly body: string;
@@ -547,12 +547,21 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           (controller) => Effect.sync(() => controller.abort()),
         );
         let held = false;
+        const name = resident === null ? null : resident.name;
         const residency = host.residency;
         const unhold =
-          name === null || residency === undefined
+          resident === null || residency === undefined
             ? Effect.void
             : yield* Effect.acquireRelease(
-                residency.hold(name, namedWorker(host.loader, name), host.waitUntil),
+                residency.hold(
+                  resident.name,
+                  namedWorker(host.loader, resident.name),
+                  host.waitUntil,
+                  {
+                    app: resident.app,
+                    kind: "worker",
+                  },
+                ),
                 (unhold) => (held ? Effect.void : unhold),
               );
         const services = yield* Effect.context<never>();
@@ -847,6 +856,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                     abandon: () => undefined,
                   },
                   host.waitUntil,
+                  { app: invocation.app, kind: "facet" },
                 );
                 yield* Effect.acquireRelease(hold, (unhold) => unhold).pipe(Effect.asVoid);
               }
@@ -920,7 +930,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           group === undefined
             ? invocation.headers
             : { ...invocation.headers, [outboundGroupHeader]: group };
-        const reply = yield* start(name, load, {
+        const reply = yield* start(name === null ? null : { name, app: invocation.app }, load, {
           body,
           headers: grouped,
           globalOutbound: host.outbound(invocation.app, invocation.hostApi, worker.connection),

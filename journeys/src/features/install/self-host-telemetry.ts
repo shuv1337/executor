@@ -31,9 +31,9 @@ export const feature: Feature = {
       id: "worker-retirement",
       outcome: "works",
       observed:
-        "The server logs how many app workers it tried to retire for idle expiry or capacity.",
+        "The server logs how many app workers it tried to retire for idle expiry or capacity, naming each by app and kind with its idle time.",
       proof:
-        "Each retirement entry reports the reason and a positive attempt count without identifying workers or claiming a successful shutdown.",
+        "Each retirement entry reports the reason, a positive attempt count and up to 64 retired workers by app id, kind and idle seconds, without account or connection ids or a claim of successful shutdown.",
     },
   ],
 };

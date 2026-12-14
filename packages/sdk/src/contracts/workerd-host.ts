@@ -111,12 +111,22 @@ export interface WorkerdAppApi {
   readRegistry(path: string): Promise<{ readonly status: number; readonly body: string }>;
   invoke(input: string, callbacks: AppHostCallbacks): Promise<string>;
 }
+/** A retirement report names at most this many Workers; `attempts` still counts the whole batch. */
+export const retiredReportLimit = 64;
 /** Background runs use finite host requests; no step callback or Promise lives in Node. */
 export const WorkerdHostCommand = Schema.Union([
   Schema.Struct({
     operation: Schema.Literal("worker-retirement"),
     reason: Schema.Literals(["idle", "capacity"]),
     attempts: Schema.Int.check(Schema.isGreaterThanOrEqualTo(1)),
+    /** Workers of the batch by app and kind; never the Worker name, which carries account and connection ids. */
+    retired: Schema.Array(
+      Schema.Struct({
+        app: Schema.NonEmptyString,
+        kind: Schema.Literals(["worker", "facet"]),
+        idleSeconds: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+      }),
+    ).check(Schema.isMaxLength(retiredReportLimit)),
   }),
   Schema.Struct({ operation: Schema.Literal("prepare"), run: WorkflowRunId }),
   /**
