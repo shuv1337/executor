@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI stops reading the host's refusal, a full-account access token without --organization fails with a bare forbidden again, without Executor's reason or the --organization hint."
+}

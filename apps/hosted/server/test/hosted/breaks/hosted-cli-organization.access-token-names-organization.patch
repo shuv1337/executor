@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -67,8 +67,6 @@
+       const headers = new Headers(init?.headers);
+       const sent = Redacted.value(token.value);
+       headers.set("authorization", `Bearer ${sent}`);
+-      if (target.organization !== undefined)
+-        headers.set("x-executor-organization", target.organization);
+       recordSent(sent);
+       return boundedFailure(await fetch(input, { ...init, headers, redirect: "error" }));
+     };

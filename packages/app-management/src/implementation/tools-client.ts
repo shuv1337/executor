@@ -22,15 +22,16 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { McpWhoami, mcpWhoamiPath } from "@executor-js/mcp-auth/grants";
 import { Console, Effect, Exit, Option, Redacted, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   AppClientError,
+  HostRecovery,
   HostRequestFailed,
   ToolCallRefused,
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "../client-error.ts";
-import { hostDiagnostic, readAnswer } from "./host-diagnostic.ts";
+import { cleanHostText, hostDiagnostic, readAnswer } from "./host-diagnostic.ts";
 import type { ToolsTarget } from "./hosts.ts";
 
 const toolResponseTimeoutMs = 15 * 60_000;
@@ -66,6 +67,8 @@ const authorizedFetch =
       const headers = new Headers(init?.headers);
       const sent = Redacted.value(token.value);
       headers.set("authorization", `Bearer ${sent}`);
+      if (target.organization !== undefined)
+        headers.set("x-executor-organization", target.organization);
       recordSent(sent);
       return boundedFailure(await fetch(input, { ...init, headers, redirect: "error" }));
     };
@@ -108,12 +111,60 @@ const callAnswer = (error: unknown) => {
   return undefined;
 };
 
+const McpRefusal = Schema.fromJsonString(
+  Schema.Struct({
+    error: Schema.Struct({
+      data: Schema.Struct({
+        code: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
+        message: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+        recovery: Schema.optional(HostRecovery),
+      }),
+    }),
+  }),
+);
+
+const organizationHint =
+  "Pass --organization <organization> to name the organization a full-account access token works in.";
+
+const forbidden = <E>(
+  target: ToolsTarget<E>,
+  request: { readonly method: string; readonly path: string },
+  answer: { readonly text: string; readonly secrets: ReadonlyArray<string> } | undefined,
+) => {
+  const decoded =
+    answer === undefined ? Option.none() : Schema.decodeUnknownOption(McpRefusal)(answer.text);
+  const said = Option.flatMap(decoded, ({ error: { data } }) => {
+    const clean = (text: string) => cleanHostText(text, answer?.secrets ?? [], 4096);
+    const code = clean(data.code);
+    const message = clean(data.message);
+    const action = data.recovery === undefined ? undefined : clean(data.recovery.action);
+    const instructions =
+      data.recovery === undefined ? undefined : clean(data.recovery.instructions);
+    if (code === undefined || message === undefined) return Option.none();
+    const hinted = code === "McpForbidden" && target.organization === undefined && !target.local;
+    return Option.some({
+      code,
+      message: hinted ? `${message} ${organizationHint}` : message,
+      ...(action === undefined || instructions === undefined
+        ? {}
+        : { recovery: { action, instructions } }),
+    });
+  });
+  return Option.match(said, {
+    onNone: () => new AppClientError({ reason: "forbidden" }),
+    onSome: (said) =>
+      new HostRequestFailed({ reason: "status", ...request, status: 403, answer: said }),
+  });
+};
+
 const toolFailure =
   <E>(
     target: ToolsTarget<E>,
     tool: string,
     failures: ReadonlyArray<unknown>,
-    diagnosticOf: (error: unknown) => string | undefined,
+    answerOf: (
+      error: unknown,
+    ) => { readonly text: string; readonly secrets: ReadonlyArray<string> } | undefined,
   ) =>
   (error: unknown) => {
     const credential = failures.find((failure) => failure !== undefined);
@@ -122,8 +173,10 @@ const toolFailure =
     const status = httpStatus(error);
     if (status !== undefined && status > 0) {
       if (status === 401) return new ToolsSignInRequired({ host: target.host });
-      if (status === 403) return new AppClientError({ reason: "forbidden" });
-      const diagnostic = diagnosticOf(error);
+      const answer = answerOf(error);
+      if (status === 403) return forbidden(target, { method: "POST", path }, answer);
+      const diagnostic =
+        answer === undefined ? undefined : hostDiagnostic(answer.text, { secrets: answer.secrets });
       return new HostRequestFailed({
         reason: "status",
         method: "POST",
@@ -162,7 +215,7 @@ export const callTool = <E>(
     const sent = new Set<string>();
     const failed = toolFailure(target, tool, failures, (error) => {
       const text = callAnswer(error);
-      return text === undefined ? undefined : hostDiagnostic(text, { secrets: [...sent] });
+      return text === undefined ? undefined : { text, secrets: [...sent] };
     });
     const transport = new StreamableHTTPClientTransport(new URL(target.url), {
       fetch: authorizedFetch(target, failures, (token) => sent.add(token)),
@@ -230,7 +283,12 @@ export const whoami = <E>(target: ToolsTarget<E>) =>
     const url = new URL(mcpWhoamiPath, target.url);
     const token = yield* target.token;
     const response = yield* HttpClient.execute(
-      HttpClientRequest.get(url).pipe(HttpClientRequest.bearerToken(token)),
+      HttpClientRequest.get(url).pipe(
+        HttpClientRequest.bearerToken(token),
+        target.organization === undefined
+          ? (request) => request
+          : HttpClientRequest.setHeader("x-executor-organization", target.organization),
+      ),
     ).pipe(
       Effect.provideService(FetchHttpClient.RequestInit, { redirect: "error" }),
       Effect.provide(FetchHttpClient.layer),
@@ -240,7 +298,18 @@ export const whoami = <E>(target: ToolsTarget<E>) =>
     );
     if (response.status === 404) return yield* new WhoamiUnavailable({ host: target.host });
     if (response.status === 401) return yield* new ToolsSignInRequired({ host: target.host });
-    if (response.status === 403) return yield* new AppClientError({ reason: "forbidden" });
+    if (response.status === 403) {
+      const body = yield* Effect.promise(() =>
+        readAnswer(Option.getOrNull(HttpClientResponse.toWeb(response))?.body ?? null),
+      );
+      return yield* forbidden(
+        target,
+        { method: "GET", path: url.pathname },
+        body === undefined
+          ? undefined
+          : { text: new TextDecoder().decode(body), secrets: [Redacted.value(token)] },
+      );
+    }
     if (response.status !== 200)
       return yield* new HostRequestFailed({
         reason: "status",
@@ -301,6 +370,8 @@ const relayRefusal = (failure: unknown) => {
   if (Schema.is(ToolsSignInRequired)(failure))
     return "Executor refused this CLI's sign-in. Run `executor login` in a terminal, then restart this MCP server.";
   if (Schema.is(AppClientError)(failure)) return "Executor refused this request (HTTP 403).";
+  if (Schema.is(HostRequestFailed)(failure) && failure.answer !== undefined)
+    return `Executor refused this request (HTTP ${failure.status ?? 403}, ${failure.answer.code}): ${failure.answer.message}${failure.answer.recovery === undefined ? "" : ` Next step: ${failure.answer.recovery.action}`}`;
   if (Schema.is(HostRequestFailed)(failure))
     return failure.reason === "network"
       ? "Executor did not answer. Check that it is running and reachable, then retry."
@@ -338,7 +409,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
           const text = relayAnswer(error);
           return text === undefined || diagnosticToken === undefined
             ? undefined
-            : hostDiagnostic(text, { secrets: [diagnosticToken] });
+            : { text, secrets: [diagnosticToken] };
         })(error),
       );
     const open = () =>

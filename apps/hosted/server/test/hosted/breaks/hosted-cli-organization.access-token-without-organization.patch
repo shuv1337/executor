@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -132,7 +132,7 @@
+   answer: { readonly text: string; readonly secrets: ReadonlyArray<string> } | undefined,
+ ) => {
+   const decoded =
+-    answer === undefined ? Option.none() : Schema.decodeUnknownOption(McpRefusal)(answer.text);
++    answer === undefined ? Option.none() : Option.none<typeof McpRefusal.Type>();
+   const said = Option.flatMap(decoded, ({ error: { data } }) => {
+     const clean = (text: string) => cleanHostText(text, answer?.secrets ?? [], 4096);
+     const code = clean(data.code);

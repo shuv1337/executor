@@ -78,7 +78,7 @@ The CLI tries your operating system's credential store first: tool sign-ins use 
 
 The CLI renews a saved session when it uses it within 60 seconds of expiry. If the host refuses the renewal, the command says to run `executor login`. If the host can't be reached or fails, the command reports the host's failure and keeps the sign-in, so a later command can renew it.
 
-Tool and app commands resolve their hosted credentials separately. To run hosted app commands with a personal access token, set `EXECUTOR_ACCESS_TOKEN` and pass `--organization`. In CI, set `EXECUTOR_HOST` or pass `--host` to select the server explicitly. See [Deploy from CI](/docs/api-keys#deploy-from-ci).
+Tool and app commands resolve their hosted credentials separately. To run hosted app commands with a personal access token, set `EXECUTOR_ACCESS_TOKEN` and pass `--organization`. The tool commands (`whoami`, `search`, `describe`, `call`, `execute`, `resume`, `skills` and `mcp`) accept `--organization` too and send it as the `X-Executor-Organization` header; a **Full account** token needs it, and a token limited to one organization works without it. Without it, a **Full account** token is refused with `McpForbidden (HTTP 403)` and Executor's reason. The local server and `EXECUTOR_API_KEY` refuse `--organization`. In CI, set `EXECUTOR_HOST` or pass `--host` to select the server explicitly. See [Deploy from CI](/docs/api-keys#deploy-from-ci).
 
 ## Call tools and skills from a shell
 

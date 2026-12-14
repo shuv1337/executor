@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 401
+- behaviors: 403
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2806,6 +2806,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call-host-error-detail` fails: The CLI distinguishes a missing sign-in from HTTP 401 on a direct REST tool call made with a credential. For unrecognised host errors such as HTTP 502 it reports the status and a short, cleaned excerpt when safe.
 - behavior `call-host-error-detail` proof: A refused credential yields HTTP 401 and guidance on possible expiry or a grant mismatch without quoting the response or retrying. Other excerpts are bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.
 - behavior `call-host-error-detail` only on: `cli`
+- behavior `access-token-organization` works: A person with a full-account access token names an organization with --organization, and executor whoami, search, describe, call, execute, resume, skills and mcp work in that organization.
+- behavior `access-token-organization` proof: whoami reports the organization named by ID or slug, search, describe and skills answer from it instead of refusing, executor mcp lists its tools, and an organization-pinned token still works without the flag.
+- behavior `access-token-organization` only on: `cli`
+- behavior `access-token-organization-required` refuses: Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.
+- behavior `access-token-organization-required` proof: The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.
+- behavior `access-token-organization-required` only on: `cli`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.
 - behavior `call-needs-approval` only on: `mcp`, `cli`
