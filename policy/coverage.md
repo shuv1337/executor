@@ -336,6 +336,7 @@ Each step of `bun run check` and each custom lint rule, with the check test that
 - `apps-version`: shown failing by `ci-check-steps.apps-changed-without-bump`, `ci-check-steps.apps-version-not-recorded`
 - `auth-security`: not shown failing yet: it checks the installed better-auth package itself, with the repository's patches applied, so a violating input is a better-auth without those patches; it needs a second install of the package, not a small input
 - `browser-scripts`: shown failing by `ci-check-steps.stale-browser-scripts`
+- `cli-bundle-inputs`: shown failing by `ci-cli-bundle-inputs.only-installer-chunk`, `ci-cli-bundle-inputs.unhandled-wasm-refused`
 - `cloud-build`: not shown failing yet: it builds every Cloud Worker and the sites as a deploy does, about a minute, so a violating input is a Worker over its budget or a broken link in a built site; a test of it needs the size comparison and the link check run on given build output
 - `conflict-markers`: shown failing by `ci-check-steps.conflict-marker-in-markdown`
 - `css-apply`: shown failing by `ci-check-steps.css-apply-wrapper`

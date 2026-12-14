@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI bundles load every .wasm import as empty again, a .wasm import they do not handle ships as an empty module instead of failing the build."
+}

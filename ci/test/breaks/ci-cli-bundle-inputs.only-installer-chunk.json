@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the page build imports worker-bundler's root barrel again, both CLI bundles pull in esbuild-wasm and its esbuild.wasm import, which only a full release build would otherwise catch."
+}

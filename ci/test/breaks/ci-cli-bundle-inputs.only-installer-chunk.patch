@@ -1,0 +1,10 @@
+diff --git a/packages/apps-host/src/node/page-build-steps.ts b/packages/apps-host/src/node/page-build-steps.ts
+--- a/packages/apps-host/src/node/page-build-steps.ts
++++ b/packages/apps-host/src/node/page-build-steps.ts
+@@ -1,5 +1,5 @@
+ import { Effect, FileSystem, Option, Path, Stream } from "effect";
+-import { registryDependencyProblem } from "@cloudflare/worker-bundler/installer";
++import { registryDependencyProblem } from "@cloudflare/worker-bundler";
+ import { visit } from "jsonc-parser";
+ import { defaultInstallLimits } from "../contracts/limits.ts";
+ import {
