@@ -29,8 +29,9 @@ The runner passes through `GOPATH`, `GOMODCACHE`, `GOCACHE`, `XDG_CACHE_HOME`,
 - Local and self-host scenarios need Playwright Chromium and current
   [E2E preparation outputs](../README.md) in this checkout.
   Prepare the outputs separately with `bun run e2e:prepare`. The
-  runner stages the selected dashboard, SDK build, worker bundle, local registry
-  fixtures, vendor files and telemetry artifacts.
+  runner stages the selected dashboard, SDK build, local registry fixtures,
+  vendor files and telemetry artifacts, and rebuilds the workerd host bundle
+  from the patched copy so a patch to SDK runtime code reaches the server.
 - Native scenarios need the prepared SDK build, registry fixtures, self-host
   dashboard and collector, plus Go and the pinned workerd archive directory in
   `EXECUTOR_WORKERD_ARCHIVES`. The runner rebuilds the runtime and Go server
