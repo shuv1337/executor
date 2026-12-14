@@ -268,7 +268,6 @@ export const bundleStandalone = (root: string, outfile: string) =>
           "import.meta.resolve": "__executorResolve",
         },
         external: ["bun", "bun:*"],
-        loader: { ".wasm": "empty" },
         banner: { js: standaloneBanner },
         plugins: [installed, plugin],
       }),
@@ -307,7 +306,6 @@ export const bundleNodeRuntime = (root: string, output: string) =>
         logLevel: "error",
         define: { "process.env.EXECUTOR_DESKTOP_DEV": '"0"' },
         external: ["bun", "bun:*", ...installedPackages],
-        loader: { ".wasm": "empty" },
         banner: {
           js: 'import { createRequire as __runtimeRequire } from "node:module"; import { fileURLToPath as __runtimeFile } from "node:url"; import { dirname as __runtimeDir } from "node:path"; const require = __runtimeRequire(import.meta.url); const __filename = __runtimeFile(import.meta.url); const __dirname = __runtimeDir(__filename);',
         },

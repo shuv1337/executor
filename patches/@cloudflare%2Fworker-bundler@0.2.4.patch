@@ -704,3 +704,26 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..340e840b422f19b8a0f3b6f790c2c2b3
  /**
  * Read a TAR entry path, including the directory prefix from POSIX USTAR.
  */
+diff --git a/dist/installer.d.ts b/dist/installer.d.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..03a10cac69e47bfa56c7c5b43cb615b986614527
+--- /dev/null
++++ b/dist/installer.d.ts
+@@ -0,0 +1,2 @@
++/** Why a registry dependency name or version range is refused, or undefined when both are allowed. */
++export declare function registryDependencyProblem(name: string, version: unknown): string | undefined;
+diff --git a/package.json b/package.json
+index 5e23d4ddba33551416549833845e190bd3c3effe..cac0d3f4e6443e8948fbb990fc0a2dc9a5313e32 100644
+--- a/package.json
++++ b/package.json
+@@ -22,6 +22,10 @@
+     "./typescript": {
+       "types": "./dist/typescript.d.ts",
+       "import": "./dist/typescript.js"
++    },
++    "./installer": {
++      "types": "./dist/installer.d.ts",
++      "import": "./dist/installer-DDvaMqav.js"
+     }
+   },
+   "files": [

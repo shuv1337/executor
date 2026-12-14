@@ -1,5 +1,5 @@
 import { Effect, FileSystem, Option, Path, Stream } from "effect";
-import { registryDependencyProblem } from "@cloudflare/worker-bundler";
+import { registryDependencyProblem } from "@cloudflare/worker-bundler/installer";
 import { visit } from "jsonc-parser";
 import { defaultInstallLimits } from "../contracts/limits.ts";
 import {
