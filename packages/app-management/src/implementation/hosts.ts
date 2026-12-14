@@ -3,6 +3,7 @@ import { Flag } from "effect/cli";
 import { hostedExecutorOrigin } from "@executor-js/sdk/core";
 import {
   HostRequestFailed,
+  KeyringLocked,
   LoginFailed,
   ToolInputInvalid,
   ToolsSignInRequired,
@@ -78,7 +79,9 @@ export const toolsTarget = <E, R>(
   options: { readonly fresh: boolean; readonly organization?: Option.Option<string> },
 ) =>
   Effect.gen(function* () {
-    const target = (resolved: ToolsTarget<E | ToolsSignInRequired | HostRequestFailed>) => resolved;
+    const target = (
+      resolved: ToolsTarget<E | ToolsSignInRequired | HostRequestFailed | KeyringLocked>,
+    ) => resolved;
     const organization = options.organization ?? Option.none();
     const named = Option.match(organization, {
       onNone: () => ({}),
@@ -133,7 +136,9 @@ export const toolsTarget = <E, R>(
       });
     }
     const signedIn = (error: Effect.Error<ReturnType<typeof toolsSession>>) =>
-      Schema.is(HostRequestFailed)(error) ? error : new ToolsSignInRequired({ host: origin });
+      Schema.is(HostRequestFailed)(error) || Schema.is(KeyringLocked)(error)
+        ? error
+        : new ToolsSignInRequired({ host: origin });
     const session = yield* toolsSession(origin, options).pipe(Effect.mapError(signedIn));
     const services = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
     return target({

@@ -162,4 +162,9 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "map and product disagree: Local's New connection and connection pages have no approval setting; the approval mode is chosen per client on the consent page",
   },
   ...at("local-web", expiry, ["accounts.connect-from-link/expired-link"]),
+  {
+    behavior: "sign-in.cli-sign-in/keyring-locked",
+    surface: "cli",
+    seam: "needs a test-owned clock for the CLI process: the 10 second Secret Service deadline is a real timer in the child process that the test clock cannot reach. It needs an Effect Clock in the CLI driven over stdin that runs due sleeps and then acknowledges, stdin control lines for cli.start in the lab, and a stand-in keyring whose calls the test releases (https://github.com/shuv1337/executor/issues/263). Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull request for issue #259).",
+  },
 ];

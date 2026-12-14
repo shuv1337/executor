@@ -85,6 +85,10 @@ export class SignOutUnconfirmed extends Schema.TaggedError<SignOutUnconfirmed>()
   { host: Schema.String },
 ) {}
 
+export class KeyringLocked extends Schema.TaggedError<KeyringLocked>()("KeyringLocked", {}) {}
+export const keyringLockedMessage =
+  "The system keyring is locked or did not answer within 10 seconds, so the CLI could not read or update your sign-in, and it used no other store instead. Unlock your login keyring (Default), for example by answering its unlock prompt or with gnome-keyring-daemon --unlock, then run the command again. If it then says you are not signed in, run executor login.";
+
 export class ToolsSignInRequired extends Schema.TaggedError<ToolsSignInRequired>()(
   "ToolsSignInRequired",
   { host: Schema.optional(Schema.String) },

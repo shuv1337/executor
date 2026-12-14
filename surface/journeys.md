@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 79        | 59             | 13      | 7       |
+| `cli`           | 80        | 59             | 14      | 7       |
 | `mcp`           | 45        | 23             | 11      | 11      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -793,6 +793,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/choose-apps-and-approvals` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/code-approved-in-browser` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/denied-code` (refuses): journey `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`
+- `sign-in.cli-sign-in/keyring-locked` (fails): blocked: needs a test-owned clock for the CLI process: the 10 second Secret Service deadline is a real timer in the child process that the test clock cannot reach. It needs an Effect Clock in the CLI driven over stdin that runs due sleeps and then acknowledges, stdin control lines for cli.start in the lab, and a stand-in keyring whose calls the test releases (https://github.com/shuv1337/executor/issues/263). Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull request for issue #259).
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails): none
 - `sign-in.cli-sign-in/renewal-refused` (refuses): none
