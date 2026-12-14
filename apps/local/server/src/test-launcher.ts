@@ -24,8 +24,14 @@ if (process.env.EXECUTOR_ENVIRONMENT !== "e2e" || requested !== String(fd) || !o
   process.exit(2);
 }
 
+const parentGone = (error: unknown) =>
+  error instanceof Error && "code" in error && (error.code === "EPIPE" || error.code === "EBADF");
 const send = (line: string) => {
-  writeSync(fd, `${line}\n`);
+  try {
+    writeSync(fd, `${line}\n`);
+  } catch (error) {
+    if (!parentGone(error)) throw error;
+  }
 };
 
 const controlledClock = Layer.effectContext(
@@ -64,7 +70,8 @@ const controlledClock = Layer.effectContext(
         }
         advancing = advancing
           .then(() => Effect.runPromise(test.adjust(millis)))
-          .then(() => send(`advanced ${(elapsed += millis)}`));
+          .then(() => send(`advanced ${(elapsed += millis)}`))
+          .catch(() => send(`refused ${line}`));
       }
     });
     control.on("error", () => {});

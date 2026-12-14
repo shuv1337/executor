@@ -10,8 +10,14 @@ delete process.env.LAB_KEYRING_MODE;
 const held = new Map<string, () => void>();
 let calls = 0;
 let answered = 0;
+const parentGone = (error: unknown) =>
+  error instanceof Error && "code" in error && (error.code === "EPIPE" || error.code === "EBADF");
 const send = (line: string) => {
-  if (fd !== undefined) writeSync(fd, `${line}\n`);
+  try {
+    if (fd !== undefined) writeSync(fd, `${line}\n`);
+  } catch (error) {
+    if (!parentGone(error)) throw error;
+  }
 };
 
 if (fd !== undefined) {

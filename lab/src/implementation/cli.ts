@@ -392,14 +392,17 @@ export const openCli = (options: {
           });
         const out = yield* follow(child.stdout);
         const err = yield* follow(child.stderr);
-        const control =
-          attach === undefined ? uncontrolled(command) : yield* attach(command, child, scope);
+        const attached = attach === undefined ? undefined : yield* attach(command, child, scope);
+        const control = attached?.control ?? uncontrolled(command);
         const stopped = yield* Ref.make(false);
 
         const finish = Effect.gen(function* () {
-          const [exitCode] = yield* Effect.all([child.exitCode, out.ended, err.ended], {
-            concurrency: "unbounded",
-          }).pipe(
+          const [exitCode] = yield* Effect.all(
+            [child.exitCode, out.ended, err.ended, attached?.drained ?? Effect.void],
+            {
+              concurrency: "unbounded",
+            },
+          ).pipe(
             Effect.timeoutOrElse({
               duration: within,
               orElse: () => Effect.fail(failed(command, `did not exit within ${shownWithin}`)),
@@ -527,7 +530,7 @@ export const openCli = (options: {
           control:
             control === undefined
               ? uncontrolled(command)
-              : yield* control.attach(command, child, scope),
+              : (yield* control.attach(command, child, scope)).control,
           normaliser: options.normaliser,
           mask: (text) => mask(text, runOptions),
           record: (recorded) =>

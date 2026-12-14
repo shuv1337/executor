@@ -28,6 +28,7 @@ const lineReader = (
     const lines: Array<string> = [];
     let partial = "";
     let closed = false;
+    const eof = yield* Deferred.make<void>();
     let waiting: ReadonlyArray<Waiting> = [];
     const settle = Effect.sync(() => {
       const due = waiting.filter((entry) => closed || entry.check());
@@ -47,7 +48,7 @@ const lineReader = (
       Effect.ensuring(
         Effect.sync(() => {
           closed = true;
-        }).pipe(Effect.andThen(settle)),
+        }).pipe(Effect.andThen(settle), Effect.andThen(Deferred.succeed(eof, undefined))),
       ),
       Effect.forkIn(scope),
     );
@@ -73,7 +74,7 @@ const lineReader = (
           return yield* Effect.fail(failed(command, `the CLI ended before ${what}`));
         return found;
       });
-    return { lines, until, closed: () => closed };
+    return { lines, until, closed: () => closed, eof: Deferred.await(eof) };
   });
 
 export const cliControl = (control: NonNullable<CliRunOptions["control"]>) =>
@@ -112,28 +113,30 @@ export const cliControl = (control: NonNullable<CliRunOptions["control"]>) =>
           });
         const pendingLines = () => keyring.lines.filter((line) => line.startsWith("pending "));
         let taken = 0;
-        return {
+        const control = {
           clock: {
             advance: (millis) =>
               Effect.gen(function* () {
                 const from = clock.lines.length;
                 yield* Queue.offer(clockIn, `advance ${millis}`);
-                const reply = (end: number) => ({
-                  woke: clock.lines
+                const woke = (end: number) =>
+                  clock.lines
                     .slice(from, end)
                     .flatMap((line) => /^woke (\d+)$/u.exec(line)?.slice(1) ?? [])
-                    .map(Number),
-                });
-                return yield* clock.until(
+                    .map(Number);
+                const end = yield* clock.until(
                   `advance ${millis}`,
                   () => {
-                    const end = clock.lines.findIndex(
-                      (line, index) => index >= from && line.startsWith("advanced "),
+                    const index = clock.lines.findIndex(
+                      (line, at) => at >= from && /^(?:advanced|refused) /u.test(line),
                     );
-                    return end === -1 ? undefined : reply(end);
+                    return index === -1 ? undefined : index;
                   },
-                  () => reply(clock.lines.length),
+                  () => (woke(clock.lines.length).length > 0 ? clock.lines.length : undefined),
                 );
+                if (clock.lines[end]?.startsWith("refused ") === true)
+                  return yield* Effect.fail(failed(command, `the CLI refused advance ${millis}`));
+                return { woke: woke(end) };
               }),
           },
           keyring: {
@@ -158,6 +161,7 @@ export const cliControl = (control: NonNullable<CliRunOptions["control"]>) =>
             ),
           },
         } satisfies CliControl;
+        return { control, drained: Effect.all([clock.eof, keyring.eof], { discard: true }) };
       });
     return { additionalFds, environment, prefix, attach };
   });

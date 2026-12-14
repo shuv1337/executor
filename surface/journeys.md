@@ -794,7 +794,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/code-approved-in-browser` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/denied-code` (refuses): journey `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`
 - `sign-in.cli-sign-in/keyring-locked` (fails): none
-- `sign-in.cli-sign-in/keyring-locked-concurrent` (fails): blocked: needs a multi-process lab harness: the lab drives one controlled CLI process at a time and cannot start several concurrent CLI processes that share one session lock behind a held keyring call. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).
+- `sign-in.cli-sign-in/keyring-locked-concurrent` (fails): blocked: needs deterministic session-lock contention: several controlled CLI processes can run at once, but a waiter behind the lock holder retries on proper-lockfile's wall-clock retry timers and judges the holder's marker by Date.now() against its mtimeMs in node-auth.ts, which no test clock reaches. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails): none
 - `sign-in.cli-sign-in/renewal-refused` (refuses): none

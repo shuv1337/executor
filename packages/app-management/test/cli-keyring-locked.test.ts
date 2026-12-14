@@ -98,11 +98,12 @@ tests(declarations, {
         expect(yield* keyring.calls).toHaveLength(1);
         expect(yield* toolCalls).toBe(0);
       }
+      yield* host.answer("/mcp", fixedAnswer(502, "lab host reached", plainText));
       yield* keyring.release(held.id);
       yield* keyring.answers;
-      if (!linux) yield* Fiber.interrupt(first);
-      yield* host.answer("/mcp", fixedAnswer(502, "lab host reached", plainText));
-      const reached = yield* client.call("ping", {}).pipe(Effect.flip);
+      const reached = linux
+        ? yield* client.call("ping", {}).pipe(Effect.flip)
+        : yield* Fiber.join(first);
       expect(reached.detail).toBe(
         "MCP error -32603: Executor answered HTTP 502. The host said: lab host reached",
       );

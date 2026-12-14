@@ -165,6 +165,6 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
     behavior: "sign-in.cli-sign-in/keyring-locked-concurrent",
     surface: "cli",
-    seam: "needs a multi-process lab harness: the lab drives one controlled CLI process at a time and cannot start several concurrent CLI processes that share one session lock behind a held keyring call. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).",
+    seam: "needs deterministic session-lock contention: several controlled CLI processes can run at once, but a waiter behind the lock holder retries on proper-lockfile's wall-clock retry timers and judges the holder's marker by Date.now() against its mtimeMs in node-auth.ts, which no test clock reaches. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).",
   },
 ];
