@@ -331,6 +331,7 @@ export const behaviorIds = [
   "sign-in.cli-sign-in/code-approved-in-browser",
   "sign-in.cli-sign-in/denied-code",
   "sign-in.cli-sign-in/keyring-locked",
+  "sign-in.cli-sign-in/keyring-locked-concurrent",
   "sign-in.cli-sign-in/logout",
   "sign-in.cli-sign-in/renewal-host-failed",
   "sign-in.cli-sign-in/renewal-refused",

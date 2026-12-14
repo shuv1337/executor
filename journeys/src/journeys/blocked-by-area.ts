@@ -162,4 +162,9 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "map and product disagree: Local's New connection and connection pages have no approval setting; the approval mode is chosen per client on the consent page",
   },
   ...at("local-web", expiry, ["accounts.connect-from-link/expired-link"]),
+  {
+    behavior: "sign-in.cli-sign-in/keyring-locked-concurrent",
+    surface: "cli",
+    seam: "needs a multi-process lab harness: the lab drives one controlled CLI process at a time and cannot start several concurrent CLI processes that share one session lock behind a held keyring call. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).",
+  },
 ];

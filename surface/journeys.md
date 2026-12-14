@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 80        | 59             | 13      | 8       |
+| `cli`           | 81        | 59             | 14      | 8       |
 | `mcp`           | 45        | 23             | 11      | 11      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -794,6 +794,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/code-approved-in-browser` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/denied-code` (refuses): journey `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`
 - `sign-in.cli-sign-in/keyring-locked` (fails): none
+- `sign-in.cli-sign-in/keyring-locked-concurrent` (fails): blocked: needs a multi-process lab harness: the lab drives one controlled CLI process at a time and cannot start several concurrent CLI processes that share one session lock behind a held keyring call. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails): none
 - `sign-in.cli-sign-in/renewal-refused` (refuses): none

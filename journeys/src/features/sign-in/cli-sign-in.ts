@@ -126,7 +126,15 @@ export const feature: Feature = {
       id: "keyring-locked",
       outcome: "fails",
       observed:
-        "On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out, also when several such commands run at once; executor mcp answers each request with the same message.",
+        "On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out; executor mcp answers each request with the same message.",
+      proof: "Once the keyring answers again, the next command works without executor login.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "keyring-locked-concurrent",
+      outcome: "fails",
+      observed:
+        "On Linux, several CLI processes waiting behind a stuck keyring call all report the keyring-locked error.",
       proof: "Once the keyring answers again, the next command works without executor login.",
       surfaces: ["cli"],
     },

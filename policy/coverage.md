@@ -10,7 +10,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
 | `install`       | 18        | 0    | 2            | 0         | 16      |
-| `sign-in`       | 24        | 0    | 18           | 4         | 2       |
+| `sign-in`       | 25        | 0    | 18           | 4         | 3       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 404       | 8    | 240          | 26        | 130     |
+| all             | 405       | 8    | 240          | 26        | 131     |
 
 ## Entrypoints
 
@@ -468,6 +468,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `sign-in.cli-sign-in/renewal-refused` (refuses; cli): test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails; cli): test `cli-sign-in-renewal.failed-renewal-keeps-sign-in`
 - `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`
+- `sign-in.cli-sign-in/keyring-locked-concurrent` (fails; cli): neither
 - `sign-in.cli-sign-in/api-context` (works; cloud-api, self-host-api): journey `api-runtime.context-cloud (cloud-api)`, `api-runtime.context-self-host (self-host-api)`
 - `sign-in.first-run-setup/create-administrator` (works; self-host-web): journey `first-run-setup.create (self-host-web)`
 - `sign-in.first-run-setup/setup-only-once` (refuses; self-host-web): journey `first-run-setup.only-once (self-host-web)`
