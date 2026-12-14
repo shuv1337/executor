@@ -1,0 +1,10 @@
+diff --git a/packages/mcp-auth/src/contracts/connection.ts b/packages/mcp-auth/src/contracts/connection.ts
+--- a/packages/mcp-auth/src/contracts/connection.ts
++++ b/packages/mcp-auth/src/contracts/connection.ts
+@@ -48,5 +48,5 @@
+ 
+ export const routerGrantRevision = (grant: Grant) =>
+-  revision([grant.id, canonicalPolicy(grant.policy)]);
++  revision([grant.id, JSON.stringify(grant.policy)]);
+ 
+ export const Connection = Schema.Struct({

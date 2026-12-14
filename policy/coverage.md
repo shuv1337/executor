@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 45        | 1    | 25           | 11        | 8       |
+| `tools`         | 47        | 1    | 25           | 12        | 9       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 405       | 8    | 240          | 26        | 131     |
+| all             | 407       | 8    | 240          | 27        | 132     |
 
 ## Entrypoints
 
@@ -241,6 +241,7 @@ The only tests that reach code without a public surface. Each states a rule over
 - `listing-icon-inputs-ignore-only-listing-words` in `packages/sdk/test/listing-icon-inputs.test.ts`: A listing takes another build's icon only when that build's code is the published code apart from the listing's own words: two sources compare the same when they differ only in the root README.md, package.json's name, description or executor.title, package.json key order, or ui/public/ files, which builds never load; any other code file, any other package.json field and any other field of its executor block make them differ. No surface shows it: Which edits keep a listing's icon is decided inside publishing, and a surface shows only the icon it settled on for one pair of commits; the comparison over arbitrary words can only be asserted directly.
 - `mcp-media-content-copy-on-write` in `packages/mcp/test/media-content.test.ts`: executionResultContent returns the original object untouched without cloning when no media block is present, lifts and deduplicates valid media blocks without mutating the input, and preserves own `__proto__` properties safely. No surface shows it: Referential identity when no media is present and own `__proto__` descriptor preservation are internal allocation and safety invariants of the MCP result formatter not observable through HTTP JSON responses.
 - `mcp-connection-revision` in `packages/mcp-auth/test/connection-revision.test.ts`: Reordering policy keys preserves a connection revision. Changing the creation time, update time or policy changes it. No surface shows it: The revision belongs to the host. OAuth callers cannot read it or set independent timestamps on a connection.
+- `mcp-router-grant-revision` in `packages/mcp-auth/test/connection-revision.test.ts`: Reordering a grant's policy keys preserves its router revision. Changing the grant id or its policy changes it. No surface shows it: The router revision is compared inside one tools/list request and never leaves the host. A client sees only whether the routers were listed, and cannot store the same policy with its keys in a different order.
 - `mcp-tool-mode-outside-oauth-address` in `packages/mcp-auth/test/tool-mode.test.ts`: For every approval mode, connection and parameter order, an MCP URL's single valid tool_mode is named by namedToolMode and leaves the URL's OAuth address, its RFC 8707 resource and its resource metadata URL exactly as without it; a resource that carries tool_mode is no grant target; and a repeated or unknown tool_mode makes the URL no MCP address at all. No surface shows it: An MCP client reads its OAuth resource from the resource metadata and never sends the URL it was given to the authorization server, so a tool mode that leaked into the address shows only as seeded OAuth resources, audiences and refused sign-ins across the whole product of approval modes, connections and tool modes, which no handful of requests samples.
 - `mcp-grant-tool-mode-resolution` in `packages/mcp-auth/test/tool-mode.test.ts`: A grant's tool mode is the one its record holds, else its connection's, else optimized; an API, desktop or retired app-server grant that records a tool mode is refused; and a sign-in through a connection that picks the connection's own tool mode, or none, records none and follows the connection's later changes, while any other pick is kept. No surface shows it: Whether a grant follows its connection or keeps its own pick differs only after the connection's tool mode later changes, and across every pairing of recorded, connection and chosen modes; a surface run would sign in through the browser consent page once per pairing.
 - `mcp-client-family-of-name` in `packages/mcp-auth/test/tool-mode.test.ts`: clientFamilyOfName maps each known MCP client's name, in any letter case, to its family (Antigravity and agy to antigravity), and any other name to other. No surface shows it: Client families feed analytics attributes and the consent page's defaults, neither of which a product response states for an arbitrary client name.
@@ -701,7 +702,9 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
 - `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
-- `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.live-check`
+- `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
+- `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`
+- `tools.find-and-call/local-router-grant-edit` (refuses; mcp): neither
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `tools.find-and-call/search-pages` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`

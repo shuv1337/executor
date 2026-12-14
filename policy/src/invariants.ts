@@ -1975,6 +1975,13 @@ export const invariants = {
       "The revision belongs to the host. OAuth callers cannot read it or set independent timestamps on a connection.",
     imports: ["../src/contracts/connection.ts"],
   },
+  "mcp-router-grant-revision": {
+    file: "packages/mcp-auth/test/connection-revision.test.ts",
+    rule: "Reordering a grant's policy keys preserves its router revision. Changing the grant id or its policy changes it.",
+    whyNoSurface:
+      "The router revision is compared inside one tools/list request and never leaves the host. A client sees only whether the routers were listed, and cannot store the same policy with its keys in a different order.",
+    imports: ["../src/contracts/connection.ts", "../src/contracts/grant.ts"],
+  },
   "mcp-tool-mode-outside-oauth-address": {
     file: "packages/mcp-auth/test/tool-mode.test.ts",
     rule: "For every approval mode, connection and parameter order, an MCP URL's single valid tool_mode is named by namedToolMode and leaves the URL's OAuth address, its RFC 8707 resource and its resource metadata URL exactly as without it; a resource that carries tool_mode is no grant target; and a repeated or unknown tool_mode makes the URL no MCP address at all.",

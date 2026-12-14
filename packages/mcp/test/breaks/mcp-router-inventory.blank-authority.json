@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a blank discovery authority as verified lists routers and account labels that no revision vouches for."
+}

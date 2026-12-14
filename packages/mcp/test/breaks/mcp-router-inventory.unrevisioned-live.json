@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reading an unrevisioned snapshot lists apps and account labels that no final check confirms instead of the live access."
+}

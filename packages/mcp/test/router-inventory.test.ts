@@ -198,4 +198,67 @@ tests(declarations, {
         expect(events).toEqual(failure === "start" ? ["start"] : ["start", "search", "check"]);
       }
     }),
+  "blank-authority": () =>
+    Effect.gen(function* () {
+      const base = yield* routerBackend(["accounts"], () => "First account");
+      const plain = yield* (yield* inProcessMcp({ backend: base })).listTools;
+      const events: string[] = [];
+      const seen = (event: string) => Effect.sync(() => void events.push(event));
+      const client = yield* inProcessMcp({
+        toolMode,
+        backend: {
+          ...base,
+          listApps: (input) => Effect.andThen(seen("live apps"), base.listApps(input)),
+          listAccounts: (input) => Effect.andThen(seen("live accounts"), base.listAccounts(input)),
+          startDiscovery: (purpose) =>
+            Effect.as(seen(`start ${purpose}`), {
+              authority: "",
+              discovery: {
+                ...base,
+                listApps: (input) => Effect.andThen(seen("snapshot apps"), base.listApps(input)),
+                listAccounts: (input) =>
+                  Effect.andThen(seen("snapshot accounts"), base.listAccounts(input)),
+              },
+            }),
+          discoveryAuthority: (purpose) => Effect.as(seen(`check ${purpose}`), ""),
+        },
+      });
+      events.length = 0;
+      expect(yield* client.listTools).toEqual(plain);
+      expect(events).toEqual(["start routers"]);
+    }),
+  "unrevisioned-live": () =>
+    Effect.gen(function* () {
+      const base = yield* routerBackend(["accounts"], () => "Live account");
+      const stale = yield* routerBackend(["accounts", "stale"], () => "Snapshot account");
+      const expected = yield* (yield* inProcessMcp({ backend: base, toolMode })).listTools;
+      expect(expected.tools[0]).toMatchObject({
+        name: "accounts",
+        description: expect.stringContaining("Live account): read(query?)"),
+      });
+      const events: string[] = [];
+      const seen = (event: string) => Effect.sync(() => void events.push(event));
+      const client = yield* inProcessMcp({
+        toolMode,
+        backend: {
+          ...base,
+          listApps: (input) => Effect.andThen(seen("live apps"), base.listApps(input)),
+          listAccounts: (input) => Effect.andThen(seen("live accounts"), base.listAccounts(input)),
+          startDiscovery: (purpose) =>
+            Effect.as(seen(`start ${purpose}`), {
+              authority: undefined,
+              discovery: {
+                ...stale,
+                listApps: (input) => Effect.andThen(seen("snapshot apps"), stale.listApps(input)),
+                listAccounts: (input) =>
+                  Effect.andThen(seen("snapshot accounts"), stale.listAccounts(input)),
+              },
+            }),
+          discoveryAuthority: (purpose) => Effect.as(seen(`check ${purpose}`), undefined),
+        },
+      });
+      events.length = 0;
+      expect(yield* client.listTools).toEqual(expected);
+      expect(events).toEqual(["start routers", "live apps", "live accounts"]);
+    }),
 });

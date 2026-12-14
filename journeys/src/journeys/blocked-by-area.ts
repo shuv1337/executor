@@ -108,6 +108,11 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     seam: "The Lab does not run new-format apps. The fork's self-host account health and scoped connection scenarios exercise both app formats.",
   },
   {
+    behavior: "tools.find-and-call/local-router-grant-edit",
+    surface: "mcp",
+    seam: "Local builds a router listing for Apps v1 apps from its own databases inside one tools/list request, and the Lab does not run the Apps v2 per-member listings that could reach a stand-in, so no product signal lets a test narrow the grant through /api/auth/mcp/grants/narrow between Local's discovery start and its final router check. Needs a Lab seam that holds a Local tools/list after its router inventory read. mcp-router-inventory and hosted-mcp-start-authority cover the shared recheck and Hosted forwarding, and local-mcp-connection.parked-edit covers a Local edit across requests.",
+  },
+  {
     behavior: "tools.find-and-call/connection-cache-scope",
     surface: "mcp",
     seam: "The Lab cannot hold a particular workerd isolate across a policy edit. The fork's Local and self-host MCP connection scenarios compare warm worker state and app cache values with live whoami results.",
