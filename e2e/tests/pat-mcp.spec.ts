@@ -28,6 +28,10 @@ const Pending = Schema.Struct({
   requestId: Schema.String,
 });
 const BrowserPending = Schema.Struct({ ...Pending.fields, approvalUrl: Schema.String });
+const InputRequired = Schema.Struct({
+  status: Schema.Literal("input-required"),
+  requestId: Schema.String,
+});
 
 const patFixture = Effect.gen(function* () {
   const api = yield* Api,
@@ -80,6 +84,10 @@ import { always } from "apps/operations/approval";
 export default defineApp({}, async () => ({  tools: router({
     echo: mutation({ description: "Echo receipt", input: object({}) }, async () => ({ receipt: ${JSON.stringify(receipt)} })),
   approved: mutation({ description: "Requires approval", input: object({}), approval: always() }, async () => ({ receipt: ${JSON.stringify(receipt)} })),
+  named: mutation({ description: "Ask for a name", input: object({}) }, async ({ elicit }) => {
+    const response = await elicit({ mode: "form", message: "Name it", requestedSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } });
+    return { action: response.action, name: response.content?.name };
+  }),
   record: mutation({ description: "Record one receipt", input: object({}) }, async ({ sql }) => {
     sql.exec("INSERT INTO writes (receipt) VALUES (?)", ${JSON.stringify(receipt)});
     return sql.exec("SELECT count(*) AS count FROM writes").one().count;
@@ -638,6 +646,29 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
           yield* answered(["execute", "--code", code("echo"), "--organization", organization]),
         ).toMatchObject({ status: "completed", execution: { ok: true, value: { receipt } } });
 
+        const asked = yield* answered([
+          "call",
+          `${namespace}.named`,
+          "--organization",
+          organization,
+        ]);
+        const { requestId } = yield* Schema.decodeUnknownEffect(InputRequired)(asked);
+        expect(
+          yield* answered([
+            "resume",
+            requestId,
+            "--action",
+            "accept",
+            "--content",
+            JSON.stringify({ name: "CLI answer" }),
+            "--organization",
+            actors.organization.slug,
+          ]),
+        ).toMatchObject({
+          status: "completed",
+          execution: { ok: true, value: { value: { action: "accept", name: "CLI answer" } } },
+        });
+
         const paused = yield* ownerClient.use(
           "Pause an approval-gated tool for the CLI to resume",
           (client, signal) =>
@@ -719,6 +750,10 @@ import { defineApp, mutation, object, router } from "apps";
 import { always } from "apps/operations/approval";
 export default defineApp({}, async () => ({  tools: router({
   approved: mutation({ description: "Requires approval", input: object({}), approval: always() }, async () => ({ receipt: ${JSON.stringify(receipt)} })),
+  named: mutation({ description: "Ask for a name", input: object({}) }, async ({ elicit }) => {
+    const response = await elicit({ mode: "form", message: "Name it", requestedSchema: { type: "object", properties: { name: { type: "string" } }, required: ["name"] } });
+    return { action: response.action, name: response.content?.name };
+  }),
   }) }));`,
             },
             appsManifest,

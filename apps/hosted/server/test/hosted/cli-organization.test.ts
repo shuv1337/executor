@@ -93,6 +93,7 @@ tests(declarations, {
       });
       const skills = (yield* answered(["skills", "--organization", id], Skills)).skills;
       expect(skills.every((skill) => skill.app.slug === "executor")).toBe(true);
+      if (host.product === "cloud") expect(skills.length).toBeGreaterThan(0);
 
       const relay = yield* cli.mcp(["mcp", "--organization", slug], { environment: token });
       expect(relay.connected).toBe(true);
