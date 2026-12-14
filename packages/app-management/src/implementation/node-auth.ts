@@ -19,6 +19,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import {
   AppClientError,
   HostRequestFailed,
+  KeyringLocked,
   LoginFailed,
   SignInStateInvalid,
   SignOutUnconfirmed,
@@ -80,16 +81,85 @@ const digest = (input: string) =>
 const retiredAppSignInService = "Executor Registry";
 const toolsService = "Executor Tools";
 const gitService = "Executor Registry Git";
+type OsEntry = {
+  readonly entry: Pick<AsyncEntry, "getPassword" | "setPassword" | "deletePassword">;
+  readonly deadline: Duration.Duration | undefined;
+};
+// external: a locked Secret Service collection waits on its unlock prompt with no deadline of its
+// own; ten seconds leaves a person at the desktop time to answer that prompt.
+const secretServiceDeadline = Duration.seconds(10);
+// external: an aborted @napi-rs/keyring call keeps running on a libuv worker thread until the
+// Secret Service answers, and Node's exit waits for that thread.
+const runningOsCalls = new Set<Promise<unknown>>();
+export const credentialStoreCallRunning = () => runningOsCalls.size > 0;
+const lateKeyringForTest = Effect.gen(function* () {
+  const environment = yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.option);
+  if (Option.getOrUndefined(environment) !== "e2e") return Option.none<number>();
+  return yield* Config.Int("EXECUTOR_TEST_KEYRING_ANSWER_MS").pipe(Config.option);
+}).pipe(Effect.orElseSucceed(() => Option.none<number>()));
+const answerAfter =
+  (millis: number) =>
+  <A>(value: A) =>
+  () =>
+    new Promise<A>((resolve) => {
+      setTimeout(() => resolve(value), millis);
+    });
 // external: without a pinned store, @napi-rs/keyring falls back on Linux to the kernel keyring,
 // which is lost on restart and refuses writes once the user's key quota is spent.
 const osEntry = (service: string, account: string) =>
-  Effect.tryPromise({
-    try: async () => {
-      const { AsyncEntry } = await import("@napi-rs/keyring");
-      return new AsyncEntry(service, account, { linux: { store: "secret-service" } });
-    },
-    catch: authError,
+  Effect.gen(function* () {
+    const forTest = yield* lateKeyringForTest;
+    if (Option.isSome(forTest)) {
+      const late = answerAfter(forTest.value);
+      return {
+        entry: {
+          getPassword: late(undefined),
+          setPassword: late(undefined),
+          deletePassword: late(false),
+        },
+        deadline: Duration.millis(1),
+      } satisfies OsEntry;
+    }
+    const entry = yield* Effect.tryPromise({
+      try: async () => {
+        const { AsyncEntry } = await import("@napi-rs/keyring");
+        return new AsyncEntry(service, account, { linux: { store: "secret-service" } });
+      },
+      catch: authError,
+    });
+    return {
+      entry,
+      deadline: process.platform === "linux" ? secretServiceDeadline : undefined,
+    } satisfies OsEntry;
   }).pipe(Effect.option);
+const osCall = <A>(
+  os: OsEntry,
+  call: (entry: OsEntry["entry"], signal: AbortSignal) => Promise<A>,
+): Effect.Effect<A, AppClientError | KeyringLocked> => {
+  const attempt = Effect.tryPromise({
+    try: (signal) => {
+      const running = call(os.entry, signal);
+      const settled = () => runningOsCalls.delete(running);
+      runningOsCalls.add(running);
+      running.then(settled, settled);
+      return running;
+    },
+    catch: (error) =>
+      os.deadline !== undefined &&
+      error instanceof Error &&
+      error.message.startsWith("Couldn't access platform storage")
+        ? new KeyringLocked()
+        : authError(),
+  });
+  return os.deadline === undefined
+    ? attempt
+    : attempt.pipe(
+        Effect.timeoutOrElse({
+          duration: os.deadline,
+          orElse: () => Effect.fail(new KeyringLocked()),
+        }),
+      );
+};
 const credentialFile = (service: string, account: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -98,15 +168,12 @@ const credentialFile = (service: string, account: string) =>
     yield* fs.makeDirectory(directory, { recursive: true, mode: 0o700 });
     return path.join(directory, `${yield* digest(`${service}\n${account}`)}.json`);
   });
-const storedPassword = (entry: Option.Option<AsyncEntry>) =>
-  Option.isNone(entry)
+const storedPassword = (os: Option.Option<OsEntry>) =>
+  Option.isNone(os)
     ? Effect.succeed(undefined)
-    : Effect.tryPromise({
-        try: (signal) => entry.value.getPassword(signal),
-        catch: authError,
-      }).pipe(
+    : osCall(os.value, (entry, signal) => entry.getPassword(signal)).pipe(
         Effect.map((stored) => (typeof stored === "string" ? stored : undefined)),
-        Effect.orElseSucceed(() => undefined),
+        Effect.catchTag("AppClientError", () => Effect.succeed(undefined)),
       );
 const readFileCredential = (service: string, account: string) =>
   Effect.gen(function* () {
@@ -127,12 +194,9 @@ const writeCredential = (service: string, account: string, value: string) =>
     const file = yield* credentialFile(service, account);
     const os = yield* osEntry(service, account);
     const inOsStore = Option.isSome(os)
-      ? yield* Effect.tryPromise({
-          try: (signal) => os.value.setPassword(value, signal),
-          catch: authError,
-        }).pipe(
+      ? yield* osCall(os.value, (entry, signal) => entry.setPassword(value, signal)).pipe(
           Effect.as(true),
-          Effect.orElseSucceed(() => false),
+          Effect.catchTag("AppClientError", () => Effect.succeed(false)),
         )
       : false;
     if (inOsStore) {
@@ -149,10 +213,9 @@ const deleteCredential = (service: string, account: string) =>
     const fs = yield* FileSystem.FileSystem;
     const os = yield* osEntry(service, account);
     if (Option.isSome(os))
-      yield* Effect.tryPromise({
-        try: (signal) => os.value.deletePassword(signal),
-        catch: authError,
-      }).pipe(Effect.ignore);
+      yield* osCall(os.value, (entry, signal) => entry.deletePassword(signal)).pipe(
+        Effect.catchTag("AppClientError", () => Effect.void),
+      );
     yield* fs.remove(yield* credentialFile(service, account), { force: true });
     if ((yield* readCredential(service, account)) !== undefined) return yield* authError();
   }).pipe(Effect.catchTag("PlatformError", authError));
@@ -160,10 +223,7 @@ const osStoreHolds = (service: string, account: string) =>
   Effect.gen(function* () {
     const os = yield* osEntry(service, account);
     if (Option.isNone(os)) return false;
-    const stored = yield* Effect.tryPromise({
-      try: (signal) => os.value.getPassword(signal),
-      catch: authError,
-    });
+    const stored = yield* osCall(os.value, (entry, signal) => entry.getPassword(signal));
     return typeof stored === "string";
   });
 const sent = (request: HttpClientRequest.HttpClientRequest) => ({
@@ -681,7 +741,11 @@ export const toolsLogin = (host: string, platform: string) =>
           yield* remember(host);
           return file;
         }),
-      ).pipe(Effect.mapError(fail("storage")));
+      ).pipe(
+        Effect.mapError((error) =>
+          Schema.is(KeyringLocked)(error) ? error : new LoginFailed({ reason: "storage" }),
+        ),
+      );
       rememberSession(host, session);
       yield* reportFileFallback(saved);
       return session;

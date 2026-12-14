@@ -59,6 +59,7 @@ import {
   CallReturnedError,
   HostRecovery,
   HostRequestFailed,
+  KeyringLocked,
   LoginFailed,
   SignInStateInvalid,
   SignOutUnconfirmed,
@@ -85,6 +86,8 @@ import {
   sessionRefreshMarginMs,
   toolsLogin,
 } from "./implementation/node-auth.ts";
+
+export { credentialStoreCallRunning } from "./implementation/node-auth.ts";
 
 class SkillLookupFailed extends Schema.TaggedError<SkillLookupFailed>()("SkillLookupFailed", {
   reason: Schema.String,
@@ -812,6 +815,12 @@ const describeLoaded = (
     return {
       code: "SignOutUnconfirmed",
       message: `The CLI removed its saved sign-in for ${error.host}, but could not read the system credential store to confirm it holds none. Unlock the store (for example GNOME Keyring or KWallet), then run executor logout --host ${error.host} again.`,
+    };
+  if (Schema.is(KeyringLocked)(error))
+    return {
+      code: "KeyringLocked",
+      message:
+        "The system keyring is locked or did not answer within 10 seconds, so the CLI could not read or save your sign-in. No saved sign-in was removed. Unlock your login keyring (Default), for example by answering its unlock prompt or with gnome-keyring-daemon --unlock, then run the command again.",
     };
   if (Schema.is(SignInStateInvalid)(error))
     return {

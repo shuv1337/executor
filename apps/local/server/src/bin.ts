@@ -2,6 +2,7 @@
 import "./implementation/e2e-process.ts";
 import {
   appFailureExitCode,
+  credentialStoreCallRunning,
   describeAppFailure,
   encodeAppFailure,
   loadModule,
@@ -56,5 +57,21 @@ NodeRuntime.runMain(
     Effect.provideService(Console.Console, processOutput.console),
     Effect.provide(NodeServices.layer),
   ),
-  { disableErrorReporting: true, teardown: processOutput.teardown },
+  {
+    disableErrorReporting: true,
+    teardown: (exit, onExit) =>
+      processOutput.teardown(exit, (code) => {
+        // external: Node's exit joins libuv's worker threads, and one still waits on the keyring,
+        // so even process.exit would hang. execve ends those threads and keeps the exit code.
+        if (credentialStoreCallRunning() && process.execve !== undefined)
+          process.execve("/bin/sh", [
+            "sh",
+            "-c",
+            'exit "$1"',
+            "sh",
+            String(code === 0 ? Number(process.exitCode ?? 0) : code),
+          ]);
+        onExit(code);
+      }),
+  },
 );

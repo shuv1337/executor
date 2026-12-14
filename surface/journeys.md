@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 79        | 59             | 13      | 7       |
+| `cli`           | 80        | 59             | 13      | 8       |
 | `mcp`           | 45        | 23             | 11      | 11      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -793,6 +793,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/choose-apps-and-approvals` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/code-approved-in-browser` (works): journey `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`
 - `sign-in.cli-sign-in/denied-code` (refuses): journey `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`
+- `sign-in.cli-sign-in/keyring-locked` (fails): none
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails): none
 - `sign-in.cli-sign-in/renewal-refused` (refuses): none

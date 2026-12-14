@@ -103,4 +103,18 @@ tests(declarations, {
       const recovered = yield* cli.run(["whoami"]);
       expect(recovered.exitCode).toBe(0);
     }),
+  "unanswered-keyring-stops-command": () =>
+    Effect.gen(function* () {
+      const { cli } = yield* signedIn;
+      const stopped = yield* cli.run(["whoami"], {
+        environment: { EXECUTOR_ENVIRONMENT: "e2e", EXECUTOR_TEST_KEYRING_ANSWER_MS: "20000" },
+      });
+      expect(stopped.stderr).toContain("Code: KeyringLocked");
+      expect(stopped.stderr).toContain("Unlock your login keyring");
+      expect(stopped.stdout + stopped.stderr).not.toContain("NotSignedIn");
+      expect(stopped.exitCode).toBe(1);
+
+      const recovered = yield* cli.run(["whoami"]);
+      expect(recovered.exitCode).toBe(0);
+    }),
 });

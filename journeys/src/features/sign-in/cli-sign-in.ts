@@ -123,6 +123,14 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
+      id: "keyring-locked",
+      outcome: "fails",
+      observed:
+        "On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out.",
+      proof: "Once the keyring answers again, the next command works without executor login.",
+      surfaces: ["cli"],
+    },
+    {
       id: "api-context",
       outcome: "works",
       observed:

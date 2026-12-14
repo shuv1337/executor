@@ -85,6 +85,8 @@ export class SignOutUnconfirmed extends Schema.TaggedError<SignOutUnconfirmed>()
   { host: Schema.String },
 ) {}
 
+export class KeyringLocked extends Schema.TaggedError<KeyringLocked>()("KeyringLocked", {}) {}
+
 export class ToolsSignInRequired extends Schema.TaggedError<ToolsSignInRequired>()(
   "ToolsSignInRequired",
   { host: Schema.optional(Schema.String) },

@@ -24,5 +24,10 @@ export default {
         "a host error during renewal is reported as the host's failure, and the sign-in works once the host answers",
       verifies: ["sign-in.cli-sign-in/renewal-host-failed", "cli executor whoami"],
     },
+    "unanswered-keyring-stops-command": {
+      title:
+        "a keyring that answers only after its deadline stops executor whoami with a keyring-locked error instead of a wait or a missing sign-in, and the sign-in works once the keyring answers",
+      verifies: ["sign-in.cli-sign-in/keyring-locked", "cli executor whoami"],
+    },
   },
 } as const satisfies TestFile;

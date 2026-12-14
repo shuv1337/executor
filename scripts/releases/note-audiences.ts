@@ -35,6 +35,7 @@ export const noteAudiences: ReadonlyArray<{
   { hash: "b6ff742ea584fd0d", audience: ["local"] },
   { hash: "89a35f2a70527dac", audience: ["cloud"] },
   { hash: "6a9e7c2904aaa556", audience: ["cloud"] },
+  { hash: "950c94834e927557", audience: ["local"] },
 ];
 
 export const noteAudience = (text: string): ReadonlyArray<NoteProduct> | undefined => {
