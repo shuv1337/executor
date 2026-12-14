@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the Secret Service deadline, whoami keeps waiting on the keyring, so advancing its clock past 10 seconds wakes nothing."
+}

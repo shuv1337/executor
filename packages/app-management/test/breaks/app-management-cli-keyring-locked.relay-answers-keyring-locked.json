@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "The relay answers an overdue keyring read with the generic did-not-answer message instead of the unlock guidance."
+}

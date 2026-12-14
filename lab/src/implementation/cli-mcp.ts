@@ -5,6 +5,7 @@ import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
 import { type Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import {
+  type CliControl,
   JourneyStepFailed,
   journeyDefaults,
   type McpCall,
@@ -27,6 +28,7 @@ export const stdioAgent = (options: {
   readonly normaliser: Normaliser;
   readonly mask: (text: string) => string;
   readonly record: (lines: ReadonlyArray<string>) => Effect.Effect<void>;
+  readonly control: CliControl;
 }) =>
   Effect.gen(function* () {
     const { child, command } = options;
@@ -198,5 +200,5 @@ export const stdioAgent = (options: {
       options.scope,
       Effect.promise(() => client.close()).pipe(Effect.ignore),
     );
-    return { connected, tools, call, close } satisfies StdioAgent;
+    return { connected, tools, call, close, control: options.control } satisfies StdioAgent;
   });
