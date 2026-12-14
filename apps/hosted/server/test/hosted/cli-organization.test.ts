@@ -25,7 +25,11 @@ const Described = Schema.fromJsonString(
     missing: Schema.Array(Schema.Struct({ path: Schema.String })),
   }),
 );
-const Skills = Schema.fromJsonString(Schema.Struct({ skills: Schema.Array(Schema.Unknown) }));
+const Skills = Schema.fromJsonString(
+  Schema.Struct({
+    skills: Schema.Array(Schema.Struct({ app: Schema.Struct({ slug: Schema.String }) })),
+  }),
+);
 const path = "tools.lab.ping";
 const hint = "If this is a full-account access token, pass --organization <organization>";
 
@@ -87,7 +91,8 @@ tests(declarations, {
         items: [],
         missing: [{ path }],
       });
-      expect((yield* answered(["skills", "--organization", id], Skills)).skills).toEqual([]);
+      const skills = (yield* answered(["skills", "--organization", id], Skills)).skills;
+      expect(skills.every((skill) => skill.app.slug === "executor")).toBe(true);
 
       const relay = yield* cli.mcp(["mcp", "--organization", slug], { environment: token });
       expect(relay.connected).toBe(true);

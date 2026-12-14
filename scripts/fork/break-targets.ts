@@ -109,6 +109,10 @@ export const targets: Readonly<Record<string, Target>> = {
   selfHostPlainPreflight: account(
     "both link preflights preserve the plain tenant and redact the short key",
   ),
+  patCliOrganization: selfHost(
+    "patCliOrganization",
+    "the CLI reaches the organization --organization names",
+  ),
   localAccountHealth: { kind: "local", scenario: "localAppsAccountCheckFailures", assertion: 117 },
   selfHostNativeAppLimits: limits(538),
   workerAuthorization: limits(464),

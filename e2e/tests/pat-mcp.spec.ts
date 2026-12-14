@@ -11,6 +11,8 @@ import { HostedLive, withHostedCase } from "../support/case.ts";
 import { App, Organization } from "../support/contracts.ts";
 import { Target } from "../support/platform.ts";
 import { appsManifest } from "../support/apps-release.ts";
+import { appsCli } from "../support/apps-cli.ts";
+import { targetHosts } from "../support/role-hosts.ts";
 
 const Token = Schema.Struct({
   key: Schema.RedactedFromValue(Schema.String),
@@ -583,6 +585,92 @@ layer(HostedLive, { excludeTestServices: true })("PAT MCP", (it) => {
             "pat-resume-replay",
           )).status,
         ).toBe("unavailable");
+      }).pipe(Effect.provide(McpClient.layer)),
+    ),
+  );
+  it.effect(scenarios.patCliOrganization.title, (context) =>
+    withHostedCase(
+      context,
+      Effect.gen(function* () {
+        const { actors, organization, owner, receipt, app, code, ownerClient } = yield* patFixture;
+        const host = targetHosts(yield* Target).api;
+        const cli = yield* appsCli;
+        const secret = Redacted.value(owner.key);
+        const run = (args: ReadonlyArray<string>) =>
+          cli
+            .executor([...args, "--host", host], { extra: { EXECUTOR_ACCESS_TOKEN: secret } })
+            .pipe(
+              Effect.tap((result) =>
+                Effect.sync(() => {
+                  expect((result.stdout + result.stderr).includes(secret)).toBe(false);
+                }),
+              ),
+            );
+        const answered = (args: ReadonlyArray<string>) =>
+          run(args).pipe(
+            Effect.map((result) => {
+              expect(result.code, "the CLI reaches the organization --organization names").toBe(0);
+              return JSON.parse(result.stdout) as unknown;
+            }),
+          );
+        const namespace = `tools[${JSON.stringify(app.slug)}]`;
+        const echo = `${namespace}.echo`;
+
+        const refused = yield* run(["describe", echo]);
+        expect(refused.code).toBe(1);
+        expect(JSON.parse(refused.stdout)).toMatchObject({
+          error: { code: "McpForbidden", status: 403 },
+        });
+
+        const described = yield* answered(["describe", echo, "--organization", organization]);
+        expect(described).toEqual({
+          items: [{ path: echo, description: "Echo receipt", signature: "(): Promise<unknown>" }],
+          namespaces: [{ app: app.name, path: namespace }],
+          missing: [],
+        });
+        expect(
+          yield* answered(["call", echo, "--organization", actors.organization.slug]),
+        ).toMatchObject({
+          status: "completed",
+          execution: { ok: true, value: { ok: true, path: echo, value: { receipt } } },
+        });
+        expect(
+          yield* answered(["execute", "--code", code("echo"), "--organization", organization]),
+        ).toMatchObject({ status: "completed", execution: { ok: true, value: { receipt } } });
+
+        const paused = yield* ownerClient.use(
+          "Pause an approval-gated tool for the CLI to resume",
+          (client, signal) =>
+            client.callTool({ name: "execute", arguments: { code: code("approved") } }, undefined, {
+              signal,
+            }),
+        );
+        const pending = yield* Schema.decodeUnknownEffect(Pending)(paused.structuredContent);
+        const resume = ["resume", pending.requestId, "--action", "accept"];
+        const unnamed = yield* run(resume);
+        expect(unnamed.code).toBe(1);
+        expect(JSON.parse(unnamed.stdout)).toMatchObject({
+          error: { code: "McpForbidden", status: 403 },
+        });
+        expect(yield* answered([...resume, "--organization", organization])).toMatchObject({
+          status: "unavailable",
+          requestId: pending.requestId,
+        });
+        const resumed = yield* ownerClient.use(
+          "The model-mode approval is still pending for its own session",
+          (client, signal) =>
+            client.callTool(
+              {
+                name: "resume",
+                arguments: { requestId: pending.requestId, response: { action: "accept" } },
+              },
+              undefined,
+              { signal },
+            ),
+        );
+        expect(
+          (yield* Schema.decodeUnknownEffect(Completed)(resumed.structuredContent)).execution,
+        ).toEqual({ ok: true, value: { receipt } });
       }).pipe(Effect.provide(McpClient.layer)),
     ),
   );

@@ -73,6 +73,7 @@ can reject the mismatch.
 | `selfHostShortSecret`           | `on self-host, an account linked only to new-format apps` | A three-character secret appears in the account's display name.           |
 | `selfHostPlainIdentity`         | `on self-host, an account linked only to new-format apps` | A plain tenant ID is redacted from the verified identity.                 |
 | `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings mask the plain tenant ID.             |
+| `patCliOrganization`            | `PAT CLI with --organization describes, calls`            | The CLI stops sending the named organization, so describe gets HTTP 403.  |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                 |
 
 The hosted `hosted-browser-telemetry.requires-session` policy break also makes

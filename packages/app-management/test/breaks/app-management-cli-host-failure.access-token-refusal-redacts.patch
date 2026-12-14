@@ -1,0 +1,12 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -136,7 +136,7 @@ const forbidden = <E>(
+   const decoded =
+     answer === undefined ? Option.none() : Schema.decodeUnknownOption(McpRefusal)(answer.text);
+   const said = Option.flatMap(decoded, ({ error: { data } }) => {
+-    const clean = (text: string) => cleanHostText(text, answer?.secrets ?? [], 4096);
++    const clean = (text: string) => cleanHostText(text, [], 4096);
+     const code = clean(data.code);
+     const message = clean(data.message);
+     const action = data.recovery === undefined ? undefined : clean(data.recovery.action);

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the 403 refusal display stops replacing the credentials the CLI sent, a host that quotes the access token in its refusal message or recovery prints the token."
+}
