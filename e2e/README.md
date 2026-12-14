@@ -1192,9 +1192,6 @@ with emulated providers, on loopback Cloud and `test-e2e-` stages); any other ru
 
 - `EXECUTOR_TEST_CLOCK_OFFSET_MS`, `EXECUTOR_TEST_CLOCK_CONTROL` and `EXECUTOR_TEST_STOP_FD`:
   the local CLI's clock and stop requests (`apps/local/server/src/implementation/e2e-process.ts`).
-- `EXECUTOR_TEST_KEYRING_ANSWER_MS`: the CLI's system keyring answers every call only after this
-  many milliseconds, past a 1 ms deadline, as a locked Secret Service does
-  (`packages/app-management/src/implementation/node-auth.ts`).
 - `EXECUTOR_TEST_OAUTH_CLIENT_DEFINITIONS`: synthetic first-party OAuth clients
   (`apps/hosted/server/src/implementation/first-party-oauth.ts`; self-host allows them only in e2e
   at `apps/hosted/self-host/src/implementation/executor-services.ts`). Set outside e2e, it stops

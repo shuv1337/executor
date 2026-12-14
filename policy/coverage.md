@@ -10,7 +10,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
 | `install`       | 18        | 0    | 2            | 0         | 16      |
-| `sign-in`       | 24        | 0    | 18           | 4         | 2       |
+| `sign-in`       | 24        | 0    | 18           | 3         | 3       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 404       | 8    | 240          | 26        | 130     |
+| all             | 404       | 8    | 240          | 25        | 131     |
 
 ## Entrypoints
 
@@ -467,7 +467,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `sign-in.cli-sign-in/stays-signed-in` (works; cli): test `cli-sign-in-renewal.next-command-uses-renewed-sign-in`
 - `sign-in.cli-sign-in/renewal-refused` (refuses; cli): test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails; cli): test `cli-sign-in-renewal.failed-renewal-keeps-sign-in`
-- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `cli-sign-in-renewal.unanswered-keyring-stops-command`
+- `sign-in.cli-sign-in/keyring-locked` (fails; cli): neither
 - `sign-in.cli-sign-in/api-context` (works; cloud-api, self-host-api): journey `api-runtime.context-cloud (cloud-api)`, `api-runtime.context-self-host (self-host-api)`
 - `sign-in.first-run-setup/create-administrator` (works; self-host-web): journey `first-run-setup.create (self-host-web)`
 - `sign-in.first-run-setup/setup-only-once` (refuses; self-host-web): journey `first-run-setup.only-once (self-host-web)`
@@ -907,7 +907,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `cli executor service unset`: feature journey `background-server.foreground`, `background-server.invalid-setting`, `background-server.settings`, `background-server.start`, `background-server.stop`
 - `cli executor skills`: feature journey `api-runtime.skills-cloud`, `api-runtime.skills-local`, `api-runtime.skills-self-host`, `hosted-skills.no-version-cloud`, `hosted-skills.no-version-self-host`, `hosted-skills.read-cloud`, `hosted-skills.read-self-host`, `read-skills.cli`, `read-skills.mcp`, `read-skills.web`; test `hosted-cli-organization.access-token-names-organization`
 - `cli executor upgrade`: feature journey `upgrade.outdated-notice`, `upgrade.unknown-release`
-- `cli executor whoami`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `app-management-cli-host-failure.apps-call-credential-rejected`, `cli-sign-in-renewal.failed-renewal-keeps-sign-in`, `cli-sign-in-renewal.next-command-uses-renewed-sign-in`, `cli-sign-in-renewal.refused-renewal-asks-for-login`, `cli-sign-in-renewal.unanswered-keyring-stops-command`, `hosted-cli-organization.access-token-names-organization`, `hosted-cli-organization.access-token-without-organization`
+- `cli executor whoami`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `app-management-cli-host-failure.apps-call-credential-rejected`, `cli-sign-in-renewal.failed-renewal-keeps-sign-in`, `cli-sign-in-renewal.next-command-uses-renewed-sign-in`, `cli-sign-in-renewal.refused-renewal-asks-for-login`, `hosted-cli-organization.access-token-names-organization`, `hosted-cli-organization.access-token-without-organization`
 
 ### `http cloud`
 

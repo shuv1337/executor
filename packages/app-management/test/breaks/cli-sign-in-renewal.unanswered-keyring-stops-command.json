@@ -1,4 +1,0 @@
-{
-  "fails": "assertion",
-  "why": "Without a deadline on Secret Service calls, executor whoami waits for as long as the keyring takes to answer instead of stopping with a keyring-locked error."
-}
