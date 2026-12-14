@@ -63,14 +63,16 @@ NodeRuntime.runMain(
       processOutput.teardown(exit, (code) => {
         // external: Node's exit joins libuv's worker threads, and one still waits on the keyring,
         // so even process.exit would hang. execve ends those threads and keeps the exit code.
-        if (credentialStoreCallRunning() && process.execve !== undefined)
-          process.execve("/bin/sh", [
-            "sh",
-            "-c",
-            'exit "$1"',
-            "sh",
-            String(code === 0 ? Number(process.exitCode ?? 0) : code),
-          ]);
+        if (process.platform === "linux" && credentialStoreCallRunning())
+          try {
+            process.execve?.("/bin/sh", [
+              "sh",
+              "-c",
+              'exit "$1"',
+              "sh",
+              String(code === 0 ? Number(process.exitCode ?? 0) : code),
+            ]);
+          } catch {}
         onExit(code);
       }),
   },

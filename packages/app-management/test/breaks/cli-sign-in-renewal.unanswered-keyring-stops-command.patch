@@ -1,20 +1,22 @@
 diff --git a/packages/app-management/src/implementation/node-auth.ts b/packages/app-management/src/implementation/node-auth.ts
-index 3262a1f9d..4fabf45c8 100644
+index 5fee3dd64..72006048a 100644
 --- a/packages/app-management/src/implementation/node-auth.ts
 +++ b/packages/app-management/src/implementation/node-auth.ts
-@@ -151,14 +151,7 @@ const osCall = <A>(
-         ? new KeyringLocked()
+@@ -167,15 +167,8 @@ const osCall = <A>(
          : authError(),
    });
--  return os.deadline === undefined
--    ? attempt
--    : attempt.pipe(
--        Effect.timeoutOrElse({
--          duration: os.deadline,
--          orElse: () => Effect.fail(new KeyringLocked()),
--        }),
--      );
-+  return attempt;
- };
- const credentialFile = (service: string, account: string) =>
-   Effect.gen(function* () {
+   if (os.deadline === undefined) return attempt;
+-  const bounded = attempt.pipe(
+-    Effect.timeoutOrElse({
+-      duration: os.deadline,
+-      orElse: () =>
+-        Effect.sync(() => started !== undefined && overdueOsCalls.add(started)).pipe(
+-          Effect.andThen(Effect.fail(new KeyringLocked())),
+-        ),
+-    }),
+-  );
++  const bounded = attempt;
++
+   return Effect.suspend(() =>
+     overdueOsCalls.size > 0 ? Effect.fail(new KeyringLocked()) : bounded,
+   );

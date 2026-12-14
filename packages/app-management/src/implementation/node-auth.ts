@@ -91,6 +91,7 @@ const secretServiceDeadline = Duration.seconds(10);
 // external: an aborted @napi-rs/keyring call keeps running on a libuv worker thread until the
 // Secret Service answers, and Node's exit waits for that thread.
 const runningOsCalls = new Set<Promise<unknown>>();
+const overdueOsCalls = new Set<Promise<unknown>>();
 export const credentialStoreCallRunning = () => runningOsCalls.size > 0;
 const lateKeyringForTest = Effect.gen(function* () {
   const environment = yield* Config.String("EXECUTOR_ENVIRONMENT").pipe(Config.option);
@@ -99,11 +100,20 @@ const lateKeyringForTest = Effect.gen(function* () {
 }).pipe(Effect.orElseSucceed(() => Option.none<number>()));
 const answerAfter =
   (millis: number) =>
-  <A>(value: A) =>
+  <A>(answer: () => A) =>
   () =>
-    new Promise<A>((resolve) => {
-      setTimeout(() => resolve(value), millis);
+    new Promise<A>((resolve, reject) => {
+      setTimeout(() => {
+        try {
+          resolve(answer());
+        } catch (error) {
+          reject(error);
+        }
+      }, millis);
     });
+const savesNothing = () => {
+  throw new Error("The stand-in keyring saves nothing.");
+};
 // external: without a pinned store, @napi-rs/keyring falls back on Linux to the kernel keyring,
 // which is lost on restart and refuses writes once the user's key quota is spent.
 const osEntry = (service: string, account: string) =>
@@ -113,9 +123,9 @@ const osEntry = (service: string, account: string) =>
       const late = answerAfter(forTest.value);
       return {
         entry: {
-          getPassword: late(undefined),
-          setPassword: late(undefined),
-          deletePassword: late(false),
+          getPassword: late(() => undefined),
+          setPassword: late(savesNothing),
+          deletePassword: late(() => false),
         },
         deadline: Duration.millis(1),
       } satisfies OsEntry;
@@ -136,10 +146,15 @@ const osCall = <A>(
   os: OsEntry,
   call: (entry: OsEntry["entry"], signal: AbortSignal) => Promise<A>,
 ): Effect.Effect<A, AppClientError | KeyringLocked> => {
+  let started: Promise<A> | undefined;
   const attempt = Effect.tryPromise({
     try: (signal) => {
       const running = call(os.entry, signal);
-      const settled = () => runningOsCalls.delete(running);
+      const settled = () => {
+        runningOsCalls.delete(running);
+        overdueOsCalls.delete(running);
+      };
+      started = running;
       runningOsCalls.add(running);
       running.then(settled, settled);
       return running;
@@ -151,14 +166,19 @@ const osCall = <A>(
         ? new KeyringLocked()
         : authError(),
   });
-  return os.deadline === undefined
-    ? attempt
-    : attempt.pipe(
-        Effect.timeoutOrElse({
-          duration: os.deadline,
-          orElse: () => Effect.fail(new KeyringLocked()),
-        }),
-      );
+  if (os.deadline === undefined) return attempt;
+  const bounded = attempt.pipe(
+    Effect.timeoutOrElse({
+      duration: os.deadline,
+      orElse: () =>
+        Effect.sync(() => started !== undefined && overdueOsCalls.add(started)).pipe(
+          Effect.andThen(Effect.fail(new KeyringLocked())),
+        ),
+    }),
+  );
+  return Effect.suspend(() =>
+    overdueOsCalls.size > 0 ? Effect.fail(new KeyringLocked()) : bounded,
+  );
 };
 const credentialFile = (service: string, account: string) =>
   Effect.gen(function* () {

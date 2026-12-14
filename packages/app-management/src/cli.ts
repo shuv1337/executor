@@ -60,6 +60,7 @@ import {
   HostRecovery,
   HostRequestFailed,
   KeyringLocked,
+  keyringLockedMessage,
   LoginFailed,
   SignInStateInvalid,
   SignOutUnconfirmed,
@@ -819,8 +820,7 @@ const describeLoaded = (
   if (Schema.is(KeyringLocked)(error))
     return {
       code: "KeyringLocked",
-      message:
-        "The system keyring is locked or did not answer within 10 seconds, so the CLI could not read or save your sign-in. No saved sign-in was removed. Unlock your login keyring (Default), for example by answering its unlock prompt or with gnome-keyring-daemon --unlock, then run the command again.",
+      message: keyringLockedMessage,
     };
   if (Schema.is(SignInStateInvalid)(error))
     return {
