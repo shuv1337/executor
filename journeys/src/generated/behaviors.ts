@@ -375,6 +375,8 @@ export const behaviorIds = [
   "tools.executor-app/feedback-disabled",
   "tools.executor-app/manage-from-agent",
   "tools.executor-app/send-feedback",
+  "tools.find-and-call/access-token-organization",
+  "tools.find-and-call/access-token-organization-required",
   "tools.find-and-call/api-call",
   "tools.find-and-call/call",
   "tools.find-and-call/call-host-error-detail",

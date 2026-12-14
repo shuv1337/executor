@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI stops sending X-Executor-Organization on its MCP requests, a full-account access token is refused even with --organization, as in papercut pc_328be78e506a."
+}

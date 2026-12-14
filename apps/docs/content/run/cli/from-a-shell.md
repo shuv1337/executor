@@ -78,7 +78,7 @@ The CLI tries your operating system's credential store first: tool sign-ins use 
 
 The CLI renews a saved session when it uses it within 60 seconds of expiry. If the host refuses the renewal, the command says to run `executor login`. If the host can't be reached or fails, the command reports the host's failure and keeps the sign-in, so a later command can renew it.
 
-Tool and app commands resolve their hosted credentials separately. To run hosted app commands with a personal access token, set `EXECUTOR_ACCESS_TOKEN` and pass `--organization`. In CI, set `EXECUTOR_HOST` or pass `--host` to select the server explicitly. See [Deploy from CI](/docs/api-keys#deploy-from-ci).
+Tool and app commands resolve their hosted credentials separately. To run hosted app commands with a personal access token, set `EXECUTOR_ACCESS_TOKEN` and pass `--organization`. The tool commands (`whoami`, `search`, `describe`, `call`, `execute`, `resume`, `skills` and `mcp`) accept `--organization` too and send it as the `X-Executor-Organization` header; a **Full account** token needs it, and a token limited to one organization works without it. Without it, a **Full account** token is refused with `McpForbidden (HTTP 403)` and Executor's reason. The local server and `EXECUTOR_API_KEY` refuse `--organization`. In CI, set `EXECUTOR_HOST` or pass `--host` to select the server explicitly. See [Deploy from CI](/docs/api-keys#deploy-from-ci).
 
 ## Call tools and skills from a shell
 
@@ -93,6 +93,8 @@ Each tool command calls the matching [MCP tool](/docs/mcp#the-tools) and prints 
 | `executor resume <request-id>` | `--action accept\|decline\|cancel`, `--content <json>` or `--content-file <file\|->`, `--files <dir>`, `--host <origin>`. When approvals are answered in the browser, pass only `<request-id>`. |
 | `executor skills` | `--app <slug>`, `--name <skill>`, `--file <path>`, `--version <id>`, `--revision <rev>`, `--host <origin>` |
 
+Every tool command, `executor whoami` and `executor mcp` also accept `--organization <id-or-slug>`, which a **Full account** `EXECUTOR_ACCESS_TOKEN` needs to choose its organization.
+
 Redirect large JSON results to a file (for example `> result.json`) so you or an agent can inspect only the slice you need. Binary outputs (images, audio, or files) are written into a fresh temporary directory — or the directory passed to `--files` — and their file paths are returned in the JSON output.
 
 When a call pauses for approval or user input, `call` or `execute` prints the pending request (including `approvalUrl` in browser approval mode). Continue with `executor resume <request-id>` in the originating MCP session. Never re-run the original `call` or `execute`. When the response includes a browser approval URL and an MCP session is available, the CLI records the session ID and protocol version under `~/.local/state/executor/paused`. After a resume returns without the same browser-pause request, the CLI removes that request's saved record.
@@ -105,7 +107,7 @@ When a call pauses for approval or user input, `call` or `execute` prints the pe
 claude mcp add executor -- executor mcp
 ```
 
-Pass `--host <origin>` (or rely on `EXECUTOR_HOST` or your saved sign-in) to bridge a **Self-host** or **Cloud** host; with no host flag, `EXECUTOR_HOST`, or remembered host, `executor mcp` bridges Local, using the background server by default.
+Pass `--host <origin>` (or rely on `EXECUTOR_HOST` or your saved sign-in) to bridge a **Self-host** or **Cloud** host; with no host flag, `EXECUTOR_HOST`, or remembered host, `executor mcp` bridges Local, using the background server by default. With a **Full account** `EXECUTOR_ACCESS_TOKEN`, add `--organization <id-or-slug>`, for example `claude mcp add executor -- executor mcp --organization <id-or-slug>`.
 
 `executor mcp` forwards MCP requests and interactive messages (including approvals and questions from the host) and adds CLI instructions informing the agent that the `executor` command is available in its shell. After initialization, if a request sent with a session ID gets HTTP `404`, `executor mcp` tries to open a fresh session and retry the request once.
 

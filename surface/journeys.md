@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 77        | 59             | 13      | 5       |
+| `cli`           | 79        | 59             | 13      | 7       |
 | `mcp`           | 45        | 23             | 11      | 11      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -805,6 +805,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.execute/limits` (refuses): journey `execute.limits-cli`
 - `tools.execute/pauses-for-approval` (works): journey `execute.pause-cli`
 - `tools.execute/program-error` (fails): journey `execute.error-cli`
+- `tools.find-and-call/access-token-organization` (works): none
+- `tools.find-and-call/access-token-organization-required` (refuses): none
 - `tools.find-and-call/call` (works): journey `find-and-call.call-cli`
 - `tools.find-and-call/call-host-error-detail` (fails): none
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-cli`

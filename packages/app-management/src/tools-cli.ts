@@ -13,7 +13,13 @@ import { Argument, Command, Flag } from "effect/cli";
 import { McpWhoami } from "@executor-js/mcp-auth/grants";
 import { hostedExecutorOrigin } from "@executor-js/sdk/core";
 import { ToolInputInvalid, ToolsSignInRequired } from "./client-error.ts";
-import { hostFlag, namedHost, toolsTarget, type LocalServer } from "./implementation/hosts.ts";
+import {
+  hostFlag,
+  namedHost,
+  organizationFlag,
+  toolsTarget,
+  type LocalServer,
+} from "./implementation/hosts.ts";
 import { logout, toolsLogin } from "./implementation/node-auth.ts";
 import { saveContentFiles } from "./implementation/tool-files.ts";
 
@@ -66,18 +72,24 @@ const filesFlag = fileFlag(
   "Write images, audio and files the result holds into this directory instead of a new temporary one",
 );
 
+const reach = { host: hostFlag, organization: organizationFlag };
+interface Reach {
+  readonly host: Option.Option<string>;
+  readonly organization: Option.Option<string>;
+}
+
 export const toolCommands = <E, R>(
   platform: string,
   localServer?: Effect.Effect<LocalServer, E, R>,
 ) => {
   const run = (
-    host: Option.Option<string>,
+    { host, organization }: Reach,
     tool: string,
     input: Record<string, unknown>,
     options: { readonly resumed?: string; readonly files?: Option.Option<string> } = {},
   ) =>
     Effect.gen(function* () {
-      const target = yield* toolsTarget(host, localServer, { fresh: false });
+      const target = yield* toolsTarget(host, localServer, { fresh: false, organization });
       const { callTool, printJson } = yield* toolsClient;
       const { pausedSession, recordPause } = yield* pausedCalls;
       const { resumed, files = Option.none() } = options;
@@ -143,15 +155,18 @@ export const toolCommands = <E, R>(
         }),
       ),
     ),
-    Command.make("whoami", { host: hostFlag }).pipe(
+    Command.make("whoami", reach).pipe(
       Command.withDescription(
         "Print the host, its organization, what the sign-in reaches and how its approvals are answered, as JSON",
       ),
-      Command.withHandler(({ host }) =>
+      Command.withHandler(({ host, organization }) =>
         Effect.gen(function* () {
           const named = yield* namedHost(host);
           if (Option.isNone(named)) return yield* new ToolsSignInRequired({});
-          const target = yield* toolsTarget<never, never>(named, undefined, { fresh: false });
+          const target = yield* toolsTarget<never, never>(named, undefined, {
+            fresh: false,
+            organization,
+          });
           const { printJson, whoami } = yield* toolsClient;
           const known = yield* whoami(target);
           yield* printJson({
@@ -163,7 +178,7 @@ export const toolCommands = <E, R>(
       ),
     ),
     Command.make("search", {
-      host: hostFlag,
+      ...reach,
       query: Argument.String("query").pipe(
         Argument.withDescription(
           "Words matched against tool paths, descriptions, input names, and app, account and router labels. Omit it to list a namespace",
@@ -190,8 +205,8 @@ export const toolCommands = <E, R>(
         { command: 'executor search "github issues"', description: "Find tools by words" },
         { command: "executor search --namespace github", description: "List one app's tools" },
       ]),
-      Command.withHandler(({ host, query, namespace, limit, offset }) =>
-        run(host, "search", {
+      Command.withHandler(({ host, organization, query, namespace, limit, offset }) =>
+        run({ host, organization }, "search", {
           ...Option.match(query, { onNone: () => ({}), onSome: (query) => ({ query }) }),
           ...Option.match(namespace, {
             onNone: () => ({}),
@@ -203,7 +218,7 @@ export const toolCommands = <E, R>(
       ),
     ),
     Command.make("describe", {
-      host: hostFlag,
+      ...reach,
       paths: Argument.String("path").pipe(
         Argument.withDescription("Exact tool paths from executor search, at most 20"),
         Argument.atLeast(1),
@@ -212,10 +227,12 @@ export const toolCommands = <E, R>(
       Command.withDescription(
         `Print the whole description and TypeScript signature of tools at exact paths. ${prints}`,
       ),
-      Command.withHandler(({ host, paths }) => run(host, "describe", { paths })),
+      Command.withHandler(({ host, organization, paths }) =>
+        run({ host, organization }, "describe", { paths }),
+      ),
     ),
     Command.make("call", {
-      host: hostFlag,
+      ...reach,
       path: Argument.String("path").pipe(
         Argument.withDescription(
           "Exact tool path from executor search. Omit it to pass a JSON array of {path, input} calls as the input, which run concurrently",
@@ -251,12 +268,12 @@ export const toolCommands = <E, R>(
           description: "Read the input from standard input",
         },
       ]),
-      Command.withHandler(({ host, path, input, inputFile, files }) =>
+      Command.withHandler(({ host, organization, path, input, inputFile, files }) =>
         Effect.gen(function* () {
           const json = yield* jsonFrom(input, inputFile, "--input and --input-file", "The input");
           if (Option.isSome(path))
             return yield* run(
-              host,
+              { host, organization },
               "call",
               { calls: { path: path.value, input: Option.getOrElse(json, () => ({})) } },
               { files },
@@ -266,12 +283,12 @@ export const toolCommands = <E, R>(
               message:
                 "Pass a tool path, or a JSON array of {path, input} calls with --input or --input-file.",
             });
-          return yield* run(host, "call", { calls: json.value }, { files });
+          return yield* run({ host, organization }, "call", { calls: json.value }, { files });
         }),
       ),
     ),
     Command.make("execute", {
-      host: hostFlag,
+      ...reach,
       code: Flag.String("code").pipe(
         Flag.withDescription("The JavaScript program to run"),
         Flag.optional,
@@ -292,19 +309,19 @@ export const toolCommands = <E, R>(
           description: "Run a program from a file and keep its result in a file",
         },
       ]),
-      Command.withHandler(({ host, code, file, files }) =>
+      Command.withHandler(({ host, organization, code, file, files }) =>
         Effect.gen(function* () {
           const program = yield* textFrom(code, file, "--code and --file");
           if (Option.isNone(program))
             return yield* new ToolInputInvalid({
               message: "Pass the program with --code, or with --file (- reads standard input).",
             });
-          return yield* run(host, "execute", { code: program.value }, { files });
+          return yield* run({ host, organization }, "execute", { code: program.value }, { files });
         }),
       ),
     ),
     Command.make("resume", {
-      host: hostFlag,
+      ...reach,
       requestId: Argument.String("request-id").pipe(
         Argument.withDescription("The requestId of the paused call or program"),
       ),
@@ -334,36 +351,45 @@ export const toolCommands = <E, R>(
           description: "Collect an answer given on the approvalUrl page",
         },
       ]),
-      Command.withHandler(({ host, requestId, action, content, contentFile, files }) =>
-        Effect.gen(function* () {
-          const fields = yield* jsonFrom(
-            content,
-            contentFile,
-            "--content and --content-file",
-            "The content",
-          );
-          if (Option.isNone(action)) {
-            if (Option.isSome(fields))
-              return yield* new ToolInputInvalid({ message: "Pass --action with --content." });
-            return yield* run(host, "resume", { requestId }, { resumed: requestId, files });
-          }
-          return yield* run(
-            host,
-            "resume",
-            {
-              requestId,
-              response: {
-                action: action.value,
-                ...Option.match(fields, { onNone: () => ({}), onSome: (content) => ({ content }) }),
+      Command.withHandler(
+        ({ host, organization, requestId, action, content, contentFile, files }) =>
+          Effect.gen(function* () {
+            const fields = yield* jsonFrom(
+              content,
+              contentFile,
+              "--content and --content-file",
+              "The content",
+            );
+            if (Option.isNone(action)) {
+              if (Option.isSome(fields))
+                return yield* new ToolInputInvalid({ message: "Pass --action with --content." });
+              return yield* run(
+                { host, organization },
+                "resume",
+                { requestId },
+                { resumed: requestId, files },
+              );
+            }
+            return yield* run(
+              { host, organization },
+              "resume",
+              {
+                requestId,
+                response: {
+                  action: action.value,
+                  ...Option.match(fields, {
+                    onNone: () => ({}),
+                    onSome: (content) => ({ content }),
+                  }),
+                },
               },
-            },
-            { resumed: requestId, files },
-          );
-        }),
+              { resumed: requestId, files },
+            );
+          }),
       ),
     ),
     Command.make("skills", {
-      host: hostFlag,
+      ...reach,
       app: Flag.String("app").pipe(
         Flag.withDescription("App slug. Omit it to list every visible skill"),
         Flag.optional,
@@ -388,9 +414,9 @@ export const toolCommands = <E, R>(
       Command.withDescription(
         `List or read the skills apps ship. Start with --app executor --name executor. ${prints}`,
       ),
-      Command.withHandler(({ host, ...input }) =>
+      Command.withHandler(({ host, organization, ...input }) =>
         run(
-          host,
+          { host, organization },
           "skills",
           Object.fromEntries(
             Object.entries(input).flatMap(([key, value]) =>
@@ -400,12 +426,12 @@ export const toolCommands = <E, R>(
         ),
       ),
     ),
-    Command.make("mcp", { host: hostFlag }).pipe(
+    Command.make("mcp", reach).pipe(
       Command.withDescription(
         "Serve the resolved host's MCP endpoint over stdio, with this CLI's sign-in, for MCP clients such as `claude mcp add executor -- executor mcp`",
       ),
-      Command.withHandler(({ host }) =>
-        toolsTarget(host, localServer, { fresh: true }).pipe(
+      Command.withHandler(({ host, organization }) =>
+        toolsTarget(host, localServer, { fresh: true, organization }).pipe(
           Effect.flatMap((target) => Effect.flatMap(toolsClient, ({ relay }) => relay(target))),
         ),
       ),

@@ -179,6 +179,24 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
+      id: "access-token-organization",
+      outcome: "works",
+      observed:
+        "A person with a full-account access token names an organization with --organization, and executor whoami, search, describe, call, execute, resume, skills and mcp work in that organization.",
+      proof:
+        "whoami reports the organization named by ID or slug, search, describe and skills answer from it instead of refusing, executor mcp lists its tools, and an organization-pinned token still works without the flag.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "access-token-organization-required",
+      outcome: "refuses",
+      observed:
+        "Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.",
+      proof:
+        "The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.",
+      surfaces: ["cli"],
+    },
+    {
       id: "call-needs-approval",
       outcome: "works",
       observed: "A call that needs approval returns approval-required instead of running.",

@@ -1,7 +1,12 @@
 import { Config, Effect, FileSystem, Option, Path, Redacted, Schema } from "effect";
 import { Flag } from "effect/cli";
 import { hostedExecutorOrigin } from "@executor-js/sdk/core";
-import { HostRequestFailed, LoginFailed, ToolsSignInRequired } from "../client-error.ts";
+import {
+  HostRequestFailed,
+  LoginFailed,
+  ToolInputInvalid,
+  ToolsSignInRequired,
+} from "../client-error.ts";
 import {
   RegistryOrigin,
   forgetSession,
@@ -23,6 +28,19 @@ export const hostFlag = Flag.String("host").pipe(
   Flag.optional,
 );
 
+export const organizationFlag = Flag.String("organization").pipe(
+  Flag.withDescription(
+    "Hosted organization ID or slug, sent with each request. Required with a full-account EXECUTOR_ACCESS_TOKEN; after executor login the sign-in's own organization is used",
+  ),
+  Flag.optional,
+);
+
+const organizationRefused = () =>
+  new ToolInputInvalid({
+    message:
+      "--organization works only with EXECUTOR_ACCESS_TOKEN or a sign-in to a hosted Executor, not with the local server or EXECUTOR_API_KEY.",
+  });
+
 export const namedHost = (flag: Option.Option<string>) =>
   Option.isSome(flag) ? Effect.succeed(flag) : rememberedHost;
 
@@ -34,6 +52,7 @@ export interface ToolsTarget<E = never> {
   readonly url: string;
   readonly token: Effect.Effect<Redacted.Redacted<string>, E>;
   readonly local: boolean;
+  readonly organization?: string;
   readonly refresh?: Effect.Effect<void>;
 }
 
@@ -56,13 +75,19 @@ const cachedLocalServer = <E, R>(localServer: Effect.Effect<LocalServer, E, R>) 
 export const toolsTarget = <E, R>(
   flag: Option.Option<string>,
   localServer: Effect.Effect<LocalServer, E, R> | undefined,
-  options: { readonly fresh: boolean },
+  options: { readonly fresh: boolean; readonly organization?: Option.Option<string> },
 ) =>
   Effect.gen(function* () {
     const target = (resolved: ToolsTarget<E | ToolsSignInRequired | HostRequestFailed>) => resolved;
+    const organization = options.organization ?? Option.none();
+    const named = Option.match(organization, {
+      onNone: () => ({}),
+      onSome: (organization) => ({ organization }),
+    });
     const host = yield* namedHost(flag);
     if (Option.isNone(host)) {
       if (localServer === undefined) return yield* new ToolsSignInRequired({});
+      if (Option.isSome(organization)) return yield* organizationRefused();
       const local = yield* cachedLocalServer(localServer);
       const services = yield* Effect.context<R>();
       return target({
@@ -95,15 +120,18 @@ export const toolsTarget = <E, R>(
         ),
         token: Effect.succeed(pasted.value),
         local: false,
+        ...named,
       });
     const key = yield* Config.Redacted("EXECUTOR_API_KEY").pipe(Config.option);
-    if (Option.isSome(key) && loopback(origin))
+    if (Option.isSome(key) && loopback(origin)) {
+      if (Option.isSome(organization)) return yield* organizationRefused();
       return target({
         host: origin,
         url: `${origin}/mcp`,
         token: Effect.succeed(key.value),
         local: false,
       });
+    }
     const signedIn = (error: Effect.Error<ReturnType<typeof toolsSession>>) =>
       Schema.is(HostRequestFailed)(error) ? error : new ToolsSignInRequired({ host: origin });
     const session = yield* toolsSession(origin, options).pipe(Effect.mapError(signedIn));
@@ -117,6 +145,7 @@ export const toolsTarget = <E, R>(
         Effect.provideContext(services),
       ),
       local: false,
+      ...named,
       refresh: forgetSession(origin),
     });
   });
