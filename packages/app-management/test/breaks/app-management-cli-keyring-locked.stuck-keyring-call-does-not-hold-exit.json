@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the execve exit, the CLI leaves through Node's own exit while a keyring call still runs, which a real native call would hang."
+}

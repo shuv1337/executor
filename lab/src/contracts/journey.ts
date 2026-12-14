@@ -159,6 +159,27 @@ export interface CliRunOptions {
     readonly as: string;
     readonly because: string;
   }>;
+  readonly control?: { readonly keyring: "held" | "answers" };
+}
+
+export interface CliControl {
+  readonly clock: {
+    readonly advance: (
+      millis: number,
+    ) => Effect.Effect<{ readonly woke: ReadonlyArray<number> }, JourneyStepFailed>;
+  };
+  readonly keyring: {
+    readonly pending: Effect.Effect<
+      { readonly id: string; readonly method: string },
+      JourneyStepFailed
+    >;
+    readonly calls: Effect.Effect<ReadonlyArray<string>>;
+    readonly answered: (count: number) => Effect.Effect<void, JourneyStepFailed>;
+    readonly hold: Effect.Effect<void, JourneyStepFailed>;
+    readonly answers: Effect.Effect<void, JourneyStepFailed>;
+    readonly release: (id: string) => Effect.Effect<void, JourneyStepFailed>;
+    readonly ended: Effect.Effect<{ readonly nodeExitRan: boolean }, JourneyStepFailed>;
+  };
 }
 
 export interface GitRunOptions {
@@ -177,6 +198,7 @@ export interface RunningCommand {
   ) => Effect.Effect<RegExpMatchArray | undefined, JourneyStepFailed>;
   readonly result: Effect.Effect<CliResult, JourneyStepFailed>;
   readonly stop: Effect.Effect<CliResult, JourneyStepFailed>;
+  readonly control: CliControl;
 }
 
 export interface StdioAgentResult {
@@ -193,6 +215,7 @@ export interface StdioAgent {
     input: Record<string, unknown>,
   ) => Effect.Effect<McpCall, JourneyStepFailed>;
   readonly close: Effect.Effect<StdioAgentResult, JourneyStepFailed>;
+  readonly control: CliControl;
 }
 
 export interface CliDriver {

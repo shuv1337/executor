@@ -10,7 +10,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
 | `install`       | 18        | 0    | 2            | 0         | 16      |
-| `sign-in`       | 24        | 0    | 18           | 3         | 3       |
+| `sign-in`       | 25        | 0    | 18           | 4         | 3       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
 | `billing`       | 5         | 0    | 2            | 0         | 3       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 404       | 8    | 240          | 25        | 131     |
+| all             | 405       | 8    | 240          | 26        | 131     |
 
 ## Entrypoints
 
@@ -467,7 +467,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `sign-in.cli-sign-in/stays-signed-in` (works; cli): test `cli-sign-in-renewal.next-command-uses-renewed-sign-in`
 - `sign-in.cli-sign-in/renewal-refused` (refuses; cli): test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails; cli): test `cli-sign-in-renewal.failed-renewal-keeps-sign-in`
-- `sign-in.cli-sign-in/keyring-locked` (fails; cli): neither
+- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`
+- `sign-in.cli-sign-in/keyring-locked-concurrent` (fails; cli): neither
 - `sign-in.cli-sign-in/api-context` (works; cloud-api, self-host-api): journey `api-runtime.context-cloud (cloud-api)`, `api-runtime.context-self-host (self-host-api)`
 - `sign-in.first-run-setup/create-administrator` (works; self-host-web): journey `first-run-setup.create (self-host-web)`
 - `sign-in.first-run-setup/setup-only-once` (refuses; self-host-web): journey `first-run-setup.only-once (self-host-web)`
@@ -891,7 +892,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `cli executor execute`: feature journey `execute.chained-cli`, `execute.chained-mcp`, `execute.error-cli`, `execute.error-mcp`, `execute.limits-cli`, `execute.limits-mcp`, `execute.pause-cli`, `execute.pause-mcp`; test `app-management-cli-host-failure.access-token-refusal-redacts`, `app-management-cli-host-failure.local-server-refuses-organization`
 - `cli executor login`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `cli executor logout`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`
-- `cli executor mcp`: feature journey `stdio.host-unreachable`, `stdio.serve-host`; test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `hosted-cli-organization.access-token-names-organization`
+- `cli executor mcp`: feature journey `stdio.host-unreachable`, `stdio.serve-host`; test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `hosted-cli-organization.access-token-names-organization`
 - `cli executor resume`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.resume-local`, `cli-sign-in.browser-approve-cloud`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`; test `app-management-cli-host-failure.access-token-refusal-redacts`, `app-management-cli-host-failure.local-server-refuses-organization`
 - `cli executor search`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`; test `hosted-cli-organization.access-token-names-organization`
 - `cli executor serve`: feature journey `background-server.foreground`, `background-server.invalid-setting`, `background-server.settings`, `background-server.start`, `background-server.stop`
@@ -907,7 +908,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `cli executor service unset`: feature journey `background-server.foreground`, `background-server.invalid-setting`, `background-server.settings`, `background-server.start`, `background-server.stop`
 - `cli executor skills`: feature journey `api-runtime.skills-cloud`, `api-runtime.skills-local`, `api-runtime.skills-self-host`, `hosted-skills.no-version-cloud`, `hosted-skills.no-version-self-host`, `hosted-skills.read-cloud`, `hosted-skills.read-self-host`, `read-skills.cli`, `read-skills.mcp`, `read-skills.web`; test `hosted-cli-organization.access-token-names-organization`
 - `cli executor upgrade`: feature journey `upgrade.outdated-notice`, `upgrade.unknown-release`
-- `cli executor whoami`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `app-management-cli-host-failure.apps-call-credential-rejected`, `cli-sign-in-renewal.failed-renewal-keeps-sign-in`, `cli-sign-in-renewal.next-command-uses-renewed-sign-in`, `cli-sign-in-renewal.refused-renewal-asks-for-login`, `hosted-cli-organization.access-token-names-organization`, `hosted-cli-organization.access-token-without-organization`
+- `cli executor whoami`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `app-management-cli-host-failure.apps-call-credential-rejected`, `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`, `cli-sign-in-renewal.failed-renewal-keeps-sign-in`, `cli-sign-in-renewal.next-command-uses-renewed-sign-in`, `cli-sign-in-renewal.refused-renewal-asks-for-login`, `hosted-cli-organization.access-token-names-organization`, `hosted-cli-organization.access-token-without-organization`
 
 ### `http cloud`
 

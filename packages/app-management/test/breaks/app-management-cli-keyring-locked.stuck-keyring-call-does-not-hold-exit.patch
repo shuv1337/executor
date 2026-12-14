@@ -1,0 +1,23 @@
+diff --git a/apps/local/server/src/implementation/run-cli.ts b/apps/local/server/src/implementation/run-cli.ts
+index 37496b4bc..98774c704 100644
+--- a/apps/local/server/src/implementation/run-cli.ts
++++ b/apps/local/server/src/implementation/run-cli.ts
+@@ -61,18 +61,6 @@ export const runCli = (options?: { readonly services?: Layer.Layer<never> }) =>
+       disableErrorReporting: true,
+       teardown: (exit, onExit) =>
+         processOutput.teardown(exit, (code) => {
+-          // external: Node's exit joins libuv's worker threads, and one still waits on the keyring,
+-          // so even process.exit would hang. execve ends those threads and keeps the exit code.
+-          if (process.platform === "linux" && credentialStoreCallRunning())
+-            try {
+-              process.execve?.("/bin/sh", [
+-                "sh",
+-                "-c",
+-                'exit "$1"',
+-                "sh",
+-                String(code === 0 ? Number(process.exitCode ?? 0) : code),
+-              ]);
+-            } catch {}
+           onExit(code);
+         }),
+     },

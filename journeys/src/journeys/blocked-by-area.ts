@@ -163,8 +163,8 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   },
   ...at("local-web", expiry, ["accounts.connect-from-link/expired-link"]),
   {
-    behavior: "sign-in.cli-sign-in/keyring-locked",
+    behavior: "sign-in.cli-sign-in/keyring-locked-concurrent",
     surface: "cli",
-    seam: "needs a test-owned clock for the CLI process: the 10 second Secret Service deadline is a real timer in the child process that the test clock cannot reach. It needs an Effect Clock in the CLI driven over stdin that runs due sleeps and then acknowledges, stdin control lines for cli.start in the lab, and a stand-in keyring whose calls the test releases (https://github.com/shuv1337/executor/issues/263). Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #259 and #264).",
+    seam: "needs deterministic session-lock contention: several controlled CLI processes can run at once, but a waiter behind the lock holder retries on proper-lockfile's wall-clock retry timers and judges the holder's marker by Date.now() against its mtimeMs in node-auth.ts, which no test clock reaches. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).",
   },
 ];

@@ -29,6 +29,7 @@ import {
   ServiceRegistration,
 } from "../contracts/journey.ts";
 import { stdioAgent } from "./cli-mcp.ts";
+import { type ControlledLaunch, cliControl, uncontrolled } from "./cli-control.ts";
 import { makeNormaliser, type Normaliser } from "./normalise.ts";
 import { offlineEnvironment } from "../contracts/offline.ts";
 import { scaled, scaledText } from "../contracts/time-scale.ts";
@@ -203,21 +204,34 @@ export const openCli = (options: {
       args: ReadonlyArray<string>,
       env: Record<string, string>,
       stdin: "ignore" | "pipe" = "ignore",
+      control?: ControlledLaunch,
     ) =>
       spawner.spawn(
         ChildProcess.make(
           "node",
-          [path.join(options.checkout, "apps/local/server/src/bin.ts"), ...args],
+          control === undefined
+            ? [path.join(options.checkout, "apps/local/server/src/bin.ts"), ...args]
+            : [
+                ...control.prefix,
+                path.join(options.checkout, "apps/local/server/src/test-launcher.ts"),
+                ...args,
+              ],
           {
             cwd: work,
             extendEnv: false,
-            env,
+            env: control === undefined ? env : { ...env, ...control.environment },
             stdin,
             stdout: "pipe",
             stderr: "pipe",
+            ...(control === undefined ? {} : { additionalFds: control.additionalFds }),
           },
         ),
       );
+
+    const controlled = (runOptions?: CliRunOptions) =>
+      runOptions?.control === undefined
+        ? Effect.succeed(undefined)
+        : cliControl(runOptions.control);
 
     const spawnGit = (args: ReadonlyArray<string>, directory: string | undefined) =>
       spawner.spawn(
@@ -301,12 +315,21 @@ export const openCli = (options: {
       (runOptions?.masked ?? []).map((entry) => `(${entry.as} stands for ${entry.because})`);
 
     const start = (args: ReadonlyArray<string>, startOptions?: CliStartOptions) =>
-      begin(mask(shown(args), startOptions), spawn(args, environment(startOptions)), startOptions);
+      Effect.gen(function* () {
+        const control = yield* controlled(startOptions);
+        return yield* begin(
+          mask(shown(args), startOptions),
+          spawn(args, environment(startOptions), "ignore", control),
+          startOptions,
+          control?.attach,
+        );
+      });
 
     const begin = (
       command: string,
       spawned: ReturnType<typeof spawn>,
       startOptions?: CliStartOptions,
+      attach?: ControlledLaunch["attach"],
     ) =>
       Effect.gen(function* () {
         const within = `${scaled(journeyDefaults.commandWithinSeconds)} seconds` as const;
@@ -369,12 +392,17 @@ export const openCli = (options: {
           });
         const out = yield* follow(child.stdout);
         const err = yield* follow(child.stderr);
+        const attached = attach === undefined ? undefined : yield* attach(command, child, scope);
+        const control = attached?.control ?? uncontrolled(command);
         const stopped = yield* Ref.make(false);
 
         const finish = Effect.gen(function* () {
-          const [exitCode] = yield* Effect.all([child.exitCode, out.ended, err.ended], {
-            concurrency: "unbounded",
-          }).pipe(
+          const [exitCode] = yield* Effect.all(
+            [child.exitCode, out.ended, err.ended, attached?.drained ?? Effect.void],
+            {
+              concurrency: "unbounded",
+            },
+          ).pipe(
             Effect.timeoutOrElse({
               duration: within,
               orElse: () => Effect.fail(failed(command, `did not exit within ${shownWithin}`)),
@@ -483,14 +511,15 @@ export const openCli = (options: {
           ),
           Effect.andThen(result),
         );
-        return { stdoutUntil, stderrUntil, result, stop } satisfies RunningCommand;
+        return { stdoutUntil, stderrUntil, result, stop, control } satisfies RunningCommand;
       });
 
     const mcp = (args: ReadonlyArray<string>, runOptions?: CliRunOptions) =>
       Effect.gen(function* () {
         const command = mask(shown(args), runOptions);
         const scope = yield* Scope.fork(outer, "sequential");
-        const child = yield* spawn(args, environment(runOptions), "pipe").pipe(
+        const control = yield* controlled(runOptions);
+        const child = yield* spawn(args, environment(runOptions), "pipe", control).pipe(
           Scope.provide(scope),
           Effect.mapError((error) => failed(command, error.message)),
         );
@@ -498,6 +527,10 @@ export const openCli = (options: {
           command,
           child,
           scope,
+          control:
+            control === undefined
+              ? uncontrolled(command)
+              : (yield* control.attach(command, child, scope)).control,
           normaliser: options.normaliser,
           mask: (text) => mask(text, runOptions),
           record: (recorded) =>

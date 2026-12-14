@@ -1192,6 +1192,14 @@ with emulated providers, on loopback Cloud and `test-e2e-` stages); any other ru
 
 - `EXECUTOR_TEST_CLOCK_OFFSET_MS`, `EXECUTOR_TEST_CLOCK_CONTROL` and `EXECUTOR_TEST_STOP_FD`:
   the local CLI's clock and stop requests (`apps/local/server/src/implementation/e2e-process.ts`).
+- `EXECUTOR_TEST_CLOCK_FD=4`: runs the CLI's Effect clock as a test clock that the lab advances
+  over fd 4 (`advance <ms>` in; `woke <ms>` for each sleep it resumes, then `advanced <total ms>`).
+  Only the source-only launcher `apps/local/server/src/test-launcher.ts` reads it, and it refuses
+  to start without e2e and an open fd 4; the shipped `bin.ts` never imports it. The lab starts it
+  for `cli.start` and `cli.mcp` with `control: { keyring }` (`lab/src/implementation/cli-control.ts`),
+  together with two lab-only variables: `LAB_KEYRING_FD=5` and `LAB_KEYRING_MODE` (`held` or
+  `answers`) for the stand-in keyring loaded with `node --import`
+  (`lab/src/implementation/keyring-stand-in.ts`).
 - `EXECUTOR_TEST_OAUTH_CLIENT_DEFINITIONS`: synthetic first-party OAuth clients
   (`apps/hosted/server/src/implementation/first-party-oauth.ts`; self-host allows them only in e2e
   at `apps/hosted/self-host/src/implementation/executor-services.ts`). Set outside e2e, it stops
