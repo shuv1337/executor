@@ -11092,6 +11092,19 @@ export const scenarios = plan({
       local: na("Local has no personal access tokens."),
     },
   },
+  patCliOrganization: {
+    fixtures: "actors",
+    file: "pat-mcp.spec.ts",
+    title:
+      "PAT CLI with --organization describes, calls, executes and resumes a deployed app's tool",
+    targets: {
+      "self-host": scheduled,
+      cloud: na(
+        "The CLI sends the same requests to every host; hosted-cli-organization proves --organization on Cloud.",
+      ),
+      local: na("Local has no personal access tokens."),
+    },
+  },
   patMcpRenamedOrganization: {
     fixtures: "actors",
     file: "pat-mcp.spec.ts",

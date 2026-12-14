@@ -93,6 +93,28 @@ export default {
         "the stdio MCP client sees the HTTP status and a cleaned host excerpt, or just the status if the credential can still be recovered",
       verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
     },
+    "access-token-refusal-redacts": {
+      title:
+        "a host refusal that quotes the CLI's access token in its message and recovery shows McpForbidden with the token replaced, for describe, call, execute and resume",
+      verifies: [
+        "tools.find-and-call/access-token-organization-required",
+        "cli executor describe",
+        "cli executor call",
+        "cli executor execute",
+        "cli executor resume",
+      ],
+    },
+    "local-server-refuses-organization": {
+      title:
+        "with no host named, describe, call, execute and resume refuse --organization before reaching the local server",
+      verifies: [
+        "tools.find-and-call/access-token-organization-required",
+        "cli executor describe",
+        "cli executor call",
+        "cli executor execute",
+        "cli executor resume",
+      ],
+    },
     "mcp-withholds-excerpts-after-rotation": {
       title:
         "a running stdio relay shows only the status after rotating to a different sign-in token",
