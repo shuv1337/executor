@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the CLI stops refusing --organization when no host is named, the tool commands silently drop the organization and go to the local server instead of saying the flag does not apply there."
+}

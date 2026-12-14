@@ -454,6 +454,89 @@ tests(declarations, {
       }
       yield* client.close;
     }),
+  "access-token-refusal-redacts": () =>
+    Effect.gen(function* () {
+      const token = "lab-access-token-3e9a71c40b5d";
+      const host = yield* startFixedServer({});
+      yield* host.answer("/.well-known/oauth-protected-resource/mcp", {
+        resource: `${host.url}/mcp`,
+        authorization_servers: [host.url],
+      });
+      yield* host.answer("/.well-known/oauth-authorization-server", {
+        issuer: host.url,
+        token_endpoint: `${host.url}/token`,
+        registration_endpoint: `${host.url}/register`,
+      });
+      yield* host.answer(
+        "/mcp",
+        fixedAnswer(403, {
+          jsonrpc: "2.0",
+          id: null,
+          error: {
+            code: -32001,
+            message: "Forbidden",
+            data: {
+              code: "McpForbidden",
+              message: `The credential ${token} does not name an organization.`,
+              recovery: {
+                action: `Send X-Executor-Organization with Bearer ${token}.`,
+                instructions: `Retry without ${token}.`,
+              },
+            },
+          },
+        }),
+      );
+      const cli = yield* openTestCli({ host: host.url });
+      const environment = { EXECUTOR_ACCESS_TOKEN: token };
+      const Refused = Schema.fromJsonString(
+        Schema.Struct({
+          error: Schema.Struct({
+            code: Schema.String,
+            status: Schema.Number,
+            message: Schema.String,
+            recovery: Schema.Struct({ action: Schema.String, instructions: Schema.String }),
+          }),
+        }),
+      );
+      for (const args of [
+        ["describe", "tools.lab.ping"],
+        ["call", "tools.lab.ping", "--organization", "lab"],
+        ["execute", "--code", "return 1", "--organization", "lab"],
+        ["resume", "apr_lab", "--action", "accept", "--organization", "lab"],
+      ]) {
+        const result = yield* cli.run(args, { environment });
+        const shown = result.rawStdout + result.stderr;
+        expect(shown.includes(token)).toBe(false);
+        expect(result.exitCode).toBe(1);
+        const { error } = yield* Schema.decodeUnknownEffect(Refused)(result.rawStdout);
+        expect(error.code).toBe("McpForbidden");
+        expect(error.status).toBe(403);
+        expect(error.message.startsWith("The credential <redacted> does not name")).toBe(true);
+        expect(error.recovery.action).toBe("Send X-Executor-Organization with Bearer <redacted>.");
+        expect(error.recovery.instructions).toBe("Retry without <redacted>.");
+        expect(result.stderr.includes(`Error: ${error.message}`)).toBe(true);
+      }
+    }),
+  "local-server-refuses-organization": () =>
+    Effect.gen(function* () {
+      const cli = yield* openTestCli({});
+      for (const args of [
+        ["describe", "tools.lab.ping"],
+        ["call", "tools.lab.ping"],
+        ["execute", "--code", "return 1"],
+        ["resume", "apr_lab", "--action", "accept"],
+      ]) {
+        const result = yield* cli.run([...args, "--organization", "lab"]);
+        expect(result.exitCode).toBe(1);
+        expect(yield* Schema.decodeUnknownEffect(Printed)(result.rawStdout)).toEqual({
+          error: {
+            code: "InputInvalid",
+            message:
+              "--organization works only with EXECUTOR_ACCESS_TOKEN or a sign-in to a hosted Executor, not with the local server or EXECUTOR_API_KEY.",
+          },
+        });
+      }
+    }),
   "mcp-withholds-excerpts-after-rotation": () =>
     Effect.gen(function* () {
       const host = yield* startFixedServer({ "/mcp": initialized });
