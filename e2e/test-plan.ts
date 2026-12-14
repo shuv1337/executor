@@ -11099,7 +11099,9 @@ export const scenarios = plan({
       "PAT CLI with --organization describes, calls, executes and resumes a deployed app's tool",
     targets: {
       "self-host": scheduled,
-      cloud: scheduled,
+      cloud: na(
+        "The CLI sends the same requests to every host; hosted-cli-organization proves --organization on Cloud.",
+      ),
       local: na("Local has no personal access tokens."),
     },
   },
