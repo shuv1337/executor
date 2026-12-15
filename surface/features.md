@@ -1822,8 +1822,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `uses-configured-limits` proof: The collector reports those limits in its ingest status.
 - behavior `invalid-limits-refused` refuses: The server refuses to start with an invalid limit and names the setting to fix.
 - behavior `invalid-limits-refused` proof: The host exits with the validation error before opening the product volume or persistent log.
-- behavior `worker-retirement` works: The server logs how many app workers it tried to retire for idle expiry or capacity.
-- behavior `worker-retirement` proof: Each retirement entry reports the reason and a positive attempt count without identifying workers or claiming a successful shutdown.
+- behavior `worker-retirement` works: The server logs how many app workers it tried to retire for idle expiry or capacity, naming each by app and kind with its idle time.
+- behavior `worker-retirement` proof: Each retirement entry reports the reason, a positive attempt count and up to 64 retired workers by app id, kind and idle seconds, without account or connection ids or a claim of successful shutdown.
 
 ## install.self-host-update
 

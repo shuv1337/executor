@@ -276,9 +276,9 @@ const runner = (env: Environment, context: Pick<ExecutionContext, "waitUntil" | 
     residency: (residency ??= makeAppWorkerResidency({
       limit: env.APP_WORKERS ?? defaultAppWorkerLimit,
       idleSeconds: env.APP_WORKER_IDLE_SECONDS ?? defaultAppWorkerIdleSeconds,
-      report: (reason, attempts) =>
+      report: (reason, attempts, retired) =>
         Effect.runPromise(
-          hostRequest(env, { operation: "worker-retirement", reason, attempts }).pipe(
+          hostRequest(env, { operation: "worker-retirement", reason, attempts, retired }).pipe(
             Effect.asVoid,
             Effect.catchCause(() => Effect.void),
           ),

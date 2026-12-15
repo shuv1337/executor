@@ -97,7 +97,11 @@ export const workerdHostHandler = (options: {
       Effect.gen(function* () {
         if (command.operation === "worker-retirement") {
           yield* Effect.logInfo("App worker retirement attempted").pipe(
-            Effect.annotateLogs({ reason: command.reason, attempts: command.attempts }),
+            Effect.annotateLogs({
+              reason: command.reason,
+              attempts: command.attempts,
+              retired: command.retired,
+            }),
           );
           return null;
         }

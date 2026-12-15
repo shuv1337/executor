@@ -84,7 +84,9 @@ const prepare = Effect.fnUntraced(function* (
     ]);
     return;
   }
-  yield* stage(".local/test-runtime/host.json");
+  yield* inCopy(directory, "building patched workerd host", "node", [
+    "scripts/build-test-runtime.ts",
+  ]);
   yield* stage(".local/test-runtime/apps-host/vendor");
   yield* stage("packages/telemetry/dist/viewer");
   yield* scratchGit(directory, "reading local history", [
