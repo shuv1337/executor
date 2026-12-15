@@ -1,7 +1,7 @@
 import { expect } from "@effect/vitest";
 import { HostedApi } from "@executor-js/hosted-server/contracts";
 import { OrganizationId } from "@executor-js/hosted-server/organization";
-import { hostedTestHost, tests } from "@executor-js/lab";
+import { hostedTestHostWithApps, tests } from "@executor-js/lab";
 import { Effect, Redacted, Schema } from "effect";
 import { HttpClientRequest } from "effect/http";
 import declarations from "./connection-save-links.verifies.ts";
@@ -21,7 +21,7 @@ export default defineApp({ user: { accounts: { service, second: service } } }, a
 tests(declarations, {
   "keeps-links-on-refusal": () =>
     Effect.gen(function* () {
-      const host = yield* hostedTestHost;
+      const host = yield* hostedTestHostWithApps;
       const api = yield* host.api(HostedApi);
       const organization = yield* Schema.decodeUnknownEffect(OrganizationId)(host.organization.id);
       const release = yield* api.framework.release({ params: { organization } });

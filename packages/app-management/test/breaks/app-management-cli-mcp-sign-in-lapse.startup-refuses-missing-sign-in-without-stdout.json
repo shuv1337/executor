@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Letting a missing sign-in escape the MCP command writes the ordinary CLI JSON error to stdout."
+}

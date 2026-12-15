@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Allowing a successful response from before the lapse falsely announces recovery and permits a duplicate lapse alert."
+}

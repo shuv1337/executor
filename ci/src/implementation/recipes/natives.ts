@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
 import { Effect, FileSystem, Option, Path, Schema } from "effect";
 import { HttpClient } from "effect/http";
-import type { PlatformTarget } from "../../contracts/products.ts";
+import { bunRuntimeFlavor, type PlatformTarget } from "../../contracts/products.ts";
 import { failure, noCheck, type BuildContext, type Recipe, type Tools } from "../recipe.ts";
 import { pins, productId, target as targetOf, targets, type Target } from "../targets.ts";
 import { keptGit } from "./runtime.ts";
 import { describeNative, identify, matchesTarget } from "../binaries.ts";
+import { bunFromArchive, bunUrlOf, readBunPin, type BunPin } from "../bun-pin.ts";
 
 const recipeFile = "ci/src/implementation/recipes/natives.ts";
 
@@ -52,9 +53,63 @@ export const readNativePins = (root: string) =>
 
 export type NativePins = Effect.Success<ReturnType<typeof readNativePins>>;
 
-const bunRuntimeRecipe = (pinned: NativePins, target: Target): Recipe => {
-  const file = `${pins.bunRuntimeRelease}/${target.bun}`;
-  const digest = pinned.bun[file];
+type BunRuntimeSource =
+  | { readonly flavor: "lockdown"; readonly directory: string }
+  | { readonly flavor: "lockdown"; readonly repository: string }
+  | { readonly flavor: "stock"; readonly pin: BunPin };
+
+class BunRuntimeSourceFailed extends Schema.TaggedError<BunRuntimeSourceFailed>()(
+  "BunRuntimeSourceFailed",
+  { message: Schema.String },
+) {}
+
+export const bunRuntimeSource = (root: string, stockBun: boolean) =>
+  Effect.gen(function* () {
+    const directory = process.env.EXECUTOR_BUN_RUNTIME_DIR;
+    const repository = process.env.EXECUTOR_BUN_RUNTIME_REPO;
+    const choices = [
+      ...(directory === undefined ? [] : ["EXECUTOR_BUN_RUNTIME_DIR"]),
+      ...(repository === undefined ? [] : ["EXECUTOR_BUN_RUNTIME_REPO"]),
+      ...(stockBun ? ["--stock-bun"] : []),
+    ];
+    if (choices.length > 1)
+      return yield* new BunRuntimeSourceFailed({
+        message: `Choose only one Bun runtime source: ${choices.join(", ")}`,
+      });
+    if (stockBun) {
+      const path = yield* Path.Path;
+      return {
+        flavor: "stock",
+        pin: yield* Effect.tryPromise({
+          try: () => readBunPin(path.join(root, "ci/src/contracts/bun.json")),
+          catch: (error) =>
+            new BunRuntimeSourceFailed({ message: `Cannot read stock Bun pins: ${error}` }),
+        }),
+      } as const;
+    }
+    if (directory !== undefined) {
+      if (directory.length === 0)
+        return yield* new BunRuntimeSourceFailed({
+          message: "EXECUTOR_BUN_RUNTIME_DIR must name a directory",
+        });
+      return { flavor: "lockdown", directory } as const;
+    }
+    if (repository !== undefined && !/^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/u.test(repository))
+      return yield* new BunRuntimeSourceFailed({
+        message: "EXECUTOR_BUN_RUNTIME_REPO must be owner/repo",
+      });
+    return {
+      flavor: "lockdown",
+      repository: repository ?? "UsefulSoftwareCo/executor-next",
+    } as const;
+  });
+
+const bunRuntimeRecipe = (pinned: NativePins, target: Target, source: BunRuntimeSource): Recipe => {
+  const stock = source.flavor === "stock" ? source.pin.assets[target.name] : undefined;
+  const release = source.flavor === "stock" ? source.pin.release : pins.bunRuntimeRelease;
+  const asset = stock?.name ?? target.bun;
+  const file = `${release}/${asset}`;
+  const digest = source.flavor === "stock" ? stock?.sha256 : pinned.bun[file];
   return {
     id: bunRuntime(target.name),
     target: target.name,
@@ -63,33 +118,54 @@ const bunRuntimeRecipe = (pinned: NativePins, target: Target): Recipe => {
     buildsOn: ["linux", "darwin"],
     sources: [],
     needs: [],
-    values: { release: pins.bunRuntimeRelease, file: target.bun, sha256: digest ?? "unpinned" },
+    values: {
+      [bunRuntimeFlavor]: source.flavor,
+      version: source.flavor === "stock" ? source.pin.version : pins.bunRuntimeVersion,
+      release,
+      asset,
+      sha256: digest ?? "unpinned",
+    },
     outputs: () => [{ path: target.bun, role: "intermediate", kind: "file" }],
     writesSourceTree: false,
     build: (context) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        if (digest === undefined)
-          return yield* context.fail(
-            `${file} has no digest in scripts/releases/bun-runtime/SHA256SUMS`,
-          );
-        yield* context.run("gh", [
-          "release",
-          "download",
-          pins.bunRuntimeRelease,
-          "--repo",
-          "UsefulSoftwareCo/executor-next",
-          "--pattern",
-          target.bun,
-          "--dir",
-          context.scratch,
-        ]);
-        const bytes = yield* fs.readFile(path.join(context.scratch, target.bun));
-        if (sha256(bytes) !== digest)
-          return yield* context.fail(`${file} does not match its pinned digest ${digest}`);
-        yield* fs.writeFile(path.join(context.out, target.bun), bytes);
-        yield* fs.chmod(path.join(context.out, target.bun), 0o755);
+        const output = path.join(context.out, target.bun);
+        if (source.flavor === "stock") {
+          if (stock === undefined)
+            return yield* context.fail(`No pinned stock Bun for ${target.name}`);
+          const archive = yield* download(context, bunUrlOf(source.pin, stock), stock.sha256);
+          const { bytes } = bunFromArchive(archive);
+          yield* fs.writeFile(output, bytes);
+          yield* binaryFacts(context, output, target);
+        } else {
+          if (digest === undefined)
+            return yield* context.fail(
+              `${file} has no digest in scripts/releases/bun-runtime/SHA256SUMS`,
+            );
+          if ("repository" in source)
+            yield* context.run("gh", [
+              "release",
+              "download",
+              release,
+              "--repo",
+              source.repository,
+              "--pattern",
+              asset,
+              "--dir",
+              context.scratch,
+            ]);
+          const input =
+            "directory" in source
+              ? path.join(source.directory, file)
+              : path.join(context.scratch, asset);
+          const bytes = yield* fs.readFile(input);
+          if (sha256(bytes) !== digest)
+            return yield* context.fail(`${input} does not match its pinned digest ${digest}`);
+          yield* fs.writeFile(output, bytes);
+        }
+        yield* fs.chmod(output, 0o755);
       }).pipe(failure(context)),
     check: noCheck,
   };
@@ -281,9 +357,9 @@ export const binaryFacts = (tools: Tools, file: string, target: Target) =>
     return { [file.split(/[\\/]/u).slice(-2).join("/")]: describeNative(native) };
   }).pipe(failure(tools));
 
-export const nativeRecipes = (pinned: NativePins): ReadonlyArray<Recipe> =>
+export const nativeRecipes = (pinned: NativePins, bun: BunRuntimeSource): ReadonlyArray<Recipe> =>
   targets.flatMap((target) => [
-    bunRuntimeRecipe(pinned, target),
+    bunRuntimeRecipe(pinned, target, bun),
     nodeRecipe(target),
     gitRecipe(pinned, target),
   ]);

@@ -1,0 +1,10 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -517,5 +517,5 @@
+           const startedEpoch = lapseEpoch;
+           const response = await fetchWithCredential(input, init);
+-          if (response.ok && startedEpoch === lapseEpoch) {
++          if (response.ok) {
+             if (authState === "lapsed") {
+               const message = `Sign-in for ${target.host} restored.`;

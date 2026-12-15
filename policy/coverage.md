@@ -21,10 +21,10 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
-| `connections`   | 23        | 0    | 16           | 2         | 5       |
+| `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 410       | 8    | 240          | 30        | 132     |
+| all             | 412       | 9    | 239          | 32        | 132     |
 
 ## Entrypoints
 
@@ -469,7 +469,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `sign-in.cli-sign-in/stays-signed-in` (works; cli): test `cli-sign-in-renewal.next-command-uses-renewed-sign-in`
 - `sign-in.cli-sign-in/renewal-refused` (refuses; cli): test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails; cli): test `cli-sign-in-renewal.failed-renewal-keeps-sign-in`
-- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`
+- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`, `app-management-cli-mcp-sign-in-lapse.startup-keyring-locked-stays-stderr-only`
 - `sign-in.cli-sign-in/keyring-locked-concurrent` (fails; cli): neither
 - `sign-in.cli-sign-in/api-context` (works; cloud-api, self-host-api): journey `api-runtime.context-cloud (cloud-api)`, `api-runtime.context-self-host (self-host-api)`
 - `sign-in.first-run-setup/create-administrator` (works; self-host-web): journey `first-run-setup.create (self-host-web)`
@@ -818,9 +818,11 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `connections.manage-connections/revoke-connection` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.revoke-self-host (self-host-web)`, `manage-connections.revoke (local-web)`
 - `connections.manage-connections/revoke-agent` (works; cloud-web, self-host-web): journey `hosted-authorize-client.revoke-self-host (self-host-web)`
 - `connections.manage-connections/app-not-deployed` (refuses; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.undeployed-self-host (self-host-web)`, `manage-connections.not-deployed (local-web)`
-- `connections.stdio/serve-host` (works; cli): journey `stdio.serve-host (cli)`
+- `connections.stdio/serve-host` (works; cli): journey `stdio.serve-host (cli)`; test `app-management-cli-mcp-sign-in-lapse.startup-ignores-transient-and-unavailable-whoami`
 - `connections.stdio/local-by-default` (works; cli): neither
-- `connections.stdio/host-error-detail` (fails; cli): test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`
+- `connections.stdio/host-error-detail` (fails; cli): test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-startup-rotation`, `app-management-cli-mcp-sign-in-lapse.mid-session-non-auth-errors-do-not-alert-lapse`
+- `connections.stdio/stale-sign-in-on-startup` (refuses; cli): test `app-management-cli-mcp-sign-in-lapse.startup-ignores-transient-and-unavailable-whoami`, `app-management-cli-mcp-sign-in-lapse.startup-keyring-locked-stays-stderr-only`, `app-management-cli-mcp-sign-in-lapse.startup-refuses-missing-sign-in-without-stdout`, `app-management-cli-mcp-sign-in-lapse.startup-refuses-stale-sign-in`
+- `connections.stdio/sign-in-lapsed-mid-session` (fails; cli): test `app-management-cli-mcp-sign-in-lapse.mid-session-lapse-alerts-once-and-recovers`, `app-management-cli-mcp-sign-in-lapse.mid-session-non-auth-errors-do-not-alert-lapse`, `app-management-cli-mcp-sign-in-lapse.pre-lapse-response-does-not-restore-sign-in`
 - `connections.stdio/host-unreachable` (fails; cli): journey `stdio.host-unreachable (cli)`
 
 ### `activity`
@@ -899,7 +901,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `cli executor execute`: feature journey `execute.chained-cli`, `execute.chained-mcp`, `execute.error-cli`, `execute.error-mcp`, `execute.limits-cli`, `execute.limits-mcp`, `execute.pause-cli`, `execute.pause-mcp`; test `app-management-cli-host-failure.access-token-refusal-redacts`, `app-management-cli-host-failure.local-server-refuses-organization`
 - `cli executor login`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`; test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `cli executor logout`: feature journey `api-runtime.context-cloud`, `api-runtime.context-self-host`, `cli-sign-in.approved-cloud`, `cli-sign-in.approved-self-host`, `cli-sign-in.apps-no-sign-in-host`, `cli-sign-in.denied-cloud`, `cli-sign-in.denied-self-host`, `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`, `cli-sign-in.no-sign-in-cloud`, `cli-sign-in.no-sign-in-self-host`, `cli-sign-in.whoami`, `cli-sign-in.wrong-code-cloud`, `cli-sign-in.wrong-code-self-host`
-- `cli executor mcp`: feature journey `stdio.host-unreachable`, `stdio.serve-host`; test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `hosted-cli-organization.access-token-names-organization`
+- `cli executor mcp`: feature journey `stdio.host-unreachable`, `stdio.serve-host`; test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-startup-rotation`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `hosted-cli-organization.access-token-names-organization`
 - `cli executor resume`: feature journey `agent-approvals.answer-cli`, `agent-approvals.answer-mcp`, `agent-approvals.browser-approve`, `agent-approvals.browser-approve-mcp`, `agent-approvals.browser-decline`, `agent-approvals.cannot-open`, `agent-approvals.client-confirms`, `agent-approvals.resume-refused-cli`, `agent-approvals.resume-refused-mcp`, `api-runtime.resume-local`, `cli-sign-in.browser-approve-cloud`, `hosted-agent-approvals.approve-cloud`, `hosted-agent-approvals.approve-self-host`, `hosted-agent-approvals.decline-cloud`, `hosted-agent-approvals.decline-self-host`, `hosted-agent-approvals.unknown-cloud`, `hosted-agent-approvals.unknown-self-host`; test `app-management-cli-host-failure.access-token-refusal-redacts`, `app-management-cli-host-failure.local-server-refuses-organization`
 - `cli executor search`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`; test `hosted-cli-organization.access-token-names-organization`
 - `cli executor serve`: feature journey `background-server.foreground`, `background-server.invalid-setting`, `background-server.settings`, `background-server.start`, `background-server.stop`

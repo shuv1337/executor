@@ -106,9 +106,12 @@ export const installInputs = [
   "!**/node_modules/**",
 ];
 
+const bunRuntimeVersion = "1.4.4";
+
 export const pins = {
   node: "24.22.1",
-  bunRuntimeRelease: "bun-runtime-1.4.4-78515460884d",
+  bunRuntimeVersion,
+  bunRuntimeRelease: `bun-runtime-${bunRuntimeVersion}-78515460884d`,
   goImage:
     "golang:1.27.2-bookworm@sha256:5cf287a799e6b94384bad13d16b14904c531f51ba65792237e122ce42b392f61",
   nodeImage:

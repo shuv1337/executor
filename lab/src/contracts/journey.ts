@@ -1,3 +1,4 @@
+import type { LoggingMessageNotificationParams } from "@modelcontextprotocol/sdk/types.js";
 import { Schema, type Effect, type FileSystem, type Path, type Redacted, type Scope } from "effect";
 import type { Page } from "playwright";
 export type { Page } from "playwright";
@@ -207,8 +208,11 @@ export interface StdioAgentResult {
   readonly stderr: string;
 }
 
+export type LoggingMessage = LoggingMessageNotificationParams;
+
 export interface StdioAgent {
   readonly connected: boolean;
+  readonly notifications: Effect.Effect<ReadonlyArray<LoggingMessage>>;
   readonly tools: Effect.Effect<ReadonlyArray<string>, JourneyStepFailed>;
   readonly call: (
     tool: string,
@@ -216,6 +220,11 @@ export interface StdioAgent {
   ) => Effect.Effect<McpCall, JourneyStepFailed>;
   readonly close: Effect.Effect<StdioAgentResult, JourneyStepFailed>;
   readonly control: CliControl;
+}
+
+export interface StartingStdioAgent {
+  readonly control: CliControl;
+  readonly ready: Effect.Effect<StdioAgent, JourneyStepFailed>;
 }
 
 export interface CliDriver {
@@ -236,6 +245,10 @@ export interface CliDriver {
     args: ReadonlyArray<string>,
     options?: CliRunOptions,
   ) => Effect.Effect<StdioAgent, JourneyStepFailed>;
+  readonly startMcp: (
+    args: ReadonlyArray<string>,
+    options?: CliRunOptions,
+  ) => Effect.Effect<StartingStdioAgent, JourneyStepFailed>;
   readonly forgetSignIns: (host: string) => Effect.Effect<void>;
   readonly directory: string;
   readonly transcript: Effect.Effect<string>;

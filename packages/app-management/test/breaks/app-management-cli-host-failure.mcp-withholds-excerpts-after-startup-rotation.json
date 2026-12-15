@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Forgetting the probe's credential lets a host error quote the old token after rotation before initialize."
+}

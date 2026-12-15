@@ -1,0 +1,11 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -350,6 +350,6 @@
+     }),
+     Effect.timeoutOrElse({
+-      duration: Duration.seconds(5),
++      duration: Duration.seconds(6),
+       orElse: () => Effect.succeed<SignInProbe>("deferred"),
+     }),
+   );

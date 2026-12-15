@@ -53,6 +53,8 @@ export interface ToolsTarget<E = never> {
   readonly url: string;
   readonly token: Effect.Effect<Redacted.Redacted<string>, E>;
   readonly local: boolean;
+  readonly authKind?: "local" | "sign-in" | "access-token" | "api-key";
+  readonly initialToken?: Redacted.Redacted<string>;
   readonly organization?: string;
   readonly refresh?: Effect.Effect<void>;
 }
@@ -103,6 +105,7 @@ export const toolsTarget = <E, R>(
             )
           : Effect.succeed(local.token),
         local: true,
+        authKind: "local",
         ...(options.fresh
           ? {
               refresh: Effect.sync(() => {
@@ -123,6 +126,8 @@ export const toolsTarget = <E, R>(
         ),
         token: Effect.succeed(pasted.value),
         local: false,
+        authKind: "access-token",
+        initialToken: pasted.value,
         ...named,
       });
     const key = yield* Config.Redacted("EXECUTOR_API_KEY").pipe(Config.option);
@@ -133,6 +138,7 @@ export const toolsTarget = <E, R>(
         url: `${origin}/mcp`,
         token: Effect.succeed(key.value),
         local: false,
+        authKind: "api-key",
       });
     }
     const signedIn = (error: Effect.Error<ReturnType<typeof toolsSession>>) =>
@@ -150,6 +156,8 @@ export const toolsTarget = <E, R>(
         Effect.provideContext(services),
       ),
       local: false,
+      authKind: "sign-in",
+      initialToken: Redacted.make(Redacted.value(session).accessToken),
       ...named,
       refresh: forgetSession(origin),
     });

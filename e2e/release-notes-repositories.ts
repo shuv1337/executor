@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect } from "@effect/vitest";
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -119,6 +120,102 @@ export const repositories = (after: ReadonlyArray<Merge>, before: ReadonlyArray<
     return { main, publicRepo: `file://${published}`, first, beta4, merged };
   });
 
+export const publicationFixture = (directory: string, version: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const manifest = path.join(directory, "manifest.json");
+    const file = (name: string, role = "release-asset") => {
+      const bytes = Buffer.from(name);
+      return {
+        kind: "file",
+        path: name,
+        role,
+        bytes: bytes.length,
+        sha256: createHash("sha256").update(bytes).digest("hex"),
+        sha512: createHash("sha512").update(bytes).digest("base64"),
+      };
+    };
+    const record = (id: string, target: string, files: ReadonlyArray<ReturnType<typeof file>>) => ({
+      id,
+      target,
+      key: createHash("sha256").update(id).digest("hex"),
+      versioned: true,
+      finish: "final",
+      inputs: [],
+      files,
+      outcome: "built",
+      seconds: 0,
+      builtOn: "fixture",
+    });
+    const targets = [
+      ["darwin-arm64", ["mac-arm64.zip", "mac-arm64.zip.blockmap", "mac-arm64.dmg"]],
+      ["darwin-x64", ["mac-x64.zip", "mac-x64.zip.blockmap", "mac-x64.dmg"]],
+      ["linux-x64", ["linux-x86_64.AppImage", "linux-amd64.deb"]],
+      ["linux-arm64", ["linux-arm64.AppImage", "linux-arm64.deb"]],
+      ["win32-x64", ["win-x64.exe", "win-x64.exe.blockmap"]],
+    ] as const;
+    const gitVersion = JSON.parse(yield* fs.readFileString("package.json")).devDependencies.dugite;
+    const gitSources = `executor-git-sources-dugite-${gitVersion}.tar.gz`;
+    yield* fs.writeFileString(
+      manifest,
+      JSON.stringify({
+        format: 1,
+        commit: "0".repeat(40),
+        tree: "clean",
+        version,
+        missing: [],
+        seconds: 0,
+        products: [
+          ...targets.flatMap(([target, names]) => {
+            const desktop = names.map((name) => file(`executor-desktop-${version}-${name}`));
+            const update = desktop[0]!;
+            return [
+              record(`cli-archive@${target}`, target, [file(`executor-${version}-${target}.tgz`)]),
+              {
+                ...record(`desktop@${target}`, target, desktop),
+                details: {
+                  "update files": JSON.stringify([
+                    { url: update.path, sha512: update.sha512, size: update.bytes },
+                  ]),
+                },
+              },
+            ];
+          }),
+          record("npm-launcher", "neutral", [file(`executor-${version}.tgz`, "npm-package")]),
+          record("git-sources", "neutral", [file(gitSources), file(`${gitSources}.sha256`)]),
+        ],
+      }),
+    );
+    const channels = version.includes("-beta.") ? ["beta"] : ["latest", "beta"];
+    return {
+      channelFiles: channels.flatMap((channel) =>
+        ["-mac", "-linux", "-linux-arm64", ""].map(
+          (suffix) => `executor-v2-${channel}${suffix}.yml`,
+        ),
+      ),
+      publish: (notes: string, output = path.join(directory, "feed")) =>
+        run(
+          "node",
+          [
+            "ci/src/cli.ts",
+            "products",
+            "publication",
+            "--manifest",
+            manifest,
+            "--output",
+            output,
+            "--release-date",
+            "2026-11-17T00:00:00.000Z",
+            "--notes",
+            notes,
+          ],
+          process.cwd(),
+          { EXECUTOR_RELEASE_DESTINATION: "public" },
+        ).pipe(Effect.map(({ stdout, stderr, exitCode }) => ({ log: stdout + stderr, exitCode }))),
+    };
+  });
+
 export const notes = (
   repos: { readonly main: string; readonly publicRepo: string },
   args: ReadonlyArray<string>,
@@ -127,7 +224,6 @@ export const notes = (
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     const option = (name: string) =>
       args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
     const json =
@@ -144,40 +240,31 @@ export const notes = (
           ...(option("--history") === undefined ? ["--history", "20"] : []),
         ]
       : args;
-    const child = yield* processes.spawn(
-      ChildProcess.make("node", [path.resolve("scripts/releases/release-notes.ts"), ...written], {
-        cwd: repos.main,
-        env: { ...process.env, PUBLIC_REPO: repos.publicRepo, EXECUTOR_CLOUD_LEAD: cloudLead },
-        stdout: "pipe",
-        stderr: "pipe",
-      }),
+    const result = yield* run(
+      "node",
+      [path.resolve("scripts/releases/release-notes.ts"), ...written],
+      repos.main,
+      {
+        PUBLIC_REPO: repos.publicRepo,
+        EXECUTOR_RELEASE_DESTINATION: "public",
+        EXECUTOR_CLOUD_LEAD: cloudLead,
+      },
     );
-    const [stdout, stderr, exitCode] = yield* Effect.all(
-      [
-        child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-        child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-        child.exitCode,
-      ],
-      { concurrency: "unbounded" },
-    );
-    if (feedNotes && Number(exitCode) === 0) {
-      const version = option("--version");
-      const feed = yield* run(
-        "node",
-        [
-          path.resolve("scripts/releases/desktop-feed.ts"),
-          "--check-notes",
-          json,
-          ...(version === undefined ? [] : ["--version", version]),
-        ],
-        process.cwd(),
-      );
+    if (feedNotes && result.exitCode === 0) {
+      const version =
+        option("--version") ??
+        JSON.parse(yield* fs.readFileString("apps/cli/package.json")).version;
+      const directory = yield* fs.makeTempDirectoryScoped({
+        prefix: "executor-release-publication-",
+      });
+      const fixture = yield* publicationFixture(directory, version);
+      const feed = yield* fixture.publish(json);
       expect(
         feed.exitCode,
-        `the desktop feed refuses the notes release-notes.ts ${written.join(" ")} wrote: ${feed.stdout}${feed.stderr}`,
+        `publication refuses the notes release-notes.ts ${written.join(" ")} wrote: ${feed.log}`,
       ).toBe(0);
     }
-    return { stdout, stderr, exitCode: Number(exitCode) };
+    return result;
   }).pipe(Effect.scoped);
 
 export const realisticNotes: ReadonlyArray<string> = [

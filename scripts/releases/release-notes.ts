@@ -29,7 +29,9 @@ const matchesAny = (globs: ReadonlyArray<string>, file: string) =>
 
 const selfHostOnly = ["apps/hosted/self-host/**"];
 
-const documents = ["apps/docs/**", "**/*.mdx"];
+const cloudOnly = ["apps/hosted/cloud/**"];
+
+const documents = ["apps/docs/**", ".changeset/**/*.md", "**/*.mdx"];
 
 const notShipped = ["**/scripts/**", "**/test/**", "**/tests/**", "**/fixtures/**", "**/*.md"];
 
@@ -465,7 +467,7 @@ NodeRuntime.runMain(
       return {
         cloud: files.filter(reachesCloud),
         local: builtFrom(shipsLocally),
-        "self-host": builtFrom(shipsInImage),
+        "self-host": builtFrom((file) => shipsInImage(file) && !matchesAny(cloudOnly, file)),
       };
     };
     const version = yield* Schema.decodeUnknownEffect(ReleaseVersion)(

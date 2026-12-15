@@ -90,6 +90,7 @@ export {
   hostedProduct,
   hostedSignIns,
   hostedTestHost,
+  hostedTestHostWithApps,
   type HostedSignIns,
 } from "./implementation/hosted-test-host.ts";
 export { newClientAddress, type ClientAddress } from "./implementation/hosted.ts";

@@ -1,7 +1,7 @@
 import { signAsync } from "@electron/osx-sign";
 import { Clock, Effect, FileSystem, Path, Schema } from "effect";
 import { parse } from "yaml";
-import { UpdateFiles, updateDetail } from "../../contracts/products.ts";
+import { stockBunValues, UpdateFiles, updateDetail } from "../../contracts/products.ts";
 import {
   codeDirectoryHash,
   gatekeeper,
@@ -34,7 +34,7 @@ const seconds = (start: number) =>
 const unsignable =
   /\.(pak|gz|wasm|woff2|nib|icns|png|gif|json|asar|txt|md|js|mjs|cjs|map|ts|html|css)$/u;
 
-const signedInstallRecipe = (target: Target): Recipe => ({
+const signedInstallRecipe = (target: Target, stockBun: boolean): Recipe => ({
   id: signedInstall(target.name),
   target: target.name,
   versioned: false,
@@ -43,12 +43,13 @@ const signedInstallRecipe = (target: Target): Recipe => ({
   buildsOn: ["darwin"],
   sources: [...signingSources, "scripts/releases/entitlements.standalone.plist"],
   needs: [runtimeStage(target.name), cliExecutable(target.name)],
-  values: { identity: identityLabel, identifier: cliIdentifier },
+  values: { identity: identityLabel, identifier: cliIdentifier, ...stockBunValues(stockBun) },
   outputs: () => [{ path: "install", role: "intermediate", kind: "tree" }],
   writesSourceTree: false,
   build: (context) =>
     Effect.scoped(
       Effect.gen(function* () {
+        if (stockBun) return yield* context.fail("--stock-bun cannot be signed or notarized");
         const path = yield* Path.Path;
         const install = path.join(context.out, "install");
         yield* assembleUnversioned(
@@ -361,6 +362,7 @@ const desktopReleaseRecipe = (target: Target): Recipe => ({
     }).pipe(failure(context)),
 });
 
-export const macRecipes: ReadonlyArray<Recipe> = targets
-  .filter((target) => target.platform === "darwin")
-  .flatMap((target) => [signedInstallRecipe(target), desktopReleaseRecipe(target)]);
+export const macRecipes = (stockBun = false): ReadonlyArray<Recipe> =>
+  targets
+    .filter((target) => target.platform === "darwin")
+    .flatMap((target) => [signedInstallRecipe(target, stockBun), desktopReleaseRecipe(target)]);

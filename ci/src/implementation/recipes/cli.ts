@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as ResEdit from "resedit";
-import type { PlatformTarget } from "../../contracts/products.ts";
+import { stockBunValues, type PlatformTarget } from "../../contracts/products.ts";
 import { scanNatives } from "../binaries.ts";
 import { copyTree } from "../store-local.ts";
 import { failure, noCheck, type CheckContext, type Recipe } from "../recipe.ts";
@@ -148,7 +148,7 @@ export const stampWindowsRuntime = (runtime: string, destination: string, versio
     return destination;
   });
 
-const executableRecipe = (target: Target): Recipe => ({
+const executableRecipe = (target: Target, stockBun: boolean): Recipe => ({
   id: cliExecutable(target.name),
   target: target.name,
   versioned: target.platform === "win32",
@@ -156,7 +156,7 @@ const executableRecipe = (target: Target): Recipe => ({
   buildsOn: ["linux", "darwin"],
   sources: shared,
   needs: [runtimeJs, bunRuntime(target.name)],
-  values: {},
+  values: stockBunValues(stockBun),
   outputs: () => [{ path: target.executable, role: "intermediate", kind: "file" }],
   writesSourceTree: false,
   build: (context) =>
@@ -315,7 +315,7 @@ export const packArchive = (
 const runsHere = (target: Target) =>
   target.platform === process.platform && target.arch === process.arch;
 
-const archiveRecipe = (target: Target): Recipe => ({
+const archiveRecipe = (target: Target, stockBun: boolean): Recipe => ({
   id: cliArchive(target.name),
   target: target.name,
   versioned: true,
@@ -326,7 +326,7 @@ const archiveRecipe = (target: Target): Recipe => ({
     target.platform === "darwin"
       ? [signedInstall(target.name)]
       : [runtimeStage(target.name), cliExecutable(target.name)],
-  values: { analytics: analyticsValue() },
+  values: { analytics: analyticsValue(), ...stockBunValues(stockBun) },
   outputs: (version) => [
     { path: archiveName(version, target), role: "release-asset", kind: "file" },
   ],
@@ -395,22 +395,24 @@ const archiveRecipe = (target: Target): Recipe => ({
       const reported = yield* runInstalled(context, install, target, ["--version"]);
       if (reported !== `executor v${version}`)
         return yield* context.fail(`The unpacked executable reported ${JSON.stringify(reported)}`);
-      const attacked = yield* runInstalled(context, install, target, ["--version"], {
-        BUN_OPTIONS: "--print=process.exit(7)",
-        BUN_BE_BUN: "1",
-        NODE_PATH: context.scratch,
-      });
-      if (attacked !== `executor v${version}`)
-        return yield* context.fail(
-          `BUN_OPTIONS/BUN_BE_BUN changed the executable's behaviour: ${attacked}`,
-        );
+      if (!stockBun) {
+        const attacked = yield* runInstalled(context, install, target, ["--version"], {
+          BUN_OPTIONS: "--print=process.exit(7)",
+          BUN_BE_BUN: "1",
+          NODE_PATH: context.scratch,
+        });
+        if (attacked !== `executor v${version}`)
+          return yield* context.fail(
+            `BUN_OPTIONS/BUN_BE_BUN changed the executable's behaviour: ${attacked}`,
+          );
+      }
       const archive = path.join(context.files, archiveName(version, target));
       const script = yield* installWithScript(context, archive, version);
       const launcher = yield* installWithLauncher(context, archive, version, target);
       return {
         ...facts,
         "--version through a symlink, clean HOME and PATH": reported,
-        "BUN_OPTIONS and BUN_BE_BUN": "ignored",
+        "BUN_OPTIONS and BUN_BE_BUN": stockBun ? "skipped (--stock-bun)" : "ignored",
         "install.sh from a mirror, then executor --version": script,
         "npm launcher from a local server, then executor --version": launcher,
       };
@@ -540,13 +542,14 @@ export const runInstalled = (
     })).trim();
   }).pipe(Effect.scoped);
 
-export const cliRecipes: ReadonlyArray<Recipe> = targets.flatMap((target) => [
-  stageRecipe(target),
-  executableRecipe(target),
-  archiveRecipe(target),
-]);
+export const cliRecipes = (stockBun = false): ReadonlyArray<Recipe> =>
+  targets.flatMap((target) => [
+    stageRecipe(target),
+    executableRecipe(target, stockBun),
+    archiveRecipe(target, stockBun),
+  ]);
 
-export const launcherRecipe: Recipe = {
+export const launcherRecipe = (stockBun = false): Recipe => ({
   id: npmLauncher,
   target: "neutral",
   versioned: true,
@@ -561,7 +564,7 @@ export const launcherRecipe: Recipe = {
   ],
   needs: targets.map((target) => cliArchive(target.name)),
   fetchesNeeds: false,
-  values: {},
+  values: stockBunValues(stockBun),
   outputs: (version) => [{ path: `executor-${version}.tgz`, role: "npm-package", kind: "file" }],
   writesSourceTree: false,
   build: (context) =>
@@ -589,7 +592,7 @@ export const launcherRecipe: Recipe = {
       );
     }).pipe(failure(context)),
   check: noCheck,
-};
+});
 
 export const writeLauncher = (
   root: string,

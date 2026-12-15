@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 82        | 59             | 14      | 9       |
+| `cli`           | 84        | 59             | 14      | 11      |
 | `mcp`           | 49        | 23             | 12      | 14      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -763,6 +763,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `connections.stdio/host-unreachable` (fails): journey `stdio.host-unreachable`
 - `connections.stdio/local-by-default` (works): blocked: product defect: when the background Executor is slow to start, executor mcp prints Starting background Executor..., never answers the client's initialize and exits 0 with no message, 69-121 s in (gate admission, milder starved cell of 2 CPUs and 4 busy loops at time scale 4: cell 1 failed 8 of 10 and then 6 of 10 runs, cell 3 passed 10 of 10); the journey comes back when executor mcp answers with an error and a non-zero exit whenever the background start does not finish in time, as the feature map says it does
 - `connections.stdio/serve-host` (works): journey `stdio.serve-host`
+- `connections.stdio/sign-in-lapsed-mid-session` (fails): none
+- `connections.stdio/stale-sign-in-on-startup` (refuses): none
 - `install.self-host-telemetry/invalid-limits-refused` (refuses): blocked: the journey harness does not expose the native host's startup failure or volume before boot; the fork's native Go startup test checks both
 - `install.self-host-telemetry/uses-configured-limits` (works): blocked: the journey harness does not expose the native host's startup environment or collector socket; the fork's native telemetry E2E scenario reads the configured limits from the collector
 - `install.self-host-telemetry/worker-retirement` (works): blocked: the self-host lab cannot advance workerd's idle clock or read the operator log after exceeding the worker limit; expose both to check idle and capacity attempt records through the CLI

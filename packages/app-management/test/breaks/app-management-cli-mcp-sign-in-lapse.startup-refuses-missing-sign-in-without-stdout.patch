@@ -1,0 +1,10 @@
+diff --git a/packages/app-management/src/tools-cli.ts b/packages/app-management/src/tools-cli.ts
+--- a/packages/app-management/src/tools-cli.ts
++++ b/packages/app-management/src/tools-cli.ts
+@@ -448,5 +448,6 @@
+           }).pipe(Effect.result);
+           if (resolved._tag === "Failure") {
+             const error = resolved.failure;
++            if (Schema.is(ToolsSignInRequired)(error)) return yield* error;
+             const message = relayRefusal(error) ?? (yield* describeAppFailure(error))?.message;
+             return yield* failStartup(
