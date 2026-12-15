@@ -1,7 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect } from "effect";
 import { build, type BuildFailure, type BuildOptions, type Plugin } from "esbuild";
-import { nodeRuntimeBuild, standaloneBuild } from "../src/implementation/recipes/runtime.ts";
+import {
+  nodeRuntimeBuild,
+  sourcePlugin,
+  standaloneBuild,
+} from "../src/implementation/recipes/runtime.ts";
 
 const root = process.cwd();
 const scratch = `${root}/.local/cli-bundle-inputs`;
@@ -58,15 +62,16 @@ const check = (
     const plugins = [unbuilt, ...(options.plugins ?? [])];
     try {
       const bundled = await build({ ...options, write: false, metafile: true, plugins });
-      const taken = Object.keys(bundled.metafile.inputs)
-        .toSorted()
-        .filter(
-          (input) =>
-            /[/\\]esbuild-wasm[/\\]/u.test(input) ||
-            (/[/\\]@cloudflare[/\\]worker-bundler[/\\]/u.test(input) &&
-              !/[/\\]dist[/\\]installer-[^/\\]+\.js$/u.test(input)),
-        );
-      if (taken.length === 0)
+      const inputs = Object.keys(bundled.metafile.inputs).toSorted();
+      const installer = /[/\\]worker-bundler[/\\]dist[/\\]installer-[^/\\]+\.js$/u;
+      const taken = inputs.filter(
+        (input) =>
+          /[/\\]esbuild-wasm[/\\]/u.test(input) ||
+          (/[/\\]@cloudflare[/\\]worker-bundler[/\\]/u.test(input) && !installer.test(input)),
+      );
+      if (!inputs.some((input) => installer.test(input)))
+        problems.push(`the ${name} bundle does not read worker-bundler's installer chunk`);
+      else if (taken.length === 0)
         passed.push(`the ${name} bundle takes only @cloudflare/worker-bundler's installer chunk`);
       for (const input of taken)
         problems.push(`the ${name} bundle reads ${input}, beyond worker-bundler's installer chunk`);
@@ -87,7 +92,7 @@ const check = (
       );
     } catch (cause) {
       const errors = errorsOf(cause);
-      if (errors.some((error) => wasmRefusal.test(error)))
+      if (errors.length > 0 && errors.every((error) => wasmRefusal.test(error)))
         passed.push(`the ${name} bundle refuses an unhandled .wasm import`);
       else
         problems.push(
@@ -99,12 +104,16 @@ const check = (
 
 const results = await Effect.runPromise(
   Effect.gen(function* () {
-    const standalone = yield* standaloneBuild(root, `${scratch}/standalone-bundle.mjs`);
-    const node = yield* nodeRuntimeBuild(root, `${scratch}/node-runtime`);
-    return [
-      yield* check("standalone", standalone, ["worker-bundler-barrel"]),
-      yield* check("node runtime", node, { barrel: "worker-bundler-barrel" }),
-    ];
+    const plugin = yield* sourcePlugin(root);
+    const standalone = yield* standaloneBuild(root, `${scratch}/standalone-bundle.mjs`, plugin);
+    const node = yield* nodeRuntimeBuild(root, `${scratch}/node-runtime`, plugin);
+    return yield* Effect.all(
+      [
+        check("standalone", standalone, ["worker-bundler-barrel"]),
+        check("node runtime", node, { barrel: "worker-bundler-barrel" }),
+      ],
+      { concurrency: 2 },
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

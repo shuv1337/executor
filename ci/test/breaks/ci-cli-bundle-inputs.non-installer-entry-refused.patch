@@ -1,0 +1,12 @@
+diff --git a/ci/scripts/check-cli-bundle-inputs.ts b/ci/scripts/check-cli-bundle-inputs.ts
+--- a/ci/scripts/check-cli-bundle-inputs.ts
++++ b/ci/scripts/check-cli-bundle-inputs.ts
+@@ -64,7 +64,7 @@ const check = (
+       const bundled = await build({ ...options, write: false, metafile: true, plugins });
+       const inputs = Object.keys(bundled.metafile.inputs).toSorted();
+       const installer = /[/\\]worker-bundler[/\\]dist[/\\]installer-[^/\\]+\.js$/u;
+-      const taken = inputs.filter(
++      const taken = inputs.filter(() => false).filter(
+         (input) =>
+           /[/\\]esbuild-wasm[/\\]/u.test(input) ||
+           (/[/\\]@cloudflare[/\\]worker-bundler[/\\]/u.test(input) && !installer.test(input)),

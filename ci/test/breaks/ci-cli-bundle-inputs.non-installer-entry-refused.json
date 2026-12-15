@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the check stops listing the worker-bundler files a CLI bundle reads, a bundle that pulls in more than the installer chunk passes the step."
+}

@@ -52,7 +52,7 @@ export const keptGit = (platform: Target["platform"]): ReadonlyArray<RegExp> =>
 
 const failed = (reason: string) => Effect.die(new Error(reason));
 
-const sourcePlugin = (root: string) =>
+export const sourcePlugin = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const embedded = (modules: ReadonlyArray<Module>) =>
@@ -206,9 +206,8 @@ export const uncoveredInputs = (
     .filter((input) => !placed.some((prefix) => input.startsWith(prefix)))
     .filter((input) => !matchesPatterns(sources, input));
 
-export const standaloneBuild = (root: string, outfile: string) =>
+export const standaloneBuild = (root: string, outfile: string, plugin: Plugin) =>
   Effect.gen(function* () {
-    const plugin = yield* sourcePlugin(root);
     const workers = yield* internalWorkers(yield* alchemyRuntime(root));
     const installed: Plugin = {
       name: "standalone-install",
@@ -274,7 +273,7 @@ export const standaloneBuild = (root: string, outfile: string) =>
 
 export const bundleStandalone = (root: string, outfile: string) =>
   Effect.gen(function* () {
-    const options = yield* standaloneBuild(root, outfile);
+    const options = yield* standaloneBuild(root, outfile, yield* sourcePlugin(root));
     const bundled = yield* Effect.tryPromise(() => build(options)).pipe(Effect.orDie);
     yield* refuseUnsandboxedPageBuilds(root, Object.keys(bundled.metafile.outputs));
     const loaders = Object.keys(bundled.metafile.inputs).filter((input) =>
@@ -287,9 +286,8 @@ export const bundleStandalone = (root: string, outfile: string) =>
     return bundled.metafile;
   });
 
-export const nodeRuntimeBuild = (root: string, output: string) =>
+export const nodeRuntimeBuild = (root: string, output: string, plugin: Plugin) =>
   Effect.gen(function* () {
-    const plugin = yield* sourcePlugin(root);
     return {
       absWorkingDir: root,
       entryPoints: { cli: "apps/local/server/src/bin.ts" },
@@ -318,7 +316,7 @@ export const nodeRuntimeBuild = (root: string, output: string) =>
 
 export const bundleNodeRuntime = (root: string, output: string) =>
   Effect.gen(function* () {
-    const options = yield* nodeRuntimeBuild(root, output);
+    const options = yield* nodeRuntimeBuild(root, output, yield* sourcePlugin(root));
     const bundled = yield* Effect.tryPromise(() => build(options)).pipe(Effect.orDie);
     yield* refuseUnsandboxedPageBuilds(root, Object.keys(bundled.metafile.outputs));
     return bundled.metafile;

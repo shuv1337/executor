@@ -4,14 +4,19 @@ export default {
   id: "ci-cli-bundle-inputs",
   kind: "check",
   tests: {
-    "only-installer-chunk": {
+    "release-bundles-pass": {
       title:
-        "the standalone and node runtime CLI bundles take only worker-bundler's installer chunk, never its root barrel or esbuild-wasm",
+        "the release's standalone and node runtime CLI bundles pass: each takes worker-bundler's installer chunk and nothing else from it, and refuses an unhandled .wasm import",
       check: "cli-bundle-inputs",
     },
-    "unhandled-wasm-refused": {
+    "non-installer-entry-refused": {
       title:
-        "the standalone and node runtime CLI bundles fail on a .wasm import they do not handle, such as worker-bundler's root barrel",
+        "a CLI bundle that reads a worker-bundler file other than its installer chunk fails the step, naming the file",
+      check: "cli-bundle-inputs",
+    },
+    "blanket-wasm-loader-refused": {
+      title:
+        "CLI bundle options that load every .wasm import as empty fail the step, because they build worker-bundler's root barrel",
       check: "cli-bundle-inputs",
     },
   },
