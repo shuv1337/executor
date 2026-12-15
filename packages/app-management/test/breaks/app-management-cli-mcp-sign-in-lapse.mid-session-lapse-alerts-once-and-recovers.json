@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Removing the lapse guard sends repeated MCP notifications for the same lapsed sign-in."
+}

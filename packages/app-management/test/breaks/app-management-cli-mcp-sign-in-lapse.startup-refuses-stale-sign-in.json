@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating the host's HTTP 401 as verified lets the relay start without the required sign-in guidance."
+}

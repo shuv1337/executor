@@ -1,0 +1,11 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -177,5 +177,6 @@
+     const status = httpStatus(error);
+     if (status !== undefined && status > 0) {
+-      if (status === 401) return new ToolsSignInRequired({ host: target.host });
++      if (status === 401 || status === 403)
++        return new ToolsSignInRequired({ host: target.host });
+       const answer = answerOf(error);
+       if (status === 403) return forbidden(target, { method: "POST", path }, answer);

@@ -514,7 +514,7 @@ export const openCli = (options: {
         return { stdoutUntil, stderrUntil, result, stop, control } satisfies RunningCommand;
       });
 
-    const mcp = (args: ReadonlyArray<string>, runOptions?: CliRunOptions) =>
+    const startMcp = (args: ReadonlyArray<string>, runOptions?: CliRunOptions) =>
       Effect.gen(function* () {
         const command = mask(shown(args), runOptions);
         const scope = yield* Scope.fork(outer, "sequential");
@@ -523,25 +523,32 @@ export const openCli = (options: {
           Scope.provide(scope),
           Effect.mapError((error) => failed(command, error.message)),
         );
-        return yield* stdioAgent({
-          command,
-          child,
-          scope,
-          control:
-            control === undefined
-              ? uncontrolled(command)
-              : (yield* control.attach(command, child, scope)).control,
-          normaliser: options.normaliser,
-          mask: (text) => mask(text, runOptions),
-          record: (recorded) =>
-            Ref.update(lines, (all) => [
-              ...all,
-              ...recorded.slice(0, 1),
-              ...notes(runOptions),
-              ...recorded.slice(1),
-            ]),
-        });
+        const attached =
+          control === undefined
+            ? uncontrolled(command)
+            : (yield* control.attach(command, child, scope)).control;
+        const ready = yield* Effect.cached(
+          stdioAgent({
+            command,
+            child,
+            scope,
+            control: attached,
+            normaliser: options.normaliser,
+            mask: (text) => mask(text, runOptions),
+            record: (recorded) =>
+              Ref.update(lines, (all) => [
+                ...all,
+                ...recorded.slice(0, 1),
+                ...notes(runOptions),
+                ...recorded.slice(1),
+              ]),
+          }),
+        );
+        return { control: attached, ready };
       });
+
+    const mcp = (args: ReadonlyArray<string>, runOptions?: CliRunOptions) =>
+      startMcp(args, runOptions).pipe(Effect.flatMap(({ ready }) => ready));
 
     const run = (args: ReadonlyArray<string>, runOptions?: CliRunOptions) =>
       start(args, runOptions).pipe(Effect.flatMap((running) => running.result));
@@ -611,6 +618,7 @@ for (const service of ["Executor Registry", "Executor Tools", "Executor Registry
       git,
       json,
       mcp,
+      startMcp,
       forgetSignIns,
       directory: work,
       transcript,

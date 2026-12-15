@@ -1,10 +1,7 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -295,14 +295,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
-     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
-     const failures: Array<unknown> = [];
-     let diagnosticToken: string | undefined;
+@@ -468,11 +468,4 @@
 -    let sentDifferentToken = false;
      const recordSent = (token: string) => {
 -      if (sentDifferentToken) return;
@@ -15,4 +12,4 @@ diff --git a/packages/app-management/src/implementation/tools-client.ts b/packag
 -      }
        diagnosticToken = token;
      };
-     const refusalOf = (failures: ReadonlyArray<unknown>, error: unknown) =>
+     const failureOf = toolFailure(target, "relay", (error) => {

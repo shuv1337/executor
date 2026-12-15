@@ -21,7 +21,7 @@ import {
   isJSONRPCResultResponse,
 } from "@modelcontextprotocol/sdk/types.js";
 import { McpWhoami, mcpWhoamiPath } from "@executor-js/mcp-auth/grants";
-import { Console, Effect, Exit, Option, Redacted, Schema } from "effect";
+import { Console, Duration, Effect, Exit, Option, Redacted, Schema } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import {
   AppClientError,
@@ -53,19 +53,22 @@ const boundedFailure = async (response: Response) => {
   });
 };
 
+class CredentialResolutionError extends Error {
+  readonly failure: unknown;
+
+  constructor(failure: unknown) {
+    super("The credential for this request could not be resolved.");
+    this.failure = failure;
+  }
+}
+
 const authorizedFetch =
-  <E>(
-    target: ToolsTarget<E>,
-    failures: Array<unknown>,
-    recordSent: (token: string) => void,
-  ): FetchLike =>
+  <E>(target: ToolsTarget<E>, recordSent: (token: string) => void): FetchLike =>
   async (input, init) => {
     const send = async () => {
       const token = await Effect.runPromiseExit(target.token);
-      if (Exit.isFailure(token)) {
-        failures.push(Option.getOrUndefined(Exit.findErrorOption(token)));
-        throw new Error("The credential for this request could not be resolved.");
-      }
+      if (Exit.isFailure(token))
+        throw new CredentialResolutionError(Option.getOrUndefined(Exit.findErrorOption(token)));
       const headers = new Headers(init?.headers);
       const sent = Redacted.value(token.value);
       headers.set("authorization", `Bearer ${sent}`);
@@ -163,14 +166,13 @@ const toolFailure =
   <E>(
     target: ToolsTarget<E>,
     tool: string,
-    failures: ReadonlyArray<unknown>,
     answerOf: (
       error: unknown,
     ) => { readonly text: string; readonly secrets: ReadonlyArray<string> } | undefined,
   ) =>
   (error: unknown) => {
-    const credential = failures.find((failure) => failure !== undefined);
-    if (credential !== undefined) return credential;
+    if (error instanceof CredentialResolutionError && error.failure !== undefined)
+      return error.failure;
     const path = URL.parse(target.url)?.pathname ?? "/mcp";
     const status = httpStatus(error);
     if (status !== undefined && status > 0) {
@@ -213,14 +215,13 @@ export const callTool = <E>(
   session?: McpSession,
 ) =>
   Effect.gen(function* () {
-    const failures: Array<unknown> = [];
     const sent = new Set<string>();
-    const failed = toolFailure(target, tool, failures, (error) => {
+    const failed = toolFailure(target, tool, (error) => {
       const text = callAnswer(error);
       return text === undefined ? undefined : { text, secrets: [...sent] };
     });
     const transport = new StreamableHTTPClientTransport(new URL(target.url), {
-      fetch: authorizedFetch(target, failures, (token) => sent.add(token)),
+      fetch: authorizedFetch(target, (token) => sent.add(token)),
       ...(session === undefined ? {} : { sessionId: session.id }),
     });
     if (session !== undefined) transport.setProtocolVersion(session.protocolVersion);
@@ -327,6 +328,33 @@ export const whoami = <E>(target: ToolsTarget<E>) =>
     );
   });
 
+type SignInProbe = "skipped" | "verified" | "unavailable" | "deferred";
+
+export const probeRelaySignIn = <E>(
+  target: ToolsTarget<E>,
+): Effect.Effect<SignInProbe, ToolsSignInRequired> => {
+  if (target.local || (target.authKind !== "sign-in" && target.authKind !== "access-token"))
+    return Effect.succeed("skipped");
+  const initial = target.initialToken;
+  return whoami(
+    initial === undefined ? target : { ...target, token: Effect.succeed(initial) },
+  ).pipe(
+    Effect.matchEffect({
+      onSuccess: () => Effect.succeed<SignInProbe>("verified"),
+      onFailure: (error) =>
+        Schema.is(ToolsSignInRequired)(error)
+          ? Effect.fail(new ToolsSignInRequired({ host: target.host }))
+          : Effect.succeed<SignInProbe>(
+              Schema.is(WhoamiUnavailable)(error) ? "unavailable" : "deferred",
+            ),
+    }),
+    Effect.timeoutOrElse({
+      duration: Duration.seconds(5),
+      orElse: () => Effect.succeed<SignInProbe>("deferred"),
+    }),
+  );
+};
+
 export const relayInstructions =
   "The `executor` CLI is available in this shell and reaches these same tools: `executor search`, `describe`, `call`, `execute`, `resume` and `skills`. For a large result, prefer `executor call` or `executor execute` with its output redirected to a file, for example `executor execute --file program.js > result.json`, then read only the parts you need.";
 
@@ -368,9 +396,47 @@ const hostAnswer = (error: unknown, id: string | number) => {
   );
 };
 
-const relayRefusal = (failure: unknown) => {
-  if (Schema.is(ToolsSignInRequired)(failure))
-    return "Executor refused this CLI's sign-in. Run `executor login` in a terminal, then restart this MCP server.";
+type RelayIdentity = Pick<ToolsTarget, "host" | "authKind">;
+
+const signInRefusal = (
+  host: string | undefined,
+  authKind: RelayIdentity["authKind"],
+  lapsed: boolean,
+) => {
+  const where = host === undefined ? "" : ` for ${host}`;
+  const login = `executor login${host === undefined ? "" : ` --host ${host}`}`;
+  if (authKind === "access-token")
+    return {
+      message: `EXECUTOR_ACCESS_TOKEN${where} was rejected (NotSignedIn, HTTP 401).`,
+      action: `Update EXECUTOR_ACCESS_TOKEN, or unset it and run \`${login}\`, then restart this MCP server.`,
+    };
+  if (authKind === "api-key" || authKind === "local")
+    return {
+      message: `The local credential${where} was rejected (NotSignedIn, HTTP 401).`,
+      action:
+        authKind === "api-key"
+          ? "Set EXECUTOR_API_KEY to this host's API key, then restart this MCP server."
+          : "Check that the local Executor is running, then restart this MCP server.",
+    };
+  return {
+    message: `Sign-in${where} ${lapsed ? "has lapsed" : "is missing or has lapsed"} (NotSignedIn, HTTP 401).`,
+    action: `Run \`${login}\` in a terminal, then ${lapsed ? "retry the request" : "restart this MCP server"}.`,
+  };
+};
+
+export const relayRefusal = (
+  failure: unknown,
+  target?: RelayIdentity,
+  { lapsed = false } = {},
+): string | undefined => {
+  if (Schema.is(ToolsSignInRequired)(failure)) {
+    const { message, action } = signInRefusal(
+      target?.host ?? failure.host,
+      target?.authKind,
+      lapsed,
+    );
+    return `${message} ${action}`;
+  }
   if (Schema.is(KeyringLocked)(failure)) return keyringLockedMessage;
   if (Schema.is(AppClientError)(failure)) return "Executor refused this request (HTTP 403).";
   if (Schema.is(HostRequestFailed)(failure) && failure.answer !== undefined)
@@ -381,7 +447,7 @@ const relayRefusal = (failure: unknown) => {
       : failure.reason === "response"
         ? "Executor's answer could not be read; this CLI and Executor may be different releases."
         : `Executor answered HTTP ${failure.status ?? "error"}.${failure.diagnostic === undefined ? "" : ` The host said: ${failure.diagnostic}`}`;
-  return "Executor did not answer this request.";
+  return undefined;
 };
 
 const sessionForgotten = (error: unknown) => error instanceof SdkHttpError && error.status === 404;
@@ -390,12 +456,14 @@ const reinitializeTimeoutMs = 60_000;
 
 class ReinitializeFailed extends Error {}
 
-export const relay = <E>(target: ToolsTarget<E>) =>
+export const relay = <E>(target: ToolsTarget<E>, options?: { readonly probe: SignInProbe }) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
-    const failures: Array<unknown> = [];
-    let diagnosticToken: string | undefined;
+    let diagnosticToken =
+      options !== undefined && options.probe !== "skipped" && target.initialToken !== undefined
+        ? Redacted.value(target.initialToken)
+        : undefined;
     let sentDifferentToken = false;
     const recordSent = (token: string) => {
       if (sentDifferentToken) return;
@@ -406,25 +474,62 @@ export const relay = <E>(target: ToolsTarget<E>) =>
       }
       diagnosticToken = token;
     };
-    const refusalOf = (failures: ReadonlyArray<unknown>, error: unknown) =>
-      relayRefusal(
-        toolFailure(target, "relay", failures, (error) => {
-          const text = relayAnswer(error);
-          return text === undefined || diagnosticToken === undefined
-            ? undefined
-            : { text, secrets: [diagnosticToken] };
-        })(error),
-      );
-    const open = () =>
-      new RelayUpstreamTransport(new URL(target.url), {
-        fetch: authorizedFetch(target, failures, recordSent),
-      });
-    let upstream = open();
-    yield* Effect.addFinalizer(() => Effect.promise(() => upstream.close()));
+    const failureOf = toolFailure(target, "relay", (error) => {
+      const text = relayAnswer(error);
+      return text === undefined || diagnosticToken === undefined
+        ? undefined
+        : { text, secrets: [diagnosticToken] };
+    });
     const downstream = yield* Effect.acquireRelease(
       Effect.sync(() => new StdioServerTransport()),
       (transport) => Effect.promise(() => transport.close()),
     );
+    let clientInitialized = false;
+    let authState: "initial" | "healthy" | "lapsed" =
+      options?.probe === "verified" ? "healthy" : "initial";
+    let lapseEpoch = 0;
+
+    const sendDownstream = (message: JSONRPCMessage) =>
+      downstream.send(message).catch(() => downstream.onclose?.());
+    const notify = (level: "error" | "info", data: Record<string, unknown>) => {
+      if (clientInitialized)
+        void sendDownstream({
+          jsonrpc: "2.0",
+          method: "notifications/message",
+          params: { level, logger: "executor-mcp", data },
+        });
+    };
+    const noteFailure = (failure: unknown) => {
+      if (!Schema.is(ToolsSignInRequired)(failure)) return false;
+      if (authState !== "lapsed") {
+        authState = "lapsed";
+        lapseEpoch++;
+        const { message, action } = signInRefusal(target.host, target.authKind, true);
+        report(`executor mcp: ALERT [NotSignedIn] ${message} ${action}`);
+        notify("error", { code: "NotSignedIn", status: 401, host: target.host, message, action });
+      }
+      return true;
+    };
+    const fetchWithCredential = authorizedFetch(target, recordSent);
+    const open = () =>
+      new RelayUpstreamTransport(new URL(target.url), {
+        fetch: async (input, init) => {
+          const startedEpoch = lapseEpoch;
+          const response = await fetchWithCredential(input, init);
+          if (response.ok && startedEpoch === lapseEpoch) {
+            if (authState === "lapsed") {
+              const message = `Sign-in for ${target.host} restored.`;
+              report(`executor mcp: ${message}`);
+              notify("info", { code: "SignInRestored", host: target.host, message });
+            }
+            authState = "healthy";
+          }
+          return response;
+        },
+      });
+    let upstream = open();
+    yield* Effect.addFinalizer(() => Effect.promise(() => upstream.close()));
+
     yield* Effect.callback<void>((resume) => {
       const instructing = new Map<string | number, "initialize" | "server/discover">();
       let initialize: JSONRPCRequest | undefined;
@@ -432,6 +537,9 @@ export const relay = <E>(target: ToolsTarget<E>) =>
       let reinitializations = 0;
       let reopening: Promise<void> | undefined;
       const stateless = new Map<string | number, AbortController>();
+      const refusalOf = (failure: unknown) =>
+        relayRefusal(failure, target, { lapsed: authState === "lapsed" }) ??
+        "Executor did not answer this request.";
 
       const wire = (transport: RelayUpstreamTransport) => {
         transport.onmessage = (message) => {
@@ -475,11 +583,13 @@ export const relay = <E>(target: ToolsTarget<E>) =>
                 },
               };
           }
-          downstream.send(forwarded).catch(() => resume(Effect.void));
+          void sendDownstream(forwarded);
+          if (answered === "initialize") clientInitialized = true;
         };
         transport.onerror = (error) => {
           if (transport !== upstream || sessionForgotten(error)) return;
-          report(`executor mcp: ${refusalOf(failures, error)}`);
+          const failure = failureOf(error);
+          if (!noteFailure(failure)) report(`executor mcp: ${refusalOf(failure)}`);
         };
       };
 
@@ -540,7 +650,6 @@ export const relay = <E>(target: ToolsTarget<E>) =>
             message.method === "initialize"
           )
             throw error;
-          failures.splice(0);
           await reopen(via, original);
           await upstream.send(message);
         }
@@ -567,12 +676,14 @@ export const relay = <E>(target: ToolsTarget<E>) =>
         if (request !== undefined && isJSONRPCRequest(message)) stateless.set(message.id, request);
         forward(message, request?.signal).catch((error: unknown) => {
           if (request?.signal.aborted === true) return;
+          const failure = failureOf(error);
+          const signInRequired = noteFailure(failure);
           const refusal =
             error instanceof ReinitializeFailed
               ? `Executor no longer knows this MCP session, and opening a new one failed: ${error.message}`
-              : refusalOf(failures.splice(0), error);
+              : refusalOf(failure);
           if (!isJSONRPCRequest(message)) {
-            report(`executor mcp: ${refusal}`);
+            if (!signInRequired) report(`executor mcp: ${refusal}`);
             return;
           }
           stateless.delete(message.id);

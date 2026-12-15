@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A slow identity endpoint keeps the relay waiting past its five-second startup probe deadline."
+}

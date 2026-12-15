@@ -12,6 +12,7 @@ import {
 import { Argument, Command, Flag } from "effect/cli";
 import { McpWhoami } from "@executor-js/mcp-auth/grants";
 import { hostedExecutorOrigin } from "@executor-js/sdk/core";
+import { describeAppFailure } from "./cli.ts";
 import { ToolInputInvalid, ToolsSignInRequired } from "./client-error.ts";
 import {
   hostFlag,
@@ -431,9 +432,36 @@ export const toolCommands = <E, R>(
         "Serve the resolved host's MCP endpoint over stdio, with this CLI's sign-in, for MCP clients such as `claude mcp add executor -- executor mcp`",
       ),
       Command.withHandler(({ host, organization }) =>
-        toolsTarget(host, localServer, { fresh: true, organization }).pipe(
-          Effect.flatMap((target) => Effect.flatMap(toolsClient, ({ relay }) => relay(target))),
-        ),
+        Effect.gen(function* () {
+          const { probeRelaySignIn, relay, relayRefusal } = yield* toolsClient;
+          const failStartup = (message: string) =>
+            Console.error(`executor mcp: ${message.replace(/[\r\n]+/gu, " ")}`).pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  process.exitCode = 1;
+                }),
+              ),
+            );
+          const resolved = yield* toolsTarget(host, localServer, {
+            fresh: true,
+            organization,
+          }).pipe(Effect.result);
+          if (resolved._tag === "Failure") {
+            const error = resolved.failure;
+            const message = relayRefusal(error) ?? (yield* describeAppFailure(error))?.message;
+            return yield* failStartup(
+              message ??
+                "Executor could not start. Check the configured keys and whether the port is already in use.",
+            );
+          }
+          const target = resolved.success;
+          const probed = yield* probeRelaySignIn(target).pipe(Effect.result);
+          if (probed._tag === "Failure")
+            return yield* failStartup(
+              relayRefusal(probed.failure, target) ?? "Executor did not answer.",
+            );
+          yield* relay(target, { probe: probed.success });
+        }),
       ),
     ),
   ];

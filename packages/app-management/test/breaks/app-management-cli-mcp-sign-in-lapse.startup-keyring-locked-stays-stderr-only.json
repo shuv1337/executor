@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Sending startup errors through the ordinary CLI failure handler writes a locked-keyring error to stdout."
+}

@@ -185,6 +185,8 @@ export const behaviorIds = [
   "connections.stdio/host-unreachable",
   "connections.stdio/local-by-default",
   "connections.stdio/serve-host",
+  "connections.stdio/sign-in-lapsed-mid-session",
+  "connections.stdio/stale-sign-in-on-startup",
   "desktop.accounts/add-self-hosted",
   "desktop.accounts/invalid-address",
   "desktop.accounts/server-ended-sign-in",

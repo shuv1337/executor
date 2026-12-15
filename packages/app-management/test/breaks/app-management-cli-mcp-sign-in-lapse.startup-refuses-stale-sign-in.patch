@@ -1,0 +1,10 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -344,5 +344,5 @@
+       onFailure: (error) =>
+         Schema.is(ToolsSignInRequired)(error)
+-          ? Effect.fail(new ToolsSignInRequired({ host: target.host }))
++          ? Effect.succeed<SignInProbe>("verified")
+           : Effect.succeed<SignInProbe>(
+               Schema.is(WhoamiUnavailable)(error) ? "unavailable" : "deferred",

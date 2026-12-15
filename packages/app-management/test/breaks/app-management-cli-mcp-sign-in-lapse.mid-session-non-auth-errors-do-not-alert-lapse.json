@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating HTTP 403 as a lapse misreports the relay failure and sends a sign-in alert."
+}
