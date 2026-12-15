@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { fixedAnswer, openTestCli, startFixedServer, tests } from "@executor-js/lab";
-import { Effect, Fiber, Redacted } from "effect";
+import { Effect, Fiber, Redacted, Schema } from "effect";
 import declarations from "./cli-mcp-sign-in-lapse.verifies.ts";
 
 const savedToken = "lab-saved-sign-in-credential";
@@ -20,6 +20,13 @@ const initialized = {
     capabilities: { tools: {} },
   },
 };
+
+const toolResult = (id: number) => ({
+  jsonrpc: "2.0",
+  id,
+  result: { content: [{ type: "text", text: "pong" }], structuredContent: { ok: true } },
+});
+const rpcMethod = (method: string) => Schema.is(Schema.Struct({ method: Schema.Literal(method) }));
 
 const fixture = Effect.gen(function* () {
   const host = yield* startFixedServer({
@@ -138,7 +145,7 @@ tests(declarations, {
         expect(closed.stderr).not.toContain("NotSignedIn");
       }
 
-      const arrived = yield* host.hold("/mcp/whoami");
+      const { arrived } = yield* host.hold("/mcp/whoami");
       const starting = yield* cli.startMcp(args(host.url), { control: { keyring: "answers" } });
       const connecting = yield* starting.ready.pipe(Effect.forkChild);
       const reached = yield* Effect.raceFirst(
@@ -208,11 +215,7 @@ tests(declarations, {
       ]);
 
       yield* cli.saveToolsSession(host.url, Redacted.make(rotatedToken));
-      yield* host.answer("/mcp", {
-        jsonrpc: "2.0",
-        id: 3,
-        result: { content: [{ type: "text", text: "pong" }], structuredContent: { ok: true } },
-      });
+      yield* host.answer("/mcp", toolResult(3));
       expect((yield* client.call("ping", {})).raw).toEqual({ ok: true });
       const restoring = yield* client.notifications;
       const restored = `Sign-in for ${host.url} restored.`;
@@ -231,6 +234,41 @@ tests(declarations, {
         `executor mcp: Sign-in for ${shownHost} restored.`,
       );
       noSecrets(closed.stderr + JSON.stringify(restoring));
+    }),
+  "pre-lapse-response-does-not-restore-sign-in": () =>
+    Effect.gen(function* () {
+      const { host, cli } = yield* signedIn;
+      const initializedAtHost = yield* host.hold("/mcp", rpcMethod("notifications/initialized"));
+      const client = yield* cli.mcp(args(host.url));
+      expect(client.connected).toBe(true);
+      yield* initializedAtHost.arrived;
+      yield* initializedAtHost.release;
+
+      yield* host.answer("/mcp", toolResult(1));
+      const held = yield* host.hold("/mcp", rpcMethod("tools/call"));
+      const older = yield* client.call("ping", {}).pipe(Effect.forkChild);
+      yield* held.arrived;
+
+      yield* host.answer("/mcp", rejected(savedToken));
+      const call = client.call("ping", {}).pipe(Effect.flip);
+      expect((yield* call).detail).toContain("NotSignedIn");
+      expect(yield* client.notifications).toMatchObject([{ data: { code: "NotSignedIn" } }]);
+
+      yield* held.release;
+      expect((yield* Fiber.join(older)).raw).toEqual({ ok: true });
+      expect((yield* call).detail).toContain("NotSignedIn");
+      expect(yield* client.notifications).toMatchObject([{ data: { code: "NotSignedIn" } }]);
+
+      yield* cli.saveToolsSession(host.url, Redacted.make(rotatedToken));
+      yield* host.answer("/mcp", toolResult(4));
+      expect((yield* client.call("ping", {})).raw).toEqual({ ok: true });
+      expect(yield* client.notifications).toMatchObject([
+        { data: { code: "NotSignedIn" } },
+        { data: { code: "SignInRestored" } },
+      ]);
+      const closed = yield* client.close;
+      expect(closed.stderr.match(/ALERT \[NotSignedIn\]/gu)).toHaveLength(1);
+      expect(closed.stderr.match(/ restored\./gu)).toHaveLength(1);
     }),
   "mid-session-non-auth-errors-do-not-alert-lapse": () =>
     Effect.gen(function* () {

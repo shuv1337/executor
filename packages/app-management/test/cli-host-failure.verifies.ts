@@ -120,5 +120,10 @@ export default {
         "a running stdio relay shows only the status after rotating to a different sign-in token",
       verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
     },
+    "mcp-withholds-excerpts-after-startup-rotation": {
+      title:
+        "a relay that rotates between the identity probe and initialization withholds upstream excerpts that could quote the earlier token",
+      verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
+    },
   },
 } as const satisfies TestFile;

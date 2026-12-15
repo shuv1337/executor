@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { fixedAnswer, openTestCli, startFixedServer, tests } from "@executor-js/lab";
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Fiber, Redacted, Schema } from "effect";
 import declarations from "./cli-host-failure.verifies.ts";
 
 const apiKey = "lab-key-5f0c2d9e7a41";
@@ -557,5 +557,36 @@ tests(declarations, {
       const after = yield* client.call("ping", {}).pipe(Effect.flip);
       expect(after.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
       yield* client.close;
+    }),
+  "mcp-withholds-excerpts-after-startup-rotation": () =>
+    Effect.gen(function* () {
+      for (const probe of [
+        { organization: null, access: { kind: "all" }, mode: "browser" },
+        fixedAnswer(404, {}),
+        fixedAnswer(503, {}),
+      ]) {
+        const host = yield* startFixedServer({ "/mcp": initialized, "/mcp/whoami": probe });
+        const cli = yield* openTestCli({ host: host.url });
+        yield* cli.saveToolsSession(host.url, Redacted.make(apiKey));
+        const held = yield* host.hold("/mcp/whoami");
+        const connecting = yield* cli.mcp(["mcp"]).pipe(Effect.forkChild);
+        const reached = yield* Effect.raceFirst(
+          held.arrived.pipe(Effect.as(true)),
+          Fiber.join(connecting).pipe(Effect.as(false)),
+        );
+        expect(reached).toBe(true);
+        yield* cli.saveToolsSession(host.url, Redacted.make("lab-replacement-key"));
+        yield* held.release;
+        const client = yield* Fiber.join(connecting);
+        expect(client.connected).toBe(true);
+        yield* host.answer(
+          "/mcp",
+          fixedAnswer(502, `Upstream failed. Key was ${apiKey}.`, plainText),
+        );
+        const refused = yield* client.call("ping", {}).pipe(Effect.flip);
+        expect(refused.detail).toBe("MCP error -32603: Executor answered HTTP 502.");
+        const closed = yield* client.close;
+        expect(closed.stderr).not.toContain(apiKey);
+      }
     }),
 });

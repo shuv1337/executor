@@ -460,7 +460,7 @@ export const toolCommands = <E, R>(
             return yield* failStartup(
               relayRefusal(probed.failure, target) ?? "Executor did not answer.",
             );
-          yield* relay(target, { verified: probed.success === "verified" });
+          yield* relay(target, { probe: probed.success });
         }),
       ),
     ),

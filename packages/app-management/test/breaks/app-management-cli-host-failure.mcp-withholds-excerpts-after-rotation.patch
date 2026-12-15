@@ -1,9 +1,7 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -460,13 +460,6 @@
-     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
-     let diagnosticToken: string | undefined;
+@@ -468,11 +468,4 @@
 -    let sentDifferentToken = false;
      const recordSent = (token: string) => {
 -      if (sentDifferentToken) return;

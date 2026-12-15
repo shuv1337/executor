@@ -408,7 +408,7 @@ const signInRefusal = (
   if (authKind === "access-token")
     return {
       message: `EXECUTOR_ACCESS_TOKEN${where} was rejected (NotSignedIn, HTTP 401).`,
-      action: `Update EXECUTOR_ACCESS_TOKEN or run \`${login}\`, then restart this MCP server.`,
+      action: `Update EXECUTOR_ACCESS_TOKEN, or unset it and run \`${login}\`, then restart this MCP server.`,
     };
   if (authKind === "api-key" || authKind === "local")
     return {
@@ -456,11 +456,14 @@ const reinitializeTimeoutMs = 60_000;
 
 class ReinitializeFailed extends Error {}
 
-export const relay = <E>(target: ToolsTarget<E>, options?: { readonly verified: boolean }) =>
+export const relay = <E>(target: ToolsTarget<E>, options?: { readonly probe: SignInProbe }) =>
   Effect.gen(function* () {
     const services = yield* Effect.context<never>();
     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
-    let diagnosticToken: string | undefined;
+    let diagnosticToken =
+      options !== undefined && options.probe !== "skipped" && target.initialToken !== undefined
+        ? Redacted.value(target.initialToken)
+        : undefined;
     let sentDifferentToken = false;
     const recordSent = (token: string) => {
       if (sentDifferentToken) return;
@@ -477,16 +480,56 @@ export const relay = <E>(target: ToolsTarget<E>, options?: { readonly verified: 
         ? undefined
         : { text, secrets: [diagnosticToken] };
     });
-    const open = () =>
-      new RelayUpstreamTransport(new URL(target.url), {
-        fetch: authorizedFetch(target, recordSent),
-      });
-    let upstream = open();
-    yield* Effect.addFinalizer(() => Effect.promise(() => upstream.close()));
     const downstream = yield* Effect.acquireRelease(
       Effect.sync(() => new StdioServerTransport()),
       (transport) => Effect.promise(() => transport.close()),
     );
+    let clientInitialized = false;
+    let authState: "initial" | "healthy" | "lapsed" =
+      options?.probe === "verified" ? "healthy" : "initial";
+    let lapseEpoch = 0;
+
+    const sendDownstream = (message: JSONRPCMessage) =>
+      downstream.send(message).catch(() => downstream.onclose?.());
+    const notify = (level: "error" | "info", data: Record<string, unknown>) => {
+      if (clientInitialized)
+        void sendDownstream({
+          jsonrpc: "2.0",
+          method: "notifications/message",
+          params: { level, logger: "executor-mcp", data },
+        });
+    };
+    const noteFailure = (failure: unknown) => {
+      if (!Schema.is(ToolsSignInRequired)(failure)) return false;
+      if (authState !== "lapsed") {
+        authState = "lapsed";
+        lapseEpoch++;
+        const { message, action } = signInRefusal(target.host, target.authKind, true);
+        report(`executor mcp: ALERT [NotSignedIn] ${message} ${action}`);
+        notify("error", { code: "NotSignedIn", status: 401, host: target.host, message, action });
+      }
+      return true;
+    };
+    const fetchWithCredential = authorizedFetch(target, recordSent);
+    const open = () =>
+      new RelayUpstreamTransport(new URL(target.url), {
+        fetch: async (input, init) => {
+          const startedEpoch = lapseEpoch;
+          const response = await fetchWithCredential(input, init);
+          if (response.ok && startedEpoch === lapseEpoch) {
+            if (authState === "lapsed") {
+              const message = `Sign-in for ${target.host} restored.`;
+              report(`executor mcp: ${message}`);
+              notify("info", { code: "SignInRestored", host: target.host, message });
+            }
+            authState = "healthy";
+          }
+          return response;
+        },
+      });
+    let upstream = open();
+    yield* Effect.addFinalizer(() => Effect.promise(() => upstream.close()));
+
     yield* Effect.callback<void>((resume) => {
       const instructing = new Map<string | number, "initialize" | "server/discover">();
       let initialize: JSONRPCRequest | undefined;
@@ -494,44 +537,12 @@ export const relay = <E>(target: ToolsTarget<E>, options?: { readonly verified: 
       let reinitializations = 0;
       let reopening: Promise<void> | undefined;
       const stateless = new Map<string | number, AbortController>();
-      let clientInitialized = false;
-      let authState: "initial" | "healthy" | "lapsed" = options?.verified ? "healthy" : "initial";
-
-      const sendDownstream = (message: JSONRPCMessage) =>
-        downstream.send(message).catch(() => resume(Effect.void));
-      const notify = (level: "error" | "info", data: Record<string, unknown>) => {
-        if (clientInitialized)
-          void sendDownstream({
-            jsonrpc: "2.0",
-            method: "notifications/message",
-            params: { level, logger: "executor-mcp", data },
-          });
-      };
-      const noteFailure = (failure: unknown) => {
-        if (!Schema.is(ToolsSignInRequired)(failure)) return false;
-        if (authState !== "lapsed") {
-          authState = "lapsed";
-          const { message, action } = signInRefusal(target.host, target.authKind, true);
-          report(`executor mcp: ALERT [NotSignedIn] ${message} ${action}`);
-          notify("error", { code: "NotSignedIn", status: 401, host: target.host, message, action });
-        }
-        return true;
-      };
-      const noteResponse = () => {
-        if (authState === "lapsed") {
-          const message = `Sign-in for ${target.host} restored.`;
-          report(`executor mcp: ${message}`);
-          notify("info", { code: "SignInRestored", host: target.host, message });
-        }
-        authState = "healthy";
-      };
       const refusalOf = (failure: unknown) =>
         relayRefusal(failure, target, { lapsed: authState === "lapsed" }) ??
         "Executor did not answer this request.";
 
       const wire = (transport: RelayUpstreamTransport) => {
         transport.onmessage = (message) => {
-          if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) noteResponse();
           if (
             (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) &&
             typeof message.id === "string"

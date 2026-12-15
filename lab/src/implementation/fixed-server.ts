@@ -12,7 +12,19 @@ export interface FixedServer {
   readonly requested: Effect.Effect<ReadonlyArray<string>>;
   readonly exchanges: Effect.Effect<ReadonlyArray<StandInExchange>>;
   readonly answer: (path: string, body: unknown) => Effect.Effect<void>;
-  readonly hold: (path: string) => Effect.Effect<Effect.Effect<void>>;
+  readonly hold: (
+    path: string,
+    matches?: (requestBody: unknown) => boolean,
+  ) => Effect.Effect<{
+    readonly arrived: Effect.Effect<void>;
+    readonly release: Effect.Effect<void>;
+  }>;
+}
+
+interface HeldResponse {
+  readonly matches: (requestBody: unknown) => boolean;
+  readonly arrived: Deferred.Deferred<void>;
+  readonly released: Deferred.Deferred<void>;
 }
 
 const fixedAnswerTag: unique symbol = Symbol.for("@executor-js/lab/FixedAnswer");
@@ -63,7 +75,7 @@ export const startFixedServer = (
 ) =>
   Effect.gen(function* () {
     const served = new Map(Object.entries(routes));
-    const held = new Map<string, Deferred.Deferred<void>>();
+    const held = new Map<string, HeldResponse>();
     const exchanges = yield* Ref.make<ReadonlyArray<StandInExchange>>([]);
     const server = yield* Effect.acquireRelease(
       Effect.callback<ReturnType<typeof createServer>, JourneyStepFailed>((resume) => {
@@ -71,11 +83,6 @@ export const startFixedServer = (
           const chunks: Array<Buffer> = [];
           const respond = () => {
             const path = new URL(request.url ?? "/", "http://fixed-server").pathname;
-            const waiting = held.get(path);
-            if (waiting !== undefined) {
-              Effect.runSync(Deferred.succeed(waiting, undefined));
-              return;
-            }
             const found = served.get(path);
             const allowed = options.methods?.includes(request.method ?? "GET") ?? true;
             const answer = !allowed
@@ -86,32 +93,45 @@ export const startFixedServer = (
                   ? fixedAnswer(200, found)
                   : (options.otherwise ?? fixedAnswer(404, { error: "not found" }));
             const sent = Buffer.concat(chunks).toString("utf8");
-            Effect.runSync(
-              Ref.update(exchanges, (all) => [
-                ...all,
-                {
-                  from: options.name ?? "stand-in",
-                  method: request.method ?? "GET",
-                  path,
-                  status: answer.status,
-                  ...(options.recordBodies === true && sent !== ""
-                    ? { requestBody: requestBody(request.headers["content-type"], sent) }
-                    : {}),
-                  ...(options.recordBodies === true ? { response: answer.body } : {}),
-                },
-              ]),
+            const payload =
+              sent === "" ? undefined : requestBody(request.headers["content-type"], sent);
+            const write = () => {
+              if (response.destroyed) return;
+              Effect.runSync(
+                Ref.update(exchanges, (all) => [
+                  ...all,
+                  {
+                    from: options.name ?? "stand-in",
+                    method: request.method ?? "GET",
+                    path,
+                    status: answer.status,
+                    ...(options.recordBodies === true && sent !== ""
+                      ? { requestBody: payload }
+                      : {}),
+                    ...(options.recordBodies === true ? { response: answer.body } : {}),
+                  },
+                ]),
+              );
+              const body =
+                answer.raw === true &&
+                (typeof answer.body === "string" || answer.body instanceof Uint8Array)
+                  ? answer.body
+                  : JSON.stringify(answer.body);
+              response.writeHead(answer.status, {
+                "content-type": answer.contentType ?? "application/json",
+              });
+              response.end(body);
+            };
+            const waiting = held.get(path);
+            if (waiting === undefined || !waiting.matches(payload)) return write();
+            held.delete(path);
+            response.once("close", () =>
+              Effect.runSync(Deferred.succeed(waiting.released, undefined)),
             );
-            const body =
-              answer.raw === true &&
-              (typeof answer.body === "string" || answer.body instanceof Uint8Array)
-                ? answer.body
-                : JSON.stringify(answer.body);
-            response.writeHead(answer.status, {
-              "content-type": answer.contentType ?? "application/json",
-            });
-            response.end(body);
+            Effect.runSync(Deferred.succeed(waiting.arrived, undefined));
+            void Effect.runPromise(Deferred.await(waiting.released)).then(write);
           };
-          if (options.recordBodies !== true) return respond();
+          if (options.recordBodies !== true && held.size === 0) return respond();
           request.on("data", (chunk: Buffer) => chunks.push(chunk));
           request.on("end", respond);
         });
@@ -147,11 +167,15 @@ export const startFixedServer = (
           held.delete(path);
           served.set(path, body);
         }),
-      hold: (path) =>
+      hold: (path, matches = () => true) =>
         Effect.gen(function* () {
           const arrived = yield* Deferred.make<void>();
-          held.set(path, arrived);
-          return Deferred.await(arrived);
+          const released = yield* Deferred.make<void>();
+          held.set(path, { matches, arrived, released });
+          return {
+            arrived: Deferred.await(arrived),
+            release: Deferred.succeed(released, undefined).pipe(Effect.asVoid),
+          };
         }),
     } satisfies FixedServer;
   });

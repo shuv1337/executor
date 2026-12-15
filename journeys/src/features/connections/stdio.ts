@@ -49,7 +49,7 @@ export const feature: Feature = {
       id: "sign-in-lapsed-mid-session",
       outcome: "fails",
       observed:
-        "A running MCP relay reports lapsed sign-in on the failed request, on stderr, and to the initialized client. It reports when sign-in works again.",
+        "A running MCP relay reports lapsed sign-in on the failed request, on stderr, and to the initialized client. It reports recovery when the host accepts a request started after the lapse.",
       proof:
         "Requests fail with host-specific sign-in guidance, the client and stderr receive one alert until recovery, and non-authentication errors do not raise a lapse alert.",
     },

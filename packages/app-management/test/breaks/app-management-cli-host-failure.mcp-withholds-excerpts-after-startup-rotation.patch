@@ -1,0 +1,11 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -462,6 +462,3 @@
+     const report = (message: string) => Effect.runForkWith(services)(Console.error(message));
+-    let diagnosticToken =
+-      options !== undefined && options.probe !== "skipped" && target.initialToken !== undefined
+-        ? Redacted.value(target.initialToken)
+-        : undefined;
++    let diagnosticToken: string | undefined;
+     let sentDifferentToken = false;

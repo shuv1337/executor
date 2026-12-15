@@ -33,6 +33,11 @@ export default {
         "an initialized relay returns host-specific errors and emits one alert for a rejected or deleted sign-in, then reports recovery",
       verifies: ["connections.stdio/sign-in-lapsed-mid-session"],
     },
+    "pre-lapse-response-does-not-restore-sign-in": {
+      title:
+        "a successful response to a request sent before a lapse does not report recovery or reset the alert",
+      verifies: ["connections.stdio/sign-in-lapsed-mid-session"],
+    },
     "mid-session-non-auth-errors-do-not-alert-lapse": {
       title: "HTTP 403 and 502 do not report a lapsed sign-in to the client or stderr",
       verifies: [
