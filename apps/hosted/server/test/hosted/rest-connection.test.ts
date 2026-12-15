@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { hostedTestHost, tests } from "@executor-js/lab";
+import { hostedTestHostWithApps, tests } from "@executor-js/lab";
 import { HostedApi } from "@executor-js/hosted-server/contracts";
 import { Effect } from "effect";
 import { HttpClientRequest } from "effect/http";
@@ -16,7 +16,7 @@ const sample = workflow({ input: object({}) }, async () => "done");
 export default defineApp({}, { tools: router({ read, write }), workflows: { sample } });`;
 
 const fixture = Effect.gen(function* () {
-  const host = yield* hostedTestHost;
+  const host = yield* hostedTestHostWithApps;
   const api = yield* host.api(HostedApi);
   const http = yield* host.http();
   const organization = host.organization.id;
@@ -38,21 +38,26 @@ const fixture = Effect.gen(function* () {
         headers: connection === undefined ? {} : { "x-executor-caller-connection": connection },
       }).pipe(HttpClientRequest.bodyJsonUnsafe(payload)),
     );
-  const connect = (id: string) =>
-    post("/mcp-connections", {
+  const connect = (name: string) => {
+    const id = `${app.id}-${name}`;
+    return post("/mcp-connections", {
       id,
-      name: id,
+      name,
       apps: [{ app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } }],
-    }).pipe(Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))));
-  yield* connect("first");
-  return { http, root, connect, post, path: `/apps/${app.id}` };
+    }).pipe(
+      Effect.tap((response) => Effect.sync(() => expect(response.status).toBe(200))),
+      Effect.as(id),
+    );
+  };
+  const first = yield* connect("first");
+  return { http, root, connect, first, post, path: `/apps/${app.id}` };
 });
 
 tests(declarations, {
   data: () =>
     Effect.gen(function* () {
-      const { connect, post, path } = yield* fixture;
-      yield* connect("second");
+      const { connect, first, post, path } = yield* fixture;
+      const second = yield* connect("second");
       const probe = (connection: string, kind: "query" | "mutate", value: string) =>
         Effect.gen(function* () {
           const response = yield* post(
@@ -66,19 +71,19 @@ tests(declarations, {
           expect(response.status).toBe(200);
           return yield* response.json;
         });
-      expect(yield* probe("first", "query", "one")).toBe("one");
-      expect(yield* probe("second", "mutate", "two")).toBe("two");
-      expect(yield* probe("first", "mutate", "three")).toBe("one");
-      expect(yield* probe("second", "query", "four")).toBe("two");
+      expect(yield* probe(first, "query", "one")).toBe("one");
+      expect(yield* probe(second, "mutate", "two")).toBe("two");
+      expect(yield* probe(first, "mutate", "three")).toBe("one");
+      expect(yield* probe(second, "query", "four")).toBe("two");
     }),
   workflow: () =>
     Effect.gen(function* () {
-      const { http, root, post, path } = yield* fixture;
+      const { http, root, first, post, path } = yield* fixture;
       const key = "scoped-launch";
       const response = yield* post(
         `${path}/workflow-runs`,
         { workflow: "sample", input: {}, key },
-        "first",
+        first,
       );
       expect(yield* response.json).toMatchObject({
         _tag: "WorkflowFailure",
