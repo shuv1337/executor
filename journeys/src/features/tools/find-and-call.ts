@@ -69,6 +69,24 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "router-live-without-revision",
+      outcome: "works",
+      observed:
+        "An MCP agent whose access has no listing revision still gets app routers, account labels and operation hints, read live from its current access.",
+      proof:
+        "The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "local-router-grant-edit",
+      outcome: "refuses",
+      observed:
+        "When a Local OAuth grant is edited while an MCP router listing is built, Local withholds the app routers, account labels and index. A grant that stays the same keeps its account labels.",
+      proof:
+        "An app whose cold listing narrows the calling grant leaves that tools/list with only the generic tools and no app name, account label or operation hint, while a second grant still lists the app with its account label.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "worker-restart",
       outcome: "works",
       observed: "After a self-host restart, app calls work with fresh internal credentials.",

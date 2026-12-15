@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 405
+- behaviors: 407
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2773,6 +2773,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
 - behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.
 - behavior `router-access-changed` only on: `mcp`
+- behavior `router-live-without-revision` works: An MCP agent whose access has no listing revision still gets app routers, account labels and operation hints, read live from its current access.
+- behavior `router-live-without-revision` proof: The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.
+- behavior `router-live-without-revision` only on: `mcp`
+- behavior `local-router-grant-edit` refuses: When a Local OAuth grant is edited while an MCP router listing is built, Local withholds the app routers, account labels and index. A grant that stays the same keeps its account labels.
+- behavior `local-router-grant-edit` proof: An app whose cold listing narrows the calling grant leaves that tools/list with only the generic tools and no app name, account label or operation hint, while a second grant still lists the app with its account label.
+- behavior `local-router-grant-edit` only on: `mcp`
 - behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
 - behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.
 - behavior `worker-restart` only on: `self-host-api`

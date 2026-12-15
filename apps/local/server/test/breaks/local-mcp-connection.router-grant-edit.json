@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the router purpose at the Local adapter reads an OAuth grant's routers live with no final check, so a grant narrowed during the listing still shows its app router."
+}
