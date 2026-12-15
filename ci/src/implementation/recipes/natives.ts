@@ -63,7 +63,7 @@ class BunRuntimeSourceFailed extends Schema.TaggedError<BunRuntimeSourceFailed>(
   { message: Schema.String },
 ) {}
 
-export const bunRuntimeSource = (stockBun: boolean) =>
+export const bunRuntimeSource = (root: string, stockBun: boolean) =>
   Effect.gen(function* () {
     const directory = process.env.EXECUTOR_BUN_RUNTIME_DIR;
     const repository = process.env.EXECUTOR_BUN_RUNTIME_REPO;
@@ -76,15 +76,17 @@ export const bunRuntimeSource = (stockBun: boolean) =>
       return yield* new BunRuntimeSourceFailed({
         message: `Choose only one Bun runtime source: ${choices.join(", ")}`,
       });
-    if (stockBun)
+    if (stockBun) {
+      const path = yield* Path.Path;
       return {
         flavor: "stock",
         pin: yield* Effect.tryPromise({
-          try: () => readBunPin(),
+          try: () => readBunPin(path.join(root, "ci/src/contracts/bun.json")),
           catch: (error) =>
             new BunRuntimeSourceFailed({ message: `Cannot read stock Bun pins: ${error}` }),
         }),
       } as const;
+    }
     if (directory !== undefined) {
       if (directory.length === 0)
         return yield* new BunRuntimeSourceFailed({
@@ -92,7 +94,7 @@ export const bunRuntimeSource = (stockBun: boolean) =>
         });
       return { flavor: "lockdown", directory } as const;
     }
-    if (repository !== undefined && !/^[\w.-]+\/[\w.-]+$/u.test(repository))
+    if (repository !== undefined && !/^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/u.test(repository))
       return yield* new BunRuntimeSourceFailed({
         message: "EXECUTOR_BUN_RUNTIME_REPO must be owner/repo",
       });

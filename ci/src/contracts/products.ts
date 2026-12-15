@@ -44,6 +44,9 @@ export type ProductInput = typeof ProductInput.Type;
 
 export const bunRuntimeFlavor = "bun runtime flavor";
 
+export const stockBunValues = (stockBun: boolean): Readonly<Record<string, string>> =>
+  stockBun ? { [bunRuntimeFlavor]: "stock" } : {};
+
 export const usesStockBun = (product: { readonly inputs: ReadonlyArray<ProductInput> }) =>
   product.inputs.some(
     (input) => input.kind === "value" && input.name === bunRuntimeFlavor && input.value === "stock",

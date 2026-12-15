@@ -20,7 +20,7 @@ import { macRecipes } from "./recipes/macos.ts";
 
 export const allRecipes = (root: string, stockBun = false) =>
   Effect.gen(function* () {
-    const bun = yield* bunRuntimeSource(stockBun);
+    const bun = yield* bunRuntimeSource(root, stockBun);
     const pins = yield* readNativePins(root);
     const recipes: ReadonlyArray<Recipe> = [
       appsFrameworkRecipe,
@@ -32,12 +32,12 @@ export const allRecipes = (root: string, stockBun = false) =>
       launcherStubRecipe,
       ...nativeRecipes(pins, bun),
       ...collectorRecipes,
-      ...cliRecipes,
-      launcherRecipe,
+      ...cliRecipes(stockBun),
+      launcherRecipe(stockBun),
       ...desktopRecipes,
       gitSourcesRecipe(pins),
       ...selfhostRecipes,
-      ...macRecipes,
+      ...macRecipes(stockBun),
     ];
     const byId = new Map<ProductId, Recipe>();
     for (const recipe of recipes) {

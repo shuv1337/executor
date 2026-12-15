@@ -57,7 +57,8 @@ plan` or `products build`. It uses the official Bun archives pinned in
 each archive's SHA-256 before extracting and checking the executable's target.
 It supports the five CLI release targets; the stock x64 binaries require AVX2.
 Stock builds lack the lockdown protections described above, use separate cache
-keys, and are refused by publication and the shared release store.
+keys, and are refused by publication and the shared release store. macOS CLI
+archives require Developer ID signing and notarization, which refuse stock Bun.
 
 Choose only one override. A download error or digest mismatch fails the build;
 the runtime source never changes automatically.
