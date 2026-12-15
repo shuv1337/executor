@@ -19,6 +19,20 @@ export default {
         "a router listing waits on no app evaluation, starts at most two in the background, later listings show what they filled and a deploy hides earlier operations",
       verifies: ["tools.find-and-call/router-listing-no-wait"],
     },
+    "listing-pauses-partial": {
+      title:
+        "a router listing leaves apps whose last background evaluation was partial for 10 minutes and fills healthy apps instead",
+      verifies: ["tools.find-and-call/router-listing-no-wait"],
+    },
+    "listing-pauses-failed": {
+      title:
+        "a router listing leaves apps whose last background evaluation failed for 10 minutes and fills healthy apps instead",
+      verifies: ["tools.find-and-call/router-listing-no-wait"],
+    },
+    "listing-concurrent-dedup": {
+      title: "concurrent router listings never start two background evaluations of one app",
+      verifies: ["tools.find-and-call/router-listing-no-wait"],
+    },
     "listing-renewal-budget": {
       title:
         "a router listing still shows aged operations and starts at most two of their renewals",

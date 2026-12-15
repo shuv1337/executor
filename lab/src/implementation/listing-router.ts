@@ -6,7 +6,7 @@ import { routerBackend } from "./in-process-mcp.ts";
 export interface ListingRouterOptions {
   readonly slugs: ReadonlyArray<string>;
   readonly rowsAt: number | undefined;
-  readonly evaluate: (app: string) => Effect.Effect<void>;
+  readonly evaluate: (app: string) => Effect.Effect<"partial" | undefined>;
 }
 
 interface Rows {
@@ -79,7 +79,15 @@ export const listingRouterBackend = (options: ListingRouterOptions) =>
       },
       runtime: runtimeAdapter({
         inspect: ({ app }: { readonly app: string }) =>
-          options.evaluate(app).pipe(Effect.as({ tools: [], routers: [] })),
+          options.evaluate(app).pipe(
+            Effect.map((result) => ({
+              tools: [],
+              routers:
+                result === "partial"
+                  ? [{ path: "", error: { _tag: "HostEvaluationFailed", message: "Partial" } }]
+                  : [],
+            })),
+          ),
       } as unknown as Parameters<typeof runtimeAdapter>[0]),
       background: (work: Effect.Effect<void>) =>
         Effect.forkIn(work, scope).pipe(

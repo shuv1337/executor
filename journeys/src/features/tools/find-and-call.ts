@@ -63,9 +63,9 @@ export const feature: Feature = {
       id: "router-listing-no-wait",
       outcome: "works",
       observed:
-        "An MCP agent's tool list never waits for apps to be evaluated. An app whose operations are not saved yet lists its accounts and says its operations are listed on demand, until a background evaluation saves them.",
+        "An MCP agent's app routers never wait for Executor to evaluate an app. A router whose app has no saved operations yet, or whose last evaluation was partial, lists its accounts and says its operations are listed on demand until a background evaluation saves them. Direct (all-tools) listings and search still wait.",
       proof:
-        "A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. After a deploy the app shows no earlier operations, and aged operations are still shown while at most two renew.",
+        "A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. Partial or failing apps are left for 10 minutes so healthy apps fill first, concurrent listings never evaluate one app twice, a deploy hides earlier operations, and aged operations are still shown while at most two renew.",
       surfaces: ["mcp"],
     },
     {

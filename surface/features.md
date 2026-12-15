@@ -2770,8 +2770,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-inventory` works: An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.
 - behavior `router-inventory` proof: The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.
 - behavior `router-inventory` only on: `mcp`
-- behavior `router-listing-no-wait` works: An MCP agent's tool list never waits for apps to be evaluated. An app whose operations are not saved yet lists its accounts and says its operations are listed on demand, until a background evaluation saves them.
-- behavior `router-listing-no-wait` proof: A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. After a deploy the app shows no earlier operations, and aged operations are still shown while at most two renew.
+- behavior `router-listing-no-wait` works: An MCP agent's app routers never wait for Executor to evaluate an app. A router whose app has no saved operations yet, or whose last evaluation was partial, lists its accounts and says its operations are listed on demand until a background evaluation saves them. Direct (all-tools) listings and search still wait.
+- behavior `router-listing-no-wait` proof: A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. Partial or failing apps are left for 10 minutes so healthy apps fill first, concurrent listings never evaluate one app twice, a deploy hides earlier operations, and aged operations are still shown while at most two renew.
 - behavior `router-listing-no-wait` only on: `mcp`
 - behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
 - behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.

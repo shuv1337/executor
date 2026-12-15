@@ -36,6 +36,50 @@ const shown = (listed: Listed) =>
     .map((tool) => String(tool["name"]))
     .toSorted();
 const slugOf = (app: string) => app.replace(/^app_/u, "");
+const coldApps = (bad: "partial" | "failed") =>
+  Effect.gen(function* () {
+    const arrived: Array<string> = [];
+    const broken = new Set<string>();
+    const lab = yield* listingRouterBackend({
+      slugs,
+      rowsAt: undefined,
+      evaluate: (app) =>
+        Effect.suspend(() => {
+          if (arrived.push(app) <= 2) broken.add(app);
+          if (!broken.has(app)) return Effect.succeed(undefined);
+          return bad === "partial"
+            ? Effect.succeed("partial" as const)
+            : Effect.fail({ _tag: "HostEvaluationFailed", message: "Broken" } as never);
+        }),
+    });
+    return {
+      lab,
+      arrived,
+      broken,
+      client: yield* inProcessMcp({ backend: lab.backend, toolMode }),
+    };
+  });
+const pausesBrokenApps = (bad: "partial" | "failed") =>
+  Effect.gen(function* () {
+    const clock = yield* makeControlledClock(1_800_000_000_000);
+    yield* Effect.gen(function* () {
+      const { lab, arrived, broken, client } = yield* coldApps(bad);
+      expect(shown(yield* client.listTools)).toEqual([]);
+      yield* lab.settle;
+      expect(broken.size).toBe(2);
+      expect(shown(yield* client.listTools)).toEqual([]);
+      yield* lab.settle;
+      expect(arrived).toHaveLength(4);
+      expect(arrived.slice(2).filter((app) => broken.has(app))).toEqual([]);
+      expect(shown(yield* client.listTools)).toEqual(arrived.slice(2).map(slugOf).toSorted());
+      yield* lab.settle;
+      expect(arrived.filter((app) => broken.has(app))).toHaveLength(2);
+      yield* clock.advance("10 minutes");
+      yield* client.listTools;
+      yield* lab.settle;
+      expect(arrived.slice(6).toSorted()).toEqual([...broken].toSorted());
+    }).pipe(Effect.provideService(Clock.Clock, clock.clock));
+  });
 
 tests(declarations, {
   "shared-reads": () =>
@@ -245,7 +289,7 @@ tests(declarations, {
           evaluate: (app) =>
             Effect.suspend(() => {
               arrived.push(app);
-              return hold ? Deferred.await(release) : Effect.void;
+              return (hold ? Deferred.await(release) : Effect.void).pipe(Effect.as(undefined));
             }),
         });
         const client = yield* inProcessMcp({ backend: missing.backend, toolMode });
@@ -287,6 +331,20 @@ tests(declarations, {
         expect(arrived).toHaveLength(8);
       }).pipe(Effect.provideService(Clock.Clock, clock.clock));
     }),
+  "listing-pauses-partial": () => pausesBrokenApps("partial"),
+  "listing-pauses-failed": () => pausesBrokenApps("failed"),
+  "listing-concurrent-dedup": () =>
+    Effect.gen(function* () {
+      const clock = yield* makeControlledClock(1_800_000_000_000);
+      yield* Effect.gen(function* () {
+        const { lab, arrived, client } = yield* coldApps("partial");
+        const other = yield* inProcessMcp({ backend: lab.backend, toolMode });
+        yield* Effect.all([client.listTools, other.listTools], { concurrency: 2 });
+        yield* lab.settle;
+        expect(arrived).toHaveLength(4);
+        expect(new Set(arrived).size).toBe(4);
+      }).pipe(Effect.provideService(Clock.Clock, clock.clock));
+    }),
   "listing-renewal-budget": () =>
     Effect.gen(function* () {
       const now = 1_800_000_000_000;
@@ -296,7 +354,11 @@ tests(declarations, {
         const aged = yield* listingRouterBackend({
           slugs,
           rowsAt: now - 25 * 60 * 60_000,
-          evaluate: (app) => Effect.sync(() => void renewed.push(app)),
+          evaluate: (app) =>
+            Effect.sync(() => {
+              renewed.push(app);
+              return undefined;
+            }),
         });
         const agedClient = yield* inProcessMcp({ backend: aged.backend, toolMode });
         expect(shown(yield* agedClient.listTools)).toEqual(slugs);

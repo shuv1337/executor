@@ -701,7 +701,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
 - `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
-- `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-renewal-budget`
+- `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.live-check`
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
