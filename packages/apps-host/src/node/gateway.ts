@@ -50,6 +50,7 @@ import {
   SourceFilePath,
   StorageError,
   ToolCallFailed,
+  ToolCallVersionChanged,
   ToolName,
   ToolNotFound,
   ToolSearchUnavailable,
@@ -97,10 +98,12 @@ const sizeOf = (bytes: number) =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.ceil(bytes / 1024).toLocaleString("en")} KB`;
 import {
+  invalidateRequestDeployment,
   RequestDeployments,
   RequestListedIds,
   RequestPageTools,
   type RequestListing,
+  withRequestLookupsIfAbsent,
 } from "./request-deployments.ts";
 import type {
   ActiveDeployment,
@@ -486,26 +489,18 @@ const answerLostIn = (error: unknown) =>
 
 type BackendMethod = (...args: ReadonlyArray<unknown>) => unknown;
 
-const withOwnLookups =
-  (looked: Map<string, ActiveDeployment | undefined>) =>
-  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.flatMap(RequestDeployments, (outer) =>
-      outer === undefined ? Effect.provideService(effect, RequestDeployments, looked) : effect,
-    );
-
-const withRequestDeployments = <B extends object>(
-  backend: B,
-  looked: Map<string, ActiveDeployment | undefined>,
-): B =>
+const withRequestOperations = <B extends object>(backend: B): B =>
   Object.fromEntries(
     Object.entries(backend).map(([name, method]) => [
       name,
       typeof method === "function"
         ? (...args: ReadonlyArray<unknown>) => {
             const result = (method as BackendMethod)(...args);
-            return Effect.isEffect(result) ? withOwnLookups(looked)(result) : result;
+            return Effect.isEffect(result) ? withRequestLookupsIfAbsent(result) : result;
           }
-        : method,
+        : Effect.isEffect(method)
+          ? withRequestLookupsIfAbsent(method)
+          : method,
     ]),
   ) as B;
 
@@ -513,7 +508,7 @@ class DeployUnderWay extends Data.TaggedError("DeployUnderWay") {}
 
 export const appsHostBackend = <E extends Error>(
   executor: Executor,
-  given: McpBackend<E>,
+  backend: McpBackend<E>,
   options: {
     readonly restrict: (backend: McpBackend<Error>) => McpBackend<Error>;
     readonly caller: Effect.Effect<CallerIdentity, Error>;
@@ -553,10 +548,10 @@ export const appsHostBackend = <E extends Error>(
     throw new Error(
       "The gateway was given an Executor without the app host: wrap it with withAppsHost first.",
     );
-  const ownLooked = new Map<string, ActiveDeployment | undefined>();
-  const ownListing: RequestListing = { ids: new Map(), all: false };
-  const lookups = Effect.map(RequestDeployments, (outer) => outer ?? ownLooked);
-  const listing = Effect.map(RequestListedIds, (outer) => outer ?? ownListing);
+  const listing = Effect.map(
+    RequestListedIds,
+    (listed): RequestListing => listed ?? { ids: new Map(), all: false },
+  );
   const servedAsToday = new WeakMap<RequestListing, Set<string>>();
   const todayIn = (listed: RequestListing) => {
     const known = servedAsToday.get(listed);
@@ -590,7 +585,6 @@ export const appsHostBackend = <E extends Error>(
       });
     });
   const lostQuestions = new Map<string, StoredQuestion | undefined>();
-  const backend = withRequestDeployments(given, ownLooked);
   const relayed =
     options.eventRelay === undefined
       ? undefined
@@ -603,13 +597,13 @@ export const appsHostBackend = <E extends Error>(
           ...options.eventRelay,
         });
   const active = (app: string) =>
-    Effect.flatMap(lookups, (looked) =>
-      looked.has(app)
-        ? Effect.succeed(looked.get(app))
-        : Effect.tap(plane.active(app), (deployment) =>
-            Effect.sync(() => looked.set(app, deployment)),
-          ),
-    );
+    Effect.flatMap(RequestDeployments, (looked) => {
+      if (looked === undefined) return plane.active(app);
+      if (looked.has(app)) return Effect.succeed(looked.get(app));
+      return Effect.tap(plane.active(app), (deployment) =>
+        Effect.sync(() => looked.set(app, deployment)),
+      );
+    });
   const freshened = (app: string, wait: Duration.Input) =>
     Effect.gen(function* () {
       const known = yield* active(app);
@@ -619,19 +613,27 @@ export const appsHostBackend = <E extends Error>(
         Effect.orElseSucceed(() => false),
       );
       if (!relisted) return known;
-      (yield* lookups).delete(app);
+      (yield* RequestDeployments)?.delete(app);
       return yield* active(app);
     });
-  const searchBatchReads = new WeakMap<ReadonlyArray<AppId>, Effect.Effect<void>>();
+  const searchBatchReads = new WeakMap<
+    Map<string, ActiveDeployment | undefined>,
+    WeakMap<ReadonlyArray<AppId>, Effect.Effect<void>>
+  >();
   const searchBatchDeployments = (
     listOptions: Parameters<McpBackend<Error>["searchableTools"]>[1],
   ): Effect.Effect<void> =>
     Effect.gen(function* () {
       const batch = listOptions?.searchBatch;
-      if (batch === undefined) return;
-      const known = searchBatchReads.get(batch);
+      const looked = yield* RequestDeployments;
+      if (batch === undefined || looked === undefined) return;
+      let reads = searchBatchReads.get(looked);
+      if (reads === undefined) {
+        reads = new WeakMap();
+        searchBatchReads.set(looked, reads);
+      }
+      const known = reads.get(batch);
       if (known !== undefined) return yield* known;
-      const looked = yield* lookups;
       const missing = batch.map((app) => String(app)).filter((app) => !looked.has(app));
       const read =
         missing.length === 0
@@ -651,7 +653,7 @@ export const appsHostBackend = <E extends Error>(
                 ),
               ),
             );
-      searchBatchReads.set(batch, read);
+      reads.set(batch, read);
       return yield* read;
     });
   const tooLarge = (deployment: ActiveDeployment, over: MemberListTooLarge) => {
@@ -1364,7 +1366,7 @@ export const appsHostBackend = <E extends Error>(
               ),
             )
           : undefined;
-      if (relisted !== undefined) (yield* lookups).delete(input.app);
+      if (relisted !== undefined) (yield* RequestDeployments)?.delete(input.app);
       const tool = found ?? (relisted === undefined ? undefined : yield* listed(relisted));
       if (tool === undefined)
         return yield* new ToolNotFound({ app: input.app, version, tool: input.tool });
@@ -1490,6 +1492,12 @@ export const appsHostBackend = <E extends Error>(
               );
             }
             const stop = platformStopIn(reply.failure);
+            if (stop?.tag === "VersionChanged") {
+              yield* invalidateRequestDeployment(input.app);
+              return yield* newFormatFailure(
+                new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
+              );
+            }
             if (stop?.tag === "NotStarted" && !sentAgainNotStarted) {
               sentAgainNotStarted = true;
               sentVia = sentVia.startsWith("resent:") ? sentVia : `resent:${via}`;
@@ -1570,7 +1578,7 @@ export const appsHostBackend = <E extends Error>(
       };
       return completed;
     });
-  const hosted: McpBackend<Error> = {
+  const hosted = withRequestOperations<McpBackend<Error>>({
     ...(backend as unknown as McpBackend<Error>),
     listApps: (input) =>
       Effect.gen(function* () {
@@ -1586,7 +1594,7 @@ export const appsHostBackend = <E extends Error>(
             ? []
             : [{ ...appSummary(app), activeVersion: VersionId.make(version) }];
         });
-      }).pipe(withOwnLookups(ownLooked)),
+      }),
     hostPicksAccounts: () => Effect.succeed(true),
     listAccounts: () => Effect.succeed({}),
     listTools: (input) =>
@@ -1728,6 +1736,7 @@ export const appsHostBackend = <E extends Error>(
           answer: (response, answerOptions) =>
             run(call, answerOptions, true, undefined, stored.origin).pipe(
               Effect.provideService(ResumingQuestion, { id: requestId, response }),
+              withRequestLookupsIfAbsent,
             ),
         } satisfies LostQuestion;
       }),
@@ -1837,6 +1846,12 @@ export const appsHostBackend = <E extends Error>(
           stored.revision,
         ).pipe(Effect.result);
         if (ran._tag === "Failure") {
+          if (Schema.is(ToolCallVersionChanged)(ran.failure))
+            return {
+              status: "failed" as const,
+              requestId: request.requestId,
+              reason: "context-changed" as const,
+            };
           if (Schema.is(ToolCallFailed)(ran.failure))
             return {
               status: "failed" as const,
@@ -1921,7 +1936,7 @@ export const appsHostBackend = <E extends Error>(
         } as AppSkillDocument;
         return document;
       }),
-  };
+  });
   const restricted = options.restrict(hosted);
   const servedSlugs = Effect.gen(function* () {
     const active = yield* plane.activeIdsFor("all");
@@ -2143,7 +2158,7 @@ export const appsHostBackend = <E extends Error>(
           ),
     );
   };
-  return {
+  return withRequestOperations<McpBackend<E | Error>>({
     ...backend,
     hostPicksAccounts: (app) => hostedOrToday(app).pipe(Effect.orElseSucceed(() => false)),
     ...(relayed === undefined
@@ -2152,7 +2167,7 @@ export const appsHostBackend = <E extends Error>(
             Effect.flatMap(backend.listApps(), (apps) => declaredEventTypes(executor, apps)),
         }
       : relayed),
-    nativeApps: {
+    nativeApps: withRequestOperations<NativeApps<Error>>({
       declared: nativeDeclared,
       visible: Effect.gen(function* () {
         const listed = yield* Effect.forEach(
@@ -2238,7 +2253,7 @@ export const appsHostBackend = <E extends Error>(
           argument,
           ...(context === undefined ? {} : { context }),
         }),
-    },
+    }),
     describeTool: (input) =>
       Effect.flatMap(hostedOrToday(input.app), (yes) =>
         yes && restricted.describeTool !== undefined
@@ -2381,9 +2396,11 @@ export const appsHostBackend = <E extends Error>(
             );
             const recorded =
               options.recordCall === undefined ? work : options.recordCall(call, work);
-            return options.admit === undefined
-              ? recorded
-              : Effect.andThen(options.admit(stored.app), recorded);
+            return withRequestLookupsIfAbsent(
+              options.admit === undefined
+                ? recorded
+                : Effect.andThen(options.admit(stored.app), recorded),
+            );
           },
         } satisfies LostQuestion;
       }),
@@ -2439,7 +2456,7 @@ export const appsHostBackend = <E extends Error>(
             : options.recordResume(request.requestId, work);
         }),
       ),
-  };
+  });
 };
 
 export type { ControlPlane };

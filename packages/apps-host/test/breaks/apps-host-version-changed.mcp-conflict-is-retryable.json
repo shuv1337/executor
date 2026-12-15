@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Suppressing recovery for the version refusal tells the MCP caller it cannot retry even though the call never reached the app."
+}

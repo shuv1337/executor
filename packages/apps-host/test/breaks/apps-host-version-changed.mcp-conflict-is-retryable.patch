@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/diagnostics.ts b/packages/mcp/src/implementation/diagnostics.ts
+--- a/packages/mcp/src/implementation/diagnostics.ts
++++ b/packages/mcp/src/implementation/diagnostics.ts
+@@ -36,7 +36,7 @@
+   if (presented === undefined) return Option.none();
+   const failed = Schema.is(ToolCallFailed)(error) ? error : undefined;
+   const declared = failed?.response;
+-  const withholdRecovery = isNewFormatFailure(error) && call?._tag !== "ToolCallVersionChanged";
++  const withholdRecovery = isNewFormatFailure(error);
+
+   return Schema.decodeUnknownOption(McpErrorResponse)({
+     code: declared?.code ?? call?._tag ?? product?.code,

@@ -1,4 +1,5 @@
 import { localSourceFormatter } from "@executor-js/app-management/source-format";
+import { withRequestLookups } from "@executor-js/apps-host/portable";
 import { publishedSkillRoutes } from "@executor-js/app-templates/executor";
 import {
   drainProvisioning,
@@ -351,7 +352,10 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
             return yield* observed(apps.pipe(ignoreBrowserSampling, requestTiming));
           if (addresses.ownsHost(request.headers.host)) return notFound;
           return yield* observed(product.pipe(ignoreBrowserSampling));
-        }).pipe(recordRequestRejections),
+        }).pipe(
+          options.appsHost === undefined ? (effect) => effect : withRequestLookups,
+          recordRequestRejections,
+        ),
       ),
     );
     return routes;

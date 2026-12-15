@@ -351,7 +351,12 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
     const tag = response.headers.get(PLATFORM_STOP_HEADER);
     if (tag === null) return response;
     const answer = (await response.json().catch(() => ({}))) as { readonly message?: unknown };
-    const stop = platformStopOfTag(tag, typeof answer.message === "string" ? answer.message : tag);
+    // external: Older hosts send a version refusal as HTTP 409 NotStarted.
+    const stopTag = response.status === 409 && tag === "NotStarted" ? "VersionChanged" : tag;
+    const stop = platformStopOfTag(
+      stopTag,
+      typeof answer.message === "string" ? answer.message : stopTag,
+    );
     if (stop === undefined) return response;
     throw new PlatformStopped(stop);
   };

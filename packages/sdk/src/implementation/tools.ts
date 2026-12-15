@@ -819,9 +819,11 @@ const partlyRun = ({ app, version, tool }: ToolCallFailed) =>
     reason:
       "Executor could not reach the app runtime to finish this tool call. An earlier step of the call reached the app, so the call may have partly run.",
   });
+type RuntimeCallFailure = Exclude<CallFailure, { readonly _tag: "ToolCallVersionChanged" }>;
+
 export const callFailure =
   (read: boolean, enteredApp: boolean, entries: number) =>
-  (failure: CallFailure): CallFailure =>
+  (failure: RuntimeCallFailure): RuntimeCallFailure =>
     read || !enteredApp || (entries === 1 && notSentOnly(failure))
       ? failure
       : Match.value(failure).pipe(

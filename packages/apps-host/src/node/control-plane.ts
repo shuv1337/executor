@@ -76,6 +76,7 @@ import {
 } from "../contracts/limits.ts";
 import { unknownMigrationsMessage, type RecordsHealth } from "../contracts/host-api.ts";
 import { memberListText, storedToolOf } from "./member-list.ts";
+import { invalidateRequestDeployment } from "./request-deployments.ts";
 import { scheduledJobWarnings, type DeployWarning } from "./job-cadence.ts";
 export type { DeployWarning } from "./job-cadence.ts";
 import {
@@ -1728,6 +1729,7 @@ export const makeControlPlane = (options: {
             reason: `The new version is live on the app host, but Executor could not record it yet (${String(recorded.failure)}); it keeps trying. Its tools are listed once it is recorded.`,
           });
         }
+        yield* invalidateRequestDeployment(app.id);
         if (options.pages !== undefined) {
           const store = options.pages.store;
           const builtPage =
@@ -2228,6 +2230,7 @@ export const makeControlPlane = (options: {
             Effect.mapError(() => new StorageError()),
           );
           yield* storage(forgetApp(app));
+          yield* invalidateRequestDeployment(app);
           if (options.pages !== undefined)
             yield* options.pages.store.retain(app, []).pipe(Effect.ignore);
           if (options.pages?.versions !== undefined)

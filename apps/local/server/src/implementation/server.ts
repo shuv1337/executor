@@ -1,4 +1,4 @@
-import { newFormatDeclared } from "@executor-js/apps-host/portable";
+import { newFormatDeclared, withRequestLookups } from "@executor-js/apps-host/portable";
 import { localSourceFormatter } from "@executor-js/app-management/source-format";
 import { mcpWhoamiPath } from "@executor-js/mcp-auth";
 import {
@@ -801,6 +801,7 @@ export const localApi = (
               localCaller(request.url, app),
             );
           }).pipe(
+            appsPlatform ? withRequestLookups : (effect) => effect,
             recordRequestRejections,
 
             Effect.provideService(CurrentActor, localActor),

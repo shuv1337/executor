@@ -36,7 +36,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
   if (presented === undefined) return Option.none();
   const failed = Schema.is(ToolCallFailed)(error) ? error : undefined;
   const declared = failed?.response;
-  const newFormat = isNewFormatFailure(error);
+  const withholdRecovery = isNewFormatFailure(error) && call?._tag !== "ToolCallVersionChanged";
 
   return Schema.decodeUnknownOption(McpErrorResponse)({
     code: declared?.code ?? call?._tag ?? product?.code,
@@ -47,7 +47,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
           ? 504
           : SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast),
     message: bounded(presented.description, maxApiErrorMessageLength),
-    ...(newFormat
+    ...(withholdRecovery
       ? { retryable: false }
       : {
           recovery: {

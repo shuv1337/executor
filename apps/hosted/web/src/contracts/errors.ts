@@ -147,6 +147,7 @@ const errorMessage = Match.type<HostedError>().pipe(
     RequestInvalid: () => "The request is invalid. Check the input and try again.",
     ToolCallFailed: () =>
       "The tool failed. It may have already made changes. Check before trying again.",
+    ToolCallVersionChanged: (error) => `${error.description} ${error.recovery.action}`,
     ToolElicitationFailed: ({ reason }) =>
       Match.value(reason).pipe(
         Match.when(

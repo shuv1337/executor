@@ -1,0 +1,16 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -1843,12 +1843,6 @@
+           stored.revision,
+         ).pipe(Effect.result);
+         if (ran._tag === "Failure") {
+-          if (Schema.is(ToolCallVersionChanged)(ran.failure))
+-            return {
+-              status: "failed" as const,
+-              requestId: request.requestId,
+-              reason: "context-changed" as const,
+-            };
+           if (Schema.is(ToolCallFailed)(ran.failure))
+             return {
+               status: "failed" as const,

@@ -34,6 +34,23 @@ export const withRequestLookups = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
     ),
   );
 
+export const withRequestLookupsIfAbsent = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(RequestDeployments, (looked) =>
+    looked === undefined ? withRequestLookups(effect) : effect,
+  );
+
+export const invalidateRequestDeployment = (app: string) =>
+  Effect.gen(function* () {
+    (yield* RequestDeployments)?.delete(app);
+    const listing = yield* RequestListedIds;
+    if (listing !== undefined) {
+      listing.ids.delete(app);
+      listing.all = false;
+    }
+    const pages = yield* RequestPageTools;
+    if (pages !== undefined) pages.declared = undefined;
+  });
+
 export const activeForRequest = <E>(
   apps: ReadonlyArray<string>,
   read: (apps: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<ActiveDeployment>, E>,

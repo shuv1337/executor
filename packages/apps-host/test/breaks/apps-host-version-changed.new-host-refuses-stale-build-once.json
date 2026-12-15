@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating the new stop as an ordinary host failure reports ToolCallFailed (HTTP 502) instead of the structured HTTP 409 refusal."
+}

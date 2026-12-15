@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Keeping the lookup map on the gateway makes the first call after deployment send the previous build."
+}

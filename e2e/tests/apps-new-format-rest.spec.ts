@@ -27,8 +27,8 @@ const masked = (value: unknown, ids: Readonly<Record<string, string>>): unknown 
   return value;
 };
 
-const restAnswers = Effect.gen(function* () {
-  const { api, actors, prefix, deploy, setAudience } = yield* selfHostAppsHostSetup;
+const restAnswers = Effect.fnUntraced(function* (checkRedeploy: boolean) {
+  const { api, actors, prefix, deploy, redeploy, setAudience } = yield* selfHostAppsHostSetup;
   const suffix = randomUUID().slice(0, 8);
   const app = yield* deploy(actors.owner, `Rest routes ${suffix}`, newFormatRestApp("v0"));
   const saved = yield* api.request(actors.owner, "POST", `${prefix}/apps`, {
@@ -66,6 +66,13 @@ const restAnswers = Effect.gen(function* () {
     skill: yield* answer(actors.owner, "GET", `/apps/${app.id}/skills/items`),
     notDeployedSkills: yield* answer(actors.owner, "GET", `/apps/${savedApp.id}/skills`),
   };
+  if (checkRedeploy) {
+    yield* redeploy(actors.owner, app.id, newFormatRestApp("v1"));
+    expect(yield* call(actors.owner, app.id, "ping", {})).toEqual({
+      status: 200,
+      body: "pong v1",
+    });
+  }
   yield* setAudience(app.id, { kind: "private" });
   const refused = {
     call: yield* call(actors.member, app.id, "ping", {}),
@@ -98,7 +105,7 @@ const restAnswers = Effect.gen(function* () {
   return { owner, refused, unknown, todays };
 });
 
-const pinRest = (answers: Effect.Success<typeof restAnswers>) => {
+const pinRest = (answers: Effect.Success<ReturnType<typeof restAnswers>>) => {
   expect(
     { owner: answers.owner, refused: answers.refused },
     "every answer is the one recorded before the type took the view's crossings",
@@ -129,7 +136,7 @@ layer(HostedLive, { excludeTestServices: true })("A new-format app's REST routes
       withHostedCase(
         context,
         Effect.gen(function* () {
-          const answers = yield* restAnswers;
+          const answers = yield* restAnswers(true);
           yield* (yield* Evidence).json("new-format-rest.json", answers);
           pinRest(answers);
         }).pipe(Effect.provide(McpClient.layer)),
@@ -143,7 +150,7 @@ layer(HostedLive, { excludeTestServices: true })("A new-format app's REST routes
       withHostedCase(
         context,
         Effect.gen(function* () {
-          const answers = yield* restAnswers;
+          const answers = yield* restAnswers(false);
           yield* (yield* Evidence).json("new-format-rest.json", answers);
           pinRest(answers);
         }).pipe(Effect.provide(McpClient.layer)),

@@ -1235,7 +1235,7 @@
 @executor-js/sdk  CalendarSchedule  value{1}.timezone: NonEmptyString
 @executor-js/sdk  CallFailure  const, type
 @executor-js/sdk  CallFailure  type: (typeof CallFailure)["Type"]
-@executor-js/sdk  CallFailure  value: Union<readonly [typeof ToolCallFailed, typeof AppLinkCreatorNotAuthorized, typeof AppProviderFailed, typeof AppEvaluationFailed, typeof ToolElicitationFailed, typeof ToolNotFound, typeof ToolKindMismatch, typeof InputInvalid, typeof ToolBlocked, typeof ToolApprovalRequired, typeof ToolPolicyFailed, typeof StorageError, typeof CredentialsError]>
+@executor-js/sdk  CallFailure  value: Union<readonly [typeof ToolCallFailed, typeof ToolCallVersionChanged, typeof AppLinkCreatorNotAuthorized, typeof AppProviderFailed, typeof AppEvaluationFailed, typeof ToolElicitationFailed, typeof ToolNotFound, typeof ToolKindMismatch, typeof InputInvalid, typeof ToolBlocked, typeof ToolApprovalRequired, typeof ToolPolicyFailed, typeof StorageError, typeof CredentialsError]>
 @executor-js/sdk  CallFailureSource  type
 @executor-js/sdk  CallFailureSource  type: "app" | "approval" | "other" | "runtime" | "storage" | "upstream"
 @executor-js/sdk  CallFailureSources  const
@@ -3336,6 +3336,7 @@
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolApprovalRequired
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolBlocked
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolCallFailed
+@executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolCallVersionChanged
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolElicitationFailed
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolKindMismatch
 @executor-js/sdk  ExecutorApi  type{1}|"tools"{1}|"call"{2} | typeof ToolNotFound
@@ -3756,6 +3757,7 @@
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolApprovalRequired
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolBlocked
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolCallFailed
+@executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolCallVersionChanged
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolElicitationFailed
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolKindMismatch
 @executor-js/sdk  ExecutorApi  value{1}|"tools"{1}|"call"{2} | typeof ToolNotFound
@@ -5615,7 +5617,7 @@
 @executor-js/sdk  PlatformStop  value{1}.action: String
 @executor-js/sdk  PlatformStop  value{1}.message: String
 @executor-js/sdk  PlatformStop  value{1}.retryable: Boolean
-@executor-js/sdk  PlatformStop  value{1}.tag: Literals<readonly ["CpuLimitExceeded", "AppHostRestarted", "FirstResponseTimeout", "StoppedByPlatform", "NotStarted", "BegunElsewhere", "SubrequestBudget"]>
+@executor-js/sdk  PlatformStop  value{1}.tag: Literals<readonly ["CpuLimitExceeded", "AppHostRestarted", "FirstResponseTimeout", "StoppedByPlatform", "NotStarted", "VersionChanged", "BegunElsewhere", "SubrequestBudget"]>
 @executor-js/sdk  PrefetchHost  const, interface
 @executor-js/sdk  PrefetchHost  value: typeof PrefetchHost
 @executor-js/sdk  PrefetchHost.invocation: (selection: {1}) => {2}
@@ -7659,6 +7661,15 @@
 @executor-js/sdk  ToolCallResult  const, type
 @executor-js/sdk  ToolCallResult  type: (typeof ToolCallResult)["Type"]
 @executor-js/sdk  ToolCallResult  value: Union<readonly [typeof ToolCompleted, typeof ToolPending]>
+@executor-js/sdk  ToolCallVersionChanged  const
+@executor-js/sdk  ToolCallVersionChanged  value: Class<{1} & UserFacingError & {2}, ErrorFields@packages/utils/src/user-facing-error.ts<"ToolCallVersionChanged", {3}>, UserFacingError>
+@executor-js/sdk  ToolCallVersionChanged  value{1}.app: string & Brand<"app">
+@executor-js/sdk  ToolCallVersionChanged  value{1}.tool: string & Brand<"ToolName">
+@executor-js/sdk  ToolCallVersionChanged  value{1}.version: string & Brand<"dpl">
+@executor-js/sdk  ToolCallVersionChanged  value{2}._tag: "ToolCallVersionChanged"
+@executor-js/sdk  ToolCallVersionChanged  value{3}.app: brand<String, "app">
+@executor-js/sdk  ToolCallVersionChanged  value{3}.tool: brand<NonEmptyString, "ToolName">
+@executor-js/sdk  ToolCallVersionChanged  value{3}.version: brand<String, "dpl">
 @executor-js/sdk  ToolCompleted  const
 @executor-js/sdk  ToolCompleted  value: Struct<{1}>
 @executor-js/sdk  ToolCompleted  value{1}.status: Literal<"completed">
@@ -7993,6 +8004,7 @@
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolApprovalRequired
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolBlocked
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolCallFailed
+@executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolCallVersionChanged
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolElicitationFailed
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolKindMismatch
 @executor-js/sdk  ToolsGroup  value{1}|"call"{2} | typeof ToolNotFound
@@ -9500,7 +9512,7 @@
 @executor-js/sdk  template  declared in packages/apps/src/contracts/placement.ts, not exported
 @executor-js/sdk  template  value: $Array<typeof PlacementPart>
 @executor-js/sdk  toolCallErrors  declared in packages/sdk/src/contracts/tools.ts, not exported
-@executor-js/sdk  toolCallErrors  value: readonly [typeof StorageError, typeof CredentialsError, typeof AppNotFound, typeof AppNotDeployed, typeof VersionNotFound, typeof AppEvaluationFailed, typeof AppProviderFailed, typeof AccountNotFound, typeof AccountRequired, typeof AppLinkCreatorNotAuthorized, typeof AccountChoiceUnsupported, typeof AccountSelectionInvalid, typeof ToolNotFound, typeof ToolKindMismatch, typeof InputInvalid, typeof ToolCallFailed, typeof OAuthReconnectRequired, typeof OAuthRenewalFailed, typeof ToolBlocked, typeof ToolApprovalRequired, typeof ToolPolicyFailed, typeof ToolElicitationFailed, typeof RequestInvalid]
+@executor-js/sdk  toolCallErrors  value: readonly [typeof StorageError, typeof CredentialsError, typeof AppNotFound, typeof AppNotDeployed, typeof VersionNotFound, typeof AppEvaluationFailed, typeof AppProviderFailed, typeof AccountNotFound, typeof AccountRequired, typeof AppLinkCreatorNotAuthorized, typeof AccountChoiceUnsupported, typeof AccountSelectionInvalid, typeof ToolNotFound, typeof ToolKindMismatch, typeof InputInvalid, typeof ToolCallFailed, typeof ToolCallVersionChanged, typeof OAuthReconnectRequired, typeof OAuthRenewalFailed, typeof ToolBlocked, typeof ToolApprovalRequired, typeof ToolPolicyFailed, typeof ToolElicitationFailed, typeof RequestInvalid]
 @executor-js/sdk  toolPageChars  const
 @executor-js/sdk  toolPageChars  value: number
 @executor-js/sdk  toolSearch  declared in packages/sdk/src/implementation/storage-schema.ts, not exported

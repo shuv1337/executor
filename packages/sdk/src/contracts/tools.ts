@@ -1859,6 +1859,7 @@ export const PlatformStop = Schema.Struct({
     "FirstResponseTimeout",
     "StoppedByPlatform",
     "NotStarted",
+    "VersionChanged",
     "BegunElsewhere",
     "SubrequestBudget",
   ]),
@@ -1874,6 +1875,7 @@ const platformStopTitles: Record<PlatformStop["tag"], string> = {
   FirstResponseTimeout: "The app did not start answering in time",
   StoppedByPlatform: "The platform stopped the app's code before the call ended",
   NotStarted: "The app host was reset before the call reached the app",
+  VersionChanged: "The app changed version before the call reached it",
   BegunElsewhere: "The call had already begun when it was sent again",
   SubrequestBudget: "The app's copy was replaced before it ran out of outbound requests",
 };
@@ -1910,6 +1912,22 @@ const failureName = ({ errorName, code }: AppFailure) =>
 
 /** The runtime's limit on one value crossing Workers RPC, on Cloudflare and in workerd alike. */
 const workersRpcLimit = "32 MiB";
+
+export const ToolCallVersionChanged = UserFacingError.define({
+  tag: "ToolCallVersionChanged",
+  status: 409,
+  fields: { app: AppId, version: VersionId, tool: ToolName },
+  title: "The app changed version before the call ran",
+  description:
+    "The app changed version after Executor checked this call, so the call did not run; the version now serving may treat it differently.",
+  recovery: {
+    action: "Try the call again.",
+    instructions:
+      "A new version of the app became active while this call was being checked. Nothing ran, so repeating the call is safe.",
+  },
+  retryable: true,
+});
+
 /**
  * A tool call failed once it reached the app, or its result was lost; its external effects may
  * already have occurred. Without `mayHaveWritten`, the call was a query, which only reads.
@@ -2147,12 +2165,12 @@ export const ToolPolicyFailed = ApiError.define({
 export type ToolPolicyFailed = typeof ToolPolicyFailed.Type;
 
 /**
- * Every error a failed tool call reports to its caller once the call reached the app's code,
- * including a failure of Executor's own storage after it. Each records `mayHaveWritten` for a call
- * that may have written, and presents it through `callPresentation`.
+ * Errors a tool call reports, including failures before the app's code runs. Failures that can
+ * follow a write record `mayHaveWritten` and present it through `callPresentation`.
  */
 export const CallFailure = Schema.Union([
   ToolCallFailed,
+  ToolCallVersionChanged,
   AppLinkCreatorNotAuthorized,
   AppProviderFailed,
   AppEvaluationFailed,
@@ -2191,6 +2209,7 @@ export const callFailurePresentation = (failure: CallFailure): ErrorPresentation
       ToolApprovalRequired: refusalPresentation(toolApprovalRequired),
       ToolPolicyFailed: refusalPresentation(toolPolicyFailed),
       ToolCallFailed: presented,
+      ToolCallVersionChanged: presented,
       AppLinkCreatorNotAuthorized: presented,
       AppProviderFailed: presented,
       AppEvaluationFailed: presented,
@@ -2206,7 +2225,7 @@ export const callFailurePresentation = (failure: CallFailure): ErrorPresentation
  * the failure with its own fixed copy, such as a dashboard; undefined for any other error.
  */
 export const mayHaveWrittenFailure = (error: unknown): ErrorPresentation | undefined =>
-  Schema.is(CallFailure)(error) && error.mayHaveWritten === true
+  Schema.is(CallFailure)(error) && "mayHaveWritten" in error && error.mayHaveWritten === true
     ? callFailurePresentation(error)
     : undefined;
 
@@ -2303,6 +2322,7 @@ const toolCallErrors = [
   ToolKindMismatch,
   InputInvalid,
   ToolCallFailed,
+  ToolCallVersionChanged,
   OAuthReconnectRequired,
   OAuthRenewalFailed,
   ToolBlocked,

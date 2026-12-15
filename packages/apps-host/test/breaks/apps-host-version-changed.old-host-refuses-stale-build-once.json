@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "An older host reports the build refusal as HTTP 409 NotStarted. Without translating it, the gateway resends the stale build and reports HTTP 502."
+}

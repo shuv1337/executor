@@ -1,0 +1,16 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -595,9 +595,10 @@
+           pins: options.pins,
+           ...options.eventRelay,
+         });
++  const ownLooked = new Map<string, ActiveDeployment | undefined>();
+   const active = (app: string) =>
+-    Effect.flatMap(RequestDeployments, (looked) => {
+-      if (looked === undefined) return plane.active(app);
++    Effect.suspend(() => {
++      const looked = ownLooked;
+       if (looked.has(app)) return Effect.succeed(looked.get(app));
+       return Effect.tap(plane.active(app), (deployment) =>
+         Effect.sync(() => looked.set(app, deployment)),

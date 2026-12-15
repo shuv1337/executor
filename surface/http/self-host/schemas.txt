@@ -1401,7 +1401,7 @@ ToolCallFailedEncoded.stopped?: closed object | null
 ToolCallFailedEncoded.stopped?|1.action: string
 ToolCallFailedEncoded.stopped?|1.message: string
 ToolCallFailedEncoded.stopped?|1.retryable: boolean
-ToolCallFailedEncoded.stopped?|1.tag: "CpuLimitExceeded" | "AppHostRestarted" | "FirstResponseTimeout" | "StoppedByPlatform" | "NotStarted" | "BegunElsewhere" | "SubrequestBudget"
+ToolCallFailedEncoded.stopped?|1.tag: "CpuLimitExceeded" | "AppHostRestarted" | "FirstResponseTimeout" | "StoppedByPlatform" | "NotStarted" | "VersionChanged" | "BegunElsewhere" | "SubrequestBudget"
 ToolCallFailedEncoded.stopped?|1: closed object
 ToolCallFailedEncoded.tool: string (minLength 1)
 ToolCallFailedEncoded.version: string (pattern "^dpl_[\\s\\S]+$")
@@ -1447,7 +1447,7 @@ ToolCallFailedWithReference.stopped?: closed object | null
 ToolCallFailedWithReference.stopped?|1.action: string
 ToolCallFailedWithReference.stopped?|1.message: string
 ToolCallFailedWithReference.stopped?|1.retryable: boolean
-ToolCallFailedWithReference.stopped?|1.tag: "CpuLimitExceeded" | "AppHostRestarted" | "FirstResponseTimeout" | "StoppedByPlatform" | "NotStarted" | "BegunElsewhere" | "SubrequestBudget"
+ToolCallFailedWithReference.stopped?|1.tag: "CpuLimitExceeded" | "AppHostRestarted" | "FirstResponseTimeout" | "StoppedByPlatform" | "NotStarted" | "VersionChanged" | "BegunElsewhere" | "SubrequestBudget"
 ToolCallFailedWithReference.stopped?|1: closed object
 ToolCallFailedWithReference.tool: string (minLength 1)
 ToolCallFailedWithReference.version: string (pattern "^dpl_[\\s\\S]+$")
@@ -1459,6 +1459,29 @@ ToolCallLogBusyEncoded.recovery.action: string
 ToolCallLogBusyEncoded.recovery.instructions: string
 ToolCallLogBusyEncoded.recovery: closed object
 ToolCallLogBusyEncoded: closed object
+ToolCallVersionChangedEncoded description: The app changed version after Executor checked this call, so the call did not run; the version now serving may treat it differently. Try the call again.
+ToolCallVersionChangedEncoded._tag: "ToolCallVersionChanged"
+ToolCallVersionChangedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
+ToolCallVersionChangedEncoded.app: string (pattern "^app_[\\s\\S]+$")
+ToolCallVersionChangedEncoded.message: string
+ToolCallVersionChangedEncoded.recovery.action: string
+ToolCallVersionChangedEncoded.recovery.instructions: string
+ToolCallVersionChangedEncoded.recovery: closed object
+ToolCallVersionChangedEncoded.tool: string (minLength 1)
+ToolCallVersionChangedEncoded.version: string (pattern "^dpl_[\\s\\S]+$")
+ToolCallVersionChangedEncoded: closed object
+ToolCallVersionChangedWithReference description: The app changed version after Executor checked this call, so the call did not run; the version now serving may treat it differently. Try the call again.
+ToolCallVersionChangedWithReference._tag: "ToolCallVersionChanged"
+ToolCallVersionChangedWithReference.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
+ToolCallVersionChangedWithReference.app: string (pattern "^app_[\\s\\S]+$")
+ToolCallVersionChangedWithReference.message: string
+ToolCallVersionChangedWithReference.recovery.action: string
+ToolCallVersionChangedWithReference.recovery.instructions: string
+ToolCallVersionChangedWithReference.recovery: closed object
+ToolCallVersionChangedWithReference.reference?: string (pattern "^call_[0-9a-hjkmnp-tv-z]{14}$")
+ToolCallVersionChangedWithReference.tool: string (minLength 1)
+ToolCallVersionChangedWithReference.version: string (pattern "^dpl_[\\s\\S]+$")
+ToolCallVersionChangedWithReference: closed object
 ToolElicitationFailedEncoded._tag: "ToolElicitationFailed"
 ToolElicitationFailedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 ToolElicitationFailedEncoded.app: string (pattern "^app_[\\s\\S]+$")

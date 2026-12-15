@@ -2685,7 +2685,7 @@ POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|5.status: "failed"
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|5: closed object
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.context?: "unconfirmed"
-POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.error: StorageErrorEncoded | CredentialsErrorEncoded | AppNotFoundEncoded | AppNotDeployedEncoded | VersionNotFoundEncoded | AppEvaluationFailedEncoded | AppProviderFailedEncoded | AccountNotFoundEncoded | AccountRequiredEncoded | AppLinkCreatorNotAuthorizedEncoded | AccountChoiceUnsupportedEncoded | AccountSelectionInvalidEncoded | ToolNotFoundEncoded | ToolKindMismatchEncoded | InputInvalidEncoded | ToolCallFailedEncoded | OAuthReconnectRequiredEncoded | OAuthRenewalFailedEncoded | ToolBlockedEncoded | ToolApprovalRequiredEncoded | ToolPolicyFailedEncoded | ToolElicitationFailedEncoded | RequestInvalidEncoded
+POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.error: StorageErrorEncoded | CredentialsErrorEncoded | AppNotFoundEncoded | AppNotDeployedEncoded | VersionNotFoundEncoded | AppEvaluationFailedEncoded | AppProviderFailedEncoded | AccountNotFoundEncoded | AccountRequiredEncoded | AppLinkCreatorNotAuthorizedEncoded | AccountChoiceUnsupportedEncoded | AccountSelectionInvalidEncoded | ToolNotFoundEncoded | ToolKindMismatchEncoded | InputInvalidEncoded | ToolCallFailedEncoded | ToolCallVersionChangedEncoded | OAuthReconnectRequiredEncoded | OAuthRenewalFailedEncoded | ToolBlockedEncoded | ToolApprovalRequiredEncoded | ToolPolicyFailedEncoded | ToolElicitationFailedEncoded | RequestInvalidEncoded
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.reason: "execution-failed"
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.requestId: string (pattern "^apr_[\\s\\S]+$")
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.result|6.status: "failed"
@@ -2740,7 +2740,7 @@ POST /dashboard/api/apps/:app/tools/run  error 400: AccountChoiceUnsupported | R
 POST /dashboard/api/apps/:app/tools/run  error 401: DashboardUnauthorized
 POST /dashboard/api/apps/:app/tools/run  error 403: DashboardForbidden | ToolBlocked
 POST /dashboard/api/apps/:app/tools/run  error 404: AccountNotFound | AppNotFound | ToolNotFound | VersionNotFound
-POST /dashboard/api/apps/:app/tools/run  error 409: AccountRequired | AppLinkCreatorNotAuthorized | AppNotDeployed | OAuthReconnectRequired | ToolApprovalRequired | ToolKindMismatch
+POST /dashboard/api/apps/:app/tools/run  error 409: AccountRequired | AppLinkCreatorNotAuthorized | AppNotDeployed | OAuthReconnectRequired | ToolApprovalRequired | ToolCallVersionChanged | ToolKindMismatch
 POST /dashboard/api/apps/:app/tools/run  error 422: AccountSelectionInvalid | InputInvalid | ToolElicitationFailed
 POST /dashboard/api/apps/:app/tools/run  error 500: CredentialsError | StorageError | ToolPolicyFailed
 POST /dashboard/api/apps/:app/tools/run  error 502: AppEvaluationFailed | AppProviderFailed | OAuthRenewalFailed | ToolCallFailed
