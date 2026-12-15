@@ -139,7 +139,36 @@ export interface ToolListOptions extends CatalogReadOptions {
    * it the read takes its own state alone.
    */
   readonly searchBatch?: ReadonlyArray<AppId>;
+  /**
+   * What `tools.searchable` does when an app has no current search rows. `wait`, the default,
+   * evaluates the app while the read waits. `background` starts that evaluation as background
+   * work, when the host admits it and none is already running, and fails at once with
+   * `ToolSearchUnavailable` (`unsaved`). For a caller that only enriches a listing, such as MCP
+   * app routers, and must not wait on any app; a later read finds the rows.
+   */
+  readonly fill?: "wait" | "background";
+  /**
+   * The background work this caller's reads may start together: fills and renewals of aged rows.
+   * Work it has no room for is not started and is tried again on a later read. Without it only the
+   * host's limit on concurrent renewals applies.
+   */
+  readonly backgroundBudget?: BackgroundBudget;
 }
+/** A count of background starts shared by the reads of one caller. In-process only. */
+export interface BackgroundBudget {
+  /** Take one start, or refuse when none is left. */
+  readonly take: () => boolean;
+}
+export const backgroundBudget = (starts: number): BackgroundBudget => {
+  let left = starts;
+  return {
+    take: () => {
+      if (left <= 0) return false;
+      left -= 1;
+      return true;
+    },
+  };
+};
 export {
   ElicitationFailed,
   type ElicitationHandler,

@@ -60,6 +60,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "router-listing-no-wait",
+      outcome: "works",
+      observed:
+        "An MCP agent's tool list never waits for apps to be evaluated. An app whose operations are not saved yet lists its accounts and says its operations are listed on demand, until a background evaluation saves them.",
+      proof:
+        "A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. After a deploy the app shows no earlier operations, and aged operations are still shown while at most two renew.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-access-changed",
       outcome: "refuses",
       observed:

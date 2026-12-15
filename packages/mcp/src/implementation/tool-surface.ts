@@ -1,7 +1,14 @@
 import { CodeMode } from "@opencode-ai/codemode";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { Base64Url } from "effect/encoding";
-import { AppSlug, type AppAccounts, type AppId, type Tool as AppTool } from "@executor-js/sdk/core";
+import {
+  AppSlug,
+  ToolSearchUnavailable,
+  type AppAccounts,
+  type AppId,
+  type BackgroundBudget,
+  type Tool as AppTool,
+} from "@executor-js/sdk/core";
 import type { AppOnly, McpBackend } from "../contracts/backend.ts";
 import { ExecutionResultMeta } from "../contracts/execute.ts";
 import type { ClientFamily, ToolMode } from "../contracts/tool-mode.ts";
@@ -30,6 +37,7 @@ export const surfaceLimits = {
   detailConcurrency: 8,
   instructionDetails: 40,
   detailWait: "4 seconds",
+  backgroundStarts: 2,
 } as const;
 
 export interface SurfaceApp {
@@ -151,9 +159,13 @@ const listOperations = <E extends Error>(
   app: AppId,
   accounts: AppAccounts,
   limit: number,
+  budget: BackgroundBudget,
 ) =>
   Effect.gen(function* () {
-    const searchable = yield* backend.searchableTools({ app, accounts }, { refreshStale: false });
+    const searchable = yield* backend.searchableTools(
+      { app, accounts },
+      { refreshStale: false, fill: "background", backgroundBudget: budget },
+    );
     const target = {
       listing: searchable.listing,
       app,
@@ -177,13 +189,19 @@ const listOperations = <E extends Error>(
       if (page.remaining === 0 || page.items.length === 0) break;
     }
     return { tools, more: remaining };
-  });
+  }).pipe(
+    Effect.catchIf(
+      (error) => Schema.is(ToolSearchUnavailable)(error) && error.reason === "unsaved",
+      () => Effect.succeed({ tools: [], more: 0 }),
+    ),
+  );
 
 export const appDetail = <E extends Error>(
   backend: McpBackend<E>,
   app: SurfaceApp,
   limit: number,
-  inventory: Pick<McpBackend<E>, "listAccounts"> = backend,
+  inventory: Pick<McpBackend<E>, "listAccounts">,
+  budget: BackgroundBudget,
 ): Effect.Effect<AppDetail | undefined> =>
   Effect.gen(function* () {
     const linked = yield* inventory.listAccounts({ app: app.id });
@@ -191,7 +209,7 @@ export const appDetail = <E extends Error>(
     const labels = accountLabels(linked);
     if (accounts === undefined || limit === 0)
       return { accounts: labels, unlinked: accounts === undefined, tools: [], more: 0 };
-    const listed = yield* listOperations(backend, app.id, accounts, limit);
+    const listed = yield* listOperations(backend, app.id, accounts, limit, budget);
     return { accounts: labels, unlinked: false, ...listed };
   }).pipe(
     Effect.timeout(surfaceLimits.detailWait),
@@ -202,12 +220,13 @@ export const appDetails = <E extends Error>(
   backend: McpBackend<E>,
   apps: ReadonlyArray<SurfaceApp>,
   limit: (app: SurfaceApp, index: number) => number,
-  inventory: Pick<McpBackend<E>, "listAccounts"> = backend,
+  inventory: Pick<McpBackend<E>, "listAccounts">,
+  budget: BackgroundBudget,
 ) =>
   Effect.forEach(
     apps,
     (app, index) =>
-      appDetail(backend, app, limit(app, index), inventory).pipe(
+      appDetail(backend, app, limit(app, index), inventory, budget).pipe(
         Effect.map((detail) => [app.id, detail] as const),
       ),
     { concurrency: surfaceLimits.detailConcurrency },

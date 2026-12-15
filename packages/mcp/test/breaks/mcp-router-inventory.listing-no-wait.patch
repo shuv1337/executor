@@ -1,0 +1,10 @@
+diff --git a/packages/sdk/src/implementation/listings.ts b/packages/sdk/src/implementation/listings.ts
+--- a/packages/sdk/src/implementation/listings.ts
++++ b/packages/sdk/src/implementation/listings.ts
+@@ -704,5 +704,5 @@
+                   : "max-age",
+           );
+-        if (read.fill === "background") {
++        if (read.fill === ("never" as string)) {
+           if (access === undefined) yield* options.declarations.authorize(state);
+           else yield* Effect.fromResult(access);

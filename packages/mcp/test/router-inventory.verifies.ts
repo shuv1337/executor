@@ -14,5 +14,15 @@ export default {
       title: "a router listing drops the entire enrichment on a failed or changed authority check",
       verifies: ["tools.find-and-call/router-access-changed"],
     },
+    "listing-no-wait": {
+      title:
+        "a router listing waits on no app evaluation, starts at most two in the background, later listings show what they filled and a deploy hides earlier operations",
+      verifies: ["tools.find-and-call/router-listing-no-wait"],
+    },
+    "listing-renewal-budget": {
+      title:
+        "a router listing still shows aged operations and starts at most two of their renewals",
+      verifies: ["tools.find-and-call/router-listing-no-wait"],
+    },
   },
 } as const satisfies TestFile;

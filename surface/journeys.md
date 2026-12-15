@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 81        | 59             | 14      | 8       |
-| `mcp`           | 45        | 23             | 11      | 11      |
+| `mcp`           | 46        | 23             | 11      | 12      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -858,6 +858,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/resumed-workflow-pins` (works): blocked: The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.
 - `tools.find-and-call/router-access-changed` (refuses): none
 - `tools.find-and-call/router-inventory` (works): none
+- `tools.find-and-call/router-listing-no-wait` (works): none
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/stateless-tool-name` (works): none

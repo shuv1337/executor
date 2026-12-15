@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the per-listing budget one router listing renews every aged app the host admits, not at most two."
+}
