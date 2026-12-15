@@ -1552,6 +1552,7 @@ catch (error) { return { caught: { message: error.message, reference: typeof err
             "ConnectionAccountUnlinked",
             "OAuthReconnectRequired",
             "ToolApprovalRequired",
+            "ToolCallVersionChanged",
             "ToolKindMismatch",
           ],
           "422": ["AccountSelectionInvalid", "InputInvalid", "ToolElicitationFailed"],

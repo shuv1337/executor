@@ -1,14 +1,16 @@
 diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
 --- a/packages/apps-host/src/node/gateway.ts
 +++ b/packages/apps-host/src/node/gateway.ts
-@@ -1491,10 +1491,6 @@
+@@ -1492,12 +1492,6 @@
                );
              }
              const stop = platformStopIn(reply.failure);
--            if (stop?.tag === "VersionChanged")
+-            if (stop?.tag === "VersionChanged") {
+-              yield* invalidateRequestDeployment(input.app);
 -              return yield* newFormatFailure(
 -                new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
 -              );
+-            }
              if (stop?.tag === "NotStarted" && !sentAgainNotStarted) {
                sentAgainNotStarted = true;
                sentVia = sentVia.startsWith("resent:") ? sentVia : `resent:${via}`;

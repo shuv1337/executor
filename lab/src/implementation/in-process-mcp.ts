@@ -24,11 +24,15 @@ const listing = Schema.fromJsonString(
 export const inProcessMcp = (
   {
     clientName = "executor-lab",
+    withRequestScope = (effect) => effect,
     ...options
   }: Pick<
     McpOptions,
     "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode"
-  > & { readonly clientName?: string },
+  > & {
+    readonly clientName?: string;
+    readonly withRequestScope?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
+  },
   mode: "model" | "browser" = "model",
 ) =>
   Effect.gen(function* () {
@@ -72,7 +76,10 @@ export const inProcessMcp = (
             session = web.headers.get("mcp-session-id") ?? session;
             text = yield* Effect.promise(() => web.text());
           }),
-        ).pipe(Effect.provideService(HttpServerRequest.HttpServerRequest, request));
+        ).pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, request),
+          withRequestScope,
+        );
         return {
           status,
           text:

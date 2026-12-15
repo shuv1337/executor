@@ -643,8 +643,10 @@ export const app = McpServer.layerHttpRequestScoped({
         ).toBe(false);
         expect(
           callOf(changedAnswer.structuredContent)?.error?.message,
-          "and the caller is told the app changed version, so the call did not run",
-        ).toContain("The app changed version after Executor checked this call");
+          "the caller learns that the saved approval no longer matches the app",
+        ).toContain(
+          "ApprovalUnavailable (HTTP 409): The app version or accounts changed after this call was saved for approval",
+        );
         expect(changedCalls, "the remote ran only the call whose answer was lost").toBe(1);
         expect(
           changedRows.map((row) => row.slice(0, 5)),

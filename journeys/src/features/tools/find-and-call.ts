@@ -259,7 +259,7 @@ export const feature: Feature = {
       observed:
         "If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed.",
       proof:
-        "Both wire versions refuse the stale build without resending; MCP and the CLI explain that a fresh call is safe, and the approval cannot run against the new build.",
+        "Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it.",
       surfaces: ["self-host-api", "mcp", "cli"],
     },
   ],

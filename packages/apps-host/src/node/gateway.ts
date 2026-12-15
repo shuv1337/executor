@@ -98,6 +98,7 @@ const sizeOf = (bytes: number) =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.ceil(bytes / 1024).toLocaleString("en")} KB`;
 import {
+  invalidateRequestDeployment,
   RequestDeployments,
   RequestListedIds,
   RequestPageTools,
@@ -1491,10 +1492,12 @@ export const appsHostBackend = <E extends Error>(
               );
             }
             const stop = platformStopIn(reply.failure);
-            if (stop?.tag === "VersionChanged")
+            if (stop?.tag === "VersionChanged") {
+              yield* invalidateRequestDeployment(input.app);
               return yield* newFormatFailure(
                 new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
               );
+            }
             if (stop?.tag === "NotStarted" && !sentAgainNotStarted) {
               sentAgainNotStarted = true;
               sentVia = sentVia.startsWith("resent:") ? sentVia : `resent:${via}`;

@@ -76,4 +76,27 @@ tests(declarations, {
       });
       expect(app.sent).toEqual(sentOnce);
     }),
+  "mcp-retry-reads-current-build": () =>
+    Effect.gen(function* () {
+      const app = yield* inProcessAppHostCalls;
+      yield* app.changeBuildAtDispatch();
+      const execution = yield* app.execute(`
+        try {
+          return await tools.lab.read({});
+        } catch (error) {
+          return { refusal: String(error), value: await tools.lab.read({}) };
+        }
+      `);
+      expect(execution).toMatchObject({
+        status: "completed",
+        execution: {
+          ok: true,
+          value: { refusal: expect.stringContaining("ToolCallVersionChanged"), value: "bld_2" },
+        },
+      });
+      expect(app.sent).toEqual([
+        ...sentOnce,
+        { build: "bld_2", via: expect.not.stringMatching(/^resent:/u) },
+      ]);
+    }),
 });

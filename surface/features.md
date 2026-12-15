@@ -2840,7 +2840,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call-after-deploy` proof: Two requests to the same gateway, with a deploy between them, each reach their active build once and succeed.
 - behavior `call-after-deploy` only on: `self-host-api`
 - behavior `call-version-changed` refuses: If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed.
-- behavior `call-version-changed` proof: Both wire versions refuse the stale build without resending; MCP and the CLI explain that a fresh call is safe, and the approval cannot run against the new build.
+- behavior `call-version-changed` proof: Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it.
 - behavior `call-version-changed` only on: `self-host-api`, `mcp`, `cli`
 
 ## tools.run-tool

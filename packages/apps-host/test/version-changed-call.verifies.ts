@@ -26,5 +26,9 @@ export default {
       title: "the MCP call diagnostic tells the caller that a fresh call is safe",
       verifies: ["tools.find-and-call/call-version-changed"],
     },
+    "mcp-retry-reads-current-build": {
+      title: "an explicit retry inside the same MCP program reads the new active build",
+      verifies: ["tools.find-and-call/call-version-changed"],
+    },
   },
 } as const satisfies TestFile;

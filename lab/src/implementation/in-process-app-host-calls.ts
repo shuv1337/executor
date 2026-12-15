@@ -14,6 +14,7 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
     { makeControlPlane },
     { AppsHostPlane },
     { appsHostBackend },
+    { withRequestLookups },
     { HostedTools, CallFailures },
     { CurrentOrganization, CurrentOrganizationNamespace, OrganizationId, RequireOrganization },
     { ToolCallId },
@@ -26,6 +27,7 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
       import("../../../packages/apps-host/src/node/control-plane.ts"),
       import("../../../packages/apps-host/src/node/executor.ts"),
       import("../../../packages/apps-host/src/node/gateway.ts"),
+      import("../../../packages/apps-host/src/node/request-deployments.ts"),
       import("../../../apps/hosted/server/src/contracts/tools.ts"),
       import("../../../apps/hosted/server/src/contracts/organization.ts"),
       import("../../../apps/hosted/server/src/contracts/tool-call-log.ts"),
@@ -56,6 +58,7 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
     per_member: false,
     deploying: false,
   };
+  const nextDeployment = { ...deployment, id: "dpl_2", build: "bld_2" };
   let active = deployment;
   let runningBuild = deployment.build;
   let legacyStop = false;
@@ -78,6 +81,7 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
         };
         sent.push({ build, via });
         if (build !== runningBuild) {
+          active = nextDeployment;
           const { tag, message } = platformStops.versionChanged();
           return Response.json(
             { message },
@@ -228,20 +232,9 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
       const body: unknown = yield* Effect.promise(() => response.json().catch(() => null));
       return { status: response.status, body };
     });
-  return {
-    sent,
-    deploy: Effect.sync(() => {
-      active = { ...deployment, id: "dpl_2", build: "bld_2" };
-      runningBuild = active.build;
-    }),
-    changeBuildAtDispatch: (legacy = false) =>
-      Effect.sync(() => {
-        runningBuild = "bld_2";
-        legacyStop = legacy;
-      }),
-    call: post(`/api/organizations/lab/apps/${app}/tools/call`, { tool, input: {} }),
-    resume: post("/v1/tools/resume", { requestId, response: { action: "accept" } }),
-    mcp: inProcessMcp({
+  const mcpCall = (name: string, args: object) =>
+    inProcessMcp({
+      withRequestScope: withRequestLookups,
       backend: {
         ...discovery,
         hintAppBySlug: (slug) =>
@@ -252,10 +245,23 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
         callTool: gateway.callTool,
       },
     }).pipe(
-      Effect.flatMap((client) =>
-        client.call("call", { calls: { path: `tools.lab.${tool}`, input: {} } }),
-      ),
+      Effect.flatMap((client) => client.call(name, args)),
       Effect.map(({ structuredContent }) => structuredContent),
-    ),
+    );
+  return {
+    sent,
+    deploy: Effect.sync(() => {
+      active = nextDeployment;
+      runningBuild = active.build;
+    }),
+    changeBuildAtDispatch: (legacy = false) =>
+      Effect.sync(() => {
+        runningBuild = nextDeployment.build;
+        legacyStop = legacy;
+      }),
+    call: post(`/api/organizations/lab/apps/${app}/tools/call`, { tool, input: {} }),
+    resume: post("/v1/tools/resume", { requestId, response: { action: "accept" } }),
+    mcp: mcpCall("call", { calls: { path: `tools.lab.${tool}`, input: {} } }),
+    execute: (code: string) => mcpCall("execute", { code }),
   };
 });
