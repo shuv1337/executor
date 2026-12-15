@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { AppsFramework, frameworkFile } from "../contracts/deploy-bundles.ts";
 
-const Packed = Schema.NonEmptyArray(Schema.Struct({ filename: Schema.String }));
 const PackedManifest = Schema.fromJsonString(Schema.Struct({ version: Schema.NonEmptyString }));
 
 export class AppsFrameworkUnpackable extends Schema.TaggedError<AppsFrameworkUnpackable>()(
@@ -17,24 +16,46 @@ export const packAppsFramework = (root: string, directory: string) =>
     const path = yield* Path.Path;
     const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
     const scratch = yield* fs.makeTempDirectoryScoped();
-    const packed = yield* processes
-      .string(
-        ChildProcess.make(
-          "npm",
-          [
-            "pack",
-            path.join(root, "packages/apps/dist"),
-            "--json",
-            "--ignore-scripts",
-            "--pack-destination",
-            scratch,
-          ],
-          { stdout: "pipe", stderr: "ignore" },
-        ),
-      )
-      .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Packed))));
+    const child = yield* processes.spawn(
+      ChildProcess.make(
+        "npm",
+        [
+          "pack",
+          path.join(root, "packages/apps/dist"),
+          "--ignore-scripts",
+          "--pack-destination",
+          scratch,
+        ],
+        {
+          stdout: "ignore",
+          stderr: "pipe",
+          stdin: "ignore",
+          env: {
+            npm_config_update_notifier: "false",
+            npm_config_audit: "false",
+            npm_config_fund: "false",
+            npm_config_offline: "true",
+          },
+          extendEnv: true,
+        },
+      ),
+    );
+    const [stderr, code] = yield* Effect.all(
+      [child.stderr.pipe(Stream.decodeText, Stream.mkString), child.exitCode],
+      { concurrency: 2 },
+    );
+    if (code !== 0)
+      return yield* new AppsFrameworkUnpackable({
+        message: `Packing packages/apps/dist failed (run bun run apps:build first): npm pack exited ${code}: ${stderr.trim()}`,
+      });
+    const packed = (yield* fs.readDirectory(scratch)).filter((file) => file.endsWith(".tgz"));
+    const [tarball] = packed;
+    if (tarball === undefined || packed.length !== 1)
+      return yield* new AppsFrameworkUnpackable({
+        message: `Expected one .tgz from npm pack of packages/apps/dist, found ${packed.length}`,
+      });
     yield* processes.string(
-      ChildProcess.make("tar", ["-xzf", path.join(scratch, packed[0].filename), "-C", scratch]),
+      ChildProcess.make("tar", ["-xzf", path.join(scratch, tarball), "-C", scratch]),
     );
     const packageRoot = path.join(scratch, "package");
     const files: Record<string, string> = {};

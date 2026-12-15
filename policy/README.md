@@ -51,6 +51,9 @@ test. `apps/local/server/test/breaks/local-apps-model.agrees-with-model.patch` i
   a day, leaving copies with a live owner PID alone. Older copies without a PID use age alone.
   The cache and each candidate must be real directories owned by the current user.
   Non-matching scratch names, symlinks and other `TMPDIR` locations are never swept.
+- Hosted breaks run in both projects by default. Pass `--project cloud` or
+  `--project self-host` (also accepted as `--project=cloud` or `--project=self-host`)
+  to prove selected hosted breaks in just that project.
 - `bun run tests:check` fails when a break is missing or no longer applies.
 
 ## Known defects and properties

@@ -62,6 +62,11 @@ opt-in: a journey declares it or a test registers it, and nothing starts that wa
 
 On self-host a stand-in runs as a container beside the instance (`startBeside` in
 `lab/src/implementation/self-host.ts`), and only its exact origin is let through.
+Hosted Vitest tests use `hostedTestHostWithApps` when they deploy apps on self-host.
+The self-host project packs the apps package once and shares it with those tests.
+Hosted Vitest builds the self-host image with the Docker `default` builder unless
+`LAB_DOCKER_BUILDER` names another builder. `LAB_HOSTED_SELF_HOST_IMAGE` supplies a
+prebuilt image and skips the build.
 
 ### Adding a stand-in
 

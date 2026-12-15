@@ -1,4 +1,5 @@
 import { homedir } from "node:os";
+import { parseArgs } from "node:util";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { inCopy, patchedCopy, patchedFiles, runCommand } from "@executor-js/lab/patched-copy";
@@ -7,9 +8,22 @@ import { breakBase, testPathOf } from "../src/implementation/check.ts";
 import { loadPolicy } from "../src/implementation/load.ts";
 import type { BreakFailure, BreakNote } from "../src/contracts/test.ts";
 
-const args = process.argv.slice(2);
-const all = args.includes("--all");
-const wanted = args.filter((arg) => !arg.startsWith("--"));
+type HostedProject = "cloud" | "self-host";
+
+const parseSelection = () => {
+  const { values, positionals } = parseArgs({
+    options: { all: { type: "boolean" }, project: { type: "string", multiple: true } },
+    allowPositionals: true,
+  });
+  const projects = values.project ?? [];
+  if (projects.length > 1) throw new Error("Pass --project at most once.");
+  const [project] = projects;
+  if (project !== undefined && project !== "cloud" && project !== "self-host")
+    throw new Error("--project must be cloud or self-host.");
+  return { all: values.all, wanted: positionals, project };
+};
+
+const isHosted = (testFile: string) => testFile.includes("/test/hosted/");
 
 const ownerGone = (pid: number) => {
   try {
@@ -85,6 +99,7 @@ const prove = (
   root: string,
   scratchRoot: string,
   test: { readonly id: string; readonly path: string },
+  project: HostedProject | undefined,
 ) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -132,7 +147,6 @@ const prove = (
           "--ignore-scripts",
         ]);
       const built = yield* Clock.currentTimeMillis;
-      const hosted = testFile.includes("/test/hosted/");
       const report = path.join(copy.directory, ".lab/break-report.json");
       const run = yield* runCommand(
         "node",
@@ -140,7 +154,8 @@ const prove = (
           "node_modules/vitest/vitest.mjs",
           "run",
           "--config",
-          hosted ? "vitest.hosted.config.ts" : "vitest.config.ts",
+          isHosted(testFile) ? "vitest.hosted.config.ts" : "vitest.config.ts",
+          ...(project === undefined ? [] : ["--project", project]),
           "--reporter=default",
           "--reporter=./lab/src/vitest/reporter.ts",
           "--reporter=json",
@@ -183,6 +198,15 @@ const prove = (
 
 NodeRuntime.runMain(
   Effect.gen(function* () {
+    let selection: ReturnType<typeof parseSelection>;
+    try {
+      selection = parseSelection();
+    } catch (error) {
+      yield* Console.error(error instanceof Error ? error.message : String(error));
+      process.exitCode = 2;
+      return;
+    }
+    const { all, wanted, project } = selection;
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const root = path.join(import.meta.dirname, "..", "..");
@@ -198,6 +222,16 @@ NodeRuntime.runMain(
       return;
     }
     const chosen = all ? tests : tests.filter((test) => wanted.includes(test.id));
+    if (project !== undefined) {
+      const incompatible = chosen.find((test) => !isHosted(testPathOf(test.path)));
+      if (incompatible !== undefined) {
+        yield* Console.error(
+          `--project only applies to hosted tests, but ${incompatible.id} is not hosted.`,
+        );
+        process.exitCode = 2;
+        return;
+      }
+    }
     const cache = path.join(homedir(), ".cache", "executor-test-breaks");
     const scratchRoot = path.resolve(process.env.TMPDIR || cache);
     yield* fs.makeDirectory(scratchRoot, { recursive: true });
@@ -207,7 +241,7 @@ NodeRuntime.runMain(
       yield* Console.log("The checkout has uncommitted changes; the copies include them.");
     let failures = 0;
     for (const test of chosen) {
-      const result = yield* prove(root, scratchRoot, test).pipe(
+      const result = yield* prove(root, scratchRoot, test, project).pipe(
         Effect.catchTag("PatchedCopyFailed", (error) =>
           Effect.succeed({
             id: test.id,

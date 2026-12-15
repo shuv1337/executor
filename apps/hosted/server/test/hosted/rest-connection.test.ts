@@ -1,5 +1,5 @@
 import { expect } from "@effect/vitest";
-import { hostedTestHost, tests } from "@executor-js/lab";
+import { hostedTestHostWithApps, tests } from "@executor-js/lab";
 import { HostedApi } from "@executor-js/hosted-server/contracts";
 import { Effect } from "effect";
 import { HttpClientRequest } from "effect/http";
@@ -16,7 +16,7 @@ const sample = workflow({ input: object({}) }, async () => "done");
 export default defineApp({}, { tools: router({ read, write }), workflows: { sample } });`;
 
 const fixture = Effect.gen(function* () {
-  const host = yield* hostedTestHost;
+  const host = yield* hostedTestHostWithApps;
   const api = yield* host.api(HostedApi);
   const http = yield* host.http();
   const organization = host.organization.id;
