@@ -1,0 +1,17 @@
+diff --git a/packages/app-management/src/tools-cli.ts b/packages/app-management/src/tools-cli.ts
+--- a/packages/app-management/src/tools-cli.ts
++++ b/packages/app-management/src/tools-cli.ts
+@@ -14,5 +14,5 @@
+ import { hostedExecutorOrigin } from "@executor-js/sdk/core";
+ import { describeAppFailure } from "./cli.ts";
+-import { ToolInputInvalid, ToolsSignInRequired } from "./client-error.ts";
++import { KeyringLocked, ToolInputInvalid, ToolsSignInRequired } from "./client-error.ts";
+ import {
+   hostFlag,
+@@ -448,5 +448,6 @@
+           }).pipe(Effect.result);
+           if (resolved._tag === "Failure") {
+             const error = resolved.failure;
++            if (Schema.is(KeyringLocked)(error)) return yield* error;
+             const message = relayRefusal(error) ?? (yield* describeAppFailure(error))?.message;
+             return yield* failStartup(

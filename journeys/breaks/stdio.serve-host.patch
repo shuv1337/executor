@@ -1,12 +1,10 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -324,9 +324,7 @@ export const relay = <E>(target: ToolsTarget<E>) =>
-         })(error),
-       );
+@@ -474,7 +474,5 @@
      const open = () =>
 -      new RelayUpstreamTransport(new URL(target.url), {
--        fetch: authorizedFetch(target, failures, recordSent),
+-        fetch: authorizedFetch(target, recordSent),
 -      });
 +      new RelayUpstreamTransport(new URL(target.url));
      let upstream = open();

@@ -1,11 +1,9 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
-index 5657e2114..01099c0b2 100644
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -371,7 +371,6 @@ const hostAnswer = (error: unknown, id: string | number) => {
- const relayRefusal = (failure: unknown) => {
-   if (Schema.is(ToolsSignInRequired)(failure))
-     return "Executor refused this CLI's sign-in. Run `executor login` in a terminal, then restart this MCP server.";
+@@ -436,6 +436,5 @@
+     return `${message} ${action}`;
+   }
 -  if (Schema.is(KeyringLocked)(failure)) return keyringLockedMessage;
    if (Schema.is(AppClientError)(failure)) return "Executor refused this request (HTTP 403).";
    if (Schema.is(HostRequestFailed)(failure) && failure.answer !== undefined)

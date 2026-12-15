@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { Effect, Ref } from "effect";
+import { Deferred, Effect, Ref } from "effect";
 import { JourneyStepFailed } from "../contracts/journey.ts";
 import type { HttpExchange } from "./http-recorder.ts";
 
@@ -12,6 +12,7 @@ export interface FixedServer {
   readonly requested: Effect.Effect<ReadonlyArray<string>>;
   readonly exchanges: Effect.Effect<ReadonlyArray<StandInExchange>>;
   readonly answer: (path: string, body: unknown) => Effect.Effect<void>;
+  readonly hold: (path: string) => Effect.Effect<Effect.Effect<void>>;
 }
 
 const fixedAnswerTag: unique symbol = Symbol.for("@executor-js/lab/FixedAnswer");
@@ -62,6 +63,7 @@ export const startFixedServer = (
 ) =>
   Effect.gen(function* () {
     const served = new Map(Object.entries(routes));
+    const held = new Map<string, Deferred.Deferred<void>>();
     const exchanges = yield* Ref.make<ReadonlyArray<StandInExchange>>([]);
     const server = yield* Effect.acquireRelease(
       Effect.callback<ReturnType<typeof createServer>, JourneyStepFailed>((resume) => {
@@ -69,6 +71,11 @@ export const startFixedServer = (
           const chunks: Array<Buffer> = [];
           const respond = () => {
             const path = new URL(request.url ?? "/", "http://fixed-server").pathname;
+            const waiting = held.get(path);
+            if (waiting !== undefined) {
+              Effect.runSync(Deferred.succeed(waiting, undefined));
+              return;
+            }
             const found = served.get(path);
             const allowed = options.methods?.includes(request.method ?? "GET") ?? true;
             const answer = !allowed
@@ -137,7 +144,14 @@ export const startFixedServer = (
       exchanges: Ref.get(exchanges),
       answer: (path, body) =>
         Effect.sync(() => {
+          held.delete(path);
           served.set(path, body);
+        }),
+      hold: (path) =>
+        Effect.gen(function* () {
+          const arrived = yield* Deferred.make<void>();
+          held.set(path, arrived);
+          return Deferred.await(arrived);
         }),
     } satisfies FixedServer;
   });

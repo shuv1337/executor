@@ -1,0 +1,10 @@
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -508,5 +508,5 @@
+       const noteFailure = (failure: unknown) => {
+         if (!Schema.is(ToolsSignInRequired)(failure)) return false;
+-        if (authState !== "lapsed") {
++        {
+           authState = "lapsed";
+           const { message, action } = signInRefusal(target.host, target.authKind, true);

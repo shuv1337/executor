@@ -1,13 +1,17 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { ReadBuffer, serializeMessage } from "@modelcontextprotocol/sdk/shared/stdio.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
-import { type Cause, Deferred, Effect, Exit, Queue, Ref, Scope, Stream } from "effect";
+import {
+  LoggingMessageNotificationSchema,
+  type JSONRPCMessage,
+} from "@modelcontextprotocol/sdk/types.js";
+import { type Cause, Deferred, Effect, Exit, Fiber, Queue, Ref, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import {
   type CliControl,
   JourneyStepFailed,
   journeyDefaults,
+  type LoggingMessage,
   type McpCall,
   type StdioAgent,
   type StdioAgentResult,
@@ -68,7 +72,7 @@ export const stdioAgent = (options: {
       Effect.ensuring(Effect.sync(() => transport.onclose?.())),
       Effect.forkIn(options.scope),
     );
-    yield* child.stderr.pipe(
+    const collectingStderr = yield* child.stderr.pipe(
       Stream.decodeText,
       Stream.runForEach((text) => Ref.update(stderr, (all) => all + text)),
       Effect.ignore,
@@ -81,6 +85,10 @@ export const stdioAgent = (options: {
     );
 
     const client = new Client({ name: "executor-journey", version: "0.0.0" });
+    const messages: Array<LoggingMessage> = [];
+    client.setNotificationHandler(LoggingMessageNotificationSchema, ({ params }) => {
+      messages.push(params);
+    });
     const step = <A>(name: string, run: () => Promise<A>) =>
       Effect.tryPromise({
         try: run,
@@ -141,7 +149,10 @@ export const stdioAgent = (options: {
 
     const close: Effect.Effect<StdioAgentResult, JourneyStepFailed> = Effect.gen(function* () {
       yield* Queue.end(outbound);
-      const exitCode = yield* Deferred.await(exited).pipe(
+      const [exitCode] = yield* Effect.all([
+        Deferred.await(exited),
+        Fiber.join(collectingStderr),
+      ]).pipe(
         Effect.timeoutOrElse({
           duration: within,
           orElse: () =>
@@ -200,5 +211,12 @@ export const stdioAgent = (options: {
       options.scope,
       Effect.promise(() => client.close()).pipe(Effect.ignore),
     );
-    return { connected, tools, call, close, control: options.control } satisfies StdioAgent;
+    return {
+      connected,
+      tools,
+      call,
+      close,
+      notifications: Effect.sync(() => [...messages]),
+      control: options.control,
+    } satisfies StdioAgent;
   });

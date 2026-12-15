@@ -26,7 +26,11 @@ export const openTestCli = (options: {
         paths: { [directory]: "<cli>" },
       }),
     });
-    const saveToolsSession = (host: string, accessToken: Redacted.Redacted<string>) =>
+    const saveToolsSession = (
+      host: string,
+      accessToken: Redacted.Redacted<string>,
+      options?: { readonly expiresAt: number },
+    ) =>
       Effect.gen(function* () {
         const key = yield* Effect.promise(() =>
           crypto.subtle.digest("SHA-256", new TextEncoder().encode(`Executor Tools\n${host}`)),
@@ -39,7 +43,7 @@ export const openTestCli = (options: {
             clientId: "lab-cli",
             accessToken: Redacted.value(accessToken),
             refreshToken: "lab-refresh-token",
-            expiresAt: Number.MAX_SAFE_INTEGER,
+            expiresAt: options?.expiresAt ?? Number.MAX_SAFE_INTEGER,
             resource: `${host}/mcp`,
           }),
           { mode: 0o600 },

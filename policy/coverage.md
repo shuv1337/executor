@@ -21,10 +21,10 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
-| `connections`   | 23        | 0    | 16           | 2         | 5       |
+| `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 408       | 8    | 240          | 28        | 132     |
+| all             | 410       | 9    | 239          | 30        | 132     |
 
 ## Entrypoints
 
@@ -469,7 +469,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `sign-in.cli-sign-in/stays-signed-in` (works; cli): test `cli-sign-in-renewal.next-command-uses-renewed-sign-in`
 - `sign-in.cli-sign-in/renewal-refused` (refuses; cli): test `cli-sign-in-renewal.refused-renewal-asks-for-login`
 - `sign-in.cli-sign-in/renewal-host-failed` (fails; cli): test `cli-sign-in-renewal.failed-renewal-keeps-sign-in`
-- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`
+- `sign-in.cli-sign-in/keyring-locked` (fails; cli): test `app-management-cli-keyring-locked.keyring-deadline-stops-whoami`, `app-management-cli-keyring-locked.relay-answers-keyring-locked`, `app-management-cli-keyring-locked.stuck-keyring-call-does-not-hold-exit`, `app-management-cli-mcp-sign-in-lapse.startup-keyring-locked-stays-stderr-only`
 - `sign-in.cli-sign-in/keyring-locked-concurrent` (fails; cli): neither
 - `sign-in.cli-sign-in/api-context` (works; cloud-api, self-host-api): journey `api-runtime.context-cloud (cloud-api)`, `api-runtime.context-self-host (self-host-api)`
 - `sign-in.first-run-setup/create-administrator` (works; self-host-web): journey `first-run-setup.create (self-host-web)`
@@ -816,9 +816,11 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `connections.manage-connections/revoke-connection` (works; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.revoke-self-host (self-host-web)`, `manage-connections.revoke (local-web)`
 - `connections.manage-connections/revoke-agent` (works; cloud-web, self-host-web): journey `hosted-authorize-client.revoke-self-host (self-host-web)`
 - `connections.manage-connections/app-not-deployed` (refuses; local-web, cloud-web, self-host-web, cloud-api, self-host-api): journey `hosted-manage-connections.undeployed-self-host (self-host-web)`, `manage-connections.not-deployed (local-web)`
-- `connections.stdio/serve-host` (works; cli): journey `stdio.serve-host (cli)`
+- `connections.stdio/serve-host` (works; cli): journey `stdio.serve-host (cli)`; test `app-management-cli-mcp-sign-in-lapse.startup-ignores-transient-and-unavailable-whoami`
 - `connections.stdio/local-by-default` (works; cli): neither
-- `connections.stdio/host-error-detail` (fails; cli): test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`
+- `connections.stdio/host-error-detail` (fails; cli): test `app-management-cli-host-failure.mcp-states-host-error-detail`, `app-management-cli-host-failure.mcp-withholds-excerpts-after-rotation`, `app-management-cli-mcp-sign-in-lapse.mid-session-non-auth-errors-do-not-alert-lapse`
+- `connections.stdio/stale-sign-in-on-startup` (refuses; cli): test `app-management-cli-mcp-sign-in-lapse.startup-ignores-transient-and-unavailable-whoami`, `app-management-cli-mcp-sign-in-lapse.startup-keyring-locked-stays-stderr-only`, `app-management-cli-mcp-sign-in-lapse.startup-refuses-missing-sign-in-without-stdout`, `app-management-cli-mcp-sign-in-lapse.startup-refuses-stale-sign-in`
+- `connections.stdio/sign-in-lapsed-mid-session` (fails; cli): test `app-management-cli-mcp-sign-in-lapse.mid-session-lapse-alerts-once-and-recovers`, `app-management-cli-mcp-sign-in-lapse.mid-session-non-auth-errors-do-not-alert-lapse`
 - `connections.stdio/host-unreachable` (fails; cli): journey `stdio.host-unreachable (cli)`
 
 ### `activity`

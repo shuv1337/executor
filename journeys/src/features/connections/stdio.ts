@@ -38,6 +38,22 @@ export const feature: Feature = {
         "The client sees the host's message with credentials redacted, or only the HTTP status if a sent credential can still be recovered or the encoding is ambiguous.",
     },
     {
+      id: "stale-sign-in-on-startup",
+      outcome: "refuses",
+      observed:
+        "A missing, expired or rejected sign-in stops executor mcp before the stdio handshake, with host-specific recovery on stderr and nothing on stdout. An unavailable or inconclusive identity check lets the client connect normally.",
+      proof:
+        "The command exits 1 for rejected credentials with no stdout, distinguishes a locked keyring, and still initializes against hosts whose identity check is unavailable or inconclusive.",
+    },
+    {
+      id: "sign-in-lapsed-mid-session",
+      outcome: "fails",
+      observed:
+        "A running MCP relay reports lapsed sign-in on the failed request, on stderr, and to the initialized client. It reports when sign-in works again.",
+      proof:
+        "Requests fail with host-specific sign-in guidance, the client and stderr receive one alert until recovery, and non-authentication errors do not raise a lapse alert.",
+    },
+    {
       id: "host-unreachable",
       outcome: "fails",
       observed:
