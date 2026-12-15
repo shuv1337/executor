@@ -9,10 +9,10 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-web` | 195       | 115            | 75      | 5       |
 | `local-api`     | 33        | 19             | 9       | 5       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
-| `self-host-api` | 40        | 17             | 14      | 9       |
+| `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 81        | 59             | 14      | 8       |
-| `mcp`           | 48        | 23             | 12      | 13      |
+| `cli`           | 82        | 59             | 14      | 9       |
+| `mcp`           | 49        | 23             | 12      | 14      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -691,6 +691,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-self-host`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-self-host`
 - `tools.find-and-call/api-call` (works): journey `api-runtime.call-self-host`
+- `tools.find-and-call/call-after-deploy` (works): none
+- `tools.find-and-call/call-version-changed` (refuses): none
 - `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot resume a dashboard approval under a different ambient connection. The fork's self-host approval scenario checks both resumptions and the original revision's state.
 - `tools.find-and-call/worker-restart` (works): blocked: The native fixture can call an app and check worker refusals, but cannot replay a previous boot's authenticated request after restarting the host on the same volume. The worker bearer is private and no public response identifies its generation.
 
@@ -812,6 +814,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/call` (works): journey `find-and-call.call-cli`
 - `tools.find-and-call/call-host-error-detail` (fails): none
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-cli`
+- `tools.find-and-call/call-version-changed` (refuses): none
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-cli`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-cli`
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-cli`
@@ -849,6 +852,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.executor-app/send-feedback` (works): blocked: feedback is accepted only with product analytics on, which sends to the network; needs a stand-in analytics endpoint
 - `tools.find-and-call/call` (works): journey `find-and-call.call-mcp`
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
+- `tools.find-and-call/call-version-changed` (refuses): none
 - `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot hold a particular workerd isolate across a policy edit. The fork's Local and self-host MCP connection scenarios compare warm worker state and app cache values with live whoami results.
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`

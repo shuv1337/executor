@@ -1,0 +1,11 @@
+diff --git a/packages/sdk/src/contracts/tools.ts b/packages/sdk/src/contracts/tools.ts
+--- a/packages/sdk/src/contracts/tools.ts
++++ b/packages/sdk/src/contracts/tools.ts
+@@ -2322,7 +2322,6 @@
+   ToolKindMismatch,
+   InputInvalid,
+   ToolCallFailed,
+-  ToolCallVersionChanged,
+   OAuthReconnectRequired,
+   OAuthRenewalFailed,
+   ToolBlocked,

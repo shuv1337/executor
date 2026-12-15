@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the error in the hosted CLI contract, the CLI quotes the host fallback copy instead of decoding the registered conflict and its recovery."
+}

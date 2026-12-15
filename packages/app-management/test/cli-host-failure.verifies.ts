@@ -20,6 +20,10 @@ export default {
         "a missing sign-in, a failed app lookup and a forbidden call keep their own diagnostics",
       verifies: ["tools.find-and-call/call-host-error-detail", "cli executor apps call"],
     },
+    "apps-call-version-changed": {
+      title: "executor apps call makes one request and reports the HTTP 409 conflict and recovery",
+      verifies: ["tools.find-and-call/call-version-changed", "cli executor apps call"],
+    },
     "apps-call-states-json-rpc-error": {
       title:
         "executor apps call answered HTTP 502 with a JSON-RPC error reports the status and the error's cleaned message, on stderr and as JSON",

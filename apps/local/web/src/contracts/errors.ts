@@ -262,6 +262,8 @@ const errorMessage = Match.type<DashboardError>().pipe(
         "This tool changed between a query and a mutation. Reload the app’s tools and try again.",
       ),
     InputInvalid: () => message("Check the input", "The input does not match this tool’s schema."),
+    ToolCallVersionChanged: (error) =>
+      message(error.title, `${error.description} ${error.recovery.action}`),
     ToolCallFailed: () =>
       message("The tool failed", "It may have already made changes. Check before trying again."),
     ToolBlocked: (error) => message(error.title, `${error.description} ${error.recovery.action}`),

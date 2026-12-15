@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Letting the live-call error escape the resume path loses the context-changed result for the consumed approval."
+}

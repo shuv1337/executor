@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 48        | 1    | 25           | 13        | 9       |
+| `tools`         | 50        | 1    | 25           | 15        | 9       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 408       | 8    | 240          | 28        | 132     |
+| all             | 410       | 8    | 240          | 30        | 132     |
 
 ## Entrypoints
 
@@ -725,6 +725,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/call-needs-approval` (works; cli, mcp): journey `find-and-call.approval-cli (cli)`, `find-and-call.approval-mcp (mcp)`
 - `tools.find-and-call/unavailable-app` (fails; mcp): journey `find-and-call.unavailable-mcp (mcp)`
 - `tools.find-and-call/api-call` (works; local-api, cloud-api, self-host-api): journey `api-runtime.call-cloud (cloud-api)`, `api-runtime.call-self-host (self-host-api)`
+- `tools.find-and-call/call-after-deploy` (works; self-host-api): test `apps-host-version-changed.first-call-after-deploy`
+- `tools.find-and-call/call-version-changed` (refuses; self-host-api, cli, mcp): test `app-management-cli-host-failure.apps-call-version-changed`, `apps-host-version-changed.approval-resume-context-changed`, `apps-host-version-changed.mcp-conflict-is-retryable`, `apps-host-version-changed.new-host-refuses-stale-build-once`, `apps-host-version-changed.old-host-refuses-stale-build-once`
 - `tools.run-tool/run-with-form` (works; local-web, cloud-web, self-host-web): journey `hosted-tools.form-cloud (cloud-web)`, `hosted-tools.form-self-host (self-host-web)`, `run-tool.form (local-web)`
 - `tools.run-tool/json-input` (works; local-web, cloud-web, self-host-web): journey `hosted-tools.form-cloud (cloud-web)`, `hosted-tools.form-self-host (self-host-web)`, `run-tool.form (local-web)`
 - `tools.run-tool/invalid-json-refused` (refuses; local-web, cloud-web, self-host-web): journey `hosted-tools.bad-json-cloud (cloud-web)`, `hosted-tools.bad-json-self-host (self-host-web)`, `run-tool.invalid-json (local-web)`
@@ -874,7 +876,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 
 - `cli executor`: feature journey `api-runtime.pair-local`, `open-dashboard.cli-opens`, `open-dashboard.cli-opens-browser`, `open-dashboard.connect`, `open-dashboard.pair-without-server`, `open-dashboard.server-down`, `open-dashboard.service-pair`, `open-dashboard.service-pair-browser`, `open-dashboard.unconnected`
 - `cli executor apps`: neither
-- `cli executor apps call`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`; test `app-management-cli-host-failure.apps-call-classifies-json-before-masking`, `app-management-cli-host-failure.apps-call-cleans-tagged-error`, `app-management-cli-host-failure.apps-call-credential-rejected`, `app-management-cli-host-failure.apps-call-fails-closed-on-encoded-separators`, `app-management-cli-host-failure.apps-call-fails-closed-on-recoverable-credential`, `app-management-cli-host-failure.apps-call-quotes-bounded-text`, `app-management-cli-host-failure.apps-call-redacts-at-the-limit`, `app-management-cli-host-failure.apps-call-redacts-header-lines-and-quoted-fields`, `app-management-cli-host-failure.apps-call-redacts-sent-keys-and-cookies`, `app-management-cli-host-failure.apps-call-sign-in-boundaries`, `app-management-cli-host-failure.apps-call-states-json-rpc-error`, `app-management-cli-host-failure.call-discards-oversized-chunked-answer`, `app-management-cli-host-failure.calls-withhold-ambiguous-encodings`
+- `cli executor apps call`: feature journey `api-runtime.call-cloud`, `api-runtime.call-self-host`, `find-and-call.approval-cli`, `find-and-call.approval-mcp`, `find-and-call.call-cli`, `find-and-call.call-mcp`, `find-and-call.describe-cli`, `find-and-call.describe-mcp`, `find-and-call.search-cli`, `find-and-call.search-mcp`, `find-and-call.unavailable-mcp`; test `app-management-cli-host-failure.apps-call-classifies-json-before-masking`, `app-management-cli-host-failure.apps-call-cleans-tagged-error`, `app-management-cli-host-failure.apps-call-credential-rejected`, `app-management-cli-host-failure.apps-call-fails-closed-on-encoded-separators`, `app-management-cli-host-failure.apps-call-fails-closed-on-recoverable-credential`, `app-management-cli-host-failure.apps-call-quotes-bounded-text`, `app-management-cli-host-failure.apps-call-redacts-at-the-limit`, `app-management-cli-host-failure.apps-call-redacts-header-lines-and-quoted-fields`, `app-management-cli-host-failure.apps-call-redacts-sent-keys-and-cookies`, `app-management-cli-host-failure.apps-call-sign-in-boundaries`, `app-management-cli-host-failure.apps-call-states-json-rpc-error`, `app-management-cli-host-failure.apps-call-version-changed`, `app-management-cli-host-failure.call-discards-oversized-chunked-answer`, `app-management-cli-host-failure.calls-withhold-ambiguous-encodings`
 - `cli executor apps catalog`: feature journey `cli-sign-in.install-cloud`
 - `cli executor apps commit`: feature journey `api-apps.commit-cloud`, `api-apps.commit-local`, `api-apps.commit-self-host`, `cli-sign-in.clone-cloud`, `cli-sign-in.clone-self-host`, `hosted-app.source-cloud`, `hosted-app.source-self-host`, `source.cli-files`, `source.cli-history`, `source.commit`, `source.out`, `source.stale-commit`, `source.web-files`, `source.web-history`
 - `cli executor apps copy`: feature journey `api-apps.copy-local`, `copy-app.cli`, `copy-app.web`, `copy-app.web-history`, `hosted-manage-app.copy-cloud`, `hosted-manage-app.copy-self-host`

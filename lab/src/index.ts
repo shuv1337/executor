@@ -1,6 +1,7 @@
 export { LocalRequestFailed, LocalStartFailed, localDefaults } from "./contracts/local.ts";
 export type { LocalInstance, LocalOptions } from "./contracts/local.ts";
 export { listTools } from "./implementation/mcp.ts";
+export { inProcessAppHostCalls } from "./implementation/in-process-app-host-calls.ts";
 export {
   approvalBackend,
   inProcessMcp,

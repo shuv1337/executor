@@ -120,6 +120,41 @@ tests(declarations, {
       expect(forbidden.stderr).toContain("Code: Forbidden (HTTP 403)");
       expect(yield* host.requested).toEqual(["GET /api/apps", "POST /v1/tools/call"]);
     }),
+  "apps-call-version-changed": () =>
+    Effect.gen(function* () {
+      const path = "/api/organizations/lab/apps/app_lab/tools/call";
+      const host = yield* startFixedServer({
+        [path]: fixedAnswer(409, {
+          _tag: "ToolCallVersionChanged",
+          app: "app_lab",
+          version: "dpl_lab",
+          tool: "lab_tool",
+          message: "This release's active build changed before dispatch.",
+          recovery: {
+            action: "Send a new tool request.",
+            instructions: "Check the active build first.",
+          },
+        }),
+      });
+      const cli = yield* openTestCli({ host: host.url });
+      const result = yield* cli.run([...appsCall, "--organization", "lab"], {
+        environment: { EXECUTOR_ACCESS_TOKEN: apiKey },
+      });
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toContain("Code: ToolCallVersionChanged (HTTP 409)");
+      expect(result.stderr).toContain("Nothing ran, so repeating the call is safe.");
+      expect(JSON.parse(result.rawStdout)).toMatchObject({
+        error: {
+          code: "ToolCallVersionChanged",
+          status: 409,
+          recovery: {
+            action: "Try the call again.",
+            instructions: expect.stringContaining("Nothing ran"),
+          },
+        },
+      });
+      expect(yield* host.requested).toEqual([`POST ${path}`]);
+    }),
   "apps-call-states-json-rpc-error": () =>
     Effect.gen(function* () {
       const { result, failure } = yield* failingHost(

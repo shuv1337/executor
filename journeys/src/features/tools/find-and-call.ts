@@ -245,5 +245,22 @@ export const feature: Feature = {
       proof: "The call is recorded like a call made over MCP.",
       surfaces: ["local-api", "cloud-api", "self-host-api"],
     },
+    {
+      id: "call-after-deploy",
+      outcome: "works",
+      observed: "The first tool call after an app deploy uses the new active build.",
+      proof:
+        "Two requests to the same gateway, with a deploy between them, each reach their active build once and succeed.",
+      surfaces: ["self-host-api"],
+    },
+    {
+      id: "call-version-changed",
+      outcome: "refuses",
+      observed:
+        "If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed.",
+      proof:
+        "Both wire versions refuse the stale build without resending; MCP and the CLI explain that a fresh call is safe, and the approval cannot run against the new build.",
+      surfaces: ["self-host-api", "mcp", "cli"],
+    },
   ],
 };

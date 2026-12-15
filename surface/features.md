@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 408
+- behaviors: 410
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2836,6 +2836,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-call` works: Calling a tool through the API returns its result, or the approval it waits on.
 - behavior `api-call` proof: The call is recorded like a call made over MCP.
 - behavior `api-call` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `call-after-deploy` works: The first tool call after an app deploy uses the new active build.
+- behavior `call-after-deploy` proof: Two requests to the same gateway, with a deploy between them, each reach their active build once and succeed.
+- behavior `call-after-deploy` only on: `self-host-api`
+- behavior `call-version-changed` refuses: If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed.
+- behavior `call-version-changed` proof: Both wire versions refuse the stale build without resending; MCP and the CLI explain that a fresh call is safe, and the approval cannot run against the new build.
+- behavior `call-version-changed` only on: `self-host-api`, `mcp`, `cli`
 
 ## tools.run-tool
 

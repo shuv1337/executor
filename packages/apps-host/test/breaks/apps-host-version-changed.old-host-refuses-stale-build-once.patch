@@ -1,0 +1,12 @@
+diff --git a/packages/apps-host/src/node/host-client.ts b/packages/apps-host/src/node/host-client.ts
+--- a/packages/apps-host/src/node/host-client.ts
++++ b/packages/apps-host/src/node/host-client.ts
+@@ -352,7 +352,7 @@
+     if (tag === null) return response;
+     const answer = (await response.json().catch(() => ({}))) as { readonly message?: unknown };
+     // external: Older hosts send a version refusal as HTTP 409 NotStarted.
+-    const stopTag = response.status === 409 && tag === "NotStarted" ? "VersionChanged" : tag;
++    const stopTag = tag;
+     const stop = platformStopOfTag(
+       stopTag,
+       typeof answer.message === "string" ? answer.message : stopTag,

@@ -252,6 +252,7 @@ export type PlatformStopTag =
   | "FirstResponseTimeout"
   | "StoppedByPlatform"
   | "NotStarted"
+  | "VersionChanged"
   | "BegunElsewhere"
   | "AppStopped"
   | "SubrequestBudget"
@@ -319,7 +320,7 @@ export const platformStops = {
     retryable: true,
   }),
   versionChanged: (): PlatformStopReport => ({
-    tag: "NotStarted",
+    tag: "VersionChanged",
     message:
       "The app changed version after Executor checked this call, so the call did not run; the version now serving may treat it differently.",
     action: "The call did not run.",
@@ -365,15 +366,17 @@ export const platformStopOfTag = (tag: string, message: string): PlatformStopRep
           ? { ...platformStops.platform(0, "", ""), message }
           : tag === "NotStarted"
             ? { ...platformStops.notStarted(""), message }
-            : tag === "BegunElsewhere"
-              ? { ...platformStops.begunElsewhere(), message }
-              : tag === "AppStopped"
-                ? { ...platformStops.appStopped(""), message }
-                : tag === "SubrequestBudget"
-                  ? { ...platformStops.subrequestBudget(), message }
-                  : tag === "OrganizationNotNamed"
-                    ? { ...platformStops.organizationNotNamed(), message }
-                    : undefined;
+            : tag === "VersionChanged"
+              ? { ...platformStops.versionChanged(), message }
+              : tag === "BegunElsewhere"
+                ? { ...platformStops.begunElsewhere(), message }
+                : tag === "AppStopped"
+                  ? { ...platformStops.appStopped(""), message }
+                  : tag === "SubrequestBudget"
+                    ? { ...platformStops.subrequestBudget(), message }
+                    : tag === "OrganizationNotNamed"
+                      ? { ...platformStops.organizationNotNamed(), message }
+                      : undefined;
 
 export const platformStopFrame = (stop: PlatformStopReport) => `${stop.tag}\u0000${stop.message}`;
 
