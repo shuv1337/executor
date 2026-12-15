@@ -25,8 +25,8 @@ const local = sourceSets([
   runtimeJsRecipe,
   desktopShellRecipe,
   launcherStubRecipe,
-  ...cliRecipes,
-  launcherRecipe,
+  ...cliRecipes(),
+  launcherRecipe(),
   ...desktopRecipes,
 ]);
 const image = sourceSets([appsVendorSetsRecipe, ...selfhostRecipes]);

@@ -38,7 +38,32 @@ Compiled executables ignore `BUN_INTERNAL_WEBVIEW_HOST`, so `Bun.WebView` cannot
 use its WebKit host process from a compiled executable. The CLI does not use
 `Bun.WebView`.
 
-## Building
+## Selecting a runtime for product builds
+
+`products plan` and `products build` use the pinned lockdown runtime by default.
+The build downloads the named assets from `UsefulSoftwareCo/executor-next` using
+`gh` and checks their bytes against the committed `SHA256SUMS` in this directory.
+If the upstream release is inaccessible, set one of these variables:
+
+- `EXECUTOR_BUN_RUNTIME_DIR`: use local files at
+  `<directory>/<pinned release>/<asset>`, for example
+  `<directory>/bun-runtime-1.4.4-78515460884d/bun-linux-x64`. No `gh` call is needed.
+- `EXECUTOR_BUN_RUNTIME_REPO`: download from a GitHub `owner/repo` mirror with
+  the same release tag, asset names and bytes.
+
+For local builds without the lockdown binaries, pass `--stock-bun` to `products
+plan` or `products build`. It uses the official Bun archives pinned in
+[`ci/src/contracts/bun.json`](../../../ci/src/contracts/bun.json) and verifies
+each archive's SHA-256 before extracting and checking the executable's target.
+It supports the five CLI release targets; the stock x64 binaries require AVX2.
+Stock builds lack the lockdown protections described above, use separate cache
+keys, and are refused by publication and the shared release store. macOS CLI
+archives require Developer ID signing and notarization, which refuse stock Bun.
+
+Choose only one override. A download error or digest mismatch fails the build;
+the runtime source never changes automatically.
+
+## Building the lockdown runtime
 
 No workflow builds the runtime at present: the one that did was removed with the earlier CI and
 has not been replaced, so the release products use the runtime releases already pinned in

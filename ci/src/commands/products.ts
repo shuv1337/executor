@@ -7,7 +7,7 @@ import { Command, Flag } from "effect/cli";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { ReleaseVersion } from "@executor-js/utils/release-version";
-import { ProductId } from "../contracts/products.ts";
+import { ProductId, usesStockBun } from "../contracts/products.ts";
 import { ProductStore, StoredProduct } from "../contracts/store.ts";
 import { compareReleaseVersions } from "@executor-js/utils/release-version";
 import {
@@ -66,6 +66,23 @@ const work = Flag.String("work").pipe(
   Flag.withDescription("Where logs and fetched products go"),
   Flag.withDefault(`${root}/.local/products`),
 );
+const stockBun = Flag.Boolean("stock-bun").pipe(
+  Flag.withDescription("Use the pinned official Bun archives for local builds only"),
+  Flag.withDefault(false),
+);
+
+class StockBunRefused extends Schema.TaggedError<StockBunRefused>()("StockBunRefused", {
+  message: Schema.String,
+}) {}
+
+const localStockStore = (options: { readonly stockBun: boolean; readonly store: string }) =>
+  options.stockBun && options.store === sharedProductStore
+    ? Effect.fail(
+        new StockBunRefused({
+          message: "--stock-bun cannot be used with the shared release store",
+        }),
+      )
+    : Effect.void;
 
 class NotAVersion extends Schema.TaggedError<NotAVersion>()("NotAVersion", {
   value: Schema.String,
@@ -83,10 +100,11 @@ const decodeVersion = (value: string) =>
 const selection = (requested: ReadonlyArray<string>, known: ReadonlyArray<ProductId>) =>
   requested.length === 0 ? known : requested.map((id) => Schema.decodeUnknownSync(ProductId)(id));
 
-const planCommand = Command.make("plan", { version, products, store }, (options) =>
+const planCommand = Command.make("plan", { version, products, store, stockBun }, (options) =>
   Effect.gen(function* () {
+    yield* localStockStore(options);
     const chosen = yield* decodeVersion(options.version);
-    const recipes = yield* allRecipes(root);
+    const recipes = yield* allRecipes(root, options.stockBun);
     const source = yield* readSourceTree(root);
     const ordered = closure(recipes, selection(options.products, [...recipes.keys()]));
     const resolved = yield* resolveKeys(source, ordered, chosen);
@@ -112,6 +130,7 @@ const buildCommand = Command.make(
     products,
     store,
     work,
+    stockBun,
     manifest: Flag.String("manifest").pipe(
       Flag.withDescription("Where to write the product manifest"),
       Flag.optional,
@@ -127,10 +146,11 @@ const buildCommand = Command.make(
   },
   (options) =>
     Effect.gen(function* () {
+      yield* localStockStore(options);
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const chosen = yield* decodeVersion(options.version);
-      const recipes = yield* allRecipes(root);
+      const recipes = yield* allRecipes(root, options.stockBun);
       const manifest = yield* runProducts({
         root,
         work: options.work,
@@ -192,15 +212,28 @@ const importCommand = Command.make(
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
+      const entries = (yield* fs.readDirectory(options.from, {
+        recursive: true,
+      }))
+        .filter((relative) => path.basename(relative) === "record.json")
+        .toSorted();
+      const records = yield* Effect.forEach(entries, (relative) =>
+        fs.readFileString(path.join(options.from, relative)).pipe(
+          Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(StoredProduct))),
+          Effect.map((record) => ({ relative, record })),
+        ),
+      );
+      if (
+        options.store === sharedProductStore &&
+        records.some(({ record }) => usesStockBun(record))
+      )
+        return yield* new StockBunRefused({
+          message:
+            "Products built with --stock-bun cannot be imported into the shared release store",
+        });
       const target = yield* ProductStore.pipe(Effect.provide(storeAt(options.store)));
       let copied = 0;
-      for (const relative of (yield* fs.readDirectory(options.from, {
-        recursive: true,
-      })).toSorted()) {
-        if (path.basename(relative) !== "record.json") continue;
-        const record = yield* fs
-          .readFileString(path.join(options.from, relative))
-          .pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(StoredProduct))));
+      for (const { relative, record } of records) {
         const known = yield* target.lookup(record.id, record.key);
         if (Option.isSome(known)) continue;
         const directory = path.dirname(path.join(options.from, relative));

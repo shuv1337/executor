@@ -60,6 +60,13 @@ Instead run targeted checks locally under `nice -n 19` and let
 [.github/workflows/fork-ci.yml](.github/workflows/fork-ci.yml) run the checks listed
 below on PRs targeting `v2`:
 
+- Before pushing, run `bun run format` and the two bounded PR checks in order
+  (`--only` selects one check at a time):
+  ```sh
+  nice -n 19 bun run pr:check --base v2 --description <file> --only description
+  nice -n 19 bun run pr:check --base v2 --description <file> --only release-notes
+  ```
+  Leave the unbounded static `bun run check` to `fork-ci/check`.
 - Local, targeted: `bun run format`, `bun run tests:check`, `bun run features:check`,
   `node scripts/check-docs.ts`, `node scripts/check-apps-pins.ts`, and a single
   `bun run test <path>`.
@@ -67,6 +74,9 @@ below on PRs targeting `v2`:
   `apps/hosted/self-host/native`.
 - Named E2E scenarios: `bun run e2e:self-host --test-name '<scenario>'` or
   `bun run e2e:local --test-name '<scenario>'` for a scenario in `e2e/tests/*.spec.ts`.
+  Before `bun run e2e:prepare` or any E2E command, put the Node major in
+  [`.node-version`](.node-version) first on `PATH`. On shuvdev, for example,
+  `export PATH="$HOME/.vite-plus/js_runtime/node/24.20.0/bin:$PATH"`.
 - Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
   suites, `fork-ci/native` runs the Go tests, and `fork-ci/security-e2e` runs the
   fork's security scenarios. Rely on those jobs instead of a local full suite.
@@ -86,7 +96,7 @@ below on PRs targeting `v2`:
 
 ## PRs, releases & workflow
 
-- **Before pushing:** run `bun run format` and `bun run pr:check` (`--description <file>` before opening the PR).
+- **Before pushing:** for the fork, follow the bounded PR checks in [Fork checks and tests](#fork-checks-and-tests). Upstream, run `bun run format` and `bun run pr:check` (`--description <file>` before opening the PR).
 - **Every PR description** requires one fenced ` ```e2e ` block listing `e2e/tests/*.spec.ts` files for callers of changed code, `none` (docs/notes/skills only), `all: <reason>` (harness/toolchain/lockfile/workflows only), or `skip` (lower stack layers only). Ready PRs touching files outside `e2e/narrowing.ts` run the full suite.
 - **Stacks:** land stacks only via `gh stack merge <top PR> --yes --squash` after checking all layers are in one stack on `main`. Never bypass the `main` ruleset (`--admin`, API bypass). Never run CI checks on macOS runners.
 - **Release notes:** for changes users of Cloud, the CLI, desktop, or self-host would notice, add `Release-note: Feature|Improvement|Fix: <plain sentence>` in a commit message body (PR titles are never published; see [RELEASING.md](RELEASING.md#release-notes)). A note goes to every product its change reaches; `node scripts/releases/release-notes.ts --check <base>` prints who and the note's hash, where `<base>` is the branch the pull request merges into (`origin/main`, or the branch below it in a stack): it reads the commits in `<base>..HEAD`, and an entry with that hash in `scripts/releases/note-audiences.ts` changes it.
