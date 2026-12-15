@@ -401,6 +401,7 @@ const beforeTheApp = [
   "AccountSelectionInvalid",
   "OAuthReconnectRequired",
   "OAuthRenewalFailed",
+  "ToolCallVersionChanged",
   "ToolListingTimedOut",
 ];
 
