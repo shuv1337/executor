@@ -1,4 +1,5 @@
 import { Context, Effect, Layer, Predicate, Schema } from "effect";
+import { backgroundBudget } from "@executor-js/sdk/core";
 import { McpSchema, McpServer, Toolkit, Tool as McpTool } from "effect/ai";
 import { HttpServerRequest } from "effect/http";
 import { ElicitationResponseInvalid } from "../contracts/interactions.ts";
@@ -169,6 +170,8 @@ export const surfaceInstructions = <E extends Error>(
       backend,
       apps.slice(0, surfaceLimits.instructionDetails),
       () => 0,
+      backend,
+      backgroundBudget(0),
     );
     return instructionsFor(layout, apps, details);
   }).pipe(Effect.orElseSucceed(() => undefined));
@@ -205,6 +208,7 @@ export const surfaceListing = <E extends Error>(
               routed,
               () => surfaceLimits.enumOperations,
               inventory,
+              backgroundBudget(surfaceLimits.backgroundStarts),
             );
             return { added: routed.map((app) => routerTool(app, details.get(app.id))), next: "" };
           })

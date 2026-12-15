@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/listings.ts b/packages/sdk/src/implementation/listings.ts
+--- a/packages/sdk/src/implementation/listings.ts
++++ b/packages/sdk/src/implementation/listings.ts
+@@ -730,7 +730,7 @@
+           const fill =
+             last?.kind === "value" &&
+             last.value instanceof Renewal &&
+-            (last.value.failure !== undefined || last.value.partial) &&
++            last.value.partial &&
+             now - last.at < renewalRetryMillis
+               ? "failed"
+               : yield* renew(

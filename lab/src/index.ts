@@ -7,6 +7,10 @@ export {
   missingToolBackend,
   routerBackend,
 } from "./implementation/in-process-mcp.ts";
+export {
+  listingRouterBackend,
+  type ListingRouterOptions,
+} from "./implementation/listing-router.ts";
 export { startLocal } from "./implementation/local.ts";
 export * from "./contracts/clock.ts";
 export * from "./contracts/host.ts";

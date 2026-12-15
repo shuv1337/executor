@@ -1039,6 +1039,8 @@
 @executor-js/sdk  AuthorizationServerSignal  value{1}.registration: optionalKey<Literals<readonly ["client_id_metadata_document", "dynamic", "manual"]>>
 @executor-js/sdk  AuthorizationServerSignal  value{1}.result: Literals<readonly ["found", "missing", "invalid", "blocked", "unavailable", "unsupported"]>
 @executor-js/sdk  AuthorizationServerSignal  value{1}.status: optionalKey<Int>
+@executor-js/sdk  BackgroundBudget  interface
+@executor-js/sdk  BackgroundBudget.take: () => boolean
 @executor-js/sdk  BackgroundWork  type
 @executor-js/sdk  BackgroundWork  type: (work: Effect<void, never, never>) => Effect<boolean, never, never>
 @executor-js/sdk  BaseRelation  declared in packages/fumadb-effect/src/contracts/schema/relation.ts, not exported
@@ -2546,6 +2548,9 @@
 @executor-js/sdk  Executor.tools.list{1}.cursor?: string & Brand<"Cursor"> | undefined
 @executor-js/sdk  Executor.tools.list{1}.limit?: number | undefined
 @executor-js/sdk  Executor.tools.list{1}.version?: string & Brand<"dpl"> | undefined
+@executor-js/sdk  Executor.tools.list{2}.backgroundBudget?: undefined | {1}
+@executor-js/sdk  Executor.tools.list{2}.backgroundBudget?{1}.take: object
+@executor-js/sdk  Executor.tools.list{2}.fill?: "background" | "wait" | undefined
 @executor-js/sdk  Executor.tools.list{2}.refreshStale?: undefined | boolean
 @executor-js/sdk  Executor.tools.list{2}.reportRunningAfterMillis?: number | undefined
 @executor-js/sdk  Executor.tools.list{2}.searchBatch?: ReadonlyArray<string & Brand<"app">> | undefined
@@ -7770,6 +7775,8 @@
 @executor-js/sdk  ToolKindMismatch  value{1}.version: brand<String, "dpl">
 @executor-js/sdk  ToolListOptions  extends: CatalogReadOptions
 @executor-js/sdk  ToolListOptions  interface
+@executor-js/sdk  ToolListOptions.backgroundBudget?: BackgroundBudget | undefined
+@executor-js/sdk  ToolListOptions.fill?: "background" | "wait" | undefined
 @executor-js/sdk  ToolListOptions.reportRunningAfterMillis?: number | undefined
 @executor-js/sdk  ToolListOptions.searchBatch?: ReadonlyArray<string & Brand<"app">> | undefined
 @executor-js/sdk  ToolListOptions.unboundedPages?: true | undefined
@@ -8656,6 +8663,8 @@
 @executor-js/sdk  appsPlatformOn  value: Effect<boolean, never, never>
 @executor-js/sdk  appsPlatformSetting  const
 @executor-js/sdk  appsPlatformSetting  value: "EXECUTOR_APPS_PLATFORM"
+@executor-js/sdk  backgroundBudget  const
+@executor-js/sdk  backgroundBudget  signature: (starts: number) => BackgroundBudget
 @executor-js/sdk  boundBuildMessage  const
 @executor-js/sdk  boundBuildMessage  signature: (message: string) => string
 @executor-js/sdk  builtPageSourcePrefix  const

@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 47        | 1    | 25           | 13        | 8       |
+| `tools`         | 48        | 1    | 25           | 13        | 9       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 23        | 0    | 16           | 2         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 407       | 8    | 240          | 28        | 131     |
+| all             | 408       | 8    | 240          | 28        | 132     |
 
 ## Entrypoints
 
@@ -703,9 +703,10 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
 - `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
+- `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`
-- `tools.find-and-call/local-router-grant-edit` (refuses; mcp): test `local-mcp-connection.router-grant-edit`
+- `tools.find-and-call/local-router-grant-edit` (refuses; mcp): neither
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither
 - `tools.find-and-call/search-by-words` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`; test `local-tool-search.ranks-by-tool-and-app-words`
 - `tools.find-and-call/search-pages` (works; cli, mcp): journey `find-and-call.search-cli (cli)`, `find-and-call.search-mcp (mcp)`
@@ -1404,7 +1405,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `http local POST /v1/account-connections/oauth/find`: feature journey `api-connect.oauth-cloud`, `api-connect.oauth-local`, `api-connect.oauth-self-host`, `connect-oauth.cancelled`, `connect-oauth.ended`, `connect-oauth.sign-in`, `hosted-account-link.other-user-cloud`, `hosted-account-link.other-user-self-host`, `hosted-connect-oauth.cancelled-cloud`, `hosted-connect-oauth.cancelled-self-host`, `hosted-connect-oauth.details-cloud`, `hosted-connect-oauth.details-self-host`, `hosted-connect-oauth.ended-cloud`, `hosted-connect-oauth.ended-self-host`, `hosted-oauth.sign-in-cloud`, `hosted-oauth.sign-in-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/account-connections/oauth/setup`: feature journey `api-connect.oauth-cloud`, `api-connect.oauth-local`, `api-connect.oauth-self-host`, `connect-oauth.cancelled`, `connect-oauth.ended`, `connect-oauth.sign-in`, `hosted-account-link.other-user-cloud`, `hosted-account-link.other-user-self-host`, `hosted-connect-oauth.cancelled-cloud`, `hosted-connect-oauth.cancelled-self-host`, `hosted-connect-oauth.details-cloud`, `hosted-connect-oauth.details-self-host`, `hosted-connect-oauth.ended-cloud`, `hosted-connect-oauth.ended-self-host`, `hosted-oauth.sign-in-cloud`, `hosted-oauth.sign-in-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/account-connections/oauth/start`: feature journey `api-connect.oauth-cloud`, `api-connect.oauth-local`, `api-connect.oauth-self-host`, `connect-oauth.cancelled`, `connect-oauth.ended`, `connect-oauth.sign-in`, `hosted-account-link.other-user-cloud`, `hosted-account-link.other-user-self-host`, `hosted-connect-oauth.cancelled-cloud`, `hosted-connect-oauth.cancelled-self-host`, `hosted-connect-oauth.details-cloud`, `hosted-connect-oauth.details-self-host`, `hosted-connect-oauth.ended-cloud`, `hosted-connect-oauth.ended-self-host`, `hosted-oauth.sign-in-cloud`, `hosted-oauth.sign-in-self-host`; test `local-api-generated.declared-responses-only`
-- `http local POST /v1/account-connections/submit`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`, `local-mcp-connection.router-grant-edit`
+- `http local POST /v1/account-connections/submit`: feature journey `api-accounts.link-cloud`, `api-accounts.link-local`, `api-accounts.link-self-host`, `connect-account.connect`, `connect-account.name`, `connect-account.rejected`, `hosted-connect-account.connect-cloud`, `hosted-connect-account.connect-self-host`, `hosted-connect-account.name-cloud`, `hosted-connect-account.name-self-host`, `hosted-connect-account.rejected-cloud`, `hosted-connect-account.rejected-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/accounts/:account/health`: feature journey `api-accounts.manage-cloud`, `api-accounts.manage-local`, `manage-account.disconnect-unused`, `manage-account.health`, `manage-account.rename`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/app-data/mutate`: feature journey `api-runtime.data-cloud`, `api-runtime.data-local`, `api-runtime.data-self-host`; test `local-api-generated.declared-responses-only`
 - `http local POST /v1/app-data/query`: feature journey `api-runtime.data-cloud`, `api-runtime.data-local`, `api-runtime.data-self-host`; test `local-api-generated.declared-responses-only`

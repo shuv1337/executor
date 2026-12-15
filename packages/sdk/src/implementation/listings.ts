@@ -15,6 +15,7 @@ import {
   ToolSearchUnavailable,
   type AppEvaluationFailed,
   type AppProviderFailed,
+  type BackgroundBudget,
   type ToolListOptions,
   type ToolRouter,
 } from "../contracts/tools.ts";
@@ -93,8 +94,10 @@ class Failed {
 }
 class Renewal {
   readonly failure: AppEvaluationFailed | AppProviderFailed | undefined;
-  constructor(failure?: AppEvaluationFailed | AppProviderFailed) {
+  readonly partial: boolean;
+  constructor(failure?: AppEvaluationFailed | AppProviderFailed, partial = false) {
     this.failure = failure;
+    this.partial = partial;
   }
 }
 class Unkept {
@@ -117,6 +120,8 @@ const partial = (routers: ReadonlyArray<ToolRouter>) =>
 const connectionWithoutRevision = (state: InvocationSnapshot) =>
   declarationScope("tools.list", state).live;
 
+const renewalsRunning = new WeakMap<DeclarationCache, Map<string, number>>();
+
 export const makeListings = (options: {
   readonly cache: DeclarationCache;
   readonly background: BackgroundWork | undefined;
@@ -131,6 +136,8 @@ export const makeListings = (options: {
   const searchFillGate = Semaphore.makeUnsafe(searchFillLimit);
   const renewalRetryMillis = Math.min(10 * 60_000, policy.renewMillis);
   const renewalKey = (id: string) => `${id}:renewal`;
+  const renewingIds = renewalsRunning.get(cache) ?? new Map<string, number>();
+  renewalsRunning.set(cache, renewingIds);
   const index = (state: InvocationSnapshot, id: string, listing: ToolListing, at: number) =>
     search
       .write(state, ToolSearchListing.make(id), listing, at)
@@ -140,12 +147,13 @@ export const makeListings = (options: {
     state: InvocationSnapshot,
     started: number,
     failure?: AppEvaluationFailed | AppProviderFailed,
+    partial?: boolean,
   ) =>
     cache.set(renewalKey(id), {
       kind: "value",
       app: state.app.id,
       at: started,
-      value: new Renewal(failure),
+      value: new Renewal(failure, partial),
       bytes: 0,
     });
   const readAt = (
@@ -464,12 +472,29 @@ export const makeListings = (options: {
     id: string,
     listing: ToolSearchListing,
     evaluate: Evaluate,
-    rows: number,
+    rows: number | undefined,
     failure: AppEvaluationFailed | AppProviderFailed | undefined,
+    budget: BackgroundBudget | undefined,
   ) =>
     Effect.gen(function* () {
-      if (background === undefined || cache.pending(id) !== undefined) return;
-      if (!cache.renewing()) return;
+      if (background === undefined) return "refused" as const;
+      const now = yield* Clock.currentTimeMillis;
+      const since = renewingIds.get(id);
+      if (
+        cache.pending(id) !== undefined ||
+        (since !== undefined && now - since < policy.loadMillis)
+      )
+        return "running" as const;
+      if (!cache.renewing()) return "refused" as const;
+      if (budget !== undefined && !budget.take()) {
+        cache.renewed();
+        return "refused" as const;
+      }
+      renewingIds.set(id, now);
+      const release = Effect.sync(() => {
+        if (renewingIds.get(id) === now) renewingIds.delete(id);
+        cache.renewed();
+      });
       const work = Effect.gen(function* () {
         const started = yield* Clock.currentTimeMillis;
         yield* renewal(id, state, started, failure);
@@ -477,16 +502,18 @@ export const makeListings = (options: {
           refreshStale: false,
           retain: false,
           hosted: true,
-          newerThan: rows,
+          ...(rows === undefined ? {} : { newerThan: rows }),
         }).pipe(
           Effect.timeoutOption(policy.loadMillis),
           Effect.flatMap(
             Option.match({
               onNone: () => Effect.void,
               onSome: (found) =>
-                found.at >= started
-                  ? Effect.void
-                  : search.write(state, listing, found.listing, found.at).pipe(Effect.ignore),
+                partial(found.listing.routers)
+                  ? renewal(id, state, started, undefined, true)
+                  : found.at >= started
+                    ? Effect.void
+                    : search.write(state, listing, found.listing, found.at).pipe(Effect.ignore),
             }),
           ),
           Effect.catch((error) =>
@@ -496,13 +523,15 @@ export const makeListings = (options: {
           ),
         );
       }).pipe(
-        Effect.ensuring(Effect.sync(cache.renewed)),
+        Effect.ensuring(release),
         Effect.withSpan("sdk.tools.searchable.renewal", {
           attributes: { "executor.app.id": state.app.id },
         }),
       );
-      if (!(yield* background(work))) cache.renewed();
-    });
+      if (yield* background(work)) return "background" as const;
+      yield* release;
+      return "refused" as const;
+    }).pipe(Effect.uninterruptible);
   const searchablePrefetch = (owner: OwnerId, states: ReadonlyArray<InvocationSnapshot>) =>
     Effect.gen(function* () {
       if (
@@ -654,7 +683,15 @@ export const makeListings = (options: {
               "executor.search.rows.age_ms": now - kept.at,
             });
             if (aged && (renewed === undefined || now - renewed.at >= renewalRetryMillis))
-              yield* renew(state, id, listing, evaluate, kept.at, renewed?.failure);
+              yield* renew(
+                state,
+                id,
+                listing,
+                evaluate,
+                kept.at,
+                renewed?.failure,
+                read.backgroundBudget,
+              );
             return {
               listing,
               routers: kept.routers,
@@ -675,6 +712,39 @@ export const makeListings = (options: {
                 ? "partial"
                 : "stale",
         );
+        if (kept !== undefined && kept.superseded === null)
+          yield* Effect.annotateCurrentSpan(
+            "executor.search.rows.stale",
+            partial(kept.routers)
+              ? "partial"
+              : newer
+                ? "newer"
+                : cache.outdated(state.app.id, kept.at)
+                  ? "outdated"
+                  : "max-age",
+          );
+        if (read.fill === "background" && policy.maxStaleMillis > 0) {
+          if (access === undefined) yield* options.declarations.authorize(state);
+          else yield* Effect.fromResult(access);
+          const last = yield* cache.get(renewalKey(id));
+          const fill =
+            last?.kind === "value" &&
+            last.value instanceof Renewal &&
+            (last.value.failure !== undefined || last.value.partial) &&
+            now - last.at < renewalRetryMillis
+              ? "failed"
+              : yield* renew(
+                  state,
+                  id,
+                  listing,
+                  evaluate,
+                  kept?.at,
+                  undefined,
+                  read.backgroundBudget,
+                );
+          yield* Effect.annotateCurrentSpan("executor.search.fill", fill);
+          return yield* new ToolSearchUnavailable({ app: state.app.id, reason: "unsaved" });
+        }
         const found = yield* readAt(state, gated, { ...read, retain: false }, running);
         yield* search
           .write(state, listing, found.listing, found.at)

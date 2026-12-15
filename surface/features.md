@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 407
+- behaviors: 408
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2770,6 +2770,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-inventory` works: An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.
 - behavior `router-inventory` proof: The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.
 - behavior `router-inventory` only on: `mcp`
+- behavior `router-listing-no-wait` works: An MCP agent's app routers never wait for Executor to evaluate an app. A router whose app has no saved operations yet, or whose last evaluation was partial, lists its accounts and says its operations are listed on demand until a background evaluation saves them. Direct (all-tools) listings and search still wait.
+- behavior `router-listing-no-wait` proof: A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. Partial or failing apps are left for 10 minutes so healthy apps fill first, concurrent listings never evaluate one app twice, a deploy hides earlier operations, and aged operations are still shown while at most two renew.
+- behavior `router-listing-no-wait` only on: `mcp`
 - behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
 - behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.
 - behavior `router-access-changed` only on: `mcp`
@@ -2777,7 +2780,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-live-without-revision` proof: The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.
 - behavior `router-live-without-revision` only on: `mcp`
 - behavior `local-router-grant-edit` refuses: When a Local OAuth grant is edited while an MCP router listing is built, Local withholds the app routers, account labels and index. A grant that stays the same keeps its account labels.
-- behavior `local-router-grant-edit` proof: An app whose cold listing narrows the calling grant leaves that tools/list with only the generic tools and no app name, account label or operation hint, while a second grant still lists the app with its account label.
+- behavior `local-router-grant-edit` proof: A tools/list that overlaps a narrow of the same grant returns only the generic tools, and one that does not lists each app with its account label.
 - behavior `local-router-grant-edit` only on: `mcp`
 - behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
 - behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without pausing failed apps, every router listing spends its budget evaluating the same failing apps again and healthy cold apps are never filled."
+}

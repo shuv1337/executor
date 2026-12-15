@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/listings.ts b/packages/sdk/src/implementation/listings.ts
+--- a/packages/sdk/src/implementation/listings.ts
++++ b/packages/sdk/src/implementation/listings.ts
+@@ -723,7 +723,7 @@
+                   ? "outdated"
+                   : "max-age",
+           );
+-        if (read.fill === "background" && policy.maxStaleMillis > 0) {
++        if (read.fill === ("never" as string) && policy.maxStaleMillis > 0) {
+           if (access === undefined) yield* options.declarations.authorize(state);
+           else yield* Effect.fromResult(access);
+           const last = yield* cache.get(renewalKey(id));
