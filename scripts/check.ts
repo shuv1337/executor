@@ -16,6 +16,12 @@ const forkChecks: ReadonlyArray<CheckStep> = [
     needsAppsBuild: false,
   },
   {
+    id: "fork-macos-codesign",
+    name: "fork macOS CLI signing",
+    command: "bunx vitest run --root scripts/test macos-codesign.spec.ts --maxWorkers=2",
+    needsAppsBuild: false,
+  },
+  {
     id: "from-source",
     name: "from-source scenarios",
     command: "node scripts/check-from-source.ts",

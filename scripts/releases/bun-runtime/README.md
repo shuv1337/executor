@@ -57,8 +57,22 @@ plan` or `products build`. It uses the official Bun archives pinned in
 each archive's SHA-256 before extracting and checking the executable's target.
 It supports the five CLI release targets; the stock x64 binaries require AVX2.
 Stock builds lack the lockdown protections described above, use separate cache
-keys, and are refused by publication and the shared release store. macOS CLI
-archives require Developer ID signing and notarization, which refuse stock Bun.
+keys, and are refused by publication and the shared release store. The macOS
+release archives still require notarization and refuse stock Bun.
+
+On a Mac, the local stock Bun CLI executable is signed automatically if the
+Keychain has one valid Developer ID Application identity. With none, the build
+keeps Bun's signature. If there are several distinct identities, set
+`EXECUTOR_MACOS_SIGN_IDENTITY` to a certificate's SHA-1 or an unambiguous name.
+Set it to `auto` to require automatic signing, or `none` to skip signing.
+`EXECUTOR_MACOS_SIGN_IDENTIFIER` overrides the default `dev.shuv.executor.v2.cli`.
+Keep the identifier and Apple team consistent so Keychain can recognize the CLI
+across rebuilds.
+
+To sign an existing fork CLI in place by atomic replacement, run
+`bun run fork:sign-cli <binary-path>` with the same environment variables or
+pass `--identity` and `--identifier`. Add `--backup <path>` to retain a copy
+of the old binary, or use `--verify-only` to inspect an existing signature.
 
 Choose only one override. A download error or digest mismatch fails the build;
 the runtime source never changes automatically.

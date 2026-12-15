@@ -11,7 +11,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 84        | 59             | 14      | 11      |
+| `cli`           | 85        | 59             | 15      | 11      |
 | `mcp`           | 49        | 23             | 12      | 14      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
@@ -800,6 +800,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `sign-in.cli-sign-in/keyring-locked` (fails): none
 - `sign-in.cli-sign-in/keyring-locked-concurrent` (fails): blocked: needs deterministic session-lock contention: several controlled CLI processes can run at once, but a waiter behind the lock holder retries on proper-lockfile's wall-clock retry timers and judges the holder's marker by Date.now() against its mtimeMs in node-auth.ts, which no test clock reaches. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).
 - `sign-in.cli-sign-in/logout` (works): journey `cli-sign-in.logout-cloud`, `cli-sign-in.logout-self-host`
+- `sign-in.cli-sign-in/macos-keychain-across-fork-rebuilds` (works): blocked: Needs two signed stock Bun builds from a macOS host with a Developer ID Application certificate and an isolated Keychain with an Always Allow grant. The fork signing tests use a stand-in for Apple's signing commands.
 - `sign-in.cli-sign-in/renewal-host-failed` (fails): none
 - `sign-in.cli-sign-in/renewal-refused` (refuses): none
 - `sign-in.cli-sign-in/stays-signed-in` (works): none

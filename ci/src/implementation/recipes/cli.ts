@@ -2,6 +2,10 @@ import { createHash } from "node:crypto";
 import { Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as ResEdit from "resedit";
+import {
+  resolveForkSigningConfig,
+  signMacosBinary,
+} from "../../../../scripts/fork/macos-codesign.ts";
 import { stockBunValues, type PlatformTarget } from "../../contracts/products.ts";
 import { scanNatives } from "../binaries.ts";
 import { copyTree } from "../store-local.ts";
@@ -148,61 +152,78 @@ export const stampWindowsRuntime = (runtime: string, destination: string, versio
     return destination;
   });
 
-const executableRecipe = (target: Target, stockBun: boolean): Recipe => ({
-  id: cliExecutable(target.name),
-  target: target.name,
-  versioned: target.platform === "win32",
-  needsSigning: false,
-  buildsOn: ["linux", "darwin"],
-  sources: shared,
-  needs: [runtimeJs, bunRuntime(target.name)],
-  values: stockBunValues(stockBun),
-  outputs: () => [{ path: target.executable, role: "intermediate", kind: "file" }],
-  writesSourceTree: false,
-  build: (context) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      const fs = yield* FileSystem.FileSystem;
-      const work = path.join(context.scratch, "compile");
-      yield* fs.makeDirectory(work);
-      yield* fs.copyFile(
-        path.join(context.product(runtimeJs), "standalone-bundle.mjs"),
-        path.join(work, "standalone-bundle.mjs"),
-      );
-      const runtime = path.join(context.product(bunRuntime(target.name)), target.bun);
-      const compileWith =
-        target.platform === "win32" && context.version !== undefined
-          ? yield* stampWindowsRuntime(runtime, path.join(work, target.bun), context.version)
-          : runtime;
-      yield* context.run(
-        "bun",
-        [
-          "build",
-          "--compile",
-          `--target=${bunTarget(target)}`,
-          `--compile-executable-path=${compileWith}`,
-          "--no-compile-autoload-dotenv",
-          "--no-compile-autoload-bunfig",
-          "--no-compile-autoload-tsconfig",
-          "--compile-autoload-package-json",
-          "standalone-bundle.mjs",
-          "--outfile",
-          target.executable,
-        ],
-        { cwd: work },
-      );
-      yield* fs.copyFile(
-        path.join(work, target.executable),
-        path.join(context.out, target.executable),
-      );
-      yield* fs.chmod(path.join(context.out, target.executable), 0o755);
-    }).pipe(failure(context)),
-  check: (context) =>
-    Effect.gen(function* () {
-      const path = yield* Path.Path;
-      return yield* binaryFacts(context, path.join(context.files, target.executable), target);
-    }),
-});
+const executableRecipe = (target: Target, stockBun: boolean): Recipe => {
+  const forkMacos = stockBun && target.platform === "darwin";
+  let signing: ReturnType<typeof resolveForkSigningConfig> | null;
+  const signingConfig = () => {
+    if (!forkMacos || process.platform !== "darwin") return null;
+    if (signing === undefined) signing = resolveForkSigningConfig() ?? null;
+    return signing;
+  };
+  return {
+    id: cliExecutable(target.name),
+    target: target.name,
+    versioned: target.platform === "win32",
+    needsSigning: false,
+    buildsOn: ["linux", "darwin"],
+    sources: forkMacos ? [...shared, "scripts/fork/macos-codesign.ts"] : shared,
+    needs: [runtimeJs, bunRuntime(target.name)],
+    get values() {
+      if (!forkMacos) return stockBunValues(stockBun);
+      const config = signingConfig();
+      return {
+        ...stockBunValues(stockBun),
+        forkMacosSignIdentity: config?.identity.sha1 ?? "unsigned",
+        ...(config === null ? {} : { forkMacosSignIdentifier: config.identifier }),
+      };
+    },
+    outputs: () => [{ path: target.executable, role: "intermediate", kind: "file" }],
+    writesSourceTree: false,
+    build: (context) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const work = path.join(context.scratch, "compile");
+        yield* fs.makeDirectory(work);
+        yield* fs.copyFile(
+          path.join(context.product(runtimeJs), "standalone-bundle.mjs"),
+          path.join(work, "standalone-bundle.mjs"),
+        );
+        const runtime = path.join(context.product(bunRuntime(target.name)), target.bun);
+        const compileWith =
+          target.platform === "win32" && context.version !== undefined
+            ? yield* stampWindowsRuntime(runtime, path.join(work, target.bun), context.version)
+            : runtime;
+        yield* context.run(
+          "bun",
+          [
+            "build",
+            "--compile",
+            `--target=${bunTarget(target)}`,
+            `--compile-executable-path=${compileWith}`,
+            "--no-compile-autoload-dotenv",
+            "--no-compile-autoload-bunfig",
+            "--no-compile-autoload-tsconfig",
+            "--compile-autoload-package-json",
+            "standalone-bundle.mjs",
+            "--outfile",
+            target.executable,
+          ],
+          { cwd: work },
+        );
+        const binary = path.join(work, target.executable);
+        const config = signingConfig();
+        if (config !== null) signMacosBinary(binary, config);
+        yield* fs.copyFile(binary, path.join(context.out, target.executable));
+        yield* fs.chmod(path.join(context.out, target.executable), 0o755);
+      }).pipe(failure(context)),
+    check: (context) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        return yield* binaryFacts(context, path.join(context.files, target.executable), target);
+      }),
+  };
+};
 
 const AnalyticsConfig = Schema.Struct({ key: Schema.String, host: Schema.String });
 

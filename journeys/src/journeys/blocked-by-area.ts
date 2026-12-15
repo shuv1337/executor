@@ -168,6 +168,11 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   },
   ...at("local-web", expiry, ["accounts.connect-from-link/expired-link"]),
   {
+    behavior: "sign-in.cli-sign-in/macos-keychain-across-fork-rebuilds",
+    surface: "cli",
+    seam: "Needs two signed stock Bun builds from a macOS host with a Developer ID Application certificate and an isolated Keychain with an Always Allow grant. The fork signing tests use a stand-in for Apple's signing commands.",
+  },
+  {
     behavior: "sign-in.cli-sign-in/keyring-locked-concurrent",
     surface: "cli",
     seam: "needs deterministic session-lock contention: several controlled CLI processes can run at once, but a waiter behind the lock holder retries on proper-lockfile's wall-clock retry timers and judges the holder's marker by Date.now() against its mtimeMs in node-auth.ts, which no test clock reaches. Proved by hand against a fake locked Secret Service on a private D-Bus session (see the pull requests for issues #264 and #267).",
