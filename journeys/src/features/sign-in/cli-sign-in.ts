@@ -123,6 +123,14 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
+      id: "macos-keychain-across-fork-rebuilds",
+      outcome: "works",
+      observed:
+        "On macOS, after allowing the fork CLI to use Keychain, a rebuild signed with the same Developer ID team and identifier uses that permission.",
+      proof: "The rebuilt CLI reads its previous sign-in without showing another Keychain prompt.",
+      surfaces: ["cli"],
+    },
+    {
       id: "keyring-locked",
       outcome: "fails",
       observed:

@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 412
+- behaviors: 413
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2492,6 +2492,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `renewal-host-failed` fails: When the host fails while renewing the CLI's sign-in, the command says the host failed rather than that the CLI is signed out.
 - behavior `renewal-host-failed` proof: Once the host answers again, the next command works without executor login.
 - behavior `renewal-host-failed` only on: `cli`
+- behavior `macos-keychain-across-fork-rebuilds` works: On macOS, after allowing the fork CLI to use Keychain, a rebuild signed with the same Developer ID team and identifier uses that permission.
+- behavior `macos-keychain-across-fork-rebuilds` proof: The rebuilt CLI reads its previous sign-in without showing another Keychain prompt.
+- behavior `macos-keychain-across-fork-rebuilds` only on: `cli`
 - behavior `keyring-locked` fails: On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out; executor mcp answers each request with the same message.
 - behavior `keyring-locked` proof: Once the keyring answers again, the next command works without executor login.
 - behavior `keyring-locked` only on: `cli`
