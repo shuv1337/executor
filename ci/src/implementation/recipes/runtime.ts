@@ -4,7 +4,7 @@ import { bundleWorkerdHost } from "@executor-js/sdk/node/build";
 import { appsPackage, hostModules } from "@executor-js/apps-host/node/build";
 import type { Module } from "@alchemy.run/cloudflare-runtime/core";
 import { Effect, FileSystem, Path, Schema } from "effect";
-import { build, type Metafile, type Plugin } from "esbuild";
+import { build, type BuildOptions, type Metafile, type Plugin } from "esbuild";
 import { matchesPatterns } from "../inputs.ts";
 import { copyTree } from "../store-local.ts";
 import type { Target } from "../targets.ts";
@@ -52,7 +52,7 @@ export const keptGit = (platform: Target["platform"]): ReadonlyArray<RegExp> =>
 
 const failed = (reason: string) => Effect.die(new Error(reason));
 
-const sourcePlugin = (root: string) =>
+export const sourcePlugin = (root: string) =>
   Effect.gen(function* () {
     const path = yield* Path.Path;
     const embedded = (modules: ReadonlyArray<Module>) =>
@@ -206,9 +206,8 @@ export const uncoveredInputs = (
     .filter((input) => !placed.some((prefix) => input.startsWith(prefix)))
     .filter((input) => !matchesPatterns(sources, input));
 
-export const bundleStandalone = (root: string, outfile: string) =>
+export const standaloneBuild = (root: string, outfile: string, plugin: Plugin) =>
   Effect.gen(function* () {
-    const plugin = yield* sourcePlugin(root);
     const workers = yield* internalWorkers(yield* alchemyRuntime(root));
     const installed: Plugin = {
       name: "standalone-install",
@@ -248,30 +247,34 @@ export const bundleStandalone = (root: string, outfile: string) =>
         );
       },
     };
-    const bundled = yield* Effect.tryPromise(() =>
-      build({
-        absWorkingDir: root,
-        entryPoints: ["scripts/releases/standalone-entry.ts"],
-        outfile,
-        bundle: true,
-        format: "esm",
-        platform: "node",
-        target: "esnext",
-        minify: true,
-        keepNames: true,
-        legalComments: "external",
-        metafile: true,
-        logLevel: "error",
-        define: {
-          "process.env.EXECUTOR_DESKTOP_DEV": '"0"',
-          "import.meta.url": "__executorModuleUrl",
-          "import.meta.resolve": "__executorResolve",
-        },
-        external: ["bun", "bun:*"],
-        banner: { js: standaloneBanner },
-        plugins: [installed, plugin],
-      }),
-    ).pipe(Effect.orDie);
+    return {
+      absWorkingDir: root,
+      entryPoints: ["scripts/releases/standalone-entry.ts"],
+      outfile,
+      bundle: true,
+      format: "esm",
+      platform: "node",
+      target: "esnext",
+      minify: true,
+      keepNames: true,
+      legalComments: "external",
+      metafile: true,
+      logLevel: "error",
+      define: {
+        "process.env.EXECUTOR_DESKTOP_DEV": '"0"',
+        "import.meta.url": "__executorModuleUrl",
+        "import.meta.resolve": "__executorResolve",
+      },
+      external: ["bun", "bun:*"],
+      banner: { js: standaloneBanner },
+      plugins: [installed, plugin],
+    } satisfies BuildOptions;
+  });
+
+export const bundleStandalone = (root: string, outfile: string) =>
+  Effect.gen(function* () {
+    const options = yield* standaloneBuild(root, outfile, yield* sourcePlugin(root));
+    const bundled = yield* Effect.tryPromise(() => build(options)).pipe(Effect.orDie);
     yield* refuseUnsandboxedPageBuilds(root, Object.keys(bundled.metafile.outputs));
     const loaders = Object.keys(bundled.metafile.inputs).filter((input) =>
       /internal[/\\]internal-worker\.mjs$/u.test(input),
@@ -283,35 +286,38 @@ export const bundleStandalone = (root: string, outfile: string) =>
     return bundled.metafile;
   });
 
+export const nodeRuntimeBuild = (root: string, output: string, plugin: Plugin) =>
+  Effect.gen(function* () {
+    return {
+      absWorkingDir: root,
+      entryPoints: { cli: "apps/local/server/src/bin.ts" },
+      outdir: output,
+      outExtension: { ".js": ".mjs" },
+      bundle: true,
+      splitting: true,
+      format: "esm",
+      platform: "node",
+      target: "node24",
+      minify: true,
+      keepNames: true,
+      sourcemap: "external",
+      sourcesContent: false,
+      legalComments: "external",
+      metafile: true,
+      logLevel: "error",
+      define: { "process.env.EXECUTOR_DESKTOP_DEV": '"0"' },
+      external: ["bun", "bun:*", ...installedPackages],
+      banner: {
+        js: 'import { createRequire as __runtimeRequire } from "node:module"; import { fileURLToPath as __runtimeFile } from "node:url"; import { dirname as __runtimeDir } from "node:path"; const require = __runtimeRequire(import.meta.url); const __filename = __runtimeFile(import.meta.url); const __dirname = __runtimeDir(__filename);',
+      },
+      plugins: [plugin],
+    } satisfies BuildOptions;
+  });
+
 export const bundleNodeRuntime = (root: string, output: string) =>
   Effect.gen(function* () {
-    const plugin = yield* sourcePlugin(root);
-    const bundled = yield* Effect.tryPromise(() =>
-      build({
-        absWorkingDir: root,
-        entryPoints: { cli: "apps/local/server/src/bin.ts" },
-        outdir: output,
-        outExtension: { ".js": ".mjs" },
-        bundle: true,
-        splitting: true,
-        format: "esm",
-        platform: "node",
-        target: "node24",
-        minify: true,
-        keepNames: true,
-        sourcemap: "external",
-        sourcesContent: false,
-        legalComments: "external",
-        metafile: true,
-        logLevel: "error",
-        define: { "process.env.EXECUTOR_DESKTOP_DEV": '"0"' },
-        external: ["bun", "bun:*", ...installedPackages],
-        banner: {
-          js: 'import { createRequire as __runtimeRequire } from "node:module"; import { fileURLToPath as __runtimeFile } from "node:url"; import { dirname as __runtimeDir } from "node:path"; const require = __runtimeRequire(import.meta.url); const __filename = __runtimeFile(import.meta.url); const __dirname = __runtimeDir(__filename);',
-        },
-        plugins: [plugin],
-      }),
-    ).pipe(Effect.orDie);
+    const options = yield* nodeRuntimeBuild(root, output, yield* sourcePlugin(root));
+    const bundled = yield* Effect.tryPromise(() => build(options)).pipe(Effect.orDie);
     yield* refuseUnsandboxedPageBuilds(root, Object.keys(bundled.metafile.outputs));
     return bundled.metafile;
   });

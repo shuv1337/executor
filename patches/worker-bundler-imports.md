@@ -32,6 +32,13 @@ imports retain recursive dependency installation. Both options default to the
 previous behavior for other consumers. The patch retains binary-WASM support.
 Recheck these options and the pinned plugin hook when updating worker-bundler.
 
+The patch also exports `./installer`, which points at the hashed chunk
+`dist/installer-DDvaMqav.js`, so the CLI's page build can take
+`registryDependencyProblem` without the root barrel and its esbuild WASM. A
+version bump renames that chunk: re-point the export at the new
+`dist/installer-*.js`. The `cli-bundle-inputs` check fails if either CLI bundle
+reads anything else from worker-bundler.
+
 ## Build memory
 
 The compiler is a Worker isolate with Cloudflare's memory limit, shared by two

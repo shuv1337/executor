@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the check refuses worker-bundler's installer chunk too, the release's own CLI bundles fail the step on every pull request."
+}

@@ -1,0 +1,12 @@
+diff --git a/ci/scripts/check-cli-bundle-inputs.ts b/ci/scripts/check-cli-bundle-inputs.ts
+--- a/ci/scripts/check-cli-bundle-inputs.ts
++++ b/ci/scripts/check-cli-bundle-inputs.ts
+@@ -67,7 +67,7 @@ const check = (
+       const taken = inputs.filter(
+         (input) =>
+           /[/\\]esbuild-wasm[/\\]/u.test(input) ||
+-          (/[/\\]@cloudflare[/\\]worker-bundler[/\\]/u.test(input) && !installer.test(input)),
++          (/[/\\]@cloudflare[/\\]worker-bundler[/\\]/u.test(input) && input.length > 0),
+       );
+       if (!inputs.some((input) => installer.test(input)))
+         problems.push(`the ${name} bundle does not read worker-bundler's installer chunk`);

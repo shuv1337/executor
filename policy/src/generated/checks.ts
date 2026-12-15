@@ -11,6 +11,7 @@ export const checkIds = [
   "apps-version",
   "auth-security",
   "browser-scripts",
+  "cli-bundle-inputs",
   "cloud-build",
   "conflict-markers",
   "css-apply",
