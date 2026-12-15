@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -33,6 +34,7 @@ const secondDeveloper = {
   name: "Developer ID Application: Other Team (0123456789)",
 };
 const development = { sha1: "B".repeat(40), name: "Apple Development: Kevin Crommett" };
+const distribution = { sha1: "D".repeat(40), name: "Apple Distribution: Kevin Crommett" };
 
 const listed = (...identities: ReadonlyArray<typeof developer>) =>
   [
@@ -55,7 +57,10 @@ it("deduplicates repeated Keychain entries by normalized SHA-1", () => {
 it("automatically selects a single distinct Developer ID Application identity", () => {
   const identities = [development, developer, developer];
   expect(resolveSigningIdentity({ identities })).toEqual(developer);
-  expect(resolveSigningIdentity({ identities, requested: " auto " })).toEqual(developer);
+  expect(resolveSigningIdentity({ identities, requested: "auto" })).toEqual(developer);
+  expect(() => resolveSigningIdentity({ identities, requested: " auto " })).toThrow(
+    /No signing identity/u,
+  );
 });
 
 it("refuses automatic signing if there are zero or multiple Developer ID Application identities", () => {
@@ -72,7 +77,7 @@ it("resolves explicit fingerprints case-insensitively and refuses unknown ones",
   expect(
     resolveSigningIdentity({ identities, requested: ` ${developer.sha1.toLowerCase()} ` }),
   ).toEqual(developer);
-  expect(() => resolveSigningIdentity({ identities, requested: development.sha1 })).toThrow(
+  expect(() => resolveSigningIdentity({ identities, requested: "F".repeat(40) })).toThrow(
     /No signing identity/u,
   );
 });
@@ -80,15 +85,35 @@ it("resolves explicit fingerprints case-insensitively and refuses unknown ones",
 it("resolves unique names and substrings, refusing missing or ambiguous ones", () => {
   const identities = [development, developer, developer, secondDeveloper];
   expect(resolveSigningIdentity({ identities, requested: developer.name })).toEqual(developer);
-  expect(resolveSigningIdentity({ identities, requested: "Apple Development:" })).toEqual(
-    development,
-  );
-  expect(() => resolveSigningIdentity({ identities, requested: "Kevin Crommett" })).toThrow(
-    /Ambiguous signing identity/u,
-  );
+  expect(resolveSigningIdentity({ identities, requested: "Kevin Crommett" })).toEqual(developer);
+  expect(() =>
+    resolveSigningIdentity({ identities, requested: "Developer ID Application:" }),
+  ).toThrow(/Ambiguous signing identity/u);
   expect(() => resolveSigningIdentity({ identities, requested: "Unknown" })).toThrow(
     /No signing identity/u,
   );
+});
+
+it.each([development, distribution])(
+  "refuses explicit $name identities by fingerprint or name",
+  (rejected) => {
+    const identities = [developer, rejected];
+    for (const requested of [rejected.sha1, rejected.name])
+      expect(() => resolveSigningIdentity({ identities, requested })).toThrow(
+        /No signing identity.*Developer ID Application/u,
+      );
+  },
+);
+
+it.each(["", " \t "])("rejects an explicitly blank signing identity (%#)", (requested) => {
+  expect(() => resolveSigningIdentity({ identities: [developer], requested })).toThrow(
+    /--identity and EXECUTOR_MACOS_SIGN_IDENTITY cannot be empty/u,
+  );
+  expect(() =>
+    resolveForkSigningConfig({ [SIGN_IDENTITY_ENV]: requested }, () => {
+      throw new Error("Must not query Keychain for an invalid setting");
+    }),
+  ).toThrow(/--identity and EXECUTOR_MACOS_SIGN_IDENTITY cannot be empty/u);
 });
 
 it("keeps fork builds unsigned when opted out or no Developer ID is installed", () => {
@@ -229,9 +254,9 @@ it("signs and verifies a sibling copy before atomically replacing the original",
   });
   const staged = calls[0]?.at(-1);
   expect(calls).toEqual([
-    ["--force", "--sign", developer.sha1, "--identifier", identifier, staged],
-    ["--verify", "--strict", "--verbose=2", staged],
-    ["-dv", "--verbose=2", staged],
+    ["--force", "--sign", developer.sha1, "--identifier", identifier, "--", staged],
+    ["--verify", "--strict", "--verbose=2", "--", staged],
+    ["-dv", "--verbose=2", "--", staged],
   ]);
   expect(summary).toEqual({
     targetPath: target,
@@ -244,6 +269,55 @@ it("signs and verifies a sibling copy before atomically replacing the original",
   expect(lstatSync(target).ino).not.toBe(original.ino);
   expect(lstatSync(target).mode).toBe(original.mode);
   expect(readFileSync(target, "utf8")).toBe("signed");
+  expect(readdirSync(directory)).toEqual([basename(target)]);
+});
+
+it.each([0o555, 0o444])(
+  "preserves read-only permissions on the signed binary and backup (%#)",
+  (mode) => {
+    const { directory, target, original } = fixture(onTestFinished);
+    chmodSync(target, mode);
+    const backupPath = join(directory, "backup");
+    signMacosBinary(target, {
+      ...options,
+      backupPath,
+      run: (_command, args) => {
+        const staged = args.at(-1)!;
+        expect(lstatSync(target).mode & 0o7777).toBe(mode);
+        if (args[0] === "--force") {
+          expect(lstatSync(staged).mode & 0o7777).toBe(mode | 0o200);
+          writeFileSync(staged, "signed");
+        }
+        return args[0] === "-dv" ? signedOutput : success;
+      },
+    });
+    expect(lstatSync(target).ino).not.toBe(original.ino);
+    expect(lstatSync(target).mode & 0o7777).toBe(mode);
+    expect(readFileSync(target, "utf8")).toBe("signed");
+    expect(lstatSync(backupPath).mode & 0o7777).toBe(mode);
+    expect(readFileSync(backupPath, "utf8")).toBe("unsigned");
+  },
+);
+
+it.each([
+  [
+    display.replace(developer.name, development.name),
+    /Authority must be a Developer ID Application/u,
+  ],
+  [display.replace(developer.name, secondDeveloper.name), /Expected signature Authority/u],
+  [
+    display.replace("TeamIdentifier=7H54B326YZ", "TeamIdentifier=0123456789"),
+    /Expected signature TeamIdentifier/u,
+  ],
+])("refuses invalid signer metadata before replacing the original (%#)", (stderr, message) => {
+  const { directory, target, assertOriginal } = fixture(onTestFinished);
+  expect(() =>
+    signMacosBinary(target, {
+      ...options,
+      run: (_command, args) => (args[0] === "-dv" ? { stdout: "", stderr } : success),
+    }),
+  ).toThrow(message);
+  assertOriginal();
   expect(readdirSync(directory)).toEqual([basename(target)]);
 });
 
@@ -312,10 +386,24 @@ it("can verify an existing binary without modifying it", ({ onTestFinished }) =>
     run: (command, args) => {
       expect(command).toBe("/usr/bin/codesign");
       expect(args[0]).toMatch(/^(--verify|-dv)$/u);
-      expect(args.at(-1)).toBe(target);
+      expect(args.slice(-2)).toEqual(["--", target]);
       return args[0] === "-dv" ? signedOutput : success;
     },
   });
   expect(summary).toMatchObject({ targetPath: target, identifier, authority: developer.name });
+  assertOriginal();
+});
+
+it("rejects a non-Developer-ID signature in verify-only mode", ({ onTestFinished }) => {
+  const { target, assertOriginal } = fixture(onTestFinished);
+  expect(() =>
+    verifyMacosBinary(target, {
+      platform: "darwin",
+      run: (_command, args) =>
+        args[0] === "-dv"
+          ? { stdout: "", stderr: display.replace(developer.name, development.name) }
+          : success,
+    }),
+  ).toThrow(/Authority must be a Developer ID Application/u);
   assertOriginal();
 });

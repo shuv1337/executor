@@ -19,6 +19,7 @@ export const SIGN_IDENTIFIER_ENV = "EXECUTOR_MACOS_SIGN_IDENTIFIER";
 const security = "/usr/bin/security";
 const codesign = "/usr/bin/codesign";
 const sha1Pattern = /^[0-9A-Fa-f]{40}$/u;
+const developerIdPrefix = "Developer ID Application:";
 
 type SigningIdentity = { readonly sha1: string; readonly name: string };
 type SigningConfig = { readonly identity: SigningIdentity; readonly identifier: string };
@@ -55,7 +56,14 @@ export const parseCodesignIdentities = (output: string): SigningIdentity[] =>
   );
 
 const developerIds = (identities: ReadonlyArray<SigningIdentity>) =>
-  identities.filter(({ name }) => name.startsWith("Developer ID Application:"));
+  identities.filter(({ name }) => name.startsWith(developerIdPrefix));
+
+const requireNonBlankIdentity = (requested: string | undefined) => {
+  if (requested?.trim() === "")
+    throw new Error(
+      `--identity and ${SIGN_IDENTITY_ENV} cannot be empty; use "auto" for automatic selection.`,
+    );
+};
 
 export const resolveSigningIdentity = ({
   requested,
@@ -64,18 +72,23 @@ export const resolveSigningIdentity = ({
   readonly requested?: string | undefined;
   readonly identities: ReadonlyArray<SigningIdentity>;
 }): SigningIdentity => {
+  requireNonBlankIdentity(requested);
   const selection = requested?.trim();
-  const automatic = !selection || selection === "auto";
+  const automatic = selection === undefined || requested === "auto";
+  const candidates = developerIds(identities);
   const matches = uniqueIdentities(
     automatic
-      ? developerIds(identities)
+      ? candidates
       : sha1Pattern.test(selection)
-        ? identities.filter(({ sha1 }) => sha1.toUpperCase() === selection.toUpperCase())
-        : identities.filter(({ name }) => name.includes(selection)),
+        ? candidates.filter(({ sha1 }) => sha1.toUpperCase() === selection.toUpperCase())
+        : candidates.filter(({ name }) => name.includes(selection)),
   );
   const label = automatic ? "Developer ID Application identities" : JSON.stringify(selection);
   const [match] = matches;
-  if (!match) throw new Error(`No signing identity found for ${label}; set ${SIGN_IDENTITY_ENV}.`);
+  if (!match)
+    throw new Error(
+      `No signing identity found for ${label}; set ${SIGN_IDENTITY_ENV} to a Developer ID Application identity.`,
+    );
   if (matches.length > 1) {
     throw new Error(
       `Ambiguous signing identity for ${label}: ${matches.map(({ sha1, name }) => `${sha1} (${name})`).join(", ")}. Set ${SIGN_IDENTITY_ENV} to the desired SHA-1.`,
@@ -101,8 +114,10 @@ export const resolveForkSigningConfig = (
   env: NodeJS.ProcessEnv = process.env,
   run: CommandRunner = runCommand,
 ): SigningConfig | undefined => {
-  const requested = env[SIGN_IDENTITY_ENV]?.trim();
-  if (requested === "none" || requested === "unsigned") return undefined;
+  const requested = env[SIGN_IDENTITY_ENV];
+  const selection = requested?.trim();
+  if (selection === "none" || selection === "unsigned") return undefined;
+  requireNonBlankIdentity(requested);
   const identities = listIdentities(run);
   if (requested === undefined && developerIds(identities).length === 0) return undefined;
   return {
@@ -132,7 +147,13 @@ type CodesignDetails = ReturnType<typeof parseCodesignDetails>;
 
 export const assertValidForkSignature = (
   details: CodesignDetails,
-  { expectedIdentifier }: { readonly expectedIdentifier: string },
+  {
+    expectedIdentifier,
+    expectedIdentity,
+  }: {
+    readonly expectedIdentifier: string;
+    readonly expectedIdentity?: SigningIdentity | undefined;
+  },
 ): void => {
   if (details.identifier !== expectedIdentifier)
     throw new Error(
@@ -142,7 +163,17 @@ export const assertValidForkSignature = (
     throw new Error("The binary has an ad-hoc signature.");
   if (!details.teamIdentifier || details.teamIdentifier === "not set")
     throw new Error("The signature does not have a TeamIdentifier.");
-  if (!details.authority) throw new Error("The signature does not have an Authority.");
+  if (!details.authority?.startsWith(developerIdPrefix))
+    throw new Error("The signature Authority must be a Developer ID Application identity.");
+  if (expectedIdentity !== undefined) {
+    if (details.authority !== expectedIdentity.name)
+      throw new Error(
+        `Expected signature Authority ${expectedIdentity.name}, got ${details.authority}.`,
+      );
+    const team = /\(([A-Z0-9]{10})\)$/u.exec(expectedIdentity.name)?.[1];
+    if (team !== undefined && details.teamIdentifier !== team)
+      throw new Error(`Expected signature TeamIdentifier ${team}, got ${details.teamIdentifier}.`);
+  }
 };
 
 type BinaryOptions = {
@@ -161,11 +192,16 @@ const regularFile = (file: string) => {
   return stats;
 };
 
-const verify = (file: string, identifier: string, run: CommandRunner) => {
-  run(codesign, ["--verify", "--strict", "--verbose=2", file]);
-  const { stdout, stderr } = run(codesign, ["-dv", "--verbose=2", file]);
+const verify = (
+  file: string,
+  identifier: string,
+  run: CommandRunner,
+  expectedIdentity?: SigningIdentity,
+) => {
+  run(codesign, ["--verify", "--strict", "--verbose=2", "--", file]);
+  const { stdout, stderr } = run(codesign, ["-dv", "--verbose=2", "--", file]);
   const details = parseCodesignDetails(`${stdout}\n${stderr}`);
-  assertValidForkSignature(details, { expectedIdentifier: identifier });
+  assertValidForkSignature(details, { expectedIdentifier: identifier, expectedIdentity });
   return {
     identifier,
     authority: details.authority,
@@ -213,10 +249,11 @@ export const signMacosBinary = (
   if (!sha1Pattern.test(sha1)) throw new Error(`Invalid signing identity SHA-1: ${identity.sha1}`);
   validateIdentifier(identifier);
 
-  return withStagedCopy(target, target, mode, (staged) => {
+  return withStagedCopy(target, target, mode | 0o200, (staged) => {
     // external: Stock Bun needs JIT; leave the hardened runtime off.
-    run(codesign, ["--force", "--sign", sha1, "--identifier", identifier, staged]);
-    const details = verify(staged, identifier, run);
+    run(codesign, ["--force", "--sign", sha1, "--identifier", identifier, "--", staged]);
+    const details = verify(staged, identifier, run, identity);
+    chmodSync(staged, mode & 0o7777);
     if (backup !== undefined)
       withStagedCopy(target, backup, mode, (copy) => linkSync(copy, backup));
     renameSync(staged, target);
@@ -249,6 +286,8 @@ const main = () => {
     throw new Error(
       "Usage: fork:sign-cli <binary-path> [--identity <sha1|name|auto>] [--identifier <id>] [--backup <path>] [--verify-only]",
     );
+  const requested = values.identity ?? process.env[SIGN_IDENTITY_ENV];
+  requireNonBlankIdentity(requested);
   requireDarwin();
   const identifier =
     values.identifier ?? process.env[SIGN_IDENTIFIER_ENV] ?? DEFAULT_FORK_CLI_IDENTIFIER;
@@ -256,7 +295,7 @@ const main = () => {
     ? verifyMacosBinary(target, { identifier })
     : signMacosBinary(target, {
         identity: resolveSigningIdentity({
-          requested: values.identity ?? process.env[SIGN_IDENTITY_ENV],
+          requested,
           identities: listIdentities(runCommand),
         }),
         identifier,

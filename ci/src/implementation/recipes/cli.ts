@@ -156,9 +156,9 @@ const executableRecipe = (target: Target, stockBun: boolean): Recipe => {
   const forkMacos = stockBun && target.platform === "darwin";
   let signing: ReturnType<typeof resolveForkSigningConfig> | null;
   const signingConfig = () => {
-    if (forkMacos && process.platform === "darwin")
-      return (signing ??= resolveForkSigningConfig() ?? null);
-    return null;
+    if (!forkMacos || process.platform !== "darwin") return null;
+    if (signing === undefined) signing = resolveForkSigningConfig() ?? null;
+    return signing;
   };
   return {
     id: cliExecutable(target.name),
