@@ -43,5 +43,13 @@ export default {
         "http local PUT /dashboard/api/mcp/connections/:connection",
       ],
     },
+    "router-grant-edit": {
+      title:
+        "a Local router listing withholds the routers when its OAuth grant narrows during the listing, and an unchanged grant keeps its account label",
+      verifies: [
+        "tools.find-and-call/local-router-grant-edit",
+        "http local POST /v1/account-connections/submit",
+      ],
+    },
   },
 } as const satisfies TestFile;

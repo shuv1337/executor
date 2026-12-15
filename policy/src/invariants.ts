@@ -1977,7 +1977,7 @@ export const invariants = {
   },
   "mcp-router-grant-revision": {
     file: "packages/mcp-auth/test/connection-revision.test.ts",
-    rule: "Reordering a grant's policy keys preserves its router revision. Changing the grant id or its policy changes it.",
+    rule: "Reordering a grant's policy keys, at the top level or inside an app's tool scope, preserves its router revision. Changing the grant id or its policy changes it.",
     whyNoSurface:
       "The router revision is compared inside one tools/list request and never leaves the host. A client sees only whether the routers were listed, and cannot store the same policy with its keys in a different order.",
     imports: ["../src/contracts/connection.ts", "../src/contracts/grant.ts"],

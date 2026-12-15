@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 40        | 17             | 14      | 9       |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 81        | 59             | 14      | 8       |
-| `mcp`           | 47        | 23             | 12      | 12      |
+| `mcp`           | 47        | 23             | 11      | 13      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -855,7 +855,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.
 - `tools.find-and-call/local-connection-listing` (works): none
 - `tools.find-and-call/local-connection-revision-unavailable` (fails): blocked: Local OAuth computes the revision before returning a scoped grant. The lab cannot supply a scoped grant without a revision to verifiedLocalAccess or make crypto.subtle.digest fail inside connectionRevision. It needs control of those two results to check the HTTP 503 responses to a scoped MCP request.
-- `tools.find-and-call/local-router-grant-edit` (refuses): blocked: Local builds a router listing for Apps v1 apps from its own databases inside one tools/list request, and the Lab does not run the Apps v2 per-member listings that could reach a stand-in, so no product signal lets a test narrow the grant through /api/auth/mcp/grants/narrow between Local's discovery start and its final router check. Needs a Lab seam that holds a Local tools/list after its router inventory read. mcp-router-inventory and hosted-mcp-start-authority cover the shared recheck and Hosted forwarding, and local-mcp-connection.parked-edit covers a Local edit across requests.
+- `tools.find-and-call/local-router-grant-edit` (refuses): none
 - `tools.find-and-call/resumed-workflow-pins` (works): blocked: The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.
 - `tools.find-and-call/router-access-changed` (refuses): none
 - `tools.find-and-call/router-inventory` (works): none

@@ -40,24 +40,41 @@ tests(declarations, {
       const grant = grantOf({
         id,
         target: { kind: "mcp", mode: "model" },
-        policy: { ...tools, apps: [{ app: "app_notes", tools: { kind: "readOnly" } }] },
+        policy: {
+          ...tools,
+          apps: [
+            { app: "app_notes", tools: { kind: "readOnly" } },
+            { app: "app_mail", tools: { kind: "selected", names: ["read", "send"] } },
+          ],
+        },
       });
       const revision = yield* routerGrantRevision(grant);
       if (grant.policy.kind !== "tools") return yield* Effect.die("A tools policy decoded as all");
+      const scopes = grant.policy.apps.map(({ tools }) =>
+        tools.kind === "selected" ? { names: tools.names, kind: tools.kind } : tools,
+      );
+      const nested: Grant = {
+        ...grant,
+        policy: {
+          ...grant.policy,
+          apps: grant.policy.apps.map(({ app }, index) => ({ app, tools: scopes[index]! })),
+        },
+      };
       const reordered: Grant = {
         target: { mode: "model", kind: "mcp" },
         policy: {
-          apps: grant.policy.apps.map(({ app, tools }) => ({ tools, app })),
+          apps: grant.policy.apps.map(({ app }, index) => ({ tools: scopes[index]!, app })),
           approval: "client",
           kind: "tools",
         },
         id: grant.id,
       };
+      expect(yield* routerGrantRevision(nested)).toBe(revision);
       expect(yield* routerGrantRevision(reordered)).toBe(revision);
       for (const changed of [
         { ...grant, id: grantOf({ ...grant, id: `${id}-other` }).id },
         { ...grant, policy: { ...grant.policy, approval: "browser" as const } },
-        { ...grant, policy: { ...tools, apps: [] } },
+        { ...grant, policy: { ...grant.policy, apps: grant.policy.apps.slice(0, 1) } },
         { ...grant, policy: { kind: "all" as const } },
       ])
         expect(yield* routerGrantRevision(changed)).not.toBe(revision);
