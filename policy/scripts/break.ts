@@ -10,7 +10,11 @@ import type { BreakFailure, BreakNote } from "../src/contracts/test.ts";
 
 type HostedProject = "cloud" | "self-host";
 
-const parseSelection = () => {
+const parseSelection = (): {
+  all: boolean;
+  wanted: string[];
+  project: HostedProject | undefined;
+} => {
   const { values, positionals } = parseArgs({
     options: { all: { type: "boolean" }, project: { type: "string", multiple: true } },
     allowPositionals: true,
@@ -18,9 +22,9 @@ const parseSelection = () => {
   const projects = values.project ?? [];
   if (projects.length > 1) throw new Error("Pass --project at most once.");
   const [project] = projects;
-  if (project !== undefined && project !== "cloud" && project !== "self-host")
-    throw new Error("--project must be cloud or self-host.");
-  return { all: values.all, wanted: positionals, project };
+  if (project === undefined || project === "cloud" || project === "self-host")
+    return { all: values.all ?? false, wanted: positionals, project };
+  throw new Error("--project must be cloud or self-host.");
 };
 
 const isHosted = (testFile: string) => testFile.includes("/test/hosted/");
