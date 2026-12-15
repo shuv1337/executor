@@ -1,0 +1,13 @@
+diff --git a/packages/apps-next/test-apps/x-direct-messages/poll.ts b/packages/apps-next/test-apps/x-direct-messages/poll.ts
+index 5401566f1..b2b2d74da 100644
+--- a/packages/apps-next/test-apps/x-direct-messages/poll.ts
++++ b/packages/apps-next/test-apps/x-direct-messages/poll.ts
+@@ -37,7 +37,7 @@ const pollMember = (ownerId: string) =>
+ 
+ export const PollNewMessages = ClusterCron.make({
+   name: "poll-new-messages",
+-  cron: Cron.parseUnsafe("0 * * * * *", "UTC"),
++  cron: Cron.parseUnsafe("0 */2 * * * *", "UTC"),
+   calculateNextRunFromPrevious: true,
+   execute: Effect.gen(function* () {
+     for (const ownerId of yield* polledMembers) yield* pollMember(ownerId);
