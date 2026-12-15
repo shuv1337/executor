@@ -1,0 +1,10 @@
+diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
+--- a/packages/mcp/src/implementation/surface-tools.ts
++++ b/packages/mcp/src/implementation/surface-tools.ts
+@@ -193,5 +193,5 @@
+         : undefined;
+     if (snapshot?.authority === "") return undefined;
+-    const inventory = snapshot?.authority === undefined ? backend : snapshot.discovery;
++    const inventory = snapshot === undefined ? backend : snapshot.discovery;
+     const apps = yield* surfaceApps(inventory);
+     const layout = layoutOf(state.toolMode, family, apps.length);

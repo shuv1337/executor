@@ -216,6 +216,12 @@ export const checkSteps: ReadonlyArray<CheckStep> = [
     needsAppsBuild: false,
   },
   {
+    id: "cli-bundle-inputs",
+    name: "CLI bundle inputs",
+    command: "node ci/scripts/check-cli-bundle-inputs.ts",
+    needsAppsBuild: false,
+  },
+  {
     id: "feature-map",
     name: "feature map",
     command: "bun run features:check",

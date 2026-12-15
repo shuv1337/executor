@@ -1,5 +1,5 @@
 import * as Testing from "apps/testing";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { app } from "../index.ts";
 import { type FakeX, makeFakeX, type RateWindow } from "./x-fake.ts";
@@ -25,6 +25,7 @@ export const setup = (
       tokens: { "x:u1": me.token, xApp: "app-bearer" },
       settings: { X_CLIENT_SECRET: clientSecret },
       appUrl: options.appUrl ?? "https://x-dms.apps.example",
+      now: yield* Clock.currentTimeMillis,
       ...(options.database === undefined ? {} : { database: options.database }),
     });
     return { x, dms };

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the check accepts a bundle that builds worker-bundler's root barrel, options that load every .wasm import as empty pass the step and ship an empty esbuild.wasm."
+}

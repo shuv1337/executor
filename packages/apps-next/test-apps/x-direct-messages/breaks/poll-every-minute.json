@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Polling every other minute instead of every minute misses the minute the tests advance through: the CRC-failure test fails where the next minute's poll must read X once more (webhook.test.ts:196), and the unreachable-host test fails where the message must have arrived by polling. The fixture's fixed clock is what makes this deterministic; on the wall clock the first run's minute depended on when the test started."
+}

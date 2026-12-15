@@ -38,5 +38,15 @@ export default {
         "a router listing still shows aged operations and starts at most two of their renewals",
       verifies: ["tools.find-and-call/router-listing-no-wait"],
     },
+    "blank-authority": {
+      title:
+        "a router listing whose discovery starts with a blank authority withholds the enrichment without reading the inventory",
+      verifies: ["tools.find-and-call/router-access-changed"],
+    },
+    "unrevisioned-live": {
+      title:
+        "a router listing whose discovery starts without an authority reads apps and accounts live and never uses the snapshot",
+      verifies: ["tools.find-and-call/router-live-without-revision"],
+    },
   },
 } as const satisfies TestFile;

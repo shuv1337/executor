@@ -1,0 +1,12 @@
+diff --git a/ci/scripts/check-cli-bundle-inputs.ts b/ci/scripts/check-cli-bundle-inputs.ts
+--- a/ci/scripts/check-cli-bundle-inputs.ts
++++ b/ci/scripts/check-cli-bundle-inputs.ts
+@@ -87,7 +87,7 @@ const check = (
+         logLevel: "silent",
+         plugins: [barrel, ...plugins],
+       });
+-      problems.push(
++      passed.push(
+         `the ${name} bundle built worker-bundler's root barrel with its esbuild.wasm import; a .wasm import the bundle does not handle must fail it`,
+       );
+     } catch (cause) {
