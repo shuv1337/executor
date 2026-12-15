@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import {
   UpdateFiles,
   updateDetail,
+  usesStockBun,
   type ProductFile,
   type ProductManifest,
 } from "../contracts/products.ts";
@@ -55,6 +56,11 @@ export interface Publication<A> {
 }
 
 export const sha256Sums = (manifest: ProductManifest): Publication<string> => {
+  if (manifest.products.some(usesStockBun))
+    return {
+      value: undefined,
+      problems: ["Products built with --stock-bun are local-only and cannot be published"],
+    };
   const files = publishedFiles(manifest);
   const problems: Array<string> = [];
   const lines: Array<string> = [];

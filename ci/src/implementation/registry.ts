@@ -13,13 +13,14 @@ import {
 } from "./recipes/js.ts";
 import { launcherStubRecipe } from "./recipes/stub.ts";
 import { collectorRecipes } from "./recipes/collector.ts";
-import { nativeRecipes, readNativePins } from "./recipes/natives.ts";
+import { bunRuntimeSource, nativeRecipes, readNativePins } from "./recipes/natives.ts";
 import { selfhostRecipes } from "./recipes/selfhost.ts";
 import { gitSourcesRecipe } from "./recipes/sources.ts";
 import { macRecipes } from "./recipes/macos.ts";
 
-export const allRecipes = (root: string) =>
+export const allRecipes = (root: string, stockBun = false) =>
   Effect.gen(function* () {
+    const bun = yield* bunRuntimeSource(stockBun);
     const pins = yield* readNativePins(root);
     const recipes: ReadonlyArray<Recipe> = [
       appsFrameworkRecipe,
@@ -29,7 +30,7 @@ export const allRecipes = (root: string) =>
       runtimeJsRecipe,
       desktopShellRecipe,
       launcherStubRecipe,
-      ...nativeRecipes(pins),
+      ...nativeRecipes(pins, bun),
       ...collectorRecipes,
       ...cliRecipes,
       launcherRecipe,

@@ -3,6 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { createHash } from "node:crypto";
+import { forkWorkflows } from "../preflight.ts";
 import {
   acceptedNotes,
   git,
@@ -11,6 +12,7 @@ import {
   notes,
   portMarker,
   portTrailers,
+  publicationFixture,
   realisticNotes,
   refusedNotes,
   repositories,
@@ -30,7 +32,7 @@ const merges: ReadonlyArray<Merge> = [
   {
     title: "Add executor upgrade --rollback (#102)",
     body: "Release-note: The upgrade command takes --rollback to go back to the version you had before.",
-    files: ["apps/cli/src/upgrade.ts"],
+    files: ["apps/local/desktop/src/implementation/updates.ts"],
   },
   {
     title: "Fix self-host 502s behind a proxy (#103)",
@@ -886,7 +888,7 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
             {
               title: "Add executor upgrade (#91)",
               body: "Release-note: The upgrade command updates Executor in place.",
-              files: ["apps/cli/src/upgrade.ts"],
+              files: ["apps/local/desktop/src/implementation/updates.ts"],
             },
             {
               title: "Hide a note (#92)",
@@ -1017,51 +1019,18 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
   );
 
   it.effect(
-    "desktop-feed.ts puts the notes that reach the desktop into each channel file as electron-updater's releaseNotes with how far back they are whole, and the release workflow checks them as the feed reads them before any build and in the publish job before it makes anything public",
+    "publication puts the notes that reach the desktop into each channel file as electron-updater's releaseNotes and refuses malformed or mismatched history",
     () =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
         const version = JSON.parse(yield* fs.readFileString("apps/cli/package.json")).version;
-        const channel = version.includes("-beta.") ? "beta" : "latest";
         const directory = yield* fs.makeTempDirectoryScoped({ prefix: "executor-feed-notes-" });
-        const platforms = [
-          ["darwin", "arm64", `executor-v2-${channel}-mac.yml`],
-          ["darwin", "x64", `executor-v2-${channel}-mac.yml`],
-          ["linux", "x64", `executor-v2-${channel}-linux.yml`],
-          ["linux", "arm64", `executor-v2-${channel}-linux-arm64.yml`],
-          ["win32", "x64", `executor-v2-${channel}.yml`],
-        ] as const;
-        for (const [platform, arch, file] of platforms) {
-          const artifacts = path.join(
-            directory,
-            "artifacts",
-            `${version}-${platform}-${arch}`,
-            "desktop-artifacts",
-          );
-          yield* fs.makeDirectory(artifacts, { recursive: true });
-          const bytes = Buffer.from(`${platform}-${arch}`);
-          const installer = `executor-desktop-${version}-${platform}-${arch}.zip`;
-          yield* fs.writeFile(path.join(artifacts, installer), bytes);
-          yield* fs.writeFileString(
-            path.join(artifacts, file),
-            JSON.stringify({
-              version,
-              files: [
-                {
-                  url: installer,
-                  sha512: createHash("sha512").update(bytes).digest("base64"),
-                  size: bytes.length,
-                },
-              ],
-              releaseDate: "2026-11-17T00:00:00.000Z",
-            }),
-          );
-        }
+        const fixture = yield* publicationFixture(directory, version);
+        const json = path.join(directory, "notes.json");
         const writeNotes = (first: string, since: string | null = "2.0.0-beta.2") =>
           fs.writeFileString(
-            path.join(directory, "notes.json"),
+            json,
             JSON.stringify({
               ...(since === null ? {} : { since }),
               releases: [
@@ -1081,33 +1050,11 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
               ],
             }),
           );
-        const run = (args: ReadonlyArray<string>) =>
-          Effect.gen(function* () {
-            const child = yield* processes.spawn(
-              ChildProcess.make("node", ["scripts/releases/desktop-feed.ts", ...args], {
-                stdout: "pipe",
-                stderr: "pipe",
-              }),
-            );
-            const [stdout, stderr, exitCode] = yield* Effect.all(
-              [
-                child.stdout.pipe(Stream.decodeText(), Stream.mkString),
-                child.stderr.pipe(Stream.decodeText(), Stream.mkString),
-                child.exitCode,
-              ],
-              { concurrency: "unbounded" },
-            );
-            return { log: `${stdout}${stderr}`, exitCode: Number(exitCode) };
-          }).pipe(Effect.scoped);
-        const feed = (output: string) =>
-          run([path.join(directory, "artifacts"), output, path.join(directory, "notes.json")]);
-        const check = () => run(["--check-notes", path.join(directory, "notes.json")]);
-
         yield* writeNotes(version);
         const output = path.join(directory, "feed");
-        const result = yield* feed(output);
+        const result = yield* fixture.publish(json, output);
         expect(result.exitCode, result.log).toBe(0);
-        for (const [, , file] of platforms) {
+        for (const file of fixture.channelFiles) {
           const written = JSON.parse(yield* fs.readFileString(path.join(output, file)));
           expect(written.releaseNotes, file).toEqual([
             { version, note: "Search answers faster.\nThe desktop app has a tray menu." },
@@ -1118,14 +1065,13 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
         }
 
         yield* writeNotes("2.0.0-beta.4");
-        const wrong = yield* feed(path.join(directory, "wrong"));
+        const refusedOutput = path.join(directory, "refused");
+        const check = () => fixture.publish(json, refusedOutput);
+        const wrong = yield* check();
         expect(wrong.exitCode).not.toBe(0);
         expect(wrong.log).toContain(`does not start with ${version}`);
 
-        const refused = yield* check();
-        expect(refused.exitCode).not.toBe(0);
-        expect(refused.log).toContain(`does not start with ${version}`);
-        yield* fs.writeFileString(path.join(directory, "notes.json"), "{ not json");
+        yield* fs.writeFileString(json, "{ not json");
         expect((yield* check()).exitCode).not.toBe(0);
         yield* writeNotes(version, null);
         expect((yield* check()).exitCode).not.toBe(0);
@@ -1133,13 +1079,8 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
         const notAfter = yield* check();
         expect(notAfter.exitCode).not.toBe(0);
         expect(notAfter.log).toContain("lists a release that is not after its since, 2.0.0-beta.3");
-        yield* writeNotes(version);
-        const before = yield* fs.readDirectory(directory, { recursive: true });
-        const accepted = yield* check();
-        expect(accepted.exitCode, accepted.log).toBe(0);
-        expect((yield* fs.readDirectory(directory, { recursive: true })).toSorted()).toEqual(
-          before.toSorted(),
-        );
+        expect(yield* fs.exists(refusedOutput)).toBe(false);
+        if (yield* forkWorkflows) return;
         const workflow = yield* fs.readFileString(".github/workflows/release-artifacts.yml");
         const metadata = workflow.slice(
           workflow.indexOf("\n  metadata:\n"),
@@ -1411,9 +1352,7 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
         const version = JSON.parse(yield* fs.readFileString("apps/cli/package.json")).version;
-        const channel = version.includes("-beta.") ? "beta" : "latest";
         const repos = yield* repositories([
           {
             title: "Rename teams (#700)",
@@ -1433,56 +1372,11 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
         const json = path.join(directory, "notes.json");
         const written = yield* notes(repos, ["--version", version, "--json", json]);
         expect(written.exitCode, written.stdout + written.stderr).toBe(0);
-        const files = [
-          ["darwin", "arm64", `executor-v2-${channel}-mac.yml`],
-          ["darwin", "x64", `executor-v2-${channel}-mac.yml`],
-          ["linux", "x64", `executor-v2-${channel}-linux.yml`],
-          ["linux", "arm64", `executor-v2-${channel}-linux-arm64.yml`],
-          ["win32", "x64", `executor-v2-${channel}.yml`],
-        ] as const;
-        for (const [platform, arch, file] of files) {
-          const artifacts = path.join(
-            directory,
-            "artifacts",
-            `${version}-${platform}-${arch}`,
-            "desktop-artifacts",
-          );
-          yield* fs.makeDirectory(artifacts, { recursive: true });
-          const bytes = Buffer.from(`${platform}-${arch}`);
-          const installer = `executor-desktop-${version}-${platform}-${arch}.zip`;
-          yield* fs.writeFile(path.join(artifacts, installer), bytes);
-          yield* fs.writeFileString(
-            path.join(artifacts, file),
-            JSON.stringify({
-              version,
-              files: [
-                {
-                  url: installer,
-                  sha512: createHash("sha512").update(bytes).digest("base64"),
-                  size: bytes.length,
-                },
-              ],
-              releaseDate: "2026-11-17T00:00:00.000Z",
-            }),
-          );
-        }
+        const fixture = yield* publicationFixture(directory, version);
         const output = path.join(directory, "feed");
-        const child = yield* processes.spawn(
-          ChildProcess.make(
-            "node",
-            ["scripts/releases/desktop-feed.ts", path.join(directory, "artifacts"), output, json],
-            { stdout: "pipe", stderr: "pipe" },
-          ),
-        );
-        const [log, exitCode] = yield* Effect.all(
-          [
-            Stream.merge(child.stdout, child.stderr).pipe(Stream.decodeText(), Stream.mkString),
-            child.exitCode,
-          ],
-          { concurrency: "unbounded" },
-        );
-        expect(Number(exitCode), log).toBe(0);
-        for (const [, , file] of files) {
+        const result = yield* fixture.publish(json, output);
+        expect(result.exitCode, result.log).toBe(0);
+        for (const file of fixture.channelFiles) {
           const feed = JSON.parse(yield* fs.readFileString(path.join(output, file)));
           expect(feed.releaseNotes[0], file).toEqual({
             version,
@@ -1573,7 +1467,7 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
           {
             title: "Add executor upgrade --rollback (#304)",
             body: "Release-note: PRIVATE the CLI alone.",
-            files: ["apps/cli/src/upgrade.ts", "apps/local/desktop/src/menu.ts"],
+            files: ["apps/local/desktop/src/implementation/updates.ts"],
           },
           {
             title: "Share sign-in limits per client (#309)",
@@ -1654,7 +1548,6 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
-        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
         const desktop =
           "The desktop app no longer interrupts you with a dialog when an update is ready; a card in the sidebar shows it, and you can restart to install it from there.";
         const tokens =
@@ -1712,7 +1605,6 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
         });
 
         const version = JSON.parse(yield* fs.readFileString("apps/cli/package.json")).version;
-        const channel = version.includes("-beta.") ? "beta" : "latest";
         const published = repos.publicRepo.replace(/^file:\/\//u, "");
         yield* git(published, "commit", "--quiet", "--allow-empty", "-m", `Export ${repos.beta4}`);
         yield* git(published, "tag", "executor@2.0.0-beta.7");
@@ -1767,56 +1659,11 @@ layer(NodeServices.layer, { excludeTestServices: true })("Release notes", (it) =
           ].join("\n"),
         );
 
-        const files = [
-          ["darwin", "arm64", `executor-v2-${channel}-mac.yml`],
-          ["darwin", "x64", `executor-v2-${channel}-mac.yml`],
-          ["linux", "x64", `executor-v2-${channel}-linux.yml`],
-          ["linux", "arm64", `executor-v2-${channel}-linux-arm64.yml`],
-          ["win32", "x64", `executor-v2-${channel}.yml`],
-        ] as const;
-        for (const [platform, arch, file] of files) {
-          const artifacts = path.join(
-            directory,
-            "artifacts",
-            `${version}-${platform}-${arch}`,
-            "desktop-artifacts",
-          );
-          yield* fs.makeDirectory(artifacts, { recursive: true });
-          const bytes = Buffer.from(`${platform}-${arch}`);
-          const installer = `executor-desktop-${version}-${platform}-${arch}.zip`;
-          yield* fs.writeFile(path.join(artifacts, installer), bytes);
-          yield* fs.writeFileString(
-            path.join(artifacts, file),
-            JSON.stringify({
-              version,
-              files: [
-                {
-                  url: installer,
-                  sha512: createHash("sha512").update(bytes).digest("base64"),
-                  size: bytes.length,
-                },
-              ],
-              releaseDate: "2026-11-17T00:00:00.000Z",
-            }),
-          );
-        }
+        const fixture = yield* publicationFixture(directory, version);
         const output = path.join(directory, "feed");
-        const child = yield* processes.spawn(
-          ChildProcess.make(
-            "node",
-            ["scripts/releases/desktop-feed.ts", path.join(directory, "artifacts"), output, json],
-            { stdout: "pipe", stderr: "pipe" },
-          ),
-        );
-        const [log, exitCode] = yield* Effect.all(
-          [
-            Stream.merge(child.stdout, child.stderr).pipe(Stream.decodeText(), Stream.mkString),
-            child.exitCode,
-          ],
-          { concurrency: "unbounded" },
-        );
-        expect(Number(exitCode), log).toBe(0);
-        for (const [, , file] of files) {
+        const result = yield* fixture.publish(json, output);
+        expect(result.exitCode, result.log).toBe(0);
+        for (const file of fixture.channelFiles) {
           const feed = JSON.parse(yield* fs.readFileString(path.join(output, file)));
           expect(feed.releaseNotes[0], file).toEqual({
             version,

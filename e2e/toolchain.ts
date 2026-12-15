@@ -8,7 +8,7 @@ class ToolchainError extends Schema.TaggedError<ToolchainError>()("ToolchainErro
 
 const node24 = /^v24\.\d+\.\d+/u;
 const hints = {
-  node: "Use Node 24.x and check node --version on PATH.",
+  node: "Use Node 24.x (see .node-version) and check node --version on PATH.",
   bun: "Use Bun 1.4.x (fork CI uses 1.4.4) and check bun --version on PATH.",
 };
 
