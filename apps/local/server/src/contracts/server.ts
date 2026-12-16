@@ -29,4 +29,5 @@ export interface LocalServerOptions {
     auth: LocalAuth,
     settings: ServerConfig,
   ) => Layer.Layer<never, never, HttpRouter.HttpRouter>;
+  readonly mcpAfterRouterInventory?: Effect.Effect<void> | undefined;
 }

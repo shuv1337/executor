@@ -216,6 +216,7 @@ export const surfaceListing = <E extends Error>(
             added: direct.shown.map(directTool),
             next: direct.next ?? "",
           }));
+    if (snapshot !== undefined) yield* backend.afterRouterInventory ?? Effect.void;
     if (
       snapshot?.authority !== undefined &&
       (yield* snapshot.verify("routers")) !== snapshot.authority

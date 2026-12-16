@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
-import { localHost, tests } from "@executor-js/lab";
-import { Effect, Schema } from "effect";
+import { holdGate, localHostWith, tests, type LocalHostOptions } from "@executor-js/lab";
+import { Effect, Fiber, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import declarations from "./mcp-connection-caller.verifies.ts";
 
@@ -32,8 +32,8 @@ const json = <A>(
     return yield* Schema.decodeUnknownEffect(Schema.fromJsonString(schema))(answer.text);
   });
 const Redirect = Schema.Struct({ url: Schema.String });
-const fixture = Effect.gen(function* () {
-  const host = yield* localHost;
+const fixtureWith = Effect.fnUntraced(function* (options: LocalHostOptions) {
+  const host = yield* localHostWith(options);
   const admin = yield* host.http();
   const browser = yield* host.http({ credential: "none", origin: host.baseUrl });
   const agent = yield* host.http({ credential: "none", cookies: "none" });
@@ -102,7 +102,7 @@ const fixture = Effect.gen(function* () {
     json(admin, post(connections, { id: connection, name: "Review", apps }), Redirect).pipe(
       Effect.flatMap(({ url }) => signIn(url)),
     );
-  const deploy = (content: string) =>
+  const publish = (content: string) =>
     Effect.gen(function* () {
       const { version } = yield* json(
         admin,
@@ -132,11 +132,25 @@ const fixture = Effect.gen(function* () {
         }),
         Schema.Struct({ app: Schema.Struct({ id: Schema.String, slug: Schema.String }) }),
       );
+      return app;
+    });
+  const deploy = (content: string) =>
+    Effect.gen(function* () {
+      const app = yield* publish(content);
       const entry = { app: app.id, runsAs: [{ kind: "app" }], tools: { kind: "all" } };
       return { app, entry, call: yield* tools(yield* scoped([entry])) };
     });
-  return { admin, browser, scoped, deploy, unscoped: signIn(`${host.baseUrl}/mcp`) };
+  return {
+    host,
+    admin,
+    browser,
+    scoped,
+    deploy,
+    publish,
+    unscoped: signIn(`${host.baseUrl}/mcp`),
+  };
 });
+const fixture = fixtureWith({});
 
 const protocol = "2025-06-18";
 const rpc = (message: object, session?: string, path = "/mcp") =>
@@ -184,6 +198,29 @@ const tools = (client: HttpClient.HttpClient) =>
         return result.structuredContent;
       });
   });
+
+const Listed = Schema.fromJsonString(
+  Schema.Struct({
+    result: Schema.Struct({
+      tools: Schema.Array(Schema.Struct({ name: Schema.String, description: Schema.String })),
+    }),
+  }),
+);
+const listTools = (client: HttpClient.HttpClient) =>
+  Effect.gen(function* () {
+    const { session } = yield* send(client, rpc(initialize));
+    yield* send(client, rpc({ method: "notifications/initialized" }, session));
+    const answer = yield* send(client, rpc({ id: 2, method: "tools/list", params: {} }, session));
+    expect(answer.status).toBe(200);
+    const message = answer.text
+      .split("\n")
+      .map((line) => line.replace(/^data:\s*/u, ""))
+      .find((line) => line.startsWith("{"));
+    return (yield* Schema.decodeUnknownEffect(Listed)(message)).result.tools;
+  });
+const Grants = Schema.Array(
+  Schema.Struct({ grant: Schema.Struct({ id: Schema.String, policy: Schema.Unknown }) }),
+);
 
 tests(declarations, {
   "calling-connection": () =>
@@ -348,6 +385,66 @@ export default defineApp({}, { tools: router({
         status: "unavailable",
         message: expect.stringContaining("changed while it waited"),
         pending: [],
+      });
+    }),
+  "router-grant-edit": () =>
+    Effect.gen(function* () {
+      const gate = yield* holdGate("a Local tools/list held after its router inventory read");
+      const { host, admin, browser, publish, unscoped } = yield* fixtureWith({
+        routerListingHold: gate.hold,
+      });
+      const grants = json(browser, HttpClientRequest.get("/api/auth/mcp/grants"), Grants);
+      const edited = yield* unscoped;
+      const [first] = yield* grants;
+      const kept = yield* unscoped;
+      const app =
+        yield* publish(`import { defineApp, defineProvider, object, query, router, secrets, string } from "apps";
+const service = defineProvider({ name: "Ledger", auth: { token: secrets({ label: "Token", fields: object({ token: string() }) }) } });
+export default defineApp({ user: { accounts: { ledger: service } } }, { tools: router({
+  read: query({ input: object({}) }, async () => "listed"),
+}) });`);
+      const started = yield* json(
+        admin,
+        post(`/account-connect/api/apps/${app.id}/accounts/user/ledger/connections`, {}),
+        Redirect,
+      );
+      yield* json(
+        admin,
+        post("/v1/account-connections/submit", {
+          connection: /con_[0-9a-f-]+/u.exec(started.url)?.[0],
+          method: "token",
+          fields: { token: "kept" },
+          label: "Team ledger",
+        }),
+        Schema.Unknown,
+      );
+      const policyOf = Effect.map(
+        grants,
+        (all) => all.find((item) => item.grant.id === first?.grant.id)?.grant.policy,
+      );
+      expect(yield* policyOf).toEqual({ kind: "all" });
+      const narrow = { kind: "tools", apps: [], approval: "client" };
+      const listing = yield* host.clock.fork(listTools(edited));
+      yield* gate.held;
+      yield* json(
+        browser,
+        post("/api/auth/mcp/grants/narrow", { id: first?.grant.id, policy: narrow }),
+        Schema.Unknown,
+      );
+      yield* gate.release;
+      const listed = yield* Fiber.join(listing);
+      expect(yield* policyOf).toEqual(narrow);
+      const companion = yield* listTools(kept);
+      expect(companion[0]).toMatchObject({
+        name: app.slug,
+        description: expect.stringContaining("(Team ledger)"),
+      });
+      const generic = ["skills", "search", "describe", "call", "execute", "resume"];
+      expect(companion.map((tool) => tool.name)).toEqual([app.slug, ...generic]);
+      expect(listed.map((tool) => tool.name)).toEqual(generic);
+      expect(JSON.stringify(listed)).not.toMatch(/Team ledger|Review|read\(\)/u);
+      expect(yield* (yield* tools(kept))(app.slug, {})).toMatchObject({
+        items: [{ path: `tools.${app.slug}.read` }],
       });
     }),
 });

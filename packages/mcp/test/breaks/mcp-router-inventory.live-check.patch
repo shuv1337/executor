@@ -1,9 +1,10 @@
 diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
 --- a/packages/mcp/src/implementation/surface-tools.ts
 +++ b/packages/mcp/src/implementation/surface-tools.ts
-@@ -213,9 +213,4 @@
+@@ -213,10 +213,5 @@
              next: direct.next ?? "",
            }));
+     if (snapshot !== undefined) yield* backend.afterRouterInventory ?? Effect.void;
 -    if (
 -      snapshot?.authority !== undefined &&
 -      (yield* snapshot.verify("routers")) !== snapshot.authority

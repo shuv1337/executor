@@ -42,6 +42,7 @@ export interface LocalHostOptions {
   readonly registryUrl?: string;
   readonly gitPushBytes?: number;
   readonly npmRegistry?: string;
+  readonly routerListingHold?: Effect.Effect<void>;
 }
 
 const configuration = (directory: string, options: LocalHostOptions = {}) =>
@@ -71,7 +72,10 @@ const startServer = (directory: string, options: LocalHostOptions = {}) =>
     const settings = yield* localConfiguration(process.platform);
     const listener = yield* listenLocal({ port: 0, password: undefined });
     yield* lockDataDirectory(settings.directory, { port: listener.port });
-    const server = yield* composeLocalServer(listener, settings, { product: "cli" });
+    const server = yield* composeLocalServer(listener, settings, {
+      product: "cli",
+      mcpAfterRouterInventory: options.routerListingHold,
+    });
     return { settings, url: server.url };
   }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, configuration(directory, options)));
 
