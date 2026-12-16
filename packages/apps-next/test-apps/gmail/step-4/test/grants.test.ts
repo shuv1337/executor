@@ -24,7 +24,12 @@ const mailbox = (grant: Partial<Pick<Mailbox, "scopes" | "expiresAt">> = {}): Ma
 });
 
 const open = (box: Mailbox, settings: Record<string, string> = {}) =>
-  Testing.make(app, { http: gmailStandIn(box), tokens: { "gmail:u1": box.token }, settings });
+  Testing.make(app, {
+    now: new Date("2026-11-26T09:00:00.000Z"),
+    http: gmailStandIn(box),
+    tokens: { "gmail:u1": box.token },
+    settings,
+  });
 
 it.effect("the app asks Google for a scope that covers every Gmail call its tools make", () =>
   Effect.gen(function* () {
