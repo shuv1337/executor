@@ -92,7 +92,7 @@ export const feature: Feature = {
       observed:
         "When a Local OAuth grant is edited while an MCP router listing is built, Local withholds the app routers, account labels and index. A grant that stays the same keeps its account labels.",
       proof:
-        "A tools/list that overlaps a narrow of the same grant returns only the generic tools, and one that does not lists each app with its account label.",
+        "A tools/list held after its router inventory read while its grant is narrowed returns only the generic tools, and a later listing for an unchanged grant lists the app with its account label.",
       surfaces: ["mcp"],
     },
     {

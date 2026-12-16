@@ -2787,7 +2787,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-live-without-revision` proof: The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.
 - behavior `router-live-without-revision` only on: `mcp`
 - behavior `local-router-grant-edit` refuses: When a Local OAuth grant is edited while an MCP router listing is built, Local withholds the app routers, account labels and index. A grant that stays the same keeps its account labels.
-- behavior `local-router-grant-edit` proof: A tools/list that overlaps a narrow of the same grant returns only the generic tools, and one that does not lists each app with its account label.
+- behavior `local-router-grant-edit` proof: A tools/list held after its router inventory read while its grant is narrowed returns only the generic tools, and a later listing for an unchanged grant lists the app with its account label.
 - behavior `local-router-grant-edit` only on: `mcp`
 - behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
 - behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.

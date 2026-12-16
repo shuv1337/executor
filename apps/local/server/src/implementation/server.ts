@@ -464,6 +464,7 @@ export const localApi = (
         oauth,
         appsPlatform,
         agentToolCallLog,
+        options.mcpAfterRouterInventory,
       );
       const api = observed("api");
       const linked = linkedOperation(sql, api);

@@ -13,6 +13,7 @@ export {
   type ListingRouterOptions,
 } from "./implementation/listing-router.ts";
 export { startLocal } from "./implementation/local.ts";
+export { holdGate, type HoldGate } from "./implementation/hold-gate.ts";
 export * from "./contracts/clock.ts";
 export * from "./contracts/host.ts";
 export { makeNormaliser, relativeTime, type Normaliser } from "./implementation/normalise.ts";

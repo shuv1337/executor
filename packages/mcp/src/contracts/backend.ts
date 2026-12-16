@@ -201,6 +201,7 @@ export interface McpBackend<E extends Error> {
   readonly acceptsUnlistedTools?: (app: AppId) => Effect.Effect<boolean>;
   readonly startDiscovery?: (purpose?: "routers") => Effect.Effect<McpDiscoverySnapshot<E>, E>;
   readonly discoveryAuthority?: (purpose?: "routers") => Effect.Effect<string | undefined, E>;
+  readonly afterRouterInventory?: Effect.Effect<void>;
   readonly hostPicksAccounts?: (app: AppId) => Effect.Effect<boolean>;
   readonly resolvesCallAccounts?: (app: AppId) => Effect.Effect<boolean>;
   readonly hintAppBySlug?: (

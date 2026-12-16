@@ -429,6 +429,7 @@ export const localMcp = (
   oauth: LocalMcpOAuth,
   appsPlatform: boolean,
   logFor: (grant: string) => Effect.Effect<LocalToolCallLog>,
+  afterRouterInventory?: Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
     const RequestBackend = Context.Reference<LocalBackend>("local/McpBackend", {
@@ -567,6 +568,7 @@ export const localMcp = (
         subscribeEvent: (input) => Effect.flatMap(RequestBackend, (b) => b.subscribeEvent(input)),
         unsubscribeEvent: (input) =>
           Effect.flatMap(RequestBackend, (b) => b.unsubscribeEvent(input)),
+        ...(afterRouterInventory === undefined ? {} : { afterRouterInventory }),
       },
       caller,
       mode,
