@@ -423,6 +423,9 @@ export default defineApp({ user: { accounts: { ledger: service } } }, { tools: r
         (all) => all.find((item) => item.grant.id === first?.grant.id)?.grant.policy,
       );
       expect(yield* policyOf).toEqual({ kind: "all" });
+      expect(yield* (yield* tools(kept))(app.slug, {})).toMatchObject({
+        items: [{ path: `tools.${app.slug}.read` }],
+      });
       const narrow = { kind: "tools", apps: [], approval: "client" };
       const listing = yield* host.clock.fork(listTools(edited));
       yield* gate.held;
@@ -437,14 +440,11 @@ export default defineApp({ user: { accounts: { ledger: service } } }, { tools: r
       const companion = yield* listTools(kept);
       expect(companion[0]).toMatchObject({
         name: app.slug,
-        description: expect.stringContaining("(Team ledger)"),
+        description: expect.stringContaining("(Team ledger): read()"),
       });
       const generic = ["skills", "search", "describe", "call", "execute", "resume"];
       expect(companion.map((tool) => tool.name)).toEqual([app.slug, ...generic]);
       expect(listed.map((tool) => tool.name)).toEqual(generic);
       expect(JSON.stringify(listed)).not.toMatch(/Team ledger|Review|read\(\)/u);
-      expect(yield* (yield* tools(kept))(app.slug, {})).toMatchObject({
-        items: [{ path: `tools.${app.slug}.read` }],
-      });
     }),
 });
