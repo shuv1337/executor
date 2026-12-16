@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A job every fifteen seconds instead of every twenty ticks at 12:00:15, :30 and :45 in the first 45 seconds. The old assertion of at least two ticks passed it; the exact slots from the pinned 12:00:00 clock fail both tests by assertion. Prove with git apply packages/apps-next/test-apps/background/breaks/tick-every-fifteen-seconds.patch, then bun run --cwd packages/apps-next test test-apps/background."
+}

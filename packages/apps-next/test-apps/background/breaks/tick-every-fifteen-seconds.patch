@@ -1,0 +1,13 @@
+diff --git a/packages/apps-next/test-apps/background/index.ts b/packages/apps-next/test-apps/background/index.ts
+index cd8993e77..c7703685e 100644
+--- a/packages/apps-next/test-apps/background/index.ts
++++ b/packages/apps-next/test-apps/background/index.ts
+@@ -133,7 +133,7 @@ const appFor = (copy: string, builtAt: number) => {
+ 
+   const Tick = ClusterCron.make({
+     name: "tick",
+-    cron: Cron.parseUnsafe("*/20 * * * * *", "UTC"),
++    cron: Cron.parseUnsafe("*/15 * * * * *", "UTC"),
+     calculateNextRunFromPrevious: true,
+     execute: Effect.gen(function* () {
+       const slot = DateTime.formatIso(yield* ClusterCron.CurrentScheduledTime);

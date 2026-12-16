@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Polling every other minute has no run in the 61 seconds after 09:00, so the no-topic test fails where the first advance must have archived the newsletter. On the wall clock it passed about half the time; the pinned 09:00 clock makes it fail on every run. Prove with git apply packages/apps-next/test-apps/gmail-on-webhooks/breaks/poll-every-other-minute.patch, then bun run --cwd packages/apps-next test test-apps/gmail-on-webhooks."
+}

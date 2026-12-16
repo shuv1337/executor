@@ -217,7 +217,7 @@ const answer = (
   }
   if (request.method === "POST" && path === "/watch") {
     mailbox.watch = { topicName: (body as { topicName: string }).topicName };
-    return Response.json({ historyId: "1", expiration: String(Date.now() + 7 * 86_400_000) });
+    return Response.json({ historyId: "1", expiration: String(now + 7 * 86_400_000) });
   }
   if (request.method === "POST" && path === "/stop") {
     mailbox.watch = undefined;

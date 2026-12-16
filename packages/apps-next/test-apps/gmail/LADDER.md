@@ -918,8 +918,8 @@ export const all = (userId: string) =>
 - **Added:** `hooks.ts`, `jobs.ts`, `migrations/0002_create_mailboxes.ts`, `pubsub-auth.ts`, `triage.ts`, `webhook.ts`
 - **Changed:** `gmail.ts`, `google.ts`, `index.ts`, `mcp.ts`, `settings.ts`, `tools.ts`
 - **Tests added:** `test/google-signing.ts`, `test/newsletters.test.ts`, `test/pubsub-auth.test.ts`
-- **Tests changed:** `test/gmail-stand-in.ts`
-- **Unchanged:** 9 files
+- **Tests changed:** `test/gmail-stand-in.ts`, `test/grants.test.ts`
+- **Unchanged:** 8 files
 
 ### `hooks.ts` (new, 39 lines)
 
