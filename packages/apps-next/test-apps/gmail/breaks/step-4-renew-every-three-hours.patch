@@ -1,0 +1,13 @@
+diff --git a/packages/apps-next/test-apps/gmail/step-4/jobs.ts b/packages/apps-next/test-apps/gmail/step-4/jobs.ts
+index 5111f3ab7..5a8504535 100644
+--- a/packages/apps-next/test-apps/gmail/step-4/jobs.ts
++++ b/packages/apps-next/test-apps/gmail/step-4/jobs.ts
+@@ -32,7 +32,7 @@ const renewWithin = 2 * 24 * 60 * 60 * 1000;
+ 
+ export const RenewWatches = ClusterCron.make({
+   name: "renew-watches",
+-  cron: Cron.parseUnsafe("0 0 * * * *", "UTC"),
++  cron: Cron.parseUnsafe("0 0 */3 * * *", "UTC"),
+   execute: Effect.gen(function* () {
+     const topic = yield* settings.PUBSUB_TOPIC;
+     if (topic === "") return;

@@ -31,7 +31,10 @@ it.effect(
         "r1:3",
       ]);
       expect(all.filter((e) => e.kind === "step-done").map((e) => e.detail)).toEqual(["r1"]);
-      expect(all.filter((e) => e.kind === "tick").length).toBeGreaterThanOrEqual(2);
+      expect(all.filter((e) => e.kind === "tick").map((e) => e.detail)).toEqual([
+        "2026-11-27T12:00:20.000Z",
+        "2026-11-27T12:00:40.000Z",
+      ]);
     }).pipe(Effect.scoped),
 );
 

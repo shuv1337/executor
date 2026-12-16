@@ -1,9 +1,11 @@
 import { expect, it } from "@effect/vitest";
 import * as Testing from "apps/testing";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { app } from "../index.ts";
 import { gmailStandIn, type Mailbox, type StoredMessage } from "./gmail-stand-in.ts";
 import { googleSigner } from "./google-signing.ts";
+
+const startsAt = new Date("2026-11-26T09:00:00.000Z");
 
 const letter = (id: string, newsletter: boolean): StoredMessage => ({
   id,
@@ -33,6 +35,7 @@ it.effect("with no topic, a job every minute archives newsletters and leaves oth
   Effect.gen(function* () {
     const box = mailbox();
     const gmail = yield* Testing.make(app, {
+      now: startsAt,
       http: gmailStandIn(box),
       tokens: { "gmail:u1": box.token },
       migrations,
@@ -70,6 +73,7 @@ it.effect(
       const box = mailbox();
       const google = yield* googleSigner;
       const gmail = yield* Testing.make(app, {
+        now: startsAt,
         http: google.withKeys(gmailStandIn(box)),
         tokens: { "gmail:u1": box.token },
         migrations,
@@ -81,7 +85,7 @@ it.effect(
       expect(inbox(box)).toEqual(["m1", "n1"]);
       box.messages.push(letter("n2", true));
 
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
       const claims = (audience: string) => ({
         iss: "https://accounts.google.com",
         aud: audience,
@@ -125,6 +129,7 @@ it.effect(
       const box = mailbox();
       const google = yield* googleSigner;
       const gmail = yield* Testing.make(app, {
+        now: startsAt,
         http: google.withKeys(gmailStandIn(box)),
         tokens: { "gmail:u1": box.token },
         migrations,
@@ -133,7 +138,7 @@ it.effect(
       });
       yield* gmail.link("gmail:u1", { externalId: "ada@example.com" });
       box.messages.push(letter("n2", true));
-      const now = Math.floor(Date.now() / 1000);
+      const now = Math.floor((yield* Clock.currentTimeMillis) / 1000);
       const signed = (claims: Record<string, unknown>) =>
         google.sign({
           iss: "https://accounts.google.com",
@@ -195,6 +200,7 @@ it.effect(
     Effect.gen(function* () {
       const box = mailbox();
       const gmail = yield* Testing.make(app, {
+        now: startsAt,
         http: gmailStandIn(box),
         tokens: { "gmail:u1": box.token },
         migrations,
@@ -215,6 +221,7 @@ it.effect("linking registers Gmail's watch with the topic and unlinking stops it
   Effect.gen(function* () {
     const box = mailbox();
     const gmail = yield* Testing.make(app, {
+      now: startsAt,
       http: gmailStandIn(box),
       tokens: { "gmail:u1": box.token },
       migrations,

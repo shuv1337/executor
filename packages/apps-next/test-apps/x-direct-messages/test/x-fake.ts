@@ -99,9 +99,10 @@ export const makeFakeX = (options: FakeXOptions) => {
     waiting: 0,
     arrived: 0,
   };
-  const mediaGate: { after: number | null; open: Promise<void> } = {
+  const mediaGate: { after: number | null; open: Promise<void>; reach: () => void } = {
     after: null,
     open: Promise.resolve(),
+    reach: () => {},
   };
   const limits = { ...defaultLimits, ...options.rateLimits };
   let nextId = 1_900_000_000_000_000_000n;
@@ -319,12 +320,15 @@ export const makeFakeX = (options: FakeXOptions) => {
         const gate = { ...mediaGate };
         let sent = 0;
         const stream = new ReadableStream<Uint8Array>({
-          pull: (controller) =>
-            (gate.after !== null && sent >= gate.after ? gate.open : Promise.resolve()).then(() => {
+          pull: (controller) => {
+            const held = gate.after !== null && sent >= gate.after;
+            if (held) gate.reach();
+            return (held ? gate.open : Promise.resolve()).then(() => {
               if (sent >= found.bytes.length) return controller.close();
               controller.enqueue(found.bytes.slice(sent, sent + chunk));
               sent += chunk;
-            }),
+            });
+          },
         });
         return {
           response: new Response(stream, {
@@ -591,9 +595,15 @@ export const makeFakeX = (options: FakeXOptions) => {
       mediaGate.open = new Promise<void>((resolve) => {
         release = resolve;
       });
-      return () => {
-        mediaGate.after = null;
-        release();
+      const reached = new Promise<void>((resolve) => {
+        mediaGate.reach = resolve;
+      });
+      return {
+        reached,
+        release: () => {
+          mediaGate.after = null;
+          release();
+        },
       };
     },
     addMessage,

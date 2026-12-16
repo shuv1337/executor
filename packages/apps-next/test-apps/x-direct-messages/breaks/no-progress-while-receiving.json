@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Never noting progress while the download streams leaves the received count at 0 when X holds the body after 10 MB, so the held-media test fails where the bytes handed on midway must be more than 0 (media.test.ts). The test reads the count once X's stand-in reports that the body reached its hold, not after a real-time pause. Prove with git apply packages/apps-next/test-apps/x-direct-messages/breaks/no-progress-while-receiving.patch, then bun run --cwd packages/apps-next test test-apps/x-direct-messages/test/media.test.ts."
+}

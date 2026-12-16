@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Fiber } from "effect";
+import { Effect } from "effect";
 import { Base64 } from "effect/encoding";
 import { bytesOf } from "./x-fake.ts";
 
@@ -105,7 +105,8 @@ it.effect(
         createdAt: "2026-11-02T11:00:00.000Z",
         media: [{ contentType: "video/mp4", bytes: held }],
       }).mediaKeys[0]!;
-      const release = x.holdMediaAfter(10 * 1024 * 1024);
+      const hold = x.holdMediaAfter(10 * 1024 * 1024);
+      yield* Effect.addFinalizer(() => Effect.sync(hold.release));
       const received = Effect.flatMap(
         dms.callTool(
           "read_conversation",
@@ -129,19 +130,13 @@ it.effect(
         },
       );
       yield* dms.callTool("list_conversations", {}, { as: "u1" });
-      const settling = yield* Effect.forkChild(dms.settle);
-      const pause = Effect.promise(() => new Promise<void>((resume) => setTimeout(resume, 10)));
-      const midway = yield* Effect.flatMap(received, (bytes) =>
-        bytes !== null && bytes > 0 ? Effect.succeed(bytes) : Effect.fail("nothing handed on yet"),
-      ).pipe(
-        Effect.tapError(() => pause),
-        Effect.retry({ times: 500 }),
-      );
+      yield* Effect.promise(() => hold.reached);
+      const midway = yield* received;
       expect(x.reads(mediaReads)).toBe(1);
       expect(midway).toBeGreaterThan(0);
       expect(midway).toBeLessThan(held.length);
-      release();
-      yield* Fiber.join(settling);
+      hold.release();
+      yield* dms.settle;
       expect(yield* received).toBe(held.length);
     }).pipe(Effect.scoped),
 );

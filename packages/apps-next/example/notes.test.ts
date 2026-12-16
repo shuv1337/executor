@@ -3,7 +3,10 @@ import * as Testing from "apps/testing";
 import { Effect } from "effect";
 import { app } from "./index.ts";
 
-const notes = Testing.make(app, { migrations: new URL("./migrations", import.meta.url) });
+const notes = Testing.make(app, {
+  migrations: new URL("./migrations", import.meta.url),
+  now: new Date("2026-11-27T12:00:00.000Z"),
+});
 
 const runs = (testApp: Testing.TestApp, kind: string) =>
   Effect.map(
@@ -32,9 +35,14 @@ it.effect("the scheduled job runs when the clock reaches its slot", () =>
     const testApp = yield* notes;
     expect(yield* runs(testApp, "tick")).toEqual([]);
     yield* testApp.advance("10 seconds");
-    expect((yield* runs(testApp, "tick")).length).toBe(1);
+    expect(yield* runs(testApp, "tick")).toEqual(["2026-11-27T12:00:10.000Z"]);
     for (const _ of [1, 2, 3]) yield* testApp.advance("10 seconds");
-    expect((yield* runs(testApp, "tick")).length).toBe(4);
+    expect(yield* runs(testApp, "tick")).toEqual([
+      "2026-11-27T12:00:10.000Z",
+      "2026-11-27T12:00:20.000Z",
+      "2026-11-27T12:00:30.000Z",
+      "2026-11-27T12:00:40.000Z",
+    ]);
   }).pipe(Effect.scoped),
 );
 

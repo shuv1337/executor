@@ -971,7 +971,9 @@ export const make = (
       );
     };
 
-    const realPause = Effect.promise(() => new Promise<void>((resolve) => setTimeout(resolve, 5)));
+    const eventLoopTurn = Effect.promise(
+      () => new Promise<void>((resolve) => setImmediate(resolve)),
+    );
     const quiet = Effect.suspend(
       () =>
         sql<{
@@ -980,9 +982,9 @@ export const make = (
     ).pipe(Effect.map((rows) => rows[0]!.n === 0 && CatalogStore.backgroundRefreshes() === 0));
     const settleRounds = Effect.gen(function* () {
       let quietRounds = 0;
-      for (let round = 0; round < 400 && quietRounds < 3; round++) {
+      for (let round = 0; round < 10_000 && quietRounds < 3; round++) {
         yield* sharding.pollStorage;
-        yield* realPause;
+        yield* eventLoopTurn;
         quietRounds = (yield* quiet) ? quietRounds + 1 : 0;
       }
     });

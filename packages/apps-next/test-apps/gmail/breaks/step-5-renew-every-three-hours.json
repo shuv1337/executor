@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Renewing watches every three hours instead of every hour has no run in the hour after 09:00, so the step-5 test where the hourly job registers the watch for a member linked before the topic fails by assertion. On the wall clock it passed whenever the test started in the last hour before a multiple of three; the pinned 09:00 clock makes it fail on every run. Prove with git apply packages/apps-next/test-apps/gmail/breaks/step-5-renew-every-three-hours.patch, then bun run --cwd packages/apps-next test test-apps/gmail/step-5."
+}

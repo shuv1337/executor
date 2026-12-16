@@ -1,0 +1,13 @@
+diff --git a/packages/apps-next/test-apps/x-direct-messages/media.ts b/packages/apps-next/test-apps/x-direct-messages/media.ts
+index 6e9356c24..8d9ff4df6 100644
+--- a/packages/apps-next/test-apps/x-direct-messages/media.ts
++++ b/packages/apps-next/test-apps/x-direct-messages/media.ts
+@@ -11,7 +11,7 @@ export class MediaMissing extends Schema.TaggedError<MediaMissing>()("MediaMissi
+   message: Schema.String,
+ }) {}
+ 
+-const progressStep = 4 * 1024 * 1024;
++const progressStep = Number.POSITIVE_INFINITY;
+ 
+ const fnv1a = (hash: number, chunk: Uint8Array) => {
+   let next = hash;
