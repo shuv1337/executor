@@ -459,6 +459,39 @@ const Offset = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 40 }));
 const Family = Schema.Literals(families);
 const toolName = /^[a-zA-Z0-9_]{1,64}$/u;
 
+const prefixOf = (app: FakeApp) =>
+  app.slug.includes("-") ? `tools[${JSON.stringify(app.slug)}]` : `tools.${app.slug}`;
+
+const namesIn = (app: FakeApp, paths: ReadonlyArray<string>) =>
+  paths
+    .map((path) => {
+      expect(path.startsWith(`${prefixOf(app)}.`)).toBe(true);
+      return path.slice(prefixOf(app).length + 1);
+    })
+    .toSorted();
+
+interface Followed {
+  readonly paths: ReadonlyArray<string>;
+  readonly nexts: ReadonlyArray<Message>;
+}
+
+const follow = (
+  read: (input: Message) => Effect.Effect<Message>,
+  input: Message,
+  most: number,
+  collected: Followed = { paths: [], nexts: [] },
+): Effect.Effect<Followed> =>
+  Effect.flatMap(read(input), (page) => {
+    const items = list(page["items"]);
+    const next = page["next"];
+    expect(next === null || Predicate.isReadonlyObject(next)).toBe(true);
+    const paths = [...collected.paths, ...items.map((item) => text(record(item)["path"]))];
+    if (!Predicate.isReadonlyObject(next)) return Effect.succeed({ ...collected, paths });
+    expect(items.length).toBeGreaterThan(0);
+    expect(collected.nexts.length + 1).toBeLessThan(most);
+    return follow(read, next, most, { paths, nexts: [...collected.nexts, next] });
+  });
+
 tests(declarations, {
   "legacy-surface-unchanged": property(
     {
@@ -719,6 +752,103 @@ tests(declarations, {
         expect(shown).toEqual(routers.map((candidate) => candidate.name));
       }),
     { runs: 25 },
+  ),
+  "router-listing-reaches-every-operation": property(
+    {
+      tools: Schema.Int.check(Schema.isBetween({ minimum: 11, maximum: 130 })),
+      others: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
+      limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 10 })),
+      offset: Offset,
+      family: Family,
+    },
+    ({ tools, others, limit, offset, family }) =>
+      Effect.gen(function* () {
+        const { connect } = yield* server;
+        const grant = makeApps([tools, ...Array.from({ length: others }, () => 12)], offset);
+        const target = grant[0];
+        if (target === undefined) return;
+        const session = yield* connect(grant, "per-app", family);
+        const router = (yield* session.tools).find((candidate) => candidate.title === target.name);
+        expect(router).toBeDefined();
+        const name = router?.name ?? "";
+        const properties = record(router?.inputSchema["properties"]);
+        expect(record(properties["offset"])["type"]).toBe("integer");
+        expect(record(properties["limit"])["type"]).toBe("integer");
+        const expected = target.tools.map((tool) => tool.name).toSorted();
+
+        const first = yield* session.call(name, {});
+        const firstItems = list(first.structured["items"]);
+        expect(firstItems.length).toBe(Math.min(tools, 100));
+        expect(first.structured["next"]).toEqual(tools > 100 ? { offset: 100 } : null);
+
+        for (const start of [{}, { limit }]) {
+          const listed = yield* follow(
+            (input) => Effect.map(session.call(name, input), (called) => called.structured),
+            start,
+            tools + 2,
+          );
+          expect(namesIn(target, listed.paths)).toEqual(expected);
+          for (const next of listed.nexts)
+            expect(Object.keys(next).toSorted()).toEqual(
+              "limit" in start ? ["limit", "offset"] : ["offset"],
+            );
+        }
+
+        for (const refused of [{ offset: -1 }, { limit: 0 }, { offset: 1.5 }, { offset: "3" }]) {
+          const called = yield* session.call(name, refused);
+          expect(called.error ?? called.result["isError"]).toBeTruthy();
+        }
+      }),
+    { runs: 20 },
+  ),
+  "namespace-search-reaches-every-tool": property(
+    {
+      tools: Schema.Int.check(Schema.isBetween({ minimum: 11, maximum: 60 })),
+      others: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+      offset: Offset,
+      mode: Schema.Literals(["optimized", "per-app", "legacy"]),
+      family: Family,
+    },
+    ({ tools, others, offset, mode, family }) =>
+      Effect.gen(function* () {
+        const { connect } = yield* server;
+        const grant = makeApps([tools, ...Array.from({ length: others }, () => 12)], offset);
+        const target = grant[0];
+        if (target === undefined) return;
+        const expected = target.tools.map((tool) => tool.name).toSorted();
+        const session = yield* connect(grant, mode, family);
+
+        const searched = yield* follow(
+          (input) => Effect.map(session.call("search", input), (called) => called.structured),
+          { namespace: target.slug },
+          tools + 2,
+        );
+        expect(namesIn(target, searched.paths)).toEqual(expected);
+
+        const program = `
+          const pages = async (read, start, merge) => {
+            const paths = [];
+            for (let request = start, turns = 0; request !== null && turns < ${tools + 2}; turns += 1) {
+              const page = await read(request);
+              paths.push(...page.items.map((item) => item.path));
+              request = page.next === null ? null : merge(request, page.next);
+            }
+            return paths;
+          };
+          const start = { namespace: ${JSON.stringify(target.slug)} };
+          return {
+            tools: await pages((request) => tools.search(request), start, (_, next) => next),
+            global: await pages((request) => search(request), start, (request, next) => ({ ...request, ...next })),
+          };
+        `;
+        const ran = yield* session.call("execute", { code: program });
+        const execution = record(ran.structured["execution"]);
+        expect(execution["ok"]).toBe(true);
+        const value = record(execution["value"]);
+        expect(namesIn(target, list(value["tools"]).map(text))).toEqual(expected);
+        expect(namesIn(target, list(value["global"]).map(text))).toEqual(expected);
+      }),
+    { runs: 15 },
   ),
   "surface-follows-grant": property(
     {

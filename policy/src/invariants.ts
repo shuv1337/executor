@@ -2031,6 +2031,20 @@ export const invariants = {
       "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
     imports: ["../src/index.ts", "@executor-js/sdk/core"],
   },
+  "mcp-tool-surface-router-lists-every-operation": {
+    file: "packages/mcp/test/tool-surface.test.ts",
+    rule: "A per-app router called without an operation lists its app's tools up to 100 by default within the search page's size budget; it accepts offset and limit, refuses ones out of range, and returns next as the router's own input, so passing each next back whole reaches every tool of the app exactly once.",
+    whyNoSurface:
+      "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
+    imports: ["../src/index.ts", "@executor-js/sdk/core"],
+  },
+  "mcp-namespace-search-lists-every-tool": {
+    file: "packages/mcp/test/tool-surface.test.ts",
+    rule: "Search with a namespace and no query lists that namespace's tools through the MCP search tool, tools.search and the global search() inside execute, and following each page's next reaches every tool in the namespace exactly once and none outside it.",
+    whyNoSurface:
+      "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
+    imports: ["../src/index.ts", "@executor-js/sdk/core"],
+  },
   "mcp-tool-surface-follows-grant": {
     file: "packages/mcp/test/tool-surface.test.ts",
     rule: "Two grants sharing one MCP server each see only their own authorized apps in tools/list, InitializeResult.instructions, and tools/call.",

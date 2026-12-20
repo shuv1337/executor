@@ -1,0 +1,17 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+index 111c638ed..362106059 100644
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -425,11 +425,7 @@ export const makeMcp = (options: McpOptions) =>
+                     "offset must be a whole number of at least 0 and limit one of at least 1; to read the following page, pass the listing's next object as the whole input.",
+                 }),
+               );
+-            return search({
+-              namespace: resolved.app.slug,
+-              offset: listing.offset ?? 0,
+-              limit: listing.limit ?? surfaceLimits.listedOperations,
+-            }).pipe(
++            return search({ namespace: resolved.app.slug }).pipe(
+               Effect.map((page) => ({ ...page, next: routerNext(page.next, listing.limit) })),
+             );
+           }
