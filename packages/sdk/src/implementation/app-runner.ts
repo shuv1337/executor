@@ -60,6 +60,7 @@ import { sealAccounts, unsealedAccounts } from "./credential-handles.ts";
 import { AppRpcEntrypoint, AppRpcInvocation } from "./worker-elicitation.ts";
 import { invocationWorkflow } from "./worker-workflow-rpc.ts";
 import { type AppWorkerResidency, namedWorker } from "./app-worker-residency.ts";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 
 type Callback = (input: unknown) => Promise<unknown>;
 
@@ -560,6 +561,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                   {
                     app: resident.app,
                     kind: "worker",
+                    worker: resident.name,
                   },
                 ),
                 (unhold) => (held ? Effect.void : unhold),
@@ -802,7 +804,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const { identity, mode, name, namespace } = worker;
         yield* Effect.annotateCurrentSpan({
           "executor.runtime.mode": mode,
-          "executor.worker.identity": name ?? "anonymous",
+          "executor.worker.identity": yield* workerTraceIdentity(invocation.app, name),
         });
         const data = host.data(invocation.app);
         const services = yield* Effect.context<never>();
@@ -846,7 +848,12 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           return yield* Effect.scoped(
             Effect.gen(function* () {
               const unloadFacet = host.unloadFacet;
-              if (identity !== null && host.residency !== undefined && unloadFacet !== undefined) {
+              if (
+                identity !== null &&
+                name !== null &&
+                host.residency !== undefined &&
+                unloadFacet !== undefined
+              ) {
                 const hold = host.residency.hold(
                   `data:${name}`,
                   {
@@ -856,7 +863,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                     abandon: () => undefined,
                   },
                   host.waitUntil,
-                  { app: invocation.app, kind: "facet" },
+                  { app: invocation.app, kind: "facet", worker: name },
                 );
                 yield* Effect.acquireRelease(hold, (unhold) => unhold).pipe(Effect.asVoid);
               }

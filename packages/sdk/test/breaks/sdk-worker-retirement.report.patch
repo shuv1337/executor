@@ -1,0 +1,20 @@
+diff --git a/packages/sdk/src/implementation/app-worker-residency.ts b/packages/sdk/src/implementation/app-worker-residency.ts
+--- a/packages/sdk/src/implementation/app-worker-residency.ts
++++ b/packages/sdk/src/implementation/app-worker-residency.ts
+@@ -125,14 +125,8 @@ export const makeAppWorkerResidency = ({
+     }));
+     let send = () => {};
+     const sent = new Promise<void>((resolve) => {
+-      send = () => {
+-        try {
+-          resolve(report(reason, batch.length, retired));
+-        } catch {
+-          resolve();
+-        }
+-      };
+-    }).catch(() => undefined);
++      send = () => resolve(report(reason, batch.length, retired));
++    });
+     let registered = false;
+     try {
+       waitUntil(sent);

@@ -31,6 +31,11 @@ export const hostedBlocked: ReadonlyArray<Blocked> = [
     surface: "cli",
     seam: "the self-host lab cannot advance workerd's idle clock or read the operator log after exceeding the worker limit; expose both to check idle and capacity attempt records through the CLI",
   },
+  {
+    behavior: "install.self-host-telemetry/worker-trace-identity",
+    surface: "cli",
+    seam: "the journey harness cannot read the self-host trace collector or hold a worker past capacity to see its unload; the sdk-worker-retirement identity invariant test checks the span attribute on invoke, build load and unload spans",
+  },
   ...on("cloud-web", frontPageCallsGitHub, ["sign-in.web-sign-in/sign-out"]),
   ...on("cloud-web", unknownApp, ["apps.app-page/unknown-app"]),
   ...on("cloud-web", provisioning, [

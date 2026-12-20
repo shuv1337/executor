@@ -3,6 +3,7 @@ import { retiredReportLimit } from "../contracts/workerd-host.ts";
 import type { WorkerLoader } from "@cloudflare/workers-types";
 import { Clock, Config, type Context, Effect, Option, Schema } from "effect";
 import { replaceWorker, unloadWorker } from "@executor-js/app-data/cloudflare";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 
 export const defaultAppWorkerLimit = 64;
 export const appWorkerLimit = Config.schema(
@@ -22,6 +23,10 @@ export interface WorkerLabel {
   readonly kind: "worker" | "facet";
 }
 
+export interface HeldWorker extends WorkerLabel {
+  readonly worker: string;
+}
+
 export interface RetiredWorker extends WorkerLabel {
   readonly idleSeconds: number;
 }
@@ -31,7 +36,7 @@ interface Resident {
   lastUsed: number;
   unloading: Promise<void> | undefined;
   readonly unload: Unload;
-  readonly label: WorkerLabel;
+  readonly label: HeldWorker;
 }
 
 export interface Unload {
@@ -52,7 +57,7 @@ export interface AppWorkerResidency {
     name: string,
     unload: Unload,
     waitUntil: WaitUntil,
-    label: WorkerLabel,
+    label: HeldWorker,
   ) => Effect.Effect<Effect.Effect<void>, RuntimeProtocolFailed>;
 }
 
@@ -88,11 +93,15 @@ export const makeAppWorkerResidency = ({
         }),
       ),
       Effect.tap((settled) =>
-        Effect.annotateCurrentSpan({
-          "executor.worker.identity": name,
-          "executor.worker.unloaded": Option.getOrElse(settled, () => false),
-          "executor.worker.unload_timed_out": Option.isNone(settled),
-        }),
+        workerTraceIdentity(resident.label.app, resident.label.worker).pipe(
+          Effect.flatMap((identity) =>
+            Effect.annotateCurrentSpan({
+              "executor.worker.identity": identity,
+              "executor.worker.unloaded": Option.getOrElse(settled, () => false),
+              "executor.worker.unload_timed_out": Option.isNone(settled),
+            }),
+          ),
+        ),
       ),
       Effect.withSpan("runtime.app.worker.unload"),
       Effect.asVoid,
@@ -120,8 +129,14 @@ export const makeAppWorkerResidency = ({
     }));
     let send = () => {};
     const sent = new Promise<void>((resolve) => {
-      send = () => resolve(report(reason, batch.length, retired));
-    });
+      send = () => {
+        try {
+          resolve(report(reason, batch.length, retired));
+        } catch {
+          resolve();
+        }
+      };
+    }).catch(() => undefined);
     let registered = false;
     try {
       waitUntil(sent);
@@ -208,7 +223,7 @@ export const makeAppWorkerResidency = ({
       );
     });
 
-  const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: WorkerLabel) =>
+  const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: HeldWorker) =>
     Effect.gen(function* () {
       let resident: Resident | undefined;
       while (resident === undefined) {

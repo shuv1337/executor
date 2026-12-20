@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -803,7 +803,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
+         const { identity, mode, name, namespace } = worker;
+         yield* Effect.annotateCurrentSpan({
+           "executor.runtime.mode": mode,
+-          "executor.worker.identity": yield* workerTraceIdentity(invocation.app, name),
++          "executor.worker.identity": name ?? "anonymous",
+         });
+         const data = host.data(invocation.app);
+         const services = yield* Effect.context<never>();

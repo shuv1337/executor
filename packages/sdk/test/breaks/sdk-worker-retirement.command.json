@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Decoding host commands with the default excess-property handling strips an undeclared field and acts on the rest."
+}
