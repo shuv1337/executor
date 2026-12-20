@@ -60,6 +60,24 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "router-listing-pages",
+      outcome: "works",
+      observed:
+        "An MCP agent that calls an app router without an operation gets up to 100 of the app's tools per page, and passing the returned next back to the same router reads the rest. An offset or limit that is not a whole number in range is refused.",
+      proof:
+        "Paging a router with and without a limit reaches every tool of the app exactly once, every next is the router's own input, and out-of-range or null offsets and limits are refused.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "namespace-search-lists",
+      outcome: "works",
+      observed:
+        "Search with a namespace and no query lists that app's tools, through the search tool and through tools.search and search() inside execute, and next stays in the namespace. An app named tools is its own namespace.",
+      proof:
+        "Following next reaches every tool of the app exactly once and none of another app, and an app named tools lists only its own tools through its router and search.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-listing-no-wait",
       outcome: "works",
       observed:

@@ -1,8 +1,8 @@
 diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
-index baf954468..2ac14ee85 100644
+index 5a9575028..8e223d731 100644
 --- a/packages/mcp/src/implementation/execute.ts
 +++ b/packages/mcp/src/implementation/execute.ts
-@@ -730,7 +730,7 @@ const searchPage = <E extends Error>(
+@@ -732,7 +732,7 @@ const searchPage = <E extends Error>(
        items: page.map(({ item }) => item),
        namespaces: page.flatMap(({ added }) => added),
        remaining,

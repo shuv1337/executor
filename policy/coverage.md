@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 50        | 1    | 25           | 16        | 8       |
+| `tools`         | 52        | 1    | 25           | 18        | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 413       | 9    | 239          | 33        | 132     |
+| all             | 415       | 9    | 239          | 35        | 132     |
 
 ## Entrypoints
 
@@ -249,8 +249,6 @@ The only tests that reach code without a public surface. Each states a rule over
 - `mcp-tool-surface-follows-mode-and-client` in `packages/mcp/test/tool-surface.test.ts`: Per-app and optimized modes list one router tool per authorized app (except executor-cli under optimized, which stays legacy); all-tools lists every <slug>_<tool> direct tool exactly once across tools/list cursor pages of at most 2,500 tools, with the generic tools only on the first page and an unknown cursor refused as invalid params, and every listed direct tool is callable. Tool names are unique, safe, and never collide with built-ins, and search/call descriptions name connected apps. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `mcp-tool-surface-instructions-first-line` in `packages/mcp/test/tool-surface.test.ts`: Dynamic MCP instructions place connected app slugs on line 1 with no markdown heading, at most 245 characters including an accurate '+ N more' suffix when truncated, and keep total instruction text within 3,500 characters. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `mcp-tool-surface-calls-through-call` in `packages/mcp/test/tool-surface.test.ts`: Calling a per-app router tool without an operation searches its own app; explicit router operations (including a real list operation) and all-tools direct tools execute through the shared call pipeline with approval pause and resume; tools hidden from the active surface are refused as not found. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
-- `mcp-tool-surface-router-lists-every-operation` in `packages/mcp/test/tool-surface.test.ts`: A per-app router called without an operation lists its app's tools up to 100 by default within the search page's size budget; it accepts offset and limit, refuses ones out of range, and returns next as the router's own input, so passing each next back whole reaches every tool of the app exactly once. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
-- `mcp-namespace-search-lists-every-tool` in `packages/mcp/test/tool-surface.test.ts`: Search with a namespace and no query lists that namespace's tools through the MCP search tool, tools.search and the global search() inside execute, and following each page's next reaches every tool in the namespace exactly once and none outside it. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `mcp-tool-surface-follows-grant` in `packages/mcp/test/tool-surface.test.ts`: Two grants sharing one MCP server each see only their own authorized apps in tools/list, InitializeResult.instructions, and tools/call. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
 - `declaration-startup-cancellation` in `packages/sdk/test/compile-startup.test.ts`: A compile deadline during declaration cancels the pending worker startup RPC before module initialization finishes. No surface shows it: Deploy reports a timeout whether or not the worker stopped. The test stands in for workerd's cancellable RPC promise and holds module initialization pending.
 - `page-pnpm-workspaces` in `packages/apps-host/test/install-inputs.test.ts`: Bun never discovers an additional workspace through pnpm-workspace.yaml. No surface shows it: The deploy result does not report a registry request made by a child package during workspace discovery.
@@ -706,6 +704,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
 - `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
+- `tools.find-and-call/router-listing-pages` (works; mcp): test `mcp-router-listing.router-pages`
+- `tools.find-and-call/namespace-search-lists` (works; mcp): test `mcp-router-listing.namespace-search-pages`, `mcp-router-listing.tools-app-namespace`
 - `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`

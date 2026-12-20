@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 413
+- behaviors: 415
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2777,6 +2777,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-inventory` works: An MCP agent gets its app routers, linked account labels and live operation hints from one verified inventory per listing.
 - behavior `router-inventory` proof: The same apps and operations appear in order with one inventory read, and a later listing reflects changed accounts.
 - behavior `router-inventory` only on: `mcp`
+- behavior `router-listing-pages` works: An MCP agent that calls an app router without an operation gets up to 100 of the app's tools per page, and passing the returned next back to the same router reads the rest. An offset or limit that is not a whole number in range is refused.
+- behavior `router-listing-pages` proof: Paging a router with and without a limit reaches every tool of the app exactly once, every next is the router's own input, and out-of-range or null offsets and limits are refused.
+- behavior `router-listing-pages` only on: `mcp`
+- behavior `namespace-search-lists` works: Search with a namespace and no query lists that app's tools, through the search tool and through tools.search and search() inside execute, and next stays in the namespace. An app named tools is its own namespace.
+- behavior `namespace-search-lists` proof: Following next reaches every tool of the app exactly once and none of another app, and an app named tools lists only its own tools through its router and search.
+- behavior `namespace-search-lists` only on: `mcp`
 - behavior `router-listing-no-wait` works: An MCP agent's app routers never wait for Executor to evaluate an app. A router whose app has no saved operations yet, or whose last evaluation was partial, lists its accounts and says its operations are listed on demand until a background evaluation saves them. Direct (all-tools) listings and search still wait.
 - behavior `router-listing-no-wait` proof: A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. Partial or failing apps are left for 10 minutes so healthy apps fill first, concurrent listings never evaluate one app twice, a deploy hides earlier operations, and aged operations are still shown while at most two renew.
 - behavior `router-listing-no-wait` only on: `mcp`

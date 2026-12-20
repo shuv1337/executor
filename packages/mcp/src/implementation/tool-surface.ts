@@ -525,16 +525,13 @@ const RouterListing = Schema.Struct({
 });
 const decodeRouterListing = Schema.decodeUnknownOption(RouterListing);
 
-export const routerListing = (input: Readonly<Record<string, unknown>>) => {
-  const offset = input["offset"];
-  const limit = input["limit"];
-  return Option.getOrUndefined(
+export const routerListing = (input: Readonly<Record<string, unknown>>) =>
+  Option.getOrUndefined(
     decodeRouterListing({
-      ...(offset === undefined || offset === null ? {} : { offset }),
-      ...(limit === undefined || limit === null ? {} : { limit }),
+      ...("offset" in input ? { offset: input["offset"] } : {}),
+      ...("limit" in input ? { limit: input["limit"] } : {}),
     }),
   );
-};
 
 export const routerNext = (
   next: { readonly offset: number } | null,
