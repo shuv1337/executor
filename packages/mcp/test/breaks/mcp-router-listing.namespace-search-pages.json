@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If a namespace search's next drops the namespace, the following page lists tools of every app instead of the rest of the one asked for."
+}

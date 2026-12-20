@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If a router listing ignores the offset and limit it is given, it stops at ten tools and passing back its next reads the same page again, so tools past the first page are never reached."
+}

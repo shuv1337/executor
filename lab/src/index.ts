@@ -7,6 +7,7 @@ export {
   inProcessMcp,
   missingToolBackend,
   routerBackend,
+  catalogBackend,
 } from "./implementation/in-process-mcp.ts";
 export {
   listingRouterBackend,

@@ -246,6 +246,69 @@ export const routerBackend = (slugs: readonly string[], label: () => string) =>
     return backend;
   });
 
+export const catalogBackend = (
+  apps: ReadonlyArray<{ readonly slug: string; readonly tools: number }>,
+) =>
+  Effect.gen(function* () {
+    const { AppId, AppSlug, ToolName, ToolSearchListing, VersionId } = yield* Effect.promise(
+      () => import("../../../packages/sdk/src/core.ts"),
+    );
+    const base = yield* approvalBackend;
+    const version = VersionId.make("dpl_catalog");
+    const toolsOf = (app: string) =>
+      Array.from(
+        { length: apps.find(({ slug }) => `app_${slug}` === app)?.tools ?? 0 },
+        (_, index) => ({
+          app: AppId.make(app),
+          version,
+          name: ToolName.make(`op_${String(index).padStart(3, "0")}`),
+          description: `Operation ${index}`,
+          inputSchema: { type: "object", properties: {} },
+          readOnly: true,
+        }),
+      );
+    const backend: McpOptions["backend"] = {
+      ...base,
+      listApps: () =>
+        Effect.succeed(
+          apps.map(({ slug }) => ({
+            id: AppId.make(`app_${slug}`),
+            slug: AppSlug.make(slug),
+            name: `Workspace ${slug}`,
+            activeVersion: version,
+          })),
+        ),
+      listTools: ({ app, accounts }) =>
+        Effect.succeed({
+          version,
+          accounts: accounts ?? { app: {} },
+          routers: [],
+          items: toolsOf(app),
+        }),
+      searchableTools: ({ app, accounts }) =>
+        Effect.succeed({
+          listing: ToolSearchListing.make(app),
+          version,
+          accounts: accounts ?? { app: {} },
+          routers: [],
+        }),
+      searchableKept: (inputs) => Effect.succeed(inputs.map(() => undefined)),
+      searchTools: ({ targets, query, offset, limit }) => {
+        const words = query.toLowerCase().split(/\s+/u).filter(Boolean);
+        const ranked = targets.flatMap(({ app }, target) =>
+          toolsOf(app)
+            .filter((tool) => words.every((word) => `${app} ${tool.name}`.includes(word)))
+            .map((tool) => ({ target, also: [], tool })),
+        );
+        const items = ranked.slice(offset, offset + limit);
+        const remaining = Math.max(0, ranked.length - offset - items.length);
+        return Effect.succeed({ items, remaining, missing: [] });
+      },
+      callTool: ({ tool }) => Effect.succeed({ status: "completed" as const, value: tool }),
+    };
+    return backend;
+  });
+
 export const missingToolBackend = (hinted: boolean, mayHaveWritten: boolean) =>
   Effect.gen(function* () {
     const { ToolNotFound } = yield* Effect.promise(

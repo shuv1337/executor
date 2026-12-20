@@ -56,7 +56,14 @@ import {
   type SurfaceDispatch,
   type SurfaceRequest,
 } from "./surface-tools.ts";
-import { decodeDirectCursor, operationPath, type DirectCursor } from "./tool-surface.ts";
+import {
+  decodeDirectCursor,
+  operationPath,
+  routerListing,
+  routerNext,
+  surfaceLimits,
+  type DirectCursor,
+} from "./tool-surface.ts";
 
 interface RequestEntry {
   readonly id?: JsonRpcId | undefined;
@@ -409,8 +416,23 @@ export const makeMcp = (options: McpOptions) =>
               calls: { path: operationPath(resolved.app.slug, resolved.tool), input },
             });
           const operation = input["operation"];
-          if (operation === undefined || operation === null)
-            return search({ namespace: resolved.app.slug });
+          if (operation === undefined || operation === null) {
+            const listing = routerListing(input);
+            if (listing === undefined)
+              return Effect.fail(
+                new ExecutionRejected({
+                  message:
+                    "offset must be a whole number of at least 0 and limit one of at least 1; to read the following page, pass the listing's next object as the whole input.",
+                }),
+              );
+            return search({
+              namespace: resolved.app.slug,
+              offset: listing.offset ?? 0,
+              limit: listing.limit ?? surfaceLimits.listedOperations,
+            }).pipe(
+              Effect.map((page) => ({ ...page, next: routerNext(page.next, listing.limit) })),
+            );
+          }
           if (typeof operation !== "string" || operation === "")
             return Effect.fail(
               new ExecutionRejected({

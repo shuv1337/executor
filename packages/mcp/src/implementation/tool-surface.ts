@@ -30,6 +30,7 @@ export const surfaceLimits = {
   indexChars: 1_200,
   enumOperations: 25,
   describedOperations: 8,
+  listedOperations: 100,
   toolNameChars: 64,
   directPageTools: 2_500,
   directPageChars: 8_000_000,
@@ -500,12 +501,43 @@ export const routerTool = (app: SurfaceApp, detail: AppDetail | undefined) => {
           description: `A tool name of the ${app.slug} app. Omit to list its tools with their input types.`,
         },
         input: { type: "object", description: "The operation's input, matching its input type." },
+        offset: {
+          type: "integer",
+          minimum: 0,
+          description:
+            "Only when operation is omitted: where the listing starts. A listing that does not fit on one page returns next; pass it as the whole input to read the following page.",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          description: `Only when operation is omitted: most tools to list, ${surfaceLimits.listedOperations} by default. A page ends sooner when it reaches its size budget.`,
+        },
       },
     },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     _meta: ExecutionResultMeta,
   };
 };
+
+const RouterListing = Schema.Struct({
+  offset: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  limit: Schema.optionalKey(Schema.Int.check(Schema.isGreaterThan(0))),
+});
+const decodeRouterListing = Schema.decodeUnknownOption(RouterListing);
+
+export const routerListing = (input: Readonly<Record<string, unknown>>) =>
+  Option.getOrUndefined(
+    decodeRouterListing({
+      ...("offset" in input ? { offset: input["offset"] } : {}),
+      ...("limit" in input ? { limit: input["limit"] } : {}),
+    }),
+  );
+
+export const routerNext = (
+  next: { readonly offset: number } | null,
+  limit: number | undefined,
+): { readonly offset: number; readonly limit?: number } | null =>
+  next === null ? null : { offset: next.offset, ...(limit === undefined ? {} : { limit }) };
 
 const schemaMapKeys = new Set(["properties", "patternProperties", "$defs", "definitions"]);
 const schemaListKeys = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);

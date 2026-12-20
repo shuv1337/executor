@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 43        | 0    | 29           | 0         | 14      |
-| `tools`         | 50        | 1    | 25           | 16        | 8       |
+| `tools`         | 52        | 1    | 25           | 18        | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 27        | 0    | 22           | 1         | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 414       | 9    | 239          | 33        | 133     |
+| all             | 416       | 9    | 239          | 35        | 133     |
 
 ## Entrypoints
 
@@ -708,6 +708,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/stateless-tool-name` (works; mcp): test `mcp-stateless-call.public-name`
 - `tools.find-and-call/stateless-tool-name-invalid` (refuses; mcp): test `mcp-stateless-call.invalid-name`
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
+- `tools.find-and-call/router-listing-pages` (works; mcp): test `mcp-router-listing.router-pages`
+- `tools.find-and-call/namespace-search-lists` (works; mcp): test `mcp-router-listing.namespace-search-pages`, `mcp-router-listing.tools-app-namespace`
 - `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`

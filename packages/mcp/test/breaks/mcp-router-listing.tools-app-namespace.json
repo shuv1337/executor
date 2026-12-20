@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the namespace tools is read as the root of every app, the router and search of an app named tools list another app's tools too."
+}

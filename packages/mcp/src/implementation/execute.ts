@@ -497,6 +497,8 @@ const canonical = (name: string) => {
   }
   return segments.join(".");
 };
+const namespaceOf = (name: string | undefined) =>
+  name === undefined ? "" : name.trim() === "tools" ? "tools" : canonical(name);
 const within = (path: string, namespace: string) =>
   path === namespace || path.startsWith(`${namespace}.`);
 
@@ -522,7 +524,7 @@ const rank = <E extends Error>(
   },
 ) =>
   Effect.gen(function* () {
-    const namespace = input.namespace === undefined ? "" : canonical(input.namespace);
+    const namespace = namespaceOf(input.namespace);
     const { offset, limit } = input;
     const available = yield* searchable(namespace === "" ? "all" : [namespace]);
     const targets = available
@@ -740,7 +742,7 @@ const missingAppNotice = (
   slugs: ReadonlySet<string>,
   empty: boolean,
 ) => {
-  const namespace = input.namespace === undefined ? "" : canonical(input.namespace);
+  const namespace = namespaceOf(input.namespace);
   const written = (input.query ?? "").trim();
   const query = canonical(written);
   const segments = query.split(".");
