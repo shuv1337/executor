@@ -1940,6 +1940,13 @@ export const invariants = {
       "The host's report callback catches its own failures, so no surface can make it throw; only a report replaced in the residency shows whether the unloads still start and the registered task still settles.",
     imports: ["../src/implementation/app-worker-residency.ts"],
   },
+  "worker-idle-sweep-registration-guarded": {
+    file: "packages/sdk/test/worker-retirement.test.ts",
+    rule: "A release whose background registration is refused still succeeds and starts no idle sweep, and the next release with a working registration arms the sweep, which reports and unloads the idle Worker once its idle time elapses.",
+    whyNoSurface:
+      "Only a closed workerd request context refuses waitUntil, after its response is sent, so no client can make a release's registration fail and then observe the residency's next idle sweep.",
+    imports: ["../src/implementation/app-worker-residency.ts"],
+  },
   "worker-trace-identity-redacted": {
     file: "packages/sdk/test/worker-retirement.test.ts",
     rule: "Invoke, build load and unload spans name a Worker or data facet by its app id and a 16-hex-digit SHA-256 prefix of its name, the same in all three and different for different connections, and never contain its connection id or revision. A call with no Worker name is anonymous.",

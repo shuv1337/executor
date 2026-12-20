@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Registering the idle sweep unguarded lets a closed request context's refused waitUntil fail the release that armed it."
+}
