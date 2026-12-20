@@ -561,6 +561,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                   {
                     app: resident.app,
                     kind: "worker",
+                    worker: resident.name,
                   },
                 ),
                 (unhold) => (held ? Effect.void : unhold),
@@ -847,7 +848,12 @@ export const makeAppRunner = (host: AppRunnerHost) => {
           return yield* Effect.scoped(
             Effect.gen(function* () {
               const unloadFacet = host.unloadFacet;
-              if (identity !== null && host.residency !== undefined && unloadFacet !== undefined) {
+              if (
+                identity !== null &&
+                name !== null &&
+                host.residency !== undefined &&
+                unloadFacet !== undefined
+              ) {
                 const hold = host.residency.hold(
                   `data:${name}`,
                   {
@@ -857,7 +863,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
                     abandon: () => undefined,
                   },
                   host.waitUntil,
-                  { app: invocation.app, kind: "facet" },
+                  { app: invocation.app, kind: "facet", worker: name },
                 );
                 yield* Effect.acquireRelease(hold, (unhold) => unhold).pipe(Effect.asVoid);
               }

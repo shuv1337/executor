@@ -11,6 +11,7 @@ import {
   makeAppWorkerResidency,
   type RetiredWorker,
 } from "../src/implementation/app-worker-residency.ts";
+import { invocationBuildLoader } from "../src/implementation/app-runtime.ts";
 import { workerdHostHandler } from "../src/implementation/workerd-client.ts";
 import type { BlobStorage } from "../src/contracts/blobs.ts";
 import declarations from "./worker-retirement.verifies.ts";
@@ -92,7 +93,7 @@ tests(declarations, {
                   abandon: () => undefined,
                 },
                 tasks.waitUntil,
-                { app: `app-${index}`, kind: "worker" },
+                { app: `app-${index}`, kind: "worker", worker: `app-${index}` },
               )
               .pipe(Effect.flatten, Effect.exit),
         );
@@ -113,8 +114,9 @@ tests(declarations, {
   ),
   identity: property(
     { connection: Schema.NonEmptyString, revision: Schema.NonEmptyString },
-    (generated) =>
+    (generated, { setup }) =>
       Effect.gen(function* () {
+        const run = ++setup.runs;
         const connection = `conn_${generated.connection}`;
         const revision = `rev_${generated.revision}`;
         const { tracer, identities } = recordingTracer();
@@ -125,12 +127,19 @@ tests(declarations, {
             cancel: async () => undefined,
             [Symbol.dispose]() {},
           });
-        // external: The WorkerLoader stub supplies only the entrypoint and retire RPCs this non-database invocation and its unload use.
+        // external: The host stubs supply only the entrypoint, retire, facet and unload calls these invocations and their unloads use.
         const runner = makeAppRunner({
           loader: {
             get: () => ({ getEntrypoint: () => ({ start, retire: async () => true }) }),
           },
-          data: () => ({}),
+          data: () => ({
+            invoke: (_input: unknown, load: () => Promise<unknown>) =>
+              Effect.promise(async () => {
+                await load();
+                return { value: { answered: true }, revision: 1 };
+              }),
+          }),
+          unloadFacet: () => Effect.succeed(true),
           outbound: () => null,
           waitUntil: tasks.waitUntil,
           residency: makeAppWorkerResidency({
@@ -139,39 +148,50 @@ tests(declarations, {
             report: async () => undefined,
           }),
         } as unknown as AppRunnerHost);
+        const builds = { worker: `worker-build-${run}`, facet: `facet-build-${run}` };
         const probe = (input: AppInvocation) =>
-          runner
-            .invoke(input, {
-              load: async () => ({ protocol: 14, mainModule: "index.js", modules: {} }),
-              elicit: null,
-              controls: null,
-            })
-            .pipe(Effect.provideService(Tracer.Tracer, tracer));
-        const scoped = (suffix: string) => ({
+          Effect.gen(function* () {
+            const loader = yield* invocationBuildLoader(
+              input,
+              Effect.succeed({ protocol: 14, mainModule: "index.js", modules: {} }),
+            );
+            return yield* runner.invoke(input, { load: loader.load, elicit: null, controls: null });
+          }).pipe(Effect.scoped, Effect.provideService(Tracer.Tracer, tracer));
+        const scoped = (suffix: string, database = false) => ({
           ...base,
+          build: database ? builds.facet : builds.worker,
+          database,
           callerConnection: `${connection}${suffix}`,
           callerConnectionRevision: revision,
         });
         yield* probe(scoped("-first"));
         yield* probe(scoped("-second"));
-        yield* probe({ ...base, callerConnection: connection });
+        yield* probe({ ...base, build: builds.worker, callerConnection: connection });
+        yield* probe(scoped("-facet", true));
+        yield* probe(scoped("-first"));
         yield* tasks.all;
 
         const invoked = identities("runtime.app.invoke");
-        expect(invoked).toHaveLength(3);
-        const [first, second, revisionless] = invoked;
-        for (const identity of [first, second]) {
+        expect(invoked).toHaveLength(5);
+        const [first, second, revisionless, facet, again] = invoked;
+        for (const identity of [first, second, facet]) {
           expect(identity).toMatch(/^app:[0-9a-f]{16}$/);
           expect(identity).not.toContain(connection);
           expect(identity).not.toContain(revision);
         }
-        expect(first).not.toBe(second);
+        expect(new Set([first, second, facet]).size).toBe(3);
+        expect(again).toBe(first);
         expect(revisionless).toBe("anonymous");
         expect(
+          identities("runtime.app.build.load"),
+          "a build load names the invoked worker or facet",
+        ).toEqual([first, facet]);
+        expect(
           identities("runtime.app.worker.unload"),
-          "an unload names the invoked worker",
-        ).toEqual([first]);
+          "an unload names the invoked worker or facet",
+        ).toEqual([first, second, facet]);
       }),
+    { setup: Effect.sync(() => ({ runs: 0 })) },
   ),
   command: property(
     {

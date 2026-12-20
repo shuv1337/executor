@@ -23,6 +23,10 @@ export interface WorkerLabel {
   readonly kind: "worker" | "facet";
 }
 
+export interface HeldWorker extends WorkerLabel {
+  readonly worker: string;
+}
+
 export interface RetiredWorker extends WorkerLabel {
   readonly idleSeconds: number;
 }
@@ -32,7 +36,7 @@ interface Resident {
   lastUsed: number;
   unloading: Promise<void> | undefined;
   readonly unload: Unload;
-  readonly label: WorkerLabel;
+  readonly label: HeldWorker;
 }
 
 export interface Unload {
@@ -53,7 +57,7 @@ export interface AppWorkerResidency {
     name: string,
     unload: Unload,
     waitUntil: WaitUntil,
-    label: WorkerLabel,
+    label: HeldWorker,
   ) => Effect.Effect<Effect.Effect<void>, RuntimeProtocolFailed>;
 }
 
@@ -89,7 +93,7 @@ export const makeAppWorkerResidency = ({
         }),
       ),
       Effect.tap((settled) =>
-        workerTraceIdentity(resident.label.app, name).pipe(
+        workerTraceIdentity(resident.label.app, resident.label.worker).pipe(
           Effect.flatMap((identity) =>
             Effect.annotateCurrentSpan({
               "executor.worker.identity": identity,
@@ -219,7 +223,7 @@ export const makeAppWorkerResidency = ({
       );
     });
 
-  const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: WorkerLabel) =>
+  const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: HeldWorker) =>
     Effect.gen(function* () {
       let resident: Resident | undefined;
       while (resident === undefined) {

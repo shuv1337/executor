@@ -1942,12 +1942,13 @@ export const invariants = {
   },
   "worker-trace-identity-redacted": {
     file: "packages/sdk/test/worker-retirement.test.ts",
-    rule: "Invoke and unload spans name a Worker by its app id and a 16-hex-digit SHA-256 prefix of its name, the same in both spans and different for different connections, and never contain its connection id or revision. A call with no Worker name is anonymous.",
+    rule: "Invoke, build load and unload spans name a Worker or data facet by its app id and a 16-hex-digit SHA-256 prefix of its name, the same in all three and different for different connections, and never contain its connection id or revision. A call with no Worker name is anonymous.",
     whyNoSurface:
       "The Worker name and the connection revision a call is scoped by are chosen inside the runner; a surface sees only the span attribute, not the raw name it must not contain, and cannot hold one Worker past capacity to see its unload.",
     imports: [
       "../src/implementation/app-runner.ts",
       "../src/implementation/app-worker-residency.ts",
+      "../src/implementation/app-runtime.ts",
     ],
   },
   "workerd-host-command-strict": {

@@ -4,7 +4,8 @@ import { reach } from "../../implementation/build.ts";
 export const feature: Feature = {
   id: "install.self-host-telemetry",
   title: "Manage self-host telemetry",
-  summary: "Set retention limits and inspect app worker retirement attempts in the server log.",
+  summary:
+    "Set retention limits, inspect app worker retirement attempts in the server log, and find app workers in traces without their connection ids.",
   reaches: [
     reach("cli", [
       "Set EXECUTOR_TELEMETRY_MAX_STORE_MB and EXECUTOR_TELEMETRY_RETENTION_HOURS in the server environment",
@@ -34,6 +35,14 @@ export const feature: Feature = {
         "The server logs how many app workers it tried to retire for idle expiry or capacity, naming each by app and kind with its idle time.",
       proof:
         "Each retirement entry reports the reason, a positive attempt count and up to 64 retired workers by app id, kind and idle seconds, without account or connection ids or a claim of successful shutdown.",
+    },
+    {
+      id: "worker-trace-identity",
+      outcome: "works",
+      observed:
+        "Traces name each app worker or data facet by its app id and a short digest, the same on its invoke, build load and unload spans.",
+      proof:
+        "The executor.worker.identity attribute is the app id and 16 hex digits, or anonymous for a call with no worker name, and never contains the worker's connection id, account selection or revision.",
     },
   ],
 };
