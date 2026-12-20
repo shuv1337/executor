@@ -563,6 +563,11 @@ export default defineApp({ user: { accounts: { service } } }, {
                 Effect.retry({ schedule: Schedule.spaced("500 millis"), times: 60 }),
               );
             expect(identities.length).toBeGreaterThan(0);
+            for (const identity of identities)
+              expect(
+                identity?.slice(app.id.length + 1),
+                "a Worker's trace identity is its app id and a digest, not its name",
+              ).toMatch(/^[0-9a-f]{16}$/);
           }
         }),
       ),

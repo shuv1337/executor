@@ -33,6 +33,7 @@ import type { Executor } from "../contracts/executor.ts";
 import { runtimeAdapter } from "./runtime.ts";
 import { appRuntime, buildLoadSpan } from "./app-runtime.ts";
 import { appWorker } from "./app-runner.ts";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 import { encodeLoadedBuild, runnerResult } from "./remote-app-runner.ts";
 import { invocationWorkflowControls } from "./worker-workflow-rpc.ts";
 import { loadWorkerBuild, retainWorkerBuild, workerBuildAsset } from "./worker-build-storage.ts";
@@ -137,6 +138,7 @@ export const workerdHostHandler = (options: {
               command: { operation: "workflow-run", name: seed.name, input: seed.input },
               accounts: Redacted.value(context.accounts),
             });
+            const traced = yield* workerTraceIdentity(seed.app, worker.name);
             const bundle = yield* loadWorkerBuild(seed.build).pipe(
               provideBlobs,
               Effect.withSpan(buildLoadSpan, {
@@ -144,7 +146,7 @@ export const workerdHostHandler = (options: {
                   "executor.app.id": seed.app,
                   "executor.build.id": seed.build,
                   "executor.runtime.mode": worker.mode,
-                  "executor.worker.identity": worker.name,
+                  "executor.worker.identity": traced,
                 },
               }),
             );
@@ -195,7 +197,9 @@ export const workerdHostHandler = (options: {
     return Effect.gen(function* () {
       const request = yield* HttpServerRequest.HttpServerRequest;
       const command = yield* request.json.pipe(
-        Effect.flatMap(Schema.decodeUnknownEffect(WorkerdHostCommand)),
+        Effect.flatMap((body) =>
+          Schema.decodeUnknownEffect(WorkerdHostCommand)(body, { onExcessProperty: "error" }),
+        ),
       );
       return yield* hostOperation(command).pipe(Effect.provideContext(services));
     }).pipe(

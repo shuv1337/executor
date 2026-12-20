@@ -9,7 +9,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | Area            | Behaviors | both | journey only | test only | neither |
 | --------------- | --------- | ---- | ------------ | --------- | ------- |
 | `local`         | 19        | 1    | 12           | 0         | 6       |
-| `install`       | 18        | 0    | 2            | 0         | 16      |
+| `install`       | 19        | 0    | 2            | 0         | 17      |
 | `sign-in`       | 26        | 0    | 18           | 4         | 4       |
 | `organizations` | 30        | 0    | 21           | 0         | 9       |
 | `profile`       | 21        | 0    | 14           | 0         | 7       |
@@ -24,7 +24,7 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 413       | 9    | 239          | 33        | 132     |
+| all             | 414       | 9    | 239          | 33        | 133     |
 
 ## Entrypoints
 
@@ -235,6 +235,9 @@ The only tests that reach code without a public surface. Each states a rule over
 - `docs-surface-lists-generated-pages-from-their-manifest` in `ci/test/surface-sites.test.ts`: The docs surface lists every page apps/docs/reference/pages.json names exactly once, as generated, beside the content pages and public files, and gives the same listing whether or not a build has left copies of those pages in content/. No surface shows it: The listing is an input of the surface snapshot itself. The docs build writes those pages into content/ without tracking them, so a listing read from the disk alone would differ between a clean checkout and one that has built the docs, and no journey reads the snapshot.
 - `connection-declaration-scope` in `packages/sdk/test/connection-cache.test.ts`: Bound declarations without a revision are live. Otherwise their cache partition includes the same connection and revision used to evaluate them. Only accountless listings can share a partition across connections. No surface shows it: HTTP clients cannot choose an absent or empty host revision or inspect a declaration cache key.
 - `connection-execution-scope` in `packages/sdk/test/connection-cache.test.ts`: Calls with no connection keep their worker and cache keys. A scoped call names both by connection and revision even in a shared runtime. An absent or empty revision names neither. No surface shows it: An MCP client cannot supply an empty host revision or observe the worker name and durable namespace selected before execution.
+- `worker-retirement-report-isolated` in `packages/sdk/test/worker-retirement.test.ts`: A retirement batch calls its report before any unload starts. A report that throws or rejects still lets every unload in the batch run, the hold that triggered the batch still succeeds, and the background task it registers settles without a rejection. No surface shows it: The host's report callback catches its own failures, so no surface can make it throw; only a report replaced in the residency shows whether the unloads still start and the registered task still settles.
+- `worker-trace-identity-redacted` in `packages/sdk/test/worker-retirement.test.ts`: Invoke, build load and unload spans name a Worker or data facet by its app id and a 16-hex-digit SHA-256 prefix of its name, the same in all three and different for different connections, and never contain its connection id or revision. A call with no Worker name is anonymous. No surface shows it: The Worker name and the connection revision a call is scoped by are chosen inside the runner; a surface sees only the span attribute, not the raw name it must not contain, and cannot hold one Worker past capacity to see its unload.
+- `workerd-host-command-strict` in `packages/sdk/test/worker-retirement.test.ts`: The workerd host refuses a command, or a retired Worker entry in it, that carries a field its operation does not declare, instead of dropping the field and acting on the rest. No surface shows it: Only the bundled workerd runtime sends host commands, over a loopback binding no client reaches, and it sends only declared fields.
 - `invocation-cache-commands` in `packages/sdk/test/connection-cache.test.ts`: Each revisionless invocation has a bounded cache. Its reads see its own writes, only the current lease can publish, an invalidation removes the entry and a closed cache refuses further commands. No surface shows it: The author API hides the lease, conditional publication, batched reads and the lifetime of the transport behind cache.get.
 - `connection-cache-prefetch` in `packages/sdk/test/connection-cache.test.ts`: A scoped worker ignores even a matching prefetched snapshot and records no hints. Only verified revisions can reach the durable store. No surface shows it: Callers cannot inject a host prefetch, count cache transports or observe the acquire hints returned to the host.
 - `cache-prefetch-session-linearizable` in `packages/sdk/test/cache-prefetch.test.ts`: A cache prefetch session serves matching multi-key reads and fresh non-refresh acquires from its prefetched snapshot, invalidates keys on misses, expiry or refresh, clears the snapshot on any mutating cache command, ignores snapshots from another namespace, and emits one bounded ordered hint only when observed keys differ from the prefetched set. No surface shows it: Cache prefetching is an internal host optimization invisible on product surfaces when correct; stale-read invalidation and hint bounding across arbitrary command sequences can only be asserted directly on the prefetch session.
@@ -446,6 +449,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `install.self-host-telemetry/uses-configured-limits` (works; cli): neither
 - `install.self-host-telemetry/invalid-limits-refused` (refuses; cli): neither
 - `install.self-host-telemetry/worker-retirement` (works; cli): neither
+- `install.self-host-telemetry/worker-trace-identity` (works; cli): neither
 - `install.self-host-update/notice-when-newer` (works; self-host-web): neither
 - `install.self-host-update/update-steps` (works; self-host-web): neither
 - `install.upgrade/upgrade-to-newest` (works; cli): neither

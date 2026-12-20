@@ -1933,6 +1933,31 @@ export const invariants = {
       "An MCP client cannot supply an empty host revision or observe the worker name and durable namespace selected before execution.",
     imports: ["../src/implementation/app-runner.ts"],
   },
+  "worker-retirement-report-isolated": {
+    file: "packages/sdk/test/worker-retirement.test.ts",
+    rule: "A retirement batch calls its report before any unload starts. A report that throws or rejects still lets every unload in the batch run, the hold that triggered the batch still succeeds, and the background task it registers settles without a rejection.",
+    whyNoSurface:
+      "The host's report callback catches its own failures, so no surface can make it throw; only a report replaced in the residency shows whether the unloads still start and the registered task still settles.",
+    imports: ["../src/implementation/app-worker-residency.ts"],
+  },
+  "worker-trace-identity-redacted": {
+    file: "packages/sdk/test/worker-retirement.test.ts",
+    rule: "Invoke, build load and unload spans name a Worker or data facet by its app id and a 16-hex-digit SHA-256 prefix of its name, the same in all three and different for different connections, and never contain its connection id or revision. A call with no Worker name is anonymous.",
+    whyNoSurface:
+      "The Worker name and the connection revision a call is scoped by are chosen inside the runner; a surface sees only the span attribute, not the raw name it must not contain, and cannot hold one Worker past capacity to see its unload.",
+    imports: [
+      "../src/implementation/app-runner.ts",
+      "../src/implementation/app-worker-residency.ts",
+      "../src/implementation/app-runtime.ts",
+    ],
+  },
+  "workerd-host-command-strict": {
+    file: "packages/sdk/test/worker-retirement.test.ts",
+    rule: "The workerd host refuses a command, or a retired Worker entry in it, that carries a field its operation does not declare, instead of dropping the field and acting on the rest.",
+    whyNoSurface:
+      "Only the bundled workerd runtime sends host commands, over a loopback binding no client reaches, and it sends only declared fields.",
+    imports: ["../src/implementation/workerd-client.ts", "../src/contracts/blobs.ts"],
+  },
   "invocation-cache-commands": {
     file: "packages/sdk/test/connection-cache.test.ts",
     rule: "Each revisionless invocation has a bounded cache. Its reads see its own writes, only the current lease can publish, an invalidation removes the entry and a closed cache refuses further commands.",

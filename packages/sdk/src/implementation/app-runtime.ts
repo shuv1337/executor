@@ -51,6 +51,7 @@ import { appProtocol } from "./app-protocols.ts";
 import { invocationElicitation } from "./worker-elicitation.ts";
 import { invocationWorkflowControls } from "./worker-workflow-rpc.ts";
 import { runtimeCallParts } from "./tool-call-overhead.ts";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 
 const appErrorRecorded = "The app returned this error; its text is not recorded";
 
@@ -100,6 +101,7 @@ export const invocationBuildLoader = <R>(
     const worker = yield* appWorker(invocation).pipe(
       Effect.mapError(() => new RuntimeProtocolFailed()),
     );
+    const traced = yield* workerTraceIdentity(invocation.app, worker.name);
     let unsupported: RuntimeProtocolUnsupported | undefined;
     return {
       load: () =>
@@ -119,7 +121,7 @@ export const invocationBuildLoader = <R>(
                 "executor.app.id": invocation.app,
                 "executor.build.id": invocation.build,
                 "executor.runtime.mode": worker.mode,
-                "executor.worker.identity": worker.name ?? "anonymous",
+                "executor.worker.identity": traced,
                 ...(invocation.run === undefined ? {} : { "executor.run.id": invocation.run }),
               },
             }),
