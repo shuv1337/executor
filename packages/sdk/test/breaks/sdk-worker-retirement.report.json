@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Calling the report unguarded lets a throwing report stop the batch's unloads and fail the hold, and a rejecting report leaves a rejected background task."
+}

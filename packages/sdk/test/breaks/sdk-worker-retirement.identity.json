@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Recording the raw Worker name on the invoke span puts the connection id and revision in traces."
+}

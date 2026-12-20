@@ -3,6 +3,7 @@ import { retiredReportLimit } from "../contracts/workerd-host.ts";
 import type { WorkerLoader } from "@cloudflare/workers-types";
 import { Clock, Config, type Context, Effect, Option, Schema } from "effect";
 import { replaceWorker, unloadWorker } from "@executor-js/app-data/cloudflare";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 
 export const defaultAppWorkerLimit = 64;
 export const appWorkerLimit = Config.schema(
@@ -88,11 +89,15 @@ export const makeAppWorkerResidency = ({
         }),
       ),
       Effect.tap((settled) =>
-        Effect.annotateCurrentSpan({
-          "executor.worker.identity": name,
-          "executor.worker.unloaded": Option.getOrElse(settled, () => false),
-          "executor.worker.unload_timed_out": Option.isNone(settled),
-        }),
+        workerTraceIdentity(resident.label.app, name).pipe(
+          Effect.flatMap((identity) =>
+            Effect.annotateCurrentSpan({
+              "executor.worker.identity": identity,
+              "executor.worker.unloaded": Option.getOrElse(settled, () => false),
+              "executor.worker.unload_timed_out": Option.isNone(settled),
+            }),
+          ),
+        ),
       ),
       Effect.withSpan("runtime.app.worker.unload"),
       Effect.asVoid,
@@ -120,8 +125,14 @@ export const makeAppWorkerResidency = ({
     }));
     let send = () => {};
     const sent = new Promise<void>((resolve) => {
-      send = () => resolve(report(reason, batch.length, retired));
-    });
+      send = () => {
+        try {
+          resolve(report(reason, batch.length, retired));
+        } catch {
+          resolve();
+        }
+      };
+    }).catch(() => undefined);
     let registered = false;
     try {
       waitUntil(sent);

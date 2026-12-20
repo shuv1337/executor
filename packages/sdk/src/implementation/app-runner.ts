@@ -60,6 +60,7 @@ import { sealAccounts, unsealedAccounts } from "./credential-handles.ts";
 import { AppRpcEntrypoint, AppRpcInvocation } from "./worker-elicitation.ts";
 import { invocationWorkflow } from "./worker-workflow-rpc.ts";
 import { type AppWorkerResidency, namedWorker } from "./app-worker-residency.ts";
+import { workerTraceIdentity } from "./worker-trace-identity.ts";
 
 type Callback = (input: unknown) => Promise<unknown>;
 
@@ -802,7 +803,7 @@ export const makeAppRunner = (host: AppRunnerHost) => {
         const { identity, mode, name, namespace } = worker;
         yield* Effect.annotateCurrentSpan({
           "executor.runtime.mode": mode,
-          "executor.worker.identity": name ?? "anonymous",
+          "executor.worker.identity": yield* workerTraceIdentity(invocation.app, name),
         });
         const data = host.data(invocation.app);
         const services = yield* Effect.context<never>();

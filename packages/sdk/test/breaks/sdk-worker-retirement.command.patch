@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/workerd-client.ts b/packages/sdk/src/implementation/workerd-client.ts
+--- a/packages/sdk/src/implementation/workerd-client.ts
++++ b/packages/sdk/src/implementation/workerd-client.ts
+@@ -198,7 +198,7 @@ export const workerdHostHandler = (options: {
+       const request = yield* HttpServerRequest.HttpServerRequest;
+       const command = yield* request.json.pipe(
+         Effect.flatMap((body) =>
+-          Schema.decodeUnknownEffect(WorkerdHostCommand)(body, { onExcessProperty: "error" }),
++          Schema.decodeUnknownEffect(WorkerdHostCommand)(body),
+         ),
+       );
+       return yield* hostOperation(command).pipe(Effect.provideContext(services));
