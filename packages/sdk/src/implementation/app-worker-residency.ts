@@ -195,32 +195,44 @@ export const makeAppWorkerResidency = ({
     return next;
   };
 
-  const arm = (now: number, waitUntil: WaitUntil) =>
+  const sweep = (at: number, waitUntil: WaitUntil): Effect.Effect<void> =>
     Effect.gen(function* () {
-      if (idleMillis === 0 || (sweepAt !== undefined && sweepAt >= now)) return;
+      sweepAt = at;
+      yield* Effect.sleep(Math.max(0, at - (yield* Clock.currentTimeMillis)));
+      if (sweepAt !== at) return;
+      yield* expire(yield* Clock.currentTimeMillis, waitUntil);
+      if (sweepAt !== at) return;
+      sweepAt = undefined;
+      const next = nextExpiry();
+      if (next !== undefined) yield* sweep(next, waitUntil);
+    });
+
+  const arm = (now: number, waitUntil: WaitUntil) =>
+    Effect.contextWith((services: Context.Context<never>) => {
+      if (idleMillis === 0 || (sweepAt !== undefined && sweepAt >= now)) return Effect.void;
       const first = nextExpiry();
-      if (first === undefined) return;
-      const sweep = (at: number): Effect.Effect<void> =>
-        Effect.gen(function* () {
-          sweepAt = at;
-          yield* Effect.sleep(Math.max(0, at - (yield* Clock.currentTimeMillis)));
-          if (sweepAt !== at) return;
-          yield* expire(yield* Clock.currentTimeMillis, waitUntil);
-          if (sweepAt !== at) return;
-          sweepAt = undefined;
-          const next = nextExpiry();
-          if (next !== undefined) yield* sweep(next);
-        });
+      if (first === undefined) return Effect.void;
+      let start = () => {};
+      const swept = new Promise<void>((resolve) => {
+        start = () =>
+          resolve(
+            Effect.runPromiseWith(services)(
+              sweep(first, waitUntil).pipe(
+                Effect.withSpan("runtime.app.worker.idle_sweep", { root: true }),
+                Effect.catchCause(() => Effect.void),
+              ),
+            ),
+          );
+      });
+      try {
+        waitUntil(swept);
+      } catch {
+        // external: a closed workerd context can refuse background work; a later release arms the sweep
+        return Effect.void;
+      }
       sweepAt = first;
-      const services = yield* Effect.context<never>();
-      waitUntil(
-        Effect.runPromiseWith(services)(
-          sweep(first).pipe(
-            Effect.withSpan("runtime.app.worker.idle_sweep", { root: true }),
-            Effect.catchCause(() => Effect.void),
-          ),
-        ),
-      );
+      start();
+      return Effect.void;
     });
 
   const hold = (name: string, unload: Unload, waitUntil: WaitUntil, label: HeldWorker) =>

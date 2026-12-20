@@ -1,0 +1,17 @@
+diff --git a/packages/sdk/src/implementation/app-worker-residency.ts b/packages/sdk/src/implementation/app-worker-residency.ts
+--- a/packages/sdk/src/implementation/app-worker-residency.ts
++++ b/packages/sdk/src/implementation/app-worker-residency.ts
+@@ -224,12 +224,7 @@ export const makeAppWorkerResidency = ({
+             ),
+           );
+       });
+-      try {
+-        waitUntil(swept);
+-      } catch {
+-        // external: a closed workerd context can refuse background work; a later release arms the sweep
+-        return Effect.void;
+-      }
++      waitUntil(swept);
+       sweepAt = first;
+       start();
+       return Effect.void;

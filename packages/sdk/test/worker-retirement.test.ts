@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
-import { property, tests } from "@executor-js/lab";
-import { Effect, Exit, Schema, Tracer } from "effect";
+import { makeControlledClock, property, tests } from "@executor-js/lab";
+import { Clock, Effect, Exit, Schema, Tracer } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   makeAppRunner,
@@ -110,6 +110,67 @@ tests(declarations, {
           ]),
         );
         expect(yield* tasks.all).toEqual(Array.from({ length: workers - 1 }, () => "settled"));
+      }),
+  ),
+  sweep: property(
+    {
+      idleSeconds: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 600 })),
+      refusals: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 3 })),
+    },
+    ({ idleSeconds, refusals }) =>
+      Effect.gen(function* () {
+        const clock = yield* makeControlledClock(0);
+        const events: Array<string> = [];
+        const tasks = settledTasks();
+        const residency = makeAppWorkerResidency({
+          limit: 4,
+          idleSeconds,
+          report: async (reason, _attempts, retired) => {
+            events.push(`report ${reason} ${retired.map((worker) => worker.idleSeconds).join()}`);
+          },
+        });
+        const cycle = (waitUntil: (task: Promise<unknown>) => void) =>
+          residency
+            .hold(
+              "app:selection:connection:revision",
+              {
+                run: Effect.sync(() => {
+                  events.push("unload");
+                  return true;
+                }),
+                abandon: () => undefined,
+              },
+              waitUntil,
+              { app: "app", kind: "worker", worker: "app" },
+            )
+            .pipe(Effect.flatten, Effect.provideService(Clock.Clock, clock.clock), Effect.exit);
+        const refused = yield* Effect.forEach(
+          Array.from({ length: refusals }, (_, index) => index),
+          () =>
+            cycle(() => {
+              events.push("refused");
+              throw new Error("the request context is closed");
+            }),
+        );
+        expect(
+          refused.map(Exit.isSuccess),
+          "a release whose registration is refused still succeeds",
+        ).toEqual(refused.map(() => true));
+        expect(yield* clock.pending, "a refused registration starts no idle sweep").toEqual([]);
+        expect(Exit.isSuccess(yield* cycle(tasks.waitUntil)), "a later release succeeds").toBe(
+          true,
+        );
+        yield* clock.sleeping(`${idleSeconds} seconds`);
+        yield* clock.advance(`${idleSeconds} seconds`);
+        expect(
+          events,
+          "the later release arms the sweep, which reports and unloads the idle worker",
+        ).toEqual([
+          ...Array.from({ length: refusals }, () => "refused"),
+          `report idle ${idleSeconds}`,
+          "unload",
+        ]);
+        expect(yield* tasks.all).toEqual(["settled", "settled"]);
       }),
   ),
   identity: property(
