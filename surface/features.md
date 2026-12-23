@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 416
+- behaviors: 417
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -336,6 +336,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-oauth-start` works: Starting an OAuth connection through the API returns the address to send the person to.
 - behavior `api-oauth-start` proof: Completing the sign-in there saves the account.
 - behavior `api-oauth-start` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `retire-rejected-dcr-client` works: When the token endpoint rejects a dynamically registered OAuth client with invalid_client during renewal, Executor retires that client so the next sign-in registers a new one, while leaving manual clients intact and never retiring a client on an unauthenticated browser callback error.
+- behavior `retire-rejected-dcr-client` proof: Reconnecting after token-endpoint invalid_client registers a fresh client, while a browser callback invalid_client error keeps the registered client.
+- behavior `retire-rejected-dcr-client` only on: `local-api`
 
 ## accounts.manage-account
 

@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 33        | 19             | 9       | 5       |
+| `local-api`     | 34        | 19             | 9       | 6       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -583,6 +583,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-local`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-local`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-local`
+- `accounts.connect-oauth/retire-rejected-dcr-client` (works): none
 - `accounts.manage-account/api-manage` (works): journey `api-accounts.manage-local`
 - `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's local account check scenario reads and rechecks a linked account through the SDK HTTP API.
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-local`

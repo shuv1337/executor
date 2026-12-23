@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping the registered-source and credential checks in retireGrantStoredClient deletes manually registered clients when refresh returns invalid_client."
+}

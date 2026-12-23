@@ -29,6 +29,7 @@ export const behaviorIds = [
   "accounts.connect-oauth/desktop-return",
   "accounts.connect-oauth/ended-sign-in",
   "accounts.connect-oauth/oauth-client-details",
+  "accounts.connect-oauth/retire-rejected-dcr-client",
   "accounts.connect-oauth/sign-in-at-service",
   "accounts.manage-account/api-manage",
   "accounts.manage-account/check-health",

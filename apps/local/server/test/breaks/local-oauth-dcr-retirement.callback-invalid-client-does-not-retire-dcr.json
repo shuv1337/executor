@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Retiring dynamically registered clients on unauthenticated browser callback invalid_client errors discards the registered client without server-side token-endpoint evidence."
+}
