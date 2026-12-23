@@ -1,4 +1,0 @@
-{
-  "fails": "assertion",
-  "why": "Running protocol.callback outside the invalid_client retirement handlers prevents callback rejections from retiring dynamically registered clients."
-}

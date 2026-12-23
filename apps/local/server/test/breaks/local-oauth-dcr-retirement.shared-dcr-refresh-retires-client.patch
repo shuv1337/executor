@@ -1,7 +1,7 @@
 diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
 --- a/packages/sdk/src/implementation/oauth.ts
 +++ b/packages/sdk/src/implementation/oauth.ts
-@@ -2803,13 +2803,6 @@ export const makeOAuth = (
+@@ -2815,13 +2815,6 @@ export const makeOAuth = (
                recorded.lost = exceeded === undefined ? cause : "tokens";
                return undefined;
              }

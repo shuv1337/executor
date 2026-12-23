@@ -2191,18 +2191,13 @@ export const makeOAuth = (
           : ownConnection !== undefined
             ? { kind: "connection" }
             : { kind: "entered" };
-      const isRejectedClientCompletion = (error: OAuthCompletionFailed) =>
-        error.reason === "invalid_client" &&
-        (error.cause?.stage !== "authorize" || error.cause.providerError === "invalid_client");
-      const tokens = yield* protocol.callback({ ...operating, clientKind }, callback).pipe(
-        Effect.mapError((error) => callbackFailed(error, sent)),
-        Effect.flatMap((parameters) =>
-          protocol
-            .exchange({ ...operating, clientKind }, parameters)
-            .pipe(Effect.mapError((error) => exchangeFailed(error, sent))),
-        ),
+      const parameters = yield* protocol
+        .callback({ ...operating, clientKind }, callback)
+        .pipe(Effect.mapError((error) => callbackFailed(error, sent)));
+      const tokens = yield* protocol.exchange({ ...operating, clientKind }, parameters).pipe(
+        Effect.mapError((error) => exchangeFailed(error, sent)),
         Effect.catchIf(
-          (error) => isRejectedClientCompletion(error) && ownConnection !== undefined,
+          (error) => error.reason === "invalid_client" && ownConnection !== undefined,
           (error) =>
             Effect.gen(function* () {
               const earlier =
@@ -2221,7 +2216,7 @@ export const makeOAuth = (
             }),
         ),
         Effect.catchIf(
-          (error) => isRejectedClientCompletion(error) && storedRef?.source === "registered",
+          (error) => error.reason === "invalid_client" && storedRef?.source === "registered",
           (error) =>
             Effect.gen(function* () {
               const stored = storedRef;
@@ -2438,17 +2433,34 @@ export const makeOAuth = (
 
   const sameClientCredentials = (stored: StoredClientSecret, client: OAuthRegistration) => {
     const sent = registrationCredentials(client);
-    return stored.client_id === sent.client_id && stored.client_secret === sent.client_secret;
+    return (
+      stored.client_id === sent.client_id &&
+      stored.client_secret === sent.client_secret &&
+      stored.token_endpoint_auth_method === client.token_endpoint_auth_method
+    );
   };
 
   const withdrawStoredClient = (tx: Query, id: OAuthClientId, version: Uint8Array) =>
     Effect.gen(function* () {
+      const before = yield* query(() =>
+        tx.findFirst("storedOAuthClients", {
+          where: (b) => b.and(b("id", "=", id), b("encrypted", "=", version)),
+        }),
+      );
+      if (before === null) return false;
       yield* query(() =>
         tx.deleteMany("storedOAuthClients", {
           where: (b) => b.and(b("id", "=", id), b("encrypted", "=", version)),
         }),
       );
+      const after = yield* query(() =>
+        tx.findFirst("storedOAuthClients", {
+          where: (b) => b("id", "=", id),
+        }),
+      );
+      if (after !== null) return false;
       yield* withdrawCredentials(tx, id, "rejected");
+      return true;
     });
 
   const retireRejectedStoredClient = (

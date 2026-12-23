@@ -1,0 +1,22 @@
+diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
+--- a/packages/sdk/src/implementation/oauth.ts
++++ b/packages/sdk/src/implementation/oauth.ts
+@@ -2191,11 +2191,13 @@ export const makeOAuth = (
+           : ownConnection !== undefined
+             ? { kind: "connection" }
+             : { kind: "entered" };
+-      const parameters = yield* protocol
+-        .callback({ ...operating, clientKind }, callback)
+-        .pipe(Effect.mapError((error) => callbackFailed(error, sent)));
+-      const tokens = yield* protocol.exchange({ ...operating, clientKind }, parameters).pipe(
+-        Effect.mapError((error) => exchangeFailed(error, sent)),
++      const tokens = yield* protocol.callback({ ...operating, clientKind }, callback).pipe(
++        Effect.mapError((error) => callbackFailed(error, sent)),
++        Effect.flatMap((parameters) =>
++          protocol
++            .exchange({ ...operating, clientKind }, parameters)
++            .pipe(Effect.mapError((error) => exchangeFailed(error, sent))),
++        ),
+         Effect.catchIf(
+           (error) => error.reason === "invalid_client" && ownConnection !== undefined,
+           (error) =>

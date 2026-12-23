@@ -131,9 +131,9 @@ export const feature: Feature = {
       id: "retire-rejected-dcr-client",
       outcome: "works",
       observed:
-        "When the service rejects a dynamically registered OAuth client with invalid_client during renewal or callback, Executor retires that client so the next sign-in registers a new one, while leaving manual clients intact.",
+        "When the token endpoint rejects a dynamically registered OAuth client with invalid_client during renewal, Executor retires that client so the next sign-in registers a new one, while leaving manual clients intact and never retiring a client on an unauthenticated browser callback error.",
       proof:
-        "Reconnecting after invalid_client registers a fresh client instead of reusing the rejected client.",
+        "Reconnecting after token-endpoint invalid_client registers a fresh client, while a browser callback invalid_client error keeps the registered client.",
       surfaces: ["local-api"],
     },
   ],

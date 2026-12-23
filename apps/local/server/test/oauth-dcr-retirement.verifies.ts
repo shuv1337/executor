@@ -34,9 +34,9 @@ export default {
         "http local POST /v1/tools/call",
       ],
     },
-    "callback-invalid-client-retires-dcr": {
+    "callback-invalid-client-does-not-retire-dcr": {
       title:
-        "retires shared and per-connection dynamically registered clients when the authorization callback returns invalid_client",
+        "does not retire shared or per-connection dynamically registered clients when an unauthenticated browser callback returns invalid_client",
       verifies: [
         "accounts.connect-oauth/retire-rejected-dcr-client",
         "http local POST /v1/account-connections/oauth/complete",

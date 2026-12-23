@@ -412,7 +412,7 @@ tests(declarations, {
       expect(yield* h.registrationCount()).toBe(registrationsBefore);
     }),
 
-  "callback-invalid-client-retires-dcr": () =>
+  "callback-invalid-client-does-not-retire-dcr": () =>
     Effect.gen(function* () {
       const h = yield* setupHarness;
       const appId = yield* h.createApp("Callback Invalid Client");
@@ -426,37 +426,22 @@ tests(declarations, {
       expect(perConnection.clientId).toBe("dcr-conn-1");
       expect(yield* h.registrationCount()).toBe(2);
 
-      const unauthorizedAttempt = yield* h.startOAuth(appId, { account: shared.account });
-      expect(unauthorizedAttempt.clientId).toBe("dcr-1");
-      const unauthorized = yield* h.completeOAuth(unauthorizedAttempt, {
-        error: "unauthorized_client",
-      });
-      expect(unauthorized.status, JSON.stringify(unauthorized.body)).toBe(400);
-      expect(Schema.decodeUnknownSync(Failure)(unauthorized.body)).toMatchObject({
-        _tag: "OAuthCompletionFailed",
-        reason: "invalid_client",
-        cause: { stage: "authorize", providerError: "unauthorized_client" },
-      });
-      expect((yield* h.listClients()).map((c) => `${c.source}:${c.clientId}`)).toEqual([
-        "registered:dcr-1",
-      ]);
-
       const sharedAttempt = yield* h.startOAuth(appId, { account: shared.account });
       expect(sharedAttempt.clientId).toBe("dcr-1");
       const sharedRejected = yield* h.completeOAuth(sharedAttempt, { error: "invalid_client" });
       expect(sharedRejected.status, JSON.stringify(sharedRejected.body)).toBe(400);
       expect(Schema.decodeUnknownSync(Failure)(sharedRejected.body)).toMatchObject({
         _tag: "OAuthCompletionFailed",
-        reason: "registered_client_rejected",
+        reason: "invalid_client",
         cause: { stage: "authorize", providerError: "invalid_client" },
       });
-      expect(yield* h.listClients()).toEqual([]);
+      expect((yield* h.listClients()).map((c) => `${c.source}:${c.clientId}`)).toEqual([
+        "registered:dcr-1",
+      ]);
 
-      yield* h.setRegistration("dcr-2", "secret-2");
-      yield* h.setTokens("access-2", "refresh-2");
-      const sharedNext = yield* h.connect(appId, { account: shared.account }, "code-2");
-      expect(sharedNext.clientId).toBe("dcr-2");
-      expect(yield* h.registrationCount()).toBe(3);
+      const sharedNext = yield* h.startOAuth(appId, { account: shared.account });
+      expect(sharedNext.clientId).toBe("dcr-1");
+      expect(yield* h.registrationCount()).toBe(2);
 
       const connAttempt = yield* h.startOAuth(appId, { account: perConnection.account });
       expect(connAttempt.clientId).toBe("dcr-conn-1");
@@ -464,14 +449,12 @@ tests(declarations, {
       expect(connRejected.status, JSON.stringify(connRejected.body)).toBe(400);
       expect(Schema.decodeUnknownSync(Failure)(connRejected.body)).toMatchObject({
         _tag: "OAuthCompletionFailed",
-        reason: "registered_client_rejected",
+        reason: "invalid_client",
         cause: { stage: "authorize", providerError: "invalid_client" },
       });
 
-      yield* h.setRegistration("dcr-conn-2", "secret-conn-2");
-      yield* h.setTokens("access-conn-2", "refresh-conn-2");
-      const connNext = yield* h.connect(appId, { account: perConnection.account }, "code-conn-2");
-      expect(connNext.clientId).toBe("dcr-conn-2");
-      expect(yield* h.registrationCount()).toBe(4);
+      const connNext = yield* h.startOAuth(appId, { account: perConnection.account });
+      expect(connNext.clientId).toBe("dcr-conn-1");
+      expect(yield* h.registrationCount()).toBe(2);
     }),
 });
