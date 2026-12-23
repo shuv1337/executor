@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
+--- a/packages/sdk/src/implementation/oauth.ts
++++ b/packages/sdk/src/implementation/oauth.ts
+@@ -2494,7 +2494,7 @@ export const makeOAuth = (
+           ? ({ kind: "held", row: named } as const)
+           : yield* credentialsHolder(scope, grant.client);
+       const stored = holder?.kind === "held" ? holder.row : undefined;
+-      if (stored === undefined || stored.source !== "registered") return;
++      if (stored === undefined) return;
+       const secret = yield* decrypt(stored.id, stored.encrypted, StoredClientSecret);
+       if (!sameClientCredentials(secret, grant.client)) return;
+       yield* transaction(db, (tx) => withdrawStoredClient(tx, stored.id, stored.encrypted));

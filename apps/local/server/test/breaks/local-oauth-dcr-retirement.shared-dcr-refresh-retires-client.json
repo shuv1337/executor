@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping stored registered client retirement on invalid_client refresh leaves the rejected client stored and reused on reconnect."
+}

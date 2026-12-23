@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Retiring stored OAuth clients without checking source === \"registered\" deletes manually registered clients when refresh returns invalid_client."
+}

@@ -127,5 +127,14 @@ export const feature: Feature = {
       proof: "Completing the sign-in there saves the account.",
       surfaces: ["local-api", "cloud-api", "self-host-api"],
     },
+    {
+      id: "retire-rejected-dcr-client",
+      outcome: "works",
+      observed:
+        "When the service rejects a dynamically registered OAuth client with invalid_client during renewal or callback, Executor retires that client so the next sign-in registers a new one, while leaving manual clients intact.",
+      proof:
+        "Reconnecting after invalid_client registers a fresh client instead of reusing the rejected client.",
+      surfaces: ["local-api"],
+    },
   ],
 };

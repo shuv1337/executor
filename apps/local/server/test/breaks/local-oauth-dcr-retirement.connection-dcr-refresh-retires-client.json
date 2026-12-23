@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Leaving a per-connection dynamically registered client unmarked on invalid_client refresh causes reconnect to reuse the rejected client."
+}

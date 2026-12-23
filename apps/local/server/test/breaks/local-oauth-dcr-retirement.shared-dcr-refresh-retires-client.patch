@@ -1,0 +1,17 @@
+diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
+--- a/packages/sdk/src/implementation/oauth.ts
++++ b/packages/sdk/src/implementation/oauth.ts
+@@ -2803,13 +2803,6 @@ export const makeOAuth = (
+               recorded.lost = exceeded === undefined ? cause : "tokens";
+               return undefined;
+             }
+-            if (
+-              invalidClient &&
+-              !isFirstPartyGrant(grant) &&
+-              grant.grant !== "client_credentials" &&
+-              grant.connectionClient === undefined
+-            )
+-              yield* retireGrantStoredClient(account, grant);
+             if (outcome === "reconnect")
+               return yield* reconnect(abandoned ? "renewal_interrupted" : "renewal_refused", cause);
+             if (
