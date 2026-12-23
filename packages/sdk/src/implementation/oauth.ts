@@ -2751,24 +2751,21 @@ export const makeOAuth = (
                     outcome === "reconnect" &&
                     rejection?.current !== undefined &&
                     !(yield* rejection.current);
-                  const marked =
-                    retireConnectionClientOnSettle &&
-                    !isFirstPartyGrant(grant) &&
-                    grant.grant !== "client_credentials"
-                      ? yield* Effect.gen(function* () {
-                          const currentGrant =
-                            Base64.encode(current.encrypted) === Base64.encode(row.encrypted)
-                              ? grant
-                              : yield* decrypt(account.id, current.encrypted, OAuthGrant);
-                          const next = rejectedConnectionGrant(currentGrant, {
-                            clientId: grant.client.client_id,
-                            issuer: oauthClientIssuer(grant.server),
-                          });
-                          return next === "absent" || next === "marked"
-                            ? undefined
-                            : yield* encrypt(account.id, next);
-                        })
-                      : undefined;
+                  const marked = retireConnectionClientOnSettle
+                    ? yield* Effect.gen(function* () {
+                        const currentGrant =
+                          Base64.encode(current.encrypted) === Base64.encode(row.encrypted)
+                            ? grant
+                            : yield* decrypt(account.id, current.encrypted, OAuthGrant);
+                        const next = rejectedConnectionGrant(currentGrant, {
+                          clientId: grant.client.client_id,
+                          issuer: oauthClientIssuer(grant.server),
+                        });
+                        return next === "absent" || next === "marked"
+                          ? undefined
+                          : yield* encrypt(account.id, next);
+                      })
+                    : undefined;
                   yield* query(() =>
                     tx.updateMany("oauthGrants", {
                       where: (b) =>
