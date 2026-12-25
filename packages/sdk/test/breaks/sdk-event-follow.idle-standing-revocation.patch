@@ -7,5 +7,5 @@ diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implem
        const pollTick = Effect.gen(function* () {
 -        yield* checkStanding;
          const pollNow = yield* now;
-         const boundFloor = boundFloorAt(pollNow);
-         const anchored = Math.max(
+         const ageBound = boundFloorAt(pollNow);
+         const desiredFloor = Math.max(

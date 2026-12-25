@@ -1086,6 +1086,41 @@ tests(declarations, {
             longChunk.filter((item) => item.kind === "event").map((item) => item.eventId),
           ).toEqual(["ev_within_long_pause"]);
           expect(longChunk.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(true);
+
+          yield* clock.advance("1 second");
+          const clampBase = yield* Clock.currentTimeMillis;
+          const clampStream = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-clamp",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: { repo: "acme/clamp" },
+            cursor: null,
+          });
+          const clampPull = yield* Stream.toPull(clampStream.events);
+          const pullClampTick = Effect.gen(function* () {
+            const f = yield* clampPull.pipe(Effect.forkChild);
+            yield* clock.sleeping("1 second");
+            yield* clock.advance("1 second");
+            return yield* Fiber.join(f);
+          });
+          yield* clock.advance("99 seconds");
+          const at100s = yield* pullClampTick;
+          expect(at100s.every((item) => item.kind === "heartbeat" && !item.truncated)).toBe(true);
+          yield* clock.advance("3594 seconds");
+          yield* insertRawEvent(db, credentials, {
+            eventId: "ev_clamped_overlap_92s",
+            createdAt: clampBase + 92_000,
+            body: {
+              data: { late: "clamped" },
+              filters: { repo: "acme/clamp" },
+              audience: "anyone",
+            },
+          });
+          const at3695s = yield* pullClampTick;
+          expect(at3695s.filter((item) => item.kind === "event")).toEqual([]);
+          expect(at3695s.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(true);
         }).pipe(Effect.provideService(Clock.Clock, clock.clock));
       }),
     { runs: 1 },

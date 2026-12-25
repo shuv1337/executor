@@ -1422,14 +1422,13 @@ export const makeEvents = (input: {
       const pollTick = Effect.gen(function* () {
         yield* checkStanding;
         const pollNow = yield* now;
-        const boundFloor = boundFloorAt(pollNow);
-        const anchored = Math.max(
+        const ageBound = boundFloorAt(pollNow);
+        const desiredFloor = Math.max(
           startOrResumePoint,
           Math.min(lastPollAt, pollNow) - eventStreamLimits.overlapMs,
         );
-        const hitAgeBound =
-          Math.max(startOrResumePoint, Math.min(lastPollAt, pollNow)) < boundFloor;
-        const pollFloor = Math.max(anchored, boundFloor);
+        const hitAgeBound = ageBound > desiredFloor;
+        const pollFloor = Math.max(desiredFloor, ageBound);
         const fetched = yield* fetchRows(pollFloor, "desc", eventStreamLimits.maxReplayRows + 1);
         const hitRowCap = fetched.rows.length > eventStreamLimits.maxReplayRows;
         const keptDesc = hitRowCap
