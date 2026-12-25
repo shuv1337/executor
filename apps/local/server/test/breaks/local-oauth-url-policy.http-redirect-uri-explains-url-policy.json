@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning a bare invalid_redirect without recording the refused HTTP callbackUrl hides the URL policy and EXECUTOR_URL_ALLOW_HTTP_ORIGINS guidance."
+}

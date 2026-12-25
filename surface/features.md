@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 427
+- behaviors: 428
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -339,6 +339,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `retire-rejected-dcr-client` works: When the token endpoint rejects a dynamically registered OAuth client with invalid_client during renewal, Executor retires that client so the next sign-in registers a new one, while leaving manual clients intact and never retiring a client on an unauthenticated browser callback error.
 - behavior `retire-rejected-dcr-client` proof: Reconnecting after token-endpoint invalid_client registers a fresh client, while a browser callback invalid_client error keeps the registered client.
 - behavior `retire-rejected-dcr-client` only on: `local-api`
+- behavior `url-policy-refusal` refuses: When OAuth setup refuses a plain HTTP callback URL or discovery endpoint under the host's URL policy, OAuthSetupFailed names the URL policy and EXECUTOR_URL_ALLOW_HTTP_ORIGINS without relaxing HTTPS or SSRF enforcement.
+- behavior `url-policy-refusal` proof: Calling oauth/setup with a non-loopback HTTP redirectUri or an HTTP discovery URL returns HTTP 422 OAuthSetupFailed whose message and recovery explain EXECUTOR_URL_ALLOW_HTTP_ORIGINS while still refusing the request.
+- behavior `url-policy-refusal` only on: `local-api`
 
 ## accounts.manage-account
 

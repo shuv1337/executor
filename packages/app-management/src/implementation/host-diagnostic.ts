@@ -216,3 +216,46 @@ export const readAnswer = (body: ReadableStream<Uint8Array> | null) =>
   body === null
     ? Promise.resolve(new Uint8Array())
     : readWithin(body.getReader(), [], 0).catch(() => undefined);
+
+const TaggedAnswer = Schema.fromJsonString(
+  Schema.Struct({
+    _tag: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
+    message: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+    recovery: Schema.optional(
+      Schema.Struct({
+        action: Schema.String,
+        instructions: Schema.String,
+      }),
+    ),
+  }),
+);
+
+export const structuredHostAnswer = (
+  body: string,
+  secrets: ReadonlyArray<string>,
+):
+  | {
+      readonly code: string;
+      readonly message: string;
+      readonly recovery?: { readonly action: string; readonly instructions: string };
+    }
+  | undefined => {
+  const decoded = Schema.decodeUnknownOption(TaggedAnswer)(body);
+  const clean = (text: string) => cleanHostText(text, secrets, 4096);
+  const answer = Option.flatMap(decoded, ({ _tag, message, recovery }) => {
+    const code = clean(_tag);
+    const stated = clean(message);
+    const action = recovery === undefined ? undefined : clean(recovery.action);
+    const instructions = recovery === undefined ? undefined : clean(recovery.instructions);
+    return code === undefined || stated === undefined
+      ? Option.none()
+      : Option.some({
+          code,
+          message: stated,
+          ...(action === undefined || instructions === undefined
+            ? {}
+            : { recovery: { action, instructions } }),
+        });
+  });
+  return Option.getOrUndefined(answer);
+};

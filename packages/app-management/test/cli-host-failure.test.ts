@@ -624,4 +624,122 @@ tests(declarations, {
         expect(closed.stderr).not.toContain(apiKey);
       }
     }),
+  "apps-call-preserves-tool-call-failed-details": () =>
+    Effect.gen(function* () {
+      const structuredBody = {
+        _tag: "ToolCallFailed",
+        app: "app_lab",
+        version: "dpl_lab",
+        tool: "lab_tool",
+        reason: "The app threw Error: rate limit exceeded",
+        failure: {
+          source: "app",
+          errorName: "Error",
+          message: "rate limit exceeded",
+        },
+        message: "The app threw Error: rate limit exceeded",
+        recovery: {
+          action: "Check the error.",
+          instructions: "Inspect the app failure.",
+        },
+      };
+      const host = yield* startFixedServer({}, { otherwise: fixedAnswer(502, structuredBody) });
+      const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(apiKey) });
+
+      const appsResult = yield* cli.run(appsCall);
+      expect(appsResult.exitCode).toBe(1);
+      expect(JSON.parse(appsResult.rawStdout)).toMatchObject({
+        error: {
+          code: "ToolCallFailed",
+          status: 502,
+          message: "The app threw Error: rate limit exceeded",
+          recovery: {
+            action: expect.stringContaining("Read the error"),
+            instructions: expect.stringContaining("app’s tool"),
+          },
+          details: {
+            app: "app_lab",
+            version: "dpl_lab",
+            tool: "lab_tool",
+            reason: "The app threw Error: rate limit exceeded",
+            failure: {
+              source: "app",
+              errorName: "Error",
+              message: "rate limit exceeded",
+            },
+          },
+        },
+      });
+      expect(appsResult.stderr).toContain("Code: ToolCallFailed (HTTP 502)");
+      expect(appsResult.stderr).toContain("rate limit exceeded");
+
+      const callResult = yield* cli.run(toolsCall);
+      expect(callResult.exitCode).toBe(1);
+      expect(JSON.parse(callResult.rawStdout)).toMatchObject({
+        error: {
+          code: "ToolCallFailed",
+          status: 502,
+          message: "The app threw Error: rate limit exceeded",
+          recovery: {
+            action: "Check the error.",
+            instructions: "Inspect the app failure.",
+          },
+        },
+      });
+      expect(callResult.stderr).toContain("Code: ToolCallFailed (HTTP 502)");
+      expect(callResult.stderr).toContain("Next step: Check the error.");
+
+      const leakedHost = yield* startFixedServer(
+        {},
+        {
+          otherwise: fixedAnswer(502, {
+            _tag: "ToolCallFailed",
+            message: `echoed ${apiKey.replaceAll("-", "%2D")}`,
+            recovery: { action: "Retry.", instructions: "Check." },
+          }),
+        },
+      );
+      const leakedCli = yield* openTestCli({ host: leakedHost.url, apiKey: Redacted.make(apiKey) });
+      const leaked = yield* leakedCli.run(toolsCall);
+      expect(leaked.exitCode).toBe(1);
+      expect(JSON.parse(leaked.rawStdout)).toEqual({
+        error: {
+          code: "UnexpectedStatus",
+          status: 502,
+          message: "The host answered POST /mcp with HTTP 502, which this command does not expect.",
+          recovery: {
+            action: "Retry. If it persists, report the command and this status.",
+            instructions: expect.stringContaining("read the app's state"),
+          },
+        },
+      });
+      expect(leaked.rawStdout + leaked.stderr).not.toContain(apiKey.slice(12));
+    }),
+  "not-signed-in-preserves-explicit-host": () =>
+    Effect.gen(function* () {
+      const host = yield* startFixedServer({});
+      const cli = yield* openTestCli({});
+      const expectedLogin = `executor login --host ${host.url}`;
+      for (const args of [
+        ["apps", "list", "--host", host.url],
+        [...appsCall, "--host", host.url],
+        [...toolsCall, "--host", host.url],
+      ]) {
+        const result = yield* cli.run(args);
+        expect(result.exitCode).toBe(1);
+        expect(JSON.parse(result.rawStdout)).toMatchObject({
+          error: {
+            code: "NotSignedIn",
+            status: 401,
+            message: expect.stringContaining(expectedLogin),
+            recovery: {
+              action: expect.stringContaining(expectedLogin),
+              instructions: expect.stringContaining(expectedLogin),
+            },
+          },
+        });
+        expect(result.stderr).toContain("Code: NotSignedIn (HTTP 401)");
+        expect(result.stderr).toContain("Next step: Run executor login --host http://<loopback>.");
+      }
+    }),
 });

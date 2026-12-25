@@ -129,5 +129,24 @@ export default {
         "a relay that rotates between the identity probe and initialization withholds upstream excerpts that could quote the earlier token",
       verifies: ["connections.stdio/host-error-detail", "cli executor mcp"],
     },
+    "apps-call-preserves-tool-call-failed-details": {
+      title:
+        "executor apps call and executor call preserve structured ToolCallFailed error bodies (code, status, message, recovery, and structured details) instead of collapsing to an opaque 502",
+      verifies: [
+        "tools.find-and-call/call-host-error-detail",
+        "cli executor apps call",
+        "cli executor call",
+      ],
+    },
+    "not-signed-in-preserves-explicit-host": {
+      title:
+        "CLI NotSignedIn failures preserve an explicit --host in both the error message and recovery instructions",
+      verifies: [
+        "sign-in.cli-sign-in/apps-without-sign-in",
+        "cli executor apps list",
+        "cli executor apps call",
+        "cli executor call",
+      ],
+    },
   },
 } as const satisfies TestFile;

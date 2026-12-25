@@ -165,12 +165,12 @@ const access = ({ origin: host, local: localToken }: Host, organization: Option.
       return { token: localToken, organization: undefined };
     }
     yield* Schema.decodeUnknownEffect(RegistryOrigin)(host).pipe(
-      Effect.mapError(() => new AppClientError({ reason: "authentication" })),
+      Effect.mapError(() => new AppClientError({ reason: "authentication", host })),
     );
     const token = yield* Config.Redacted("EXECUTOR_ACCESS_TOKEN").pipe(Config.option);
     if (Option.isSome(token)) {
       if (Option.isNone(organization))
-        return yield* new AppClientError({ reason: "authentication" });
+        return yield* new AppClientError({ reason: "authentication", host });
       return { token: token.value, organization: organization.value };
     }
     const local = yield* Config.Redacted("EXECUTOR_API_KEY").pipe(Config.option);
@@ -180,7 +180,15 @@ const access = ({ origin: host, local: localToken }: Host, organization: Option.
       ["127.0.0.1", "localhost", "[::1]"].includes(new URL(host).hostname)
     )
       return { token: local.value, organization: undefined };
-    const session = Redacted.value(yield* appManagementSession(host));
+    const session = Redacted.value(
+      yield* appManagementSession(host).pipe(
+        Effect.mapError((error) =>
+          Schema.is(AppClientError)(error) && error.host === undefined
+            ? new AppClientError({ reason: error.reason, host })
+            : error,
+        ),
+      ),
+    );
 
     return {
       token: Redacted.make(session.accessToken),
@@ -576,6 +584,17 @@ const toolsNotSignedIn = (host: string | undefined) =>
   host === undefined
     ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
     : `Not signed in to ${host} for tools. Run executor login --host ${host}. For a local server at --host, set EXECUTOR_API_KEY to its API key; EXECUTOR_ACCESS_TOKEN sends a pasted access token instead.`;
+const notSignedInFor = (host: string | undefined) =>
+  host === undefined
+    ? notSignedIn
+    : `Not signed in to ${host} for app commands. Run executor login --host ${host}. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
+const signInRecovery = (host: string | undefined) =>
+  host === undefined
+    ? undefined
+    : {
+        action: `Run executor login --host ${host}.`,
+        instructions: `Sign in to ${host} with executor login --host ${host} (or set EXECUTOR_API_KEY when targeting a local server at that origin), then repeat the command.`,
+      };
 const loginFailure = (reason: LoginFailed["reason"]): string =>
   ({
     host: `Could not read this host's sign-in settings. Check --host, for example --host ${hostedExecutorOrigin}, and your network connection.`,
@@ -602,10 +621,7 @@ export type AppCommandFailure = typeof AppCommandFailure.Type;
 
 const updateCli =
   "Check executor --version, then install the current release: npm i -g executor@beta --include=optional";
-const operationStatus = (
-  errors: typeof import("./contracts/api.ts").packageOperationErrors,
-  error: unknown,
-) => {
+const operationStatus = (errors: ReadonlyArray<Schema.Top>, error: unknown) => {
   for (const member of errors)
     if (Schema.is(member)(error)) return SchemaAST.resolveAt<number>("httpApiStatus")(member.ast);
   return undefined;
@@ -717,12 +733,16 @@ const describeLoaded = (
   if (
     (Schema.is(AppClientError)(error) || Schema.is(AppAccessDenied)(error)) &&
     error.reason === "authentication"
-  )
+  ) {
+    const host = Schema.is(AppClientError)(error) ? error.host : undefined;
+    const recovery = signInRecovery(host);
     return {
       code: "NotSignedIn",
       status: Schema.is(AppAccessDenied)(error) ? 403 : 401,
-      message: notSignedIn,
+      message: notSignedInFor(host),
+      ...(recovery === undefined ? {} : { recovery }),
     };
+  }
   if (Schema.is(AppClientError)(error))
     return {
       code: "Forbidden",
@@ -793,12 +813,15 @@ const describeLoaded = (
       message: loginFailure(error.reason),
       details: { reason: error.reason },
     };
-  if (Schema.is(ToolsSignInRequired)(error))
+  if (Schema.is(ToolsSignInRequired)(error)) {
+    const recovery = signInRecovery(error.host);
     return {
       code: "NotSignedIn",
       ...(error.host === undefined ? {} : { status: 401 }),
       message: toolsNotSignedIn(error.host),
+      ...(recovery === undefined ? {} : { recovery }),
     };
+  }
   if (Schema.is(ToolCallRefused)(error))
     return {
       code: error.reason === "tool" ? "ToolFailed" : "ToolRequestRefused",
@@ -828,16 +851,19 @@ const describeLoaded = (
       message: `${error.file} is not a record this CLI wrote. Run executor logout to clear it, or remove the file.`,
     };
   if (isPlatformError(error)) return { code: "LocalFileError", message: error.message };
-  const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(packageOperationErrors)))(
-    error,
-  );
+  const knownErrors = [
+    ...packageOperationErrors,
+    ...ToolResumeFailure.members,
+    ToolListingTimedOut,
+  ] as const;
+  const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(knownErrors)))(error);
   if (Option.isSome(wire)) {
     const fields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(
       wire.value,
     );
     const known = Schema.decodeUnknownOption(WireError)(wire.value);
     if (Option.isSome(fields) && Option.isSome(known)) {
-      const status = operationStatus(packageOperationErrors, error);
+      const status = operationStatus(knownErrors, error);
       return {
         code: known.value._tag,
         ...(status === undefined ? {} : { status }),
@@ -886,7 +912,14 @@ export const appsCommand = <E = never, R = never>(
   ) =>
     Effect.gen(function* () {
       const named = yield* namedHost(flag);
-      if (Option.isSome(named)) return yield* run({ origin: named.value });
+      if (Option.isSome(named))
+        return yield* run({ origin: named.value }).pipe(
+          Effect.mapError((error) =>
+            Schema.is(AppClientError)(error) && error.host === undefined
+              ? new AppClientError({ reason: error.reason, host: named.value })
+              : error,
+          ),
+        );
       if (localServer === undefined) return yield* new AppClientError({ reason: "authentication" });
       const { url, token } = yield* localServer;
       return yield* run({ origin: url, local: token });

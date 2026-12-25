@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting URL policy and EXECUTOR_URL_ALLOW_HTTP_ORIGINS from discovery_blocked leaves operators with a vague network policy error."
+}

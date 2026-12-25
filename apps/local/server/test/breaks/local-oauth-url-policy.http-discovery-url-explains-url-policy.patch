@@ -1,0 +1,19 @@
+diff --git a/packages/sdk/src/contracts/oauth.ts b/packages/sdk/src/contracts/oauth.ts
+--- a/packages/sdk/src/contracts/oauth.ts
++++ b/packages/sdk/src/contracts/oauth.ts
+@@ -746,12 +746,11 @@ export const OAuthSetupFailed = UserFacingError.define({
+           discovery_blocked: {
+             title: "OAuth address blocked",
+             description:
+-              "This Executor instance’s URL policy blocked a request to an address in the app’s OAuth settings.",
++              "This Executor instance doesn’t allow requests to an address in the app’s OAuth settings.",
+             recovery: {
+-              action:
+-                "Review the app’s server URL and this instance’s network policy. Use HTTPS public OAuth endpoints, or allowlist a trusted exact origin in EXECUTOR_URL_ALLOW_HTTP_ORIGINS.",
++              action: "Review the app’s server URL and this instance’s network policy.",
+               instructions:
+-                "Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s URL policy. Plain HTTP origins and private or internal destinations are refused unless the exact origin (without a trailing slash) is explicitly listed in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (or on loopback when EXECUTOR_URL_ALLOW_LOOPBACK_HTTP is enabled). Prefer HTTPS public endpoints; only add a trusted exact origin to EXECUTOR_URL_ALLOW_HTTP_ORIGINS when operating a private deployment. Do not bypass address validation or weaken SSRF or HTTPS protections.",
++                "Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s network policy. Correct unintended or unsupported addresses. Do not bypass address validation or weaken network protections; identify the supported deployment or endpoint change needed.",
+             },
+           },
+           resource_mismatch: {

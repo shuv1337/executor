@@ -1,6 +1,11 @@
 import { CurrentActor, type AppAccountUse, type ResourceLifecycle } from "../contracts/executor.ts";
 import type { BackgroundWork } from "../contracts/declarations.ts";
-import { parseDestination, parseEndpoint, httpsOnlyUrlPolicy } from "@executor-js/utils/url-policy";
+import {
+  explainEndpointDenial,
+  parseDestination,
+  parseEndpoint,
+  httpsOnlyUrlPolicy,
+} from "@executor-js/utils/url-policy";
 import {
   Array as Arr,
   Clock,
@@ -800,8 +805,26 @@ export const makeOAuth = (
           ["code", "state", "error", "error_description", "error_uri", "iss"].some((key) =>
             redirect.searchParams.has(key),
           ))
-      )
+      ) {
+        const denial =
+          redirect === undefined && input.redirectUri !== undefined
+            ? explainEndpointDenial(input.redirectUri, options.urlPolicy)
+            : undefined;
+        if (denial === "http_origin_not_allowed" || denial === "loopback_http_disabled") {
+          const parsed = URL.parse(input.redirectUri ?? "");
+          yield* Effect.annotateCurrentSpan({
+            "oauth.error.detail": "https_required",
+            "oauth.url_policy.denial": denial,
+          });
+          return yield* new OAuthSetupFailed({
+            reason: "invalid_redirect",
+            ...(parsed === null
+              ? {}
+              : { callbackUrl: HttpUrl.make(`${parsed.origin}${parsed.pathname}`) }),
+          });
+        }
         return yield* new OAuthSetupFailed({ reason: "invalid_redirect" });
+      }
       const discovered = yield* protocol.discover(method).pipe(Effect.mapError(discoveryFailed));
       const registration =
         discovered.grant === "authorization_code"

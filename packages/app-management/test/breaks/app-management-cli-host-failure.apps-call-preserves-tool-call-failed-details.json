@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Leaving ToolResumeFailure out of describeLoaded and skipping structuredHostAnswer in tools-client drops structured ToolCallFailed details and collapses MCP 502 responses into UnexpectedStatus."
+}

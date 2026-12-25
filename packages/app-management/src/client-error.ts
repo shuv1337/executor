@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 export class AppClientError extends Schema.TaggedError<AppClientError>()("AppClientError", {
   reason: Schema.Literals(["authentication", "forbidden"]),
+  host: Schema.optional(Schema.String),
 }) {}
 
 export const HostRecovery = Schema.Struct({
