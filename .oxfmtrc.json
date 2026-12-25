@@ -13,6 +13,7 @@
     "bun.lock",
     "*.tsbuildinfo",
     "**/.generated",
+    "**/.first-start-*.mjs",
     "**/routeTree.gen.ts",
     "**/browser-scripts.gen.ts",
     "**/executor-intro.gen.ts",

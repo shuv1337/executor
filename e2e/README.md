@@ -50,11 +50,15 @@ third-party service, such as `remoteMcpCloudflare`, runs only in Cloud tests on 
 bun run e2e:local
 E2E_ROWS=12 bun run e2e:self-host
 bun run e2e:self-host --test-name 'password login'
+bun run e2e:self-host --file e2e/tests/invitation-roles.spec.ts
 ```
 
 The default data-volume scenario saves 300 accounts with four concurrent
 writers. Smaller runs use the same assertions. `--test-name` is a regular expression
 matched against scenario titles, without the enclosing Vitest suite name.
+`--file` runs every scenario of one spec file, named by its path or file name; repeat it for
+more files, and add `--test-name` to narrow them. The run is refused when a named file has no
+scenario to run on the target. `--update-snapshots` still needs `--test-name`.
 Filtered cases are not counted as executed cases in the evidence view.
 
 ### Native self-host authentication
