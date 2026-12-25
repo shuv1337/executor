@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 34        | 20             | 8       | 6       |
+| `local-api`     | 35        | 20             | 8       | 7       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -584,6 +584,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-local`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-local`
 - `accounts.connect-oauth/retire-rejected-dcr-client` (works): none
+- `accounts.connect-oauth/url-policy-refusal` (refuses): none
 - `accounts.manage-account/api-manage` (works): journey `api-accounts.manage-local`
 - `accounts.manage-account/linked-app-health` (works): journey `api-accounts.linked-health`
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-local`

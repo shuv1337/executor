@@ -33,7 +33,12 @@ import {
   ToolsSignInRequired,
   WhoamiUnavailable,
 } from "../client-error.ts";
-import { cleanHostText, hostDiagnostic, readAnswer } from "./host-diagnostic.ts";
+import {
+  cleanHostText,
+  hostDiagnostic,
+  readAnswer,
+  structuredHostAnswer,
+} from "./host-diagnostic.ts";
 import type { ToolsTarget } from "./hosts.ts";
 
 const toolResponseTimeoutMs = 15 * 60_000;
@@ -179,6 +184,20 @@ const toolFailure =
       if (status === 401) return new ToolsSignInRequired({ host: target.host });
       const answer = answerOf(error);
       if (status === 403) return forbidden(target, { method: "POST", path }, answer);
+      const tagged =
+        answer === undefined
+          ? ({ _tag: "none" } as const)
+          : structuredHostAnswer(answer.text, answer.secrets);
+      if (tagged._tag === "answer")
+        return new HostRequestFailed({
+          reason: "status",
+          method: "POST",
+          path,
+          status,
+          answer: tagged.answer,
+        });
+      if (tagged._tag === "withheld")
+        return new HostRequestFailed({ reason: "status", method: "POST", path, status });
       const diagnostic =
         answer === undefined ? undefined : hostDiagnostic(answer.text, { secrets: answer.secrets });
       return new HostRequestFailed({

@@ -647,6 +647,30 @@ const operatorScopeRefused = (
   };
 };
 
+const invalidRedirect = (callbackUrl: string | undefined): ErrorPresentation => {
+  if (callbackUrl !== undefined && callbackUrl.startsWith("http://")) {
+    const origin = URL.parse(callbackUrl)?.origin ?? callbackUrl;
+    const allowlistExample = JSON.stringify([origin]);
+    return {
+      title: "HTTP callback URL blocked by URL policy",
+      description: `Executor’s URL policy refused the plain HTTP callback origin ${origin}. OAuth callbacks require HTTPS unless the exact origin is explicitly allowlisted.`,
+      recovery: {
+        action: `Serve Executor over HTTPS, or allowlist ${origin} in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (for example, ${allowlistExample}).`,
+        instructions: `Executor’s URL policy rejected the OAuth callback URL ${callbackUrl} before contacting the service because it uses plain http:// and ${origin} is not permitted by this instance’s URL policy. Serve Executor over HTTPS (recommended). For a trusted private or local HTTP deployment, set EXECUTOR_URL_ALLOW_HTTP_ORIGINS to a JSON array containing the exact origin without a trailing slash (for example, ${allowlistExample}), or enable EXECUTOR_URL_ALLOW_LOOPBACK_HTTP for loopback addresses. Preserve redirect validation and do not weaken SSRF or HTTPS enforcement.`,
+      },
+    };
+  }
+  return {
+    title: "Callback URL not valid",
+    description: "Executor’s callback URL is malformed or not allowed on this instance.",
+    recovery: {
+      action: "Check this Executor instance’s public address.",
+      instructions:
+        "Compare Executor’s configured public origin and OAuth callback URL with the service’s allowed redirect URLs. Non-loopback HTTP callback origins also require HTTPS or explicit allowlisting in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (JSON array of exact origins without trailing slashes). Check URL validity and exact matching. Fix the relevant configuration; preserve redirect validation.",
+    },
+  };
+};
+
 /**
  * OAuth setup failed without exposing upstream bodies, URLs containing codes, or secrets. The
  * service's own error, when it sent one, is kept apart in `serviceError`.
@@ -724,11 +748,12 @@ export const OAuthSetupFailed = UserFacingError.define({
           discovery_blocked: {
             title: "OAuth address blocked",
             description:
-              "This Executor instance doesn’t allow requests to an address in the app’s OAuth settings.",
+              "This Executor instance’s URL policy blocked a request to an address in the app’s OAuth settings.",
             recovery: {
-              action: "Review the app’s server URL and this instance’s network policy.",
+              action:
+                "Review the app’s server URL and this instance’s network policy. Use HTTPS public OAuth endpoints, or allowlist a trusted exact origin in EXECUTOR_URL_ALLOW_HTTP_ORIGINS.",
               instructions:
-                "Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s network policy. Correct unintended or unsupported addresses. Do not bypass address validation or weaken network protections; identify the supported deployment or endpoint change needed.",
+                'Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s URL policy. Plain HTTP origins and private or internal destinations are refused unless the exact origin (without a trailing slash) is explicitly listed in EXECUTOR_URL_ALLOW_HTTP_ORIGINS as a JSON array (for example, ["http://example.internal:8080"]), or on loopback when EXECUTOR_URL_ALLOW_LOOPBACK_HTTP is enabled. Prefer HTTPS public endpoints; only add a trusted exact origin to EXECUTOR_URL_ALLOW_HTTP_ORIGINS when operating a private deployment. Do not bypass address validation or weaken SSRF or HTTPS protections.',
             },
           },
           resource_mismatch: {
@@ -807,15 +832,7 @@ export const OAuthSetupFailed = UserFacingError.define({
                 "Inspect which OAuth client configuration this connection selects and compare its client ID, authentication method, and redirect settings with the service’s developer settings. Check secret availability through the supported credential mechanism without exposing values. Correct the mismatch rather than replacing unrelated accounts.",
             },
           },
-          invalid_redirect: {
-            title: "Callback URL not valid",
-            description: "Executor’s callback URL is malformed or not allowed on this instance.",
-            recovery: {
-              action: "Check this Executor instance’s public address.",
-              instructions:
-                "Compare Executor’s configured public origin and OAuth callback URL with the service’s allowed redirect URLs. Check URL validity and exact matching. Fix the relevant configuration; preserve redirect validation.",
-            },
-          },
+          invalid_redirect: invalidRedirect(callbackUrl),
           token_exchange: {
             title: "Account connection failed",
             description:

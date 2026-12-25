@@ -136,5 +136,14 @@ export const feature: Feature = {
         "Reconnecting after token-endpoint invalid_client registers a fresh client, while a browser callback invalid_client error keeps the registered client.",
       surfaces: ["local-api"],
     },
+    {
+      id: "url-policy-refusal",
+      outcome: "refuses",
+      observed:
+        "When OAuth setup refuses a plain HTTP callback URL or discovery endpoint under the host's URL policy, OAuthSetupFailed names the URL policy and EXECUTOR_URL_ALLOW_HTTP_ORIGINS without relaxing HTTPS or SSRF enforcement.",
+      proof:
+        "Calling oauth/setup with a non-loopback HTTP redirectUri or an HTTP discovery URL returns HTTP 422 OAuthSetupFailed whose message and recovery explain EXECUTOR_URL_ALLOW_HTTP_ORIGINS while still refusing the request.",
+      surfaces: ["local-api"],
+    },
   ],
 };

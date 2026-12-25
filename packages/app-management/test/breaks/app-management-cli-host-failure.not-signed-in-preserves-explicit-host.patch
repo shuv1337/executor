@@ -1,0 +1,18 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -667,13 +667,7 @@ const toolsNotSignedIn = (host: string | undefined) =>
+   host === undefined
+     ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
+     : `Not signed in to ${host} for tools. Run executor login --host ${host}. For a local server at --host, set EXECUTOR_API_KEY to its API key; EXECUTOR_ACCESS_TOKEN sends a pasted access token instead.`;
+-const signInRecovery = (host: string | undefined) =>
+-  host === undefined || !Schema.is(RegistryOrigin)(host)
+-    ? undefined
+-    : {
+-        action: `Run executor login --host ${host}.`,
+-        instructions: `Sign in to ${host} with executor login --host ${host} (or set EXECUTOR_API_KEY when targeting a local server at that origin), then repeat the command.`,
+-      };
++const signInRecovery = (_host: string | undefined) => undefined;
+ const loginFailure = (reason: LoginFailed["reason"]): string =>
+   ({
+     host: `Could not read this host's sign-in settings. Check --host, for example --host ${hostedExecutorOrigin}, and your network connection.`,

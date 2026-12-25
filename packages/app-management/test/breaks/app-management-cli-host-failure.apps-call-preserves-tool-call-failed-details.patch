@@ -1,0 +1,37 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -379,9 +379,8 @@ const cleanDecodedToolFailure = (
+   return new CleanedToolFailure({
+     code,
+     ...(status === undefined ? {} : { status }),
+     message,
+     ...(recovery === undefined ? {} : { recovery }),
+-    ...(details === undefined ? {} : { details }),
+   });
+ };
+ const connect = (host: Host, organization: Option.Option<string>) =>
+diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
+--- a/packages/app-management/src/implementation/tools-client.ts
++++ b/packages/app-management/src/implementation/tools-client.ts
+@@ -186,20 +186,6 @@ const toolFailure =
+       if (status === 401) return new ToolsSignInRequired({ host: target.host });
+       const answer = answerOf(error);
+       if (status === 403) return forbidden(target, { method: "POST", path }, answer);
+-      const tagged =
+-        answer === undefined
+-          ? ({ _tag: "none" } as const)
+-          : structuredHostAnswer(answer.text, answer.secrets);
+-      if (tagged._tag === "answer")
+-        return new HostRequestFailed({
+-          reason: "status",
+-          method: "POST",
+-          path,
+-          status,
+-          answer: tagged.answer,
+-        });
+-      if (tagged._tag === "withheld")
+-        return new HostRequestFailed({ reason: "status", method: "POST", path, status });
+       const diagnostic =
+         answer === undefined ? undefined : hostDiagnostic(answer.text, { secrets: answer.secrets });
+       return new HostRequestFailed({

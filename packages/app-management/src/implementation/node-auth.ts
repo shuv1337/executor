@@ -26,6 +26,9 @@ import {
   SignOutUnconfirmed,
 } from "../client-error.ts";
 
+const safeRegistryHostname = (hostname: string) =>
+  /^[a-zA-Z0-9.-]+$/u.test(hostname) || /^\[[0-9a-fA-F:]+\]$/u.test(hostname);
+
 /**
  * Credential-bearing traffic is permitted only over TLS or to loopback development hosts,
  * including `*.localhost` (RFC 6761), where a local Cloud serves its role hosts.
@@ -36,6 +39,7 @@ export const RegistryOrigin = Schema.String.check(
       const url = new URL(input);
       return (
         url.origin === input &&
+        safeRegistryHostname(url.hostname) &&
         (url.protocol === "https:" ||
           (url.protocol === "http:" &&
             (["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ||

@@ -60,6 +60,13 @@ export interface HostEgress {
   readonly client: HttpClient.HttpClient;
 }
 
+export type UrlPolicyDenial =
+  | "invalid_url"
+  | "unsupported_protocol"
+  | "http_origin_not_allowed"
+  | "loopback_http_disabled"
+  | "private_destination_not_allowed";
+
 export const parseEndpoint = (value: string, policy: UrlPolicy): URL | undefined => {
   const url = URL.parse(value);
   if (url === null || url.username || url.password || url.href.includes("#")) return undefined;
@@ -71,6 +78,20 @@ export const parseEndpoint = (value: string, policy: UrlPolicy): URL | undefined
   )
     return url;
   return undefined;
+};
+
+export const explainEndpointDenial = (
+  value: string,
+  policy: UrlPolicy,
+): UrlPolicyDenial | undefined => {
+  if (parseEndpoint(value, policy) !== undefined) return undefined;
+  const url = URL.parse(value);
+  if (url === null || url.username || url.password || url.href.includes("#")) return "invalid_url";
+  if (url.protocol === "http:")
+    return isLoopbackHostname(url.hostname) && !policy.allowLoopbackHttp
+      ? "loopback_http_disabled"
+      : "http_origin_not_allowed";
+  return "unsupported_protocol";
 };
 
 export const urlPolicyConfig = Config.all({
@@ -116,6 +137,14 @@ export const parseDestination = (value: string, policy: UrlPolicy): URL | undefi
   if (!isPrivateHostname(url.hostname)) return url;
   if (policy.allowLoopbackHttp && isLoopbackHostname(url.hostname)) return url;
   return policy.allowedHttpOrigins.some((origin) => origin === url.origin) ? url : undefined;
+};
+
+export const explainDestinationDenial = (
+  value: string,
+  policy: UrlPolicy,
+): UrlPolicyDenial | undefined => {
+  if (parseDestination(value, policy) !== undefined) return undefined;
+  return explainEndpointDenial(value, policy) ?? "private_destination_not_allowed";
 };
 
 export const redirectDestination = (

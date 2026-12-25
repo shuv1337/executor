@@ -1,5 +1,5 @@
 import { RecordedMessage } from "@executor-js/utils/recorded-message";
-import { parseDestination } from "@executor-js/utils/url-policy";
+import { explainDestinationDenial, parseDestination } from "@executor-js/utils/url-policy";
 import { Clock, Effect, Match, Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
 import { captureTelemetry } from "@executor-js/telemetry";
@@ -965,6 +965,20 @@ export const registrationGrantTypes = (server: { readonly grant_types_supported?
 
 export const makeOAuthProtocol = (options: OAuthOptions) => {
   const httpClient = withExecutorUserAgent(options.httpClient);
+  const destinationBlocked = (value: string) => {
+    const denial = explainDestinationDenial(value, options.urlPolicy);
+    return new OAuthProtocolFailed({
+      reason: "destination_blocked",
+      ...(denial === undefined
+        ? {}
+        : withDiagnostics({
+            detail:
+              denial === "http_origin_not_allowed" || denial === "loopback_http_disabled"
+                ? "https_required"
+                : "protocol_forbidden",
+          })),
+    });
+  };
   const transport =
     (
       telemetry: Effect.Success<typeof captureTelemetry>,
@@ -975,8 +989,7 @@ export const makeOAuthProtocol = (options: OAuthOptions) => {
       Effect.runPromiseWith(telemetry.context)(
         Effect.gen(function* () {
           const destination = parseDestination(url, options.urlPolicy);
-          if (destination === undefined)
-            return yield* new OAuthProtocolFailed({ reason: "destination_blocked" });
+          if (destination === undefined) return yield* destinationBlocked(url);
           const request = yield* Effect.try({
             try: () =>
               HttpClientRequest.fromWeb(
@@ -1185,9 +1198,7 @@ export const makeOAuthProtocol = (options: OAuthOptions) => {
 
   const secureUrl = (value: string) => {
     const url = parseDestination(value, options.urlPolicy);
-    return url === undefined
-      ? Effect.fail(new OAuthProtocolFailed({ reason: "destination_blocked" }))
-      : Effect.succeed(url);
+    return url === undefined ? Effect.fail(destinationBlocked(value)) : Effect.succeed(url);
   };
 
   const metadataDocument = (location: ResourceMetadataLocation, endpoint: URL, url?: URL) =>
@@ -1238,7 +1249,7 @@ export const makeOAuthProtocol = (options: OAuthOptions) => {
         advertised === undefined ? undefined : parseDestination(advertised, options.urlPolicy);
       if (advertised !== undefined && challengeUrl === undefined) {
         record("challenge", "blocked");
-        return done({ failed: new OAuthProtocolFailed({ reason: "destination_blocked" }) });
+        return done({ failed: destinationBlocked(advertised) });
       }
       const locations: ReadonlyArray<ResourceMetadataLocation> =
         challengeUrl !== undefined
@@ -1277,7 +1288,7 @@ export const makeOAuthProtocol = (options: OAuthOptions) => {
         const resource = parseDestination(metadata.resource, options.urlPolicy);
         if (resource === undefined) {
           record(location, "blocked", status);
-          return done({ failed: new OAuthProtocolFailed({ reason: "destination_blocked" }) });
+          return done({ failed: destinationBlocked(metadata.resource) });
         }
         const prefix = resource.pathname.endsWith("/")
           ? resource.pathname

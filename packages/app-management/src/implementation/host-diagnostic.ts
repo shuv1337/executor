@@ -216,3 +216,109 @@ export const readAnswer = (body: ReadableStream<Uint8Array> | null) =>
   body === null
     ? Promise.resolve(new Uint8Array())
     : readWithin(body.getReader(), [], 0).catch(() => undefined);
+
+const presentationKeys = new Set(["_tag", "message", "recovery"]);
+
+const isJsonArray = (value: Schema.Json): value is ReadonlyArray<Schema.Json> =>
+  Array.isArray(value);
+
+export const cleanHostJson = (
+  value: Schema.Json,
+  secrets: ReadonlyArray<string>,
+  limit = 4096,
+): Schema.Json | undefined => {
+  if (typeof value === "string") return value === "" ? "" : cleanHostText(value, secrets, limit);
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  if (isJsonArray(value)) {
+    const cleaned: Array<Schema.Json> = [];
+    for (const item of value) {
+      const next = cleanHostJson(item, secrets, limit);
+      if (next === undefined) return undefined;
+      cleaned.push(next);
+    }
+    return cleaned;
+  }
+  return cleanHostRecord(value, secrets, limit);
+};
+
+export const cleanHostRecord = (
+  record: Readonly<Record<string, Schema.Json>>,
+  secrets: ReadonlyArray<string>,
+  limit = 4096,
+): Record<string, Schema.Json> | undefined => {
+  const cleaned: Record<string, Schema.Json> = {};
+  for (const [key, entry] of Object.entries(record)) {
+    const nextKey = key === "" ? "" : cleanHostText(key, secrets, limit);
+    if (nextKey === undefined) return undefined;
+    const nextValue = cleanHostJson(entry, secrets, limit);
+    if (nextValue === undefined) return undefined;
+    cleaned[nextKey] = nextValue;
+  }
+  return cleaned;
+};
+
+const TaggedAnswer = Schema.fromJsonString(
+  Schema.Struct({
+    _tag: Schema.NonEmptyString.check(Schema.isMaxLength(128)),
+    message: Schema.NonEmptyString.check(Schema.isMaxLength(4096)),
+    recovery: Schema.optional(
+      Schema.Struct({
+        action: Schema.String,
+        instructions: Schema.String,
+      }),
+    ),
+  }),
+);
+const JsonRecordBody = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Json));
+
+export type StructuredHostAnswerResult =
+  | { readonly _tag: "none" }
+  | { readonly _tag: "withheld" }
+  | {
+      readonly _tag: "answer";
+      readonly answer: {
+        readonly code: string;
+        readonly message: string;
+        readonly recovery?: { readonly action: string; readonly instructions: string };
+        readonly details?: Record<string, Schema.Json>;
+      };
+    };
+
+export const structuredHostAnswer = (
+  body: string,
+  secrets: ReadonlyArray<string>,
+): StructuredHostAnswerResult => {
+  const decoded = Schema.decodeUnknownOption(TaggedAnswer)(body);
+  if (Option.isNone(decoded)) return { _tag: "none" };
+  const { _tag, message, recovery } = decoded.value;
+  const clean = (text: string) => cleanHostText(text, secrets, 4096);
+  const code = clean(_tag);
+  const stated = clean(message);
+  if (code === undefined || stated === undefined) return { _tag: "withheld" };
+  let cleanedRecovery: { readonly action: string; readonly instructions: string } | undefined;
+  if (recovery !== undefined) {
+    const action = recovery.action === "" ? "" : clean(recovery.action);
+    const instructions = recovery.instructions === "" ? "" : clean(recovery.instructions);
+    if (action === undefined || instructions === undefined) return { _tag: "withheld" };
+    cleanedRecovery = { action, instructions };
+  }
+  const rawRecord = Schema.decodeUnknownOption(JsonRecordBody)(body);
+  let cleanedDetails: Record<string, Schema.Json> | undefined;
+  if (Option.isSome(rawRecord)) {
+    const extra = Object.entries(rawRecord.value).filter(([key]) => !presentationKeys.has(key));
+    if (extra.length > 0) {
+      const cleaned = cleanHostRecord(Object.fromEntries(extra), secrets, 4096);
+      if (cleaned === undefined) return { _tag: "withheld" };
+      cleanedDetails = cleaned;
+    }
+  }
+  return {
+    _tag: "answer",
+    answer: {
+      code,
+      message: stated,
+      ...(cleanedRecovery === undefined ? {} : { recovery: cleanedRecovery }),
+      ...(cleanedDetails === undefined ? {} : { details: cleanedDetails }),
+    },
+  };
+};

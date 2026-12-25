@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting host-specific signInRecovery drops the explicit --host from NotSignedIn recovery instructions."
+}
