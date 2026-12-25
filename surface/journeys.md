@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 34        | 19             | 9       | 6       |
+| `local-api`     | 34        | 20             | 8       | 6       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -18,7 +18,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 ## `local-web`: Local web dashboard
 
-- `accounts.app-accounts/hook-failure-text` (fails): blocked: The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.
+- `accounts.app-accounts/hook-failure-text` (fails): blocked: No browser journey opens a failed new-format account hook on Local yet, though a Local journey can now turn new-format apps on (newFormat). The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.
 - `accounts.app-accounts/link-existing` (works): blocked: product defect: after linking another account to an app's requirement, the account it replaced can keep the check status it had while linked (Working, with a time) on a settled page; a reload never shows it. The row takes that account's status from the live overview (apps/local/web/src/contracts/api.ts, overviewAtom; accounts={overview.accounts} on the Accounts tab), and the link refreshes only the link lists and choices (apps/local/web/src/contracts/app-accounts.ts, linkChanged). The server marks the overview stale when the link is written, but computes and pushes the new snapshot only after the link has answered (packages/reactivity/src/implementation/store.ts, subscribe), so until that push arrives the page shows the old snapshot, and nothing on the page counts the push as pending. In the gate's journey admission under the adopted cell, 27 of 60 runs read it: idle 2, 3 and 3 of 10 at 1, 4 and 9 workers, CPU-starved 6, 5 and 8 of 10
 - `accounts.app-accounts/reconnect-refused-account` (works): journey `app-accounts.reconnect`
 - `accounts.app-accounts/refused-account` (works): journey `app-accounts.reconnect`
@@ -44,7 +44,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.manage-account/check-health` (works): journey `manage-account.health`
 - `accounts.manage-account/disconnect` (works): blocked: product defect: after Disconnect account, the app's Accounts tab still lists the deleted account as linked on a settled page, while the accounts API already returns none; a reload clears it (2 of 3 probe runs, 3 of 9 journey runs)
 - `accounts.manage-account/disconnect-unused` (works): journey `manage-account.disconnect-unused`
-- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's local account check scenario reads the dashboard and linked account over HTTP.
+- `accounts.manage-account/linked-app-health` (works): blocked: No browser journey opens a linked new-format account on Local yet: a Local journey can now turn new-format apps on (newFormat), and api-accounts.linked-health reads this result through the API only. The fork's local account check scenario reads the dashboard's own answers over HTTP, not the page.
 - `accounts.manage-account/rename` (works): journey `manage-account.rename`
 - `activity.tool-calls/empty` (works): journey `local-activity.empty`
 - `activity.tool-calls/filter-local` (works): journey `local-activity.filter`
@@ -585,7 +585,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-local`
 - `accounts.connect-oauth/retire-rejected-dcr-client` (works): none
 - `accounts.manage-account/api-manage` (works): journey `api-accounts.manage-local`
-- `accounts.manage-account/linked-app-health` (works): blocked: The Lab does not run Apps v2. The fork's local account check scenario reads and rechecks a linked account through the SDK HTTP API.
+- `accounts.manage-account/linked-app-health` (works): journey `api-accounts.linked-health`
 - `accounts.oauth-clients/api-register` (works): journey `api-connect.clients-local`
 - `approvals.agent-approvals/api-resume` (works): journey `api-runtime.resume-local`
 - `approvals.scheduled-run-approvals/api-answer` (works): blocked: map and product disagree: Local's API answers 403 with an empty body to every request for /v1/scheduled-runs/:run/approval (the server's access middleware refuses that path to API-key callers, apps/local/server/src/implementation/server.ts), so the API can neither read nor answer a scheduled run's approval on Local
@@ -597,7 +597,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `apps.delete-app/api-delete` (works): journey `api-apps.delete-local`
 - `apps.deploy/api-deploy` (works): journey `api-apps.deploy-local`
 - `apps.deploy/registry-dependency-limits` (fails): none
-- `apps.deploy/registry-trailing-slash` (works): blocked: Local journeys need a new-format Apps host and a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.
+- `apps.deploy/registry-trailing-slash` (works): blocked: Local journeys can run new-format apps (newFormat), but need a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.
 - `apps.rename-app/api-rename` (works): journey `api-apps.rename-local`
 - `apps.source/api-commit` (works): journey `api-apps.commit-local`
 - `apps.source/compressed-clone` (works): none

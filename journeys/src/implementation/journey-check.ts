@@ -143,6 +143,8 @@ export const checkJourneys = (
       problem("an OAuth MCP client signs in through the Local or a hosted dashboard");
     if (journey.limits !== undefined && journey.instance !== "local")
       problem("lower execute limits are settings of a Local instance");
+    if (journey.newFormat !== undefined && journey.instance !== "local")
+      problem("new-format apps are turned on for a Local instance only");
     if (journey.catalog !== undefined && journey.instance !== "local")
       problem("a stand-in catalog feed is given to a Local instance");
     if (journey.leavesOut !== undefined && !hosted)

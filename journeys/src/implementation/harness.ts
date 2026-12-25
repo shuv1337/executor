@@ -81,6 +81,7 @@ import { undeclaredOrder } from "./listings.ts";
 const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const recordedRoot = process.env.JOURNEY_RECORDED_DIR ?? `${repository}journeys/test/__journeys__`;
 const recorded = (journey: string, file: string) => `${recordedRoot}/${journey}/${file}`;
+const newFormatVendor = `${repository}.local/journeys/apps-host/vendor`;
 
 export interface HostedMail {
   readonly to: ReadonlyArray<string>;
@@ -302,6 +303,15 @@ const run = <J extends Journey>(
           );
         }).pipe(Effect.ignore),
       );
+      if (
+        declaration.newFormat === true &&
+        !(yield* fs.exists(path.join(newFormatVendor, "supported.json")))
+      )
+        return yield* Effect.die(
+          new Error(
+            `${declaration.id} deploys a new-format app, which needs the vendor set bun run journeys:vendor builds (bun run journeys:build includes it)`,
+          ),
+        );
       const local =
         declaration.instance === "local"
           ? yield* startLocal({
@@ -316,6 +326,13 @@ const run = <J extends Journey>(
                       EXECUTOR_MCP_TIMEOUT_MS: String(declaration.limits.timeoutMs),
                       EXECUTOR_MCP_MAX_TOOL_CALLS: String(declaration.limits.maxToolCalls),
                     }),
+                ...(declaration.newFormat === true
+                  ? {
+                      EXECUTOR_APPS_PLATFORM: "true",
+                      EXECUTOR_ENVIRONMENT: "e2e",
+                      EXECUTOR_TEST_APPS_HOST_SHIPPED_VENDOR: newFormatVendor,
+                    }
+                  : {}),
               },
             })
           : undefined;

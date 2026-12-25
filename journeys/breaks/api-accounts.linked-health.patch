@@ -1,0 +1,13 @@
+diff --git a/packages/apps-host/src/node/account-health.ts b/packages/apps-host/src/node/account-health.ts
+index 30d5c7669..ca88bd9ac 100644
+--- a/packages/apps-host/src/node/account-health.ts
++++ b/packages/apps-host/src/node/account-health.ts
+@@ -126,7 +126,7 @@ export const makeHostAccountHealth = (options: {
+               infoCheckedAt = at;
+             }
+           }
+-          return { ...entry, check: refusedCurrentCredential(row) ?? lastProfileCheck(row) };
++          return entry;
+         });
+         return { ...health, apps, info, infoCheckedAt };
+       });

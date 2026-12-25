@@ -19,7 +19,7 @@ export interface PublishedVendorSet {
 
 const NPM_REGISTRY = "https://registry.npmjs.org";
 
-const compiledEsbuild = async () =>
+export const compiledEsbuild = async () =>
   WebAssembly.compile(
     await readFile(createRequire(import.meta.url).resolve("esbuild-wasm/esbuild.wasm")),
   );

@@ -1,3 +1,4 @@
+import type { Journey } from "../contracts/journey.ts";
 import { onHosts, onHostsWithPage } from "./api-hosts.ts";
 
 export const link = onHostsWithPage({
@@ -54,4 +55,21 @@ export const manage = onHostsWithPage({
   ],
 });
 
-export const declared = [...link.declared, ...list.declared, ...manage.declared];
+export const linkedHealth = {
+  id: "api-accounts.linked-health",
+  feature: "accounts.manage-account",
+  surface: "local-api",
+  title:
+    "Local's API checks an account linked to a new-format app, and reading that account or every account reports the app's refusal without the key",
+  instance: "local",
+  newFormat: true,
+  proves: ["accounts.manage-account/linked-app-health"],
+  checkpoints: [],
+} as const satisfies Journey;
+
+export const declared: ReadonlyArray<Journey> = [
+  ...link.declared,
+  ...list.declared,
+  ...manage.declared,
+  linkedHealth,
+];

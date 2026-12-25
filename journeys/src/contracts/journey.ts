@@ -84,6 +84,7 @@ export type Journey = {
   readonly catalog?: "stand-in";
   readonly npmRegistry?: "stand-in";
   readonly limits?: ExecuteLimits;
+  readonly newFormat?: true;
   readonly provider?: ProviderStandIn;
   readonly leavesOut?: ReadonlyArray<LeftOutItem>;
   readonly providerTokens?: ProviderTokenRule;
