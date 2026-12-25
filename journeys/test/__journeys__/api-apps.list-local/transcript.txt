@@ -20,7 +20,8 @@
           "toolIndex": true,
           "skillSources": true,
           "scheduledTools": true,
-          "sharedDefinitions": true
+          "sharedDefinitions": true,
+          "callerIdentity": true
         },
         "accounts": {
           "executor": {
