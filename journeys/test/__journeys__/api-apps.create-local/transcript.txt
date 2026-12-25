@@ -2,7 +2,7 @@
   authorization: Bearer <the server's API key>
 ← 200
   {
-    "version": "0.0.1-beta.151"
+    "version": "0.0.1-beta.151.shuv.1"
   }
 
 → GET /api/framework/search?text=defineApp
@@ -10,7 +10,7 @@
 ← 200
   {
     "reference": {
-      "version": "0.0.1-beta.151",
+      "version": "0.0.1-beta.151.shuv.1",
       "digest": "<id:1>"
     },
     "items": [
@@ -87,7 +87,7 @@
         "docs": "tools.md"
       }
     ],
-    "remaining": 292
+    "remaining": 300
   }
 
 → GET /api/framework/describe?symbol=apps.defineApp
@@ -95,7 +95,7 @@
 ← 200
   {
     "reference": {
-      "version": "0.0.1-beta.151",
+      "version": "0.0.1-beta.151.shuv.1",
       "digest": "<id:1>"
     },
     "entry": {
@@ -187,7 +187,7 @@
         "kind": "type",
         "summary": "Requirements are pure values; bound accounts and SQL access belong to invocations. `app` names the\naccounts the app's managers link for every caller and for background work, `user` the accounts\neach caller links. A requirement name is used once across both.",
         "signatures": [],
-        "definition": "export interface AppRequirements {\n  readonly app?: { readonly accounts: AccountSlots };\n  readonly user?: { readonly accounts: AccountSlots };\n  /** Removed: declare `user: { accounts }` for the caller's accounts or `app: { accounts }`. */\n  readonly accounts?: never;\n  /** Events this app emits, by name, such as `issue.opened`. */\n  readonly events?: Readonly<Record<string, AnyEventDeclaration>>;\n  /**\n   * Images a dashboard shows for the app, such as its logo in light and dark variants. Each `src`\n   * is base64 `data:image/...` or an `https:` URL; at most 8 icons and 32 KiB in total.\n   */\n  readonly icons?: ReadonlyArray<AppIcon>;\n}",
+        "definition": "export interface AppRequirements {\n  readonly app?: { readonly accounts: AccountSlots };\n  readonly user?: { readonly accounts: AccountSlots };\n  /** Removed: declare `user: { accounts }` for the caller's accounts or `app: { accounts }`. */\n  readonly accounts?: never;\n  /** Events this app emits, by name, such as `issue.opened`. */\n  readonly events?: Readonly<Record<string, AnyEventDeclaration>>;\n  /**\n   * Images a dashboard shows for the app, such as its logo in light and dark variants. Each `src`\n   * is base64 `data:image/...` or an `https:` URL; at most 8 icons and 32 KiB in total.\n   */\n  readonly icons?: ReadonlyArray<AppIcon>;\n  /**\n   * Run every caller's calls in one warm runtime. Without it, each account selection gets its own\n   * app Worker and, for a database app, its own data facet, so callers with different accounts\n   * each pay a cold start and a database app runs one selection at a time. Accounts, `ctx.caller`,\n   * `ctx.approvedBy` and `ctx.cache.forCaller()` stay per call either way; what is shared is\n   * module scope. Opt in only when no module-level state holds one caller's accounts, clients or\n   * data: anything kept there is visible to every caller.\n   */\n  readonly sharedRuntime?: boolean;\n}",
         "tags": [],
         "docs": "tools.md",
         "source": "apps/src/contracts/context.ts",
@@ -236,7 +236,7 @@
           },
           {
             "path": "package.json",
-            "content": "{\n  \"name\": \"@executor-js/app-live-inbox\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"0.0.1-beta.151\",\n    \"react\": \"19.3.0\",\n    \"react-dom\": \"19.3.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.0\",\n    \"@types/react-dom\": \"19.3.0\"\n  }\n}\n"
+            "content": "{\n  \"name\": \"@executor-js/app-live-inbox\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"0.0.1-beta.151.shuv.1\",\n    \"react\": \"19.3.0\",\n    \"react-dom\": \"19.3.0\"\n  },\n  \"devDependencies\": {\n    \"@types/react\": \"19.3.0\",\n    \"@types/react-dom\": \"19.3.0\"\n  }\n}\n"
           }
         ]
       }
@@ -256,7 +256,7 @@
       },
       {
         "path": "package.json",
-        "content": "{\n  \"name\": \"greeter\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"0.0.1-beta.151\"\n  }\n}\n"
+        "content": "{\n  \"name\": \"greeter\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"dependencies\": {\n    \"apps\": \"0.0.1-beta.151.shuv.1\"\n  }\n}\n"
       }
     ]
   }
@@ -300,7 +300,8 @@
           "toolIndex": true,
           "skillSources": true,
           "scheduledTools": true,
-          "sharedDefinitions": true
+          "sharedDefinitions": true,
+          "callerIdentity": true
         },
         "accounts": {
           "executor": {

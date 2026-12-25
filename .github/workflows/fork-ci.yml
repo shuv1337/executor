@@ -79,6 +79,44 @@ jobs:
             echo "::endgroup::"
           done
 
+  # The Local HTTP API journeys: what a client sees of the API, compared with recordings
+  # that pin the fork's apps version and capabilities. A change to either must re-record them.
+  local-journeys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+      # journeys:build builds the collector too, but stops when its pinned Rust toolchain is missing.
+      - name: Build the Linux x64 telemetry collector
+        run: node packages/telemetry/scripts/build-collector.ts --target linux-x64 --install-toolchain build
+      - run: bun run journeys:build
+      - run: sudo scripts/no-network/netns.sh up
+      # Every journey declared on local-api, so a new one is covered without editing this file.
+      # The hosted journeys in the same files need Docker or Cloud and stay out.
+      - name: Local API journeys
+        shell: bash
+        run: |
+          ids=$(node --input-type=module -e '
+            const { journeys } = await import("./journeys/src/journeys/index.ts");
+            console.log(journeys.filter((journey) => journey.surface === "local-api").map((journey) => journey.id).join(","));
+          ')
+          test -n "$ids"
+          files=$(tr ',' '\n' <<<"$ids" | sed -E 's#^([^.]+)\..*#journeys/test/\1.journey.ts#' | sort -u)
+          mapfile -t files <<<"$files"
+          sudo -E env "PATH=$PATH" "HOME=$HOME" scripts/no-network/netns.sh exec -- \
+            bun run journeys "${files[@]}" --journey "$ids" --workers 2 --evidence "$RUNNER_TEMP/journeys"
+
   # Self-host scenarios for scoped-connection widening, OAuth registration and held
   # scopes, app User-Agent, private-registry build egress, load-failure containment,
   # the apps SDK release gate, parked MCP program retention and loss reporting, plus
