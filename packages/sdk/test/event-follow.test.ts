@@ -757,6 +757,24 @@ tests(declarations, {
           expect(maxAgeGot.map((e) => (e.kind === "event" ? e.eventId : null))).toEqual([
             "ev_recent_maxage",
           ]);
+          const shortAge = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-1",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: { repo: "acme/widgets", priority: 1 },
+            cursor: null,
+            maxAgeMs: 1_000,
+          });
+          const shortAgeLive = yield* Stream.runCollect(Stream.take(shortAge.events, 3)).pipe(
+            Effect.forkChild,
+          );
+          yield* clock.sleeping("1 second");
+          yield* clock.advance("3 seconds");
+          expect(yield* Fiber.join(shortAgeLive)).toMatchObject(
+            Array.from({ length: 3 }, () => ({ kind: "heartbeat", truncated: false })),
+          );
 
           yield* clock.advance("55 minutes");
           yield* events.record({
@@ -925,6 +943,60 @@ tests(declarations, {
           expect(liveCapCollected.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(
             true,
           );
+        }).pipe(Effect.provideService(Clock.Clock, clock.clock));
+      }),
+    { runs: 1 },
+  ),
+
+  "store-fault": property(
+    {},
+    () =>
+      Effect.gen(function* () {
+        const clock = yield* makeControlledClock(START_MS);
+        yield* Effect.gen(function* () {
+          const { sql, events } = yield* makeHarness();
+          const live = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-1",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: {},
+            cursor: null,
+          });
+          const received: Array<FollowedEvent> = [];
+          const fiber = yield* Stream.runForEach(live.events, (item) =>
+            Effect.sync(() => {
+              received.push(item);
+            }),
+          ).pipe(Effect.forkChild);
+          yield* clock.sleeping("1 second");
+          yield* events.record({
+            app: APP_ID,
+            accounts: [],
+            events: [
+              {
+                name: EVENT_NAME,
+                id: "ev_during_outage",
+                occurredAt: START_MS,
+                data: { ok: true },
+                filters: {},
+                account: null,
+              },
+            ],
+          });
+          yield* sql`alter table executor_events rename to executor_events_away`.pipe(Effect.orDie);
+          yield* clock.advance("12 seconds");
+          expect(received.map(({ kind }) => kind)).toEqual(
+            Array.from({ length: 12 }, () => "fault"),
+          );
+          expect(new Set(received.map(({ cursor }) => cursor))).toEqual(new Set([live.cursor]));
+          yield* sql`alter table executor_events_away rename to executor_events`.pipe(Effect.orDie);
+          yield* clock.advance("1 second");
+          yield* Fiber.interrupt(fiber);
+          expect(received.slice(12)).toMatchObject([
+            { kind: "event", eventId: "ev_during_outage", data: { ok: true } },
+          ]);
         }).pipe(Effect.provideService(Clock.Clock, clock.clock));
       }),
     { runs: 1 },

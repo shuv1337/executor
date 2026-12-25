@@ -1,0 +1,15 @@
+diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implementation/events.ts
+--- a/packages/sdk/src/implementation/events.ts
++++ b/packages/sdk/src/implementation/events.ts
+@@ -1475,11 +1475,6 @@
+           );
+         return items;
+       }).pipe(
+-        Effect.catchTag("StorageError", () =>
+-          Effect.sync((): ReadonlyArray<FollowedEvent> => [
+-            { kind: "fault", cursor: formatCursor(lastEmittedCursorTs) },
+-          ]),
+-        ),
+         Effect.withTracerEnabled(false),
+       );
+ 

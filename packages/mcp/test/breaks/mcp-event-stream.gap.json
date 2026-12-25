@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a gap as an ordinary quiet poll hides from the client that events were skipped."
+}

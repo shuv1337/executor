@@ -615,6 +615,7 @@ export const makeExecutions = (
           ).pipe(Effect.orElseSucceed(() => undefined)),
         findEventSubscription: (key) => exchange((backend) => backend.findEventSubscription(key)),
         subscribeEvent: (input) => exchange((backend) => backend.subscribeEvent(input)),
+        followEvent: (input) => exchange((backend) => backend.followEvent(input)),
         unsubscribeEvent: (input) => exchange((backend) => backend.unsubscribeEvent(input)),
         callTool: (input) =>
           Effect.gen(function* () {

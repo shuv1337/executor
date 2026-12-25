@@ -134,6 +134,7 @@ const RequestBackend = Context.Reference<McpBackend<RequestError>>("hosted/McpRe
     authorizeElicitation: () => Effect.fail(new ElicitationFailed({ reason: "forbidden" })),
     findEventSubscription: unavailable,
     subscribeEvent: unavailable,
+    followEvent: unavailable,
     unsubscribeEvent: unavailable,
   }),
 });
@@ -323,6 +324,7 @@ export const requestBackend = (appsHost: boolean): McpBackend<RequestError> => (
     ),
   subscribeEvent: (input) =>
     Effect.flatMap(RequestBackend, (backend) => backend.subscribeEvent(input)),
+  followEvent: (input) => Effect.flatMap(RequestBackend, (backend) => backend.followEvent(input)),
   unsubscribeEvent: (input) =>
     Effect.flatMap(RequestBackend, (backend) => backend.unsubscribeEvent(input)),
 });
@@ -334,6 +336,7 @@ export const makeHostedMcp = (
   sessions?: McpOptions["sessions"],
   interactions?: McpOptions["interactions"],
   maxSessions?: McpOptions["maxSessions"],
+  eventStreams = false,
 ) =>
   makeMcp({
     backend: requestBackend(appsHost),
@@ -341,6 +344,7 @@ export const makeHostedMcp = (
     ...(sessions === undefined ? {} : { sessions }),
     ...(interactions === undefined ? {} : { interactions }),
     ...(maxSessions === undefined ? {} : { maxSessions }),
+    eventStreams,
     caller: requestCaller,
     mode: requestMode,
     toolMode: requestToolMode,
@@ -780,6 +784,7 @@ export const dispatchHostedMcp = <E, R>(
         Effect.flatMap(freshBackend, (fresh) => fresh.discoveryAuthority(purpose)),
       subscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.subscribeEvent(input))),
+      followEvent: (input) => current.pipe(Effect.flatMap((fresh) => fresh.followEvent(input))),
       unsubscribeEvent: (input) =>
         current.pipe(Effect.flatMap((fresh) => fresh.unsubscribeEvent(input))),
     };

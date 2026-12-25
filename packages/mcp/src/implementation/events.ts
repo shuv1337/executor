@@ -6,18 +6,18 @@ import type {
   McpBackend,
   McpEventError,
   McpEventKey,
+  McpEventSelector,
   McpEventTarget,
 } from "../contracts/backend.ts";
 import { withOperationSpan } from "./telemetry.ts";
 
 export const appEventName = "executor.app_event";
 
-const appEventDefinition: McpSchema.EventDefinition = {
+const appEventDefinition: Omit<McpSchema.EventDefinition, "delivery"> = {
   name: appEventName,
   title: "Executor app events",
   description:
     "Events from the user's Executor apps. With no arguments, every event of every app this connection can use, including apps added later. Set app to an app's slug, such as minecraft-watch, for only its events, and event as well, such as server.offline, for only that one. With both, that event's own filters may be added as further arguments. Prefer the narrowest selection the user asked for: every delivery reaches this chat. Each delivery's data is { app, event, data }.",
-  delivery: ["webhook"],
   inputSchema: {
     type: "object",
     properties: {
@@ -47,13 +47,17 @@ const appEventDefinition: McpSchema.EventDefinition = {
   },
 };
 
-const appEventTypeDefinition = (type: AppEventType): McpSchema.EventDefinition => ({
+const appEventTypeDefinition = (
+  type: AppEventType,
+): Omit<McpSchema.EventDefinition, "delivery"> => ({
   name: `${type.slug}.${type.name}`,
   description: type.description,
-  delivery: ["webhook"],
   inputSchema: type.filters as McpSchema.EventDefinition["inputSchema"],
   payloadSchema: type.payload as McpSchema.EventDefinition["payloadSchema"],
 });
+
+export const carriesPush = (type: Pick<AppEventType, "payload" | "relayed">) =>
+  type.relayed !== true && type.payload["type"] === "object";
 
 const mcpError = (code: number, message: string, data?: Schema.Json) =>
   new McpSchema.McpErrorBase({ code, message, ...(data === undefined ? {} : { data }) });
@@ -110,67 +114,81 @@ const decodeArguments = (value: unknown) =>
     ),
   );
 
-export const eventsHandler = (backend: McpBackend<Error>): McpServer.EventsHandler => {
-  const resolve = (name: string) =>
-    Effect.gen(function* () {
-      const separator = name.indexOf(".");
-      if (separator <= 0) return undefined;
-      const slug = name.slice(0, separator);
-      const event = name.slice(separator + 1);
-      const app = (yield* backend.listApps()).find((candidate) => candidate.slug === slug);
-      return app === undefined ? undefined : { app: app.id, event };
-    });
+export const decodeSelector = (params: {
+  readonly name: string;
+  readonly arguments?: Readonly<Record<string, Schema.Json>> | undefined;
+}) =>
+  Effect.gen(function* () {
+    const args = yield* decodeArguments(params.arguments);
+    if (params.name !== appEventName)
+      return { name: params.name, arguments: args } satisfies McpEventSelector;
+    const { app, event, ...filters } = args;
+    if (
+      (app !== undefined && (typeof app !== "string" || app === "")) ||
+      (event !== undefined && (typeof event !== "string" || event === "")) ||
+      (event !== undefined && app === undefined)
+    )
+      return yield* Effect.fail(
+        mcpError(
+          McpSchema.INVALID_PARAMS_ERROR_CODE,
+          "app is an app's slug and event one of its events; event needs app",
+          { field: "arguments" },
+        ),
+      );
+    return {
+      name: params.name,
+      arguments: filters,
+      selection: {
+        ...(app === undefined ? {} : { app }),
+        ...(event === undefined ? {} : { event }),
+      },
+    } satisfies McpEventSelector;
+  });
+
+export const resolveTarget = (
+  backend: Pick<McpBackend<Error>, "listApps">,
+  { name, selection }: McpEventSelector,
+): Effect.Effect<McpEventTarget | undefined, Error> =>
+  Effect.gen(function* () {
+    if (selection !== undefined && selection.app === undefined) return { app: null, event: null };
+    const separator = name.indexOf(".");
+    if (selection === undefined && separator <= 0) return undefined;
+    const slug = selection?.app ?? name.slice(0, separator);
+    const event = selection === undefined ? name.slice(separator + 1) : (selection.event ?? null);
+    const app = (yield* backend.listApps()).find((candidate) => candidate.slug === slug);
+    return app === undefined ? undefined : { app: app.id, event };
+  });
+
+export const eventsHandler = (
+  backend: McpBackend<Error>,
+  eventStreams = false,
+): McpServer.EventsHandler => {
   const key = (params: {
     readonly name: string;
     readonly arguments?: Readonly<Record<string, Schema.Json>> | undefined;
     readonly delivery: { readonly url: string };
   }) =>
-    Effect.gen(function* () {
-      const args = yield* decodeArguments(params.arguments);
-      if (params.name !== appEventName)
-        return {
-          name: params.name,
-          callbackUrl: params.delivery.url,
-          arguments: args,
-        } satisfies McpEventKey;
-      const { app, event, ...filters } = args;
-      if (
-        (app !== undefined && (typeof app !== "string" || app === "")) ||
-        (event !== undefined && (typeof event !== "string" || event === "")) ||
-        (event !== undefined && app === undefined)
-      )
-        return yield* Effect.fail(
-          mcpError(
-            McpSchema.INVALID_PARAMS_ERROR_CODE,
-            "app is an app's slug and event one of its events; event needs app",
-            { field: "arguments" },
-          ),
-        );
-      return {
-        name: params.name,
-        callbackUrl: params.delivery.url,
-        arguments: filters,
-        selection: {
-          ...(app === undefined ? {} : { app }),
-          ...(event === undefined ? {} : { event }),
-        },
-      } satisfies McpEventKey;
-    });
-  const target = (subscription: McpEventKey) =>
-    Effect.gen(function* () {
-      const selection = subscription.selection;
-      if (selection === undefined) return yield* resolve(subscription.name);
-      if (selection.app === undefined) return { app: null, event: null } as const;
-      const app = (yield* backend.listApps()).find((candidate) => candidate.slug === selection.app);
-      return app === undefined ? undefined : { app: app.id, event: selection.event ?? null };
-    });
+    Effect.map(decodeSelector(params), (selector): McpEventKey => ({
+      ...selector,
+      callbackUrl: params.delivery.url,
+    }));
+  const delivery = (push: boolean) => ({
+    delivery: eventStreams && push ? (["webhook", "push"] as const) : (["webhook"] as const),
+  });
+  const anyAppEvent = { ...appEventDefinition, ...delivery(true) };
   return {
     list: () =>
       (backend.eventDefinitions === undefined
-        ? Effect.succeed({ events: [appEventDefinition] })
+        ? Effect.succeed({ events: [anyAppEvent] })
         : backend.eventDefinitions().pipe(
             Effect.map((types) => ({
-              events: [appEventDefinition, ...types.map(appEventTypeDefinition)],
+              events: [
+                anyAppEvent,
+                ...types.map((type) => ({
+                  ...appEventTypeDefinition(type),
+                  ...delivery(carriesPush(type)),
+                })),
+              ],
             })),
             Effect.mapError(projectError),
           )
@@ -196,7 +214,7 @@ export const eventsHandler = (backend: McpBackend<Error>): McpServer.EventsHandl
         const existing = yield* backend.findEventSubscription(subscription);
         const selected: McpEventTarget | undefined =
           existing === null
-            ? yield* target(subscription)
+            ? yield* resolveTarget(backend, subscription)
             : existing.app === null
               ? { app: null, event: null }
               : { app: existing.app, event: existing.event };

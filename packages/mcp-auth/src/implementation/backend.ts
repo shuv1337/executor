@@ -1,4 +1,4 @@
-import type { McpBackend, NativeApp } from "@executor-js/mcp";
+import type { McpBackend, McpEventTarget, NativeApp } from "@executor-js/mcp";
 import {
   ElicitationFailed,
   invocationAccounts,
@@ -242,6 +242,12 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
         refuse(permitsApp(policy, app) ? undefined : { reason: "app", app }),
       ),
     );
+  const checkTarget = (target: McpEventTarget) =>
+    target.app === null
+      ? Effect.asVoid(authority)
+      : target.event === null
+        ? checkSelectedApp(target.app)
+        : checkEvent(target.app, target.event);
   const acceptsUnlistedTools = backend.acceptsUnlistedTools;
   const hostPicksAccounts = backend.hostPicksAccounts;
   const resolvesCallAccounts = backend.resolvesCallAccounts;
@@ -428,12 +434,9 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
         }),
     findEventSubscription: (key) => backend.findEventSubscription(key),
     subscribeEvent: (input) =>
-      (input.target.app === null
-        ? authority
-        : input.target.event === null
-          ? checkSelectedApp(input.target.app)
-          : checkEvent(input.target.app, input.target.event)
-      ).pipe(Effect.andThen(() => backend.subscribeEvent(input))),
+      checkTarget(input.target).pipe(Effect.andThen(() => backend.subscribeEvent(input))),
+    followEvent: (input) =>
+      checkTarget(input.target).pipe(Effect.andThen(() => backend.followEvent(input))),
     unsubscribeEvent: (input) =>
       authority.pipe(Effect.andThen(() => backend.unsubscribeEvent(input))),
     listSkills: (input, options) =>

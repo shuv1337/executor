@@ -225,7 +225,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host app events", (it) =>
           );
           const own = listed.events.find((event) => event.name === `${app.slug}.issue.opened`);
           expect(own, "the app's event is listed by its own name").toBeDefined();
-          expect(own?.delivery).toEqual(["webhook"]);
+          expect(own?.delivery).toEqual(["webhook", "push"]);
           expect(JSON.stringify(own?.inputSchema), "its filters are its input").toContain('"repo"');
           expect(own?.payloadSchema, "its payload is its data").toBeDefined();
         }).pipe(Effect.provide(McpClient.layer)),

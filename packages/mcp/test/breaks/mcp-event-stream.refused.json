@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "The draft's webhook code on a stream is one SEP-3415 clients do not read as permanent, so they retry an event that does not exist."
+}

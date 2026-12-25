@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/event-stream.ts b/packages/mcp/src/implementation/event-stream.ts
+--- a/packages/mcp/src/implementation/event-stream.ts
++++ b/packages/mcp/src/implementation/event-stream.ts
+@@ -300,7 +300,7 @@
+     Effect.acquireRelease(
+       Effect.suspend(() => {
+         const held = open.get(key) ?? 0;
+-        if (held >= maxStreamsPerCaller)
++        if (held > maxStreamsPerCaller)
+           return Effect.fail(
+             new McpSchema.McpErrorBase({
+               code: streamErrorCode.resourceExhausted,

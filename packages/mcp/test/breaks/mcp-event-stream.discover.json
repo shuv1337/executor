@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Offering the extension only where the instructions are rewritten leaves legacy tool mode clients unaware of event streams."
+}

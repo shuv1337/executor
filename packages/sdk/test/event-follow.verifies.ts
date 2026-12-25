@@ -24,5 +24,9 @@ export default {
       title: "revoking an idle grant terminates the stream on the next poll tick",
       invariant: "event-follow-idle-standing-revocation",
     },
+    "store-fault": {
+      title: "a poll the store cannot answer reports a fault and the next one misses nothing",
+      invariant: "event-follow-store-fault",
+    },
   },
 } as const satisfies TestFile;

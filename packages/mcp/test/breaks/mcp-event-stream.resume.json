@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the client's cursor starts every reconnect from now and silently loses what was emitted meanwhile."
+}

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Offering the extension on every host tells Cloud clients to open streams that it refuses."
+}

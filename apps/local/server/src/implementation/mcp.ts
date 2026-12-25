@@ -95,6 +95,14 @@ const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal:
         key: { ...key, principal },
         subject: localActor,
       }),
+    followEvent: ({ key, ...input }) =>
+      executor.events.follow({
+        ...input,
+        ...key,
+        owner: localOwner,
+        principal,
+        subject: localActor,
+      }),
     unsubscribeEvent: ({ key }) => executor.events.unsubscribe({ ...key, principal }),
     eventDefinitions: () =>
       Effect.flatMap(appListOf(executor)({}), (apps) => declaredEventTypes(executor, apps)),
@@ -262,6 +270,7 @@ const composeBackend = <G extends Error>(
     eventDefinitions: () => scoped((b) => b.eventDefinitions?.() ?? Effect.succeed([])),
     findEventSubscription: (key) => scoped((b) => b.findEventSubscription(key)),
     subscribeEvent: (input) => scoped((b) => b.subscribeEvent(input)),
+    followEvent: (input) => scoped((b) => b.followEvent(input)),
     unsubscribeEvent: (input) => scoped((b) => b.unsubscribeEvent(input)),
   };
   const caller = Effect.map(CurrentMcpExecution, (execution): ToolCallCaller => ({
@@ -451,6 +460,7 @@ export const localMcp = (
         authorizeElicitation: () => Effect.fail(new ElicitationFailed({ reason: "forbidden" })),
         findEventSubscription: () => Effect.fail(new LocalMcpUnauthorized()),
         subscribeEvent: () => Effect.fail(new LocalMcpUnauthorized()),
+        followEvent: () => Effect.fail(new LocalMcpUnauthorized()),
         unsubscribeEvent: () => Effect.fail(new LocalMcpUnauthorized()),
       }),
     });
@@ -479,6 +489,7 @@ export const localMcp = (
         : Effect.succeed(mode),
     );
     const host = yield* makeMcp({
+      eventStreams: true,
       browser: {
         url: (address) =>
           Effect.map(caller, (caller) => {
@@ -566,6 +577,7 @@ export const localMcp = (
         findEventSubscription: (key) =>
           Effect.flatMap(RequestBackend, (b) => b.findEventSubscription(key)),
         subscribeEvent: (input) => Effect.flatMap(RequestBackend, (b) => b.subscribeEvent(input)),
+        followEvent: (input) => Effect.flatMap(RequestBackend, (b) => b.followEvent(input)),
         unsubscribeEvent: (input) =>
           Effect.flatMap(RequestBackend, (b) => b.unsubscribeEvent(input)),
         ...(afterRouterInventory === undefined ? {} : { afterRouterInventory }),

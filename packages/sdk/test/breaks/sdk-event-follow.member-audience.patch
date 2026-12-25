@@ -1,14 +1,14 @@
 diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implementation/events.ts
 --- a/packages/sdk/src/implementation/events.ts
 +++ b/packages/sdk/src/implementation/events.ts
-@@ -1292,10 +1292,6 @@ export const makeEvents = (input: {
+@@ -1336,10 +1336,6 @@
                sawUnmarked = true;
                continue;
              }
 -            if (body.audience !== "anyone" && body.audience.member !== request.subject) {
--              seen.set(row.id, createdAt);
+-              read.push([row.id, createdAt]);
 -              continue;
 -            }
              if (!matches(request.arguments, body.filters)) {
-               seen.set(row.id, createdAt);
+               read.push([row.id, createdAt]);
                continue;

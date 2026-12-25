@@ -18,8 +18,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 ## Counts
 
-- features: 76
-- behaviors: 417
+- features: 77
+- behaviors: 426
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -28,7 +28,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - features on `self-host-api`: 26
 - features on `desktop`: 10
 - features on `cli`: 18
-- features on `mcp`: 8
+- features on `mcp`: 9
 - features on `docs`: 1
 - features on `marketing`: 2
 - claimed local web routes: 18
@@ -1151,6 +1151,40 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-commit` works: Saving source through the API records a commit without deploying it.
 - behavior `api-commit` proof: The commit appears in the app's history and the active version is unchanged.
 - behavior `api-commit` only on: `local-api`, `cloud-api`, `self-host-api`
+
+## automation.event-streams
+
+- title: App event streams
+- summary: An MCP 2026-07-28 client follows app events over an open connection to a Local or self-host server with events/stream, without a callback URL. Cloud delivers the same events by webhook only.
+- surfaces: `mcp`
+- reach `mcp` 1: Read the server's capabilities with server/discover › List the events with events/list › Open events/stream with an event's name, and keep the last cursor to reconnect with
+- behavior `discover` works: A client learns that the server streams events, and which of them, whatever tools its connection shows; an older session is not told of streams it cannot open.
+- behavior `discover` proof: server/discover offers the events extension in every tool mode, events/list names push for events whose data is an object, and a 2025-11-25 initialize offers no extension.
+- behavior `discover` only on: `mcp`
+- behavior `live` works: An open stream delivers each matching app event as it is emitted, and shows it is alive while nothing happens.
+- behavior `live` proof: The stream confirms itself, sends the event with its data and a cursor, leaves out events its filters exclude, and sends a heartbeat after each quiet interval.
+- behavior `live` only on: `mcp`
+- behavior `resume` works: A client that reconnects with its last cursor gets the events it missed, and is told when some were too old to replay.
+- behavior `resume` proof: The events emitted while it was away arrive once and in order; past the age limit the stream starts with truncated set.
+- behavior `resume` only on: `mcp`
+- behavior `gap` works: A stream that had to skip events, or could not read them for a moment, says so and stays open.
+- behavior `gap` proof: A skipped stretch arrives as a new active notice with truncated set, a failed read as one error notice, and the next event follows on the same stream.
+- behavior `gap` only on: `mcp`
+- behavior `access-revoked` fails: Revoking a connection ends its open streams, even when no event arrives.
+- behavior `access-revoked` proof: The idle stream sends a terminated notice with error code -32024 and its final result.
+- behavior `access-revoked` only on: `mcp`
+- behavior `event-removed` fails: Deploying an app without an event, or without a filter a stream uses, ends that stream and says why.
+- behavior `event-removed` proof: The stream sends a terminated notice, with error code -32023 for a removed event and -32026 for a removed filter, and its final result.
+- behavior `event-removed` only on: `mcp`
+- behavior `refused` refuses: A stream that cannot be opened is refused at once with a reason the client can act on.
+- behavior `refused` proof: Unknown events, forbidden events, events delivered only by webhook, invalid arguments and mismatched headers each answer with their own error code, and no stream opens.
+- behavior `refused` only on: `mcp`
+- behavior `limit` refuses: One connection may hold 32 streams; closing one makes room for another.
+- behavior `limit` proof: The 33rd stream is refused with error code -32025, and opens after another disconnects.
+- behavior `limit` only on: `mcp`
+- behavior `webhook-only-server` refuses: A server that does not stream events, such as Cloud, offers webhooks alone.
+- behavior `webhook-only-server` proof: server/discover offers no events extension, events/list names only webhook, and events/stream answers error code -32026.
+- behavior `webhook-only-server` only on: `mcp`
 
 ## automation.schedules
 

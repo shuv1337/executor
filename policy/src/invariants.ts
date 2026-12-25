@@ -2742,7 +2742,7 @@ export const invariants = {
     file: "packages/sdk/test/event-follow.test.ts",
     rule: "Events recorded with a member audience are stamped inside the encrypted event body and delivered by events.follow only to that member on both replay and live tail, while anyone-scoped events reach every authorized member, relayed rows are skipped silently without signaling truncation, and per-event authorization drops invisible occurrences silently.",
     whyNoSurface:
-      "events.follow is the host-only SDK event-store primitive introduced before the MCP events/stream wire surface exists, so no public HTTP, MCP or CLI surface calls it yet.",
+      "Local, whose clock a test controls, has one member, so what two members' MCP event streams each receive cannot be compared there.",
     imports: [
       "@effect/sql-pglite",
       "../src/contracts/app-slug.ts",
@@ -2757,7 +2757,7 @@ export const invariants = {
     file: "packages/sdk/test/event-follow.test.ts",
     rule: "Pre-rollout rows in executor_events whose encrypted body lacks an audience field still decode for existing webhook deliveries, are never delivered by events.follow on replay or live tail, and fail closed by setting truncated to true.",
     whyNoSurface:
-      "Pre-rollout rows without an audience field can only exist from older writers prior to rollout, and events.follow has no public wire surface yet; injecting an unmarked row directly into the event store proves the fail-closed rule deterministically.",
+      "Pre-rollout rows without an audience field can only exist from older writers prior to rollout; injecting an unmarked row directly into the event store proves the fail-closed rule deterministically.",
     imports: [
       "@effect/sql-pglite",
       "../src/contracts/app-slug.ts",
@@ -2770,9 +2770,24 @@ export const invariants = {
   },
   "event-follow-cursor-replay-bounds": {
     file: "packages/sdk/test/event-follow.test.ts",
-    rule: "events.follow starts live with truncated false for a null cursor, rejects malformed or scope-mismatched v1 cursors, replays bounded history from the later of cursor, maxAgeMs and 1 hour capped at the newest 1000 rows in chronological order with truncated true whenever any bound is hit, keeps empty live polls untraced, and wraps multi-event selections as { app, event, data }.",
+    rule: "events.follow starts live with truncated false for a null cursor, rejects malformed or scope-mismatched v1 cursors, replays bounded history from the later of cursor, maxAgeMs and 1 hour capped at the newest 1000 rows in chronological order with truncated true whenever any bound is hit, applies maxAgeMs to that replay and never to a live poll, keeps empty live polls untraced, and wraps multi-event selections as { app, event, data }.",
     whyNoSurface:
-      "events.follow is the host-only SDK event-store primitive ahead of the MCP events/stream wire surface, and verifying the 1-hour bound, 1000-row cap, and untraced empty polls requires direct control of the Effect Clock and Tracer.",
+      "The 1000-row cap needs a thousand rows written at once and untraced empty polls need the Tracer, neither of which an MCP client can arrange or see.",
+    imports: [
+      "@effect/sql-pglite",
+      "../src/contracts/app-slug.ts",
+      "../src/contracts/index.ts",
+      "../src/implementation/credentials.ts",
+      "../src/implementation/database.ts",
+      "../src/implementation/events.ts",
+      "../src/implementation/storage.ts",
+    ],
+  },
+  "event-follow-store-fault": {
+    file: "packages/sdk/test/event-follow.test.ts",
+    rule: "A live poll the store cannot answer emits a fault with the cursor unchanged instead of ending the stream, and the first poll that succeeds delivers every event recorded meanwhile, even after an outage longer than the 10-second overlap.",
+    whyNoSurface:
+      "No public surface can make the event store fail and recover under an open stream; renaming its table for some polls under a controlled Effect Clock can.",
     imports: [
       "@effect/sql-pglite",
       "../src/contracts/app-slug.ts",
@@ -2802,7 +2817,7 @@ export const invariants = {
     file: "packages/sdk/test/event-follow.test.ts",
     rule: "events.follow checks subscriber standing on startup and on every live poll tick, so revoking an idle grant terminates the stream with EventAccessRevoked even when no events arrive.",
     whyNoSurface:
-      "events.follow is the host-only SDK event-store primitive ahead of the MCP events/stream wire surface, and testing idle poll-tick standing checks deterministically requires a controlled Effect Clock.",
+      "events/stream shows the revocation on Local; that standing is read on every tick, however the host answers it, shows only on the store itself.",
     imports: [
       "@effect/sql-pglite",
       "../src/contracts/app-slug.ts",
