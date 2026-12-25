@@ -175,6 +175,15 @@ tests(declarations, {
         Schema.Struct({ status: Schema.Literal("approval-required"), requestId: Schema.String }),
       );
 
+      const pendingSdkRefused = yield* browser
+        .execute(
+          HttpClientRequest.get(
+            `/dashboard/api/apps/${app.id}/tools/approvals/${sdkTool.requestId}`,
+          ),
+        )
+        .pipe(Effect.scoped);
+      expect(pendingSdkRefused.status).toBe(403);
+
       yield* host.clock.advance("16 minutes");
 
       expect(
@@ -187,14 +196,25 @@ tests(declarations, {
         ),
       ).toMatchObject({ status: "unavailable", reason: "expired", expiresAt: expect.any(Number) });
 
-      const sdkRefused = yield* browser
-        .execute(
+      expect(
+        yield* json(
+          browser,
           HttpClientRequest.get(
             `/dashboard/api/apps/${app.id}/tools/approvals/${sdkTool.requestId}`,
           ),
-        )
-        .pipe(Effect.scoped);
-      expect(sdkRefused.status).toBe(403);
+          TerminalView,
+        ),
+      ).toEqual({ status: "unavailable" });
+
+      expect(
+        yield* json(
+          browser,
+          HttpClientRequest.get(
+            `/dashboard/api/apps/${app.id}/tools/approvals/apr_00000000-0000-4000-8000-000000000000`,
+          ),
+          TerminalView,
+        ),
+      ).toEqual({ status: "unavailable" });
 
       yield* json(
         browser,

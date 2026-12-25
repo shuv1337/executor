@@ -313,35 +313,36 @@ export const dashboard = (
         .expiredApproval({ requestId, owner })
         .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
       if (expired !== undefined) {
-        if (expired.issuer !== dashboardRun)
-          return yield* new ToolRunApprovalRefused({
-            reason: expired.issuer === undefined ? "unrecorded" : "another-person",
-          });
-        if (expired.invocation.app !== app) return { status: "unavailable" as const };
-        yield* executor.apps.get({ app });
-        return {
-          status: "unavailable" as const,
-          reason: "expired" as const,
-          expiresAt: expired.expiresAt,
-        };
+        if (expired.issuer !== dashboardRun || expired.invocation.app !== app)
+          return { status: "unavailable" as const };
+        return yield* executor.apps.get({ app }).pipe(
+          Effect.as({
+            status: "unavailable" as const,
+            reason: "expired" as const,
+            expiresAt: expired.expiresAt,
+          }),
+          Effect.catchTag("AppNotFound", () => Effect.succeed({ status: "unavailable" as const })),
+        );
       }
       const outcome = yield* toolCallLog.approvalOutcome(requestId);
-      if (outcome === undefined) return { status: "unavailable" as const };
-      if (outcome.source !== "dashboard")
-        return yield* new ToolRunApprovalRefused({ reason: "unrecorded" });
-      if (outcome.appId !== app) return { status: "unavailable" as const };
-      yield* executor.apps.get({ app });
-      const reason = terminalReasonForCall(
-        outcome.status,
-        outcome.errorType,
-        outcome.expiresAt,
-        yield* Clock.currentTimeMillis,
+      if (outcome === undefined || outcome.source !== "dashboard" || outcome.appId !== app)
+        return { status: "unavailable" as const };
+      return yield* Effect.gen(function* () {
+        yield* executor.apps.get({ app });
+        const reason = terminalReasonForCall(
+          outcome.status,
+          outcome.errorType,
+          outcome.expiresAt,
+          yield* Clock.currentTimeMillis,
+        );
+        return {
+          status: "unavailable" as const,
+          ...(reason === undefined ? {} : { reason }),
+          ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
+        };
+      }).pipe(
+        Effect.catchTag("AppNotFound", () => Effect.succeed({ status: "unavailable" as const })),
       );
-      return {
-        status: "unavailable" as const,
-        ...(reason === undefined ? {} : { reason }),
-        ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
-      };
     });
   const overview = Effect.gen(function* () {
     const [{ apps, accounts, providers }, legacy] = yield* Effect.all(

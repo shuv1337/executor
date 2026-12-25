@@ -55,6 +55,7 @@ const traceHeaders = [
   "x-b3-traceid",
   "x-b3-spanid",
   "x-b3-sampled",
+  "x-b3-flags",
 ];
 
 const forwarded = [

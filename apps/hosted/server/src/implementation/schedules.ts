@@ -309,18 +309,31 @@ export const hostedScheduleHandlers = HttpApiBuilder.group(HostedApi, "schedules
         const owner = yield* currentOwner;
         const executor = yield* Effect.flatten(HostedExecutor);
         const review = yield* executor.schedules.review({ run: params.run, owner });
+        if (review.status === "terminal")
+          return yield* Effect.gen(function* () {
+            yield* actorManagerOwner(
+              review.run.app,
+              (yield* scheduleActors(executor, owner, review.run.app)).get(review.run.scheduleId) ??
+                null,
+            );
+            yield* usableApp(executor, owner, review.run.app);
+            return {
+              status: "unavailable" as const,
+              reason: review.reason,
+              ...(review.expiresAt === undefined ? {} : { expiresAt: review.expiresAt }),
+            };
+          }).pipe(
+            Effect.catchTags({
+              AppNotFound: () => Effect.succeed({ status: "unavailable" as const }),
+              OrganizationForbidden: () => Effect.succeed({ status: "unavailable" as const }),
+            }),
+          );
         yield* actorManagerOwner(
           review.run.app,
           (yield* scheduleActors(executor, owner, review.run.app)).get(review.run.scheduleId) ??
             null,
         );
         const app = yield* usableApp(executor, owner, review.run.app);
-        if (review.status === "terminal")
-          return {
-            status: "unavailable" as const,
-            reason: review.reason,
-            ...(review.expiresAt === undefined ? {} : { expiresAt: review.expiresAt }),
-          };
         yield* checkInvocationAccounts(executor, owner, review.invocation);
         return yield* Schema.decodeUnknownEffect(BrowserApprovalView)({
           status: "pending",

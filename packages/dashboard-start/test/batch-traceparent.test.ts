@@ -146,12 +146,10 @@ tests(declarations, {
           const origin = "http://localhost:3000";
           yield* withWindowOrigin(origin);
           const seenBatches: Array<Batch> = [];
-          const seenBatchHeaders: Array<Readonly<Record<string, string>>> = [];
 
           yield* runBatchedPair(
             origin,
             (request) => {
-              seenBatchHeaders.push(request.headers);
               if (request.body._tag === "Uint8Array") {
                 seenBatches.push(decodeBatch(new TextDecoder().decode(request.body.body)));
               }
@@ -211,7 +209,16 @@ tests(declarations, {
             readonly spanSampled: boolean;
             readonly parentSampled: boolean | undefined;
             readonly headerTraceparent: string | undefined;
+            readonly leakedHeaders: ReadonlyArray<string>;
           }> = [];
+          const strippedHeaders = [
+            "b3",
+            "tracestate",
+            "x-b3-traceid",
+            "x-b3-spanid",
+            "x-b3-sampled",
+            "x-b3-flags",
+          ] as const;
           const recordEndpoint = (route: string) =>
             Effect.gen(function* () {
               const span = yield* Effect.option(Effect.currentSpan);
@@ -222,6 +229,7 @@ tests(declarations, {
                 spanSampled: Option.isSome(span) && span.value.sampled,
                 parentSampled: Option.isSome(parent) ? parent.value.sampled : undefined,
                 headerTraceparent: req.headers.traceparent,
+                leakedHeaders: strippedHeaders.filter((name) => req.headers[name] !== undefined),
               });
               return route;
             });
@@ -236,6 +244,8 @@ tests(declarations, {
             Layer.provide(HttpServer.layerServices),
           );
           const webApp = HttpRouter.toWebHandler(appLayer, { disableLogger: true });
+          const envelopeTraceId = "0123456789abcdef0123456789abcdef";
+          const envelopeSpanId = "0123456789abcdef";
           try {
             const response = yield* Effect.promise(() =>
               webApp.handler(
@@ -245,7 +255,13 @@ tests(declarations, {
                     "content-type": "application/json",
                     origin,
                     "sec-fetch-site": "same-origin",
-                    traceparent: seenBatchHeaders[0]?.traceparent ?? "",
+                    traceparent: `00-${envelopeTraceId}-${envelopeSpanId}-01`,
+                    tracestate: "vendor=sampled",
+                    b3: `${envelopeTraceId}-${envelopeSpanId}-1`,
+                    "x-b3-traceid": envelopeTraceId,
+                    "x-b3-spanid": envelopeSpanId,
+                    "x-b3-sampled": "1",
+                    "x-b3-flags": "1",
                   },
                   body: JSON.stringify(batch),
                 }),
@@ -262,15 +278,20 @@ tests(declarations, {
           expect(firstHost.spanSampled).toBe(firstSampled);
           expect(firstHost.parentSampled).toBe(firstSampled);
           expect(firstHost.headerTraceparent).toBe(firstRead.traceparent);
+          expect(firstHost.leakedHeaders).toEqual([]);
           expect(secondHost.spanSampled).toBe(secondSampled);
           expect(secondHost.parentSampled).toBe(secondSampled);
           expect(secondHost.headerTraceparent).toBe(secondRead.traceparent);
+          expect(secondHost.leakedHeaders).toEqual([]);
 
-          const forwardedHeaders: Array<string | null> = [];
+          const forwardedHeaders: Array<{
+            readonly traceparent: string | null;
+            readonly b3Flags: string | null;
+          }> = [];
           const docRequest = HttpServerRequest.fromWeb(
             new Request(`${origin}/org/demo`, {
               method: "GET",
-              headers: { host: new URL(origin).host },
+              headers: { host: new URL(origin).host, "x-b3-flags": "1" },
             }),
           );
           const inProcessResult = yield* Effect.gen(function* () {
@@ -280,16 +301,22 @@ tests(declarations, {
             Effect.withSpan("dashboard.document", { sampled: inProcessSampled }),
             Effect.provideService(HttpServerRequest.HttpServerRequest, docRequest),
             Effect.provideService(HostPipeline, async (req) => {
-              forwardedHeaders.push(req.headers.get("traceparent"));
+              forwardedHeaders.push({
+                traceparent: req.headers.get("traceparent"),
+                b3Flags: req.headers.get("x-b3-flags"),
+              });
               return new Response("ok", { status: 200 });
             }),
           );
           expect(inProcessResult.status).toBe(200);
-          expect(forwardedHeaders[0]).toMatch(
+          expect(forwardedHeaders[0]?.b3Flags).toBeNull();
+          expect(forwardedHeaders[0]?.traceparent).toMatch(
             new RegExp(`^00-[0-9a-f]{32}-[0-9a-f]{16}-${inProcessSampled ? "01" : "00"}$`),
           );
           expect(
-            HttpTraceContext.fromHeaders(Headers.fromInput({ traceparent: forwardedHeaders[0]! })),
+            HttpTraceContext.fromHeaders(
+              Headers.fromInput({ traceparent: forwardedHeaders[0]!.traceparent! }),
+            ),
           ).toBeDefined();
         }),
       ),

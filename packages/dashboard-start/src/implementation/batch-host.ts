@@ -85,6 +85,10 @@ const readRequest = (
     headers.set("traceparent", read.traceparent);
     headers.delete("b3");
     headers.delete("tracestate");
+    headers.delete("x-b3-traceid");
+    headers.delete("x-b3-spanid");
+    headers.delete("x-b3-sampled");
+    headers.delete("x-b3-flags");
   }
   return HttpServerRequest.fromWeb(new Request(url, { method: "GET", headers })).modify({
     remoteAddress: batch.remoteAddress,

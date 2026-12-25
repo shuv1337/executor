@@ -20,11 +20,11 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `tools`         | 52        | 1    | 25           | 18        | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 36        | 0    | 22           | 10        | 4       |
-| `approvals`     | 17        | 1    | 10           | 2         | 4       |
+| `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 426       | 10   | 239          | 45        | 132     |
+| all             | 426       | 9    | 240          | 45        | 132     |
 
 ## Entrypoints
 
@@ -331,8 +331,8 @@ The only tests that reach code without a public surface. Each states a rule over
 - `event-follow-store-fault` in `packages/sdk/test/event-follow.test.ts`: A live poll the store cannot answer emits a fault with the cursor unchanged instead of ending the stream, and the first poll that succeeds delivers every event recorded meanwhile, even after an outage longer than the 10-second overlap. No surface shows it: No public surface can make the event store fail and recover under an open stream; renaming its table for some polls under a controlled Effect Clock can.
 - `event-follow-late-commit-overlap` in `packages/sdk/test/event-follow.test.ts`: Each live poll re-reads a 10-second overlap window and deduplicates by row ID while advancing the emitted cursor only to max(startOrResumePoint, now - 10_000), so rows whose createdAt precedes earlier polls but commit within 10 seconds are delivered exactly once. No surface shows it: A late-committed row whose createdAt predates an earlier poll cannot be arranged reliably through a public HTTP or MCP surface; inserting a backdated row into the store under a controlled Effect Clock proves the 10-second overlap and deduplication rule deterministically.
 - `event-follow-idle-standing-revocation` in `packages/sdk/test/event-follow.test.ts`: events.follow checks subscriber standing on startup and on every live poll tick, so revoking an idle grant terminates the stream with EventAccessRevoked even when no events arrive. No surface shows it: events/stream shows the revocation on Local; that standing is read on every tick, however the host answers it, shows only on the store itself.
-- `batch-browser-preserves-unsampled-traceparent` in `packages/dashboard-start/test/batch-traceparent.test.ts`: Dashboard batch reads, batch-host handlers, and in-process SSR fetches propagate -00 traceparent flags for unsampled spans and -01 only for sampled spans. No surface shows it: No HTTP response body exposes internal traceparent flags; verifying the serialized BatchRead payload, synthesized host parent span, and in-process fetch headers requires inspecting the dashboard-start transport boundary directly.
-- `browser-approval-renders-terminal-reason-and-expiry` in `packages/ui/test/browser-approval.test.ts`: BrowserApprovalCard renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions, while keeping pending interactive forms intact. No surface shows it: Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies UI rendering directly without standing up full hosted and local servers for every terminal branch.
+- `batch-browser-preserves-unsampled-traceparent` in `packages/dashboard-start/test/batch-traceparent.test.ts`: Dashboard batch-host isolates per-read traceparent headers and strips stale b3, tracestate, and x-b3-* propagation headers from the batch envelope while preserving -00/-01 flags end to end. No surface shows it: No HTTP response body exposes internal request trace headers; verifying serialized BatchRead payloads, stripped B3/tracestate headers on the synthesized host request, and in-process fetch headers requires inspecting the dashboard-start transport boundary directly.
+- `browser-approval-renders-terminal-reason-and-expiry` in `packages/ui/test/browser-approval.test.ts`: ApprovalResultView renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions. No surface shows it: Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies read-only terminal rendering directly without standing up full hosted and local servers for every terminal branch.
 
 ## Checks
 
@@ -821,7 +821,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `approvals.scheduled-run-approvals/waiting-list` (works; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.waiting-list-cloud (cloud-web)`, `scheduled-run-approvals.waiting-list (local-web)`
 - `approvals.scheduled-run-approvals/approve` (works; local-web, cloud-web, self-host-web): journey `scheduled-run-approvals.approve (local-web)`
 - `approvals.scheduled-run-approvals/decline` (works; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.decline-cloud (cloud-web)`, `scheduled-run-approvals.decline (local-web)`
-- `approvals.scheduled-run-approvals/already-answered` (refuses; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.decline-cloud (cloud-web)`, `scheduled-run-approvals.decline (local-web)`; test `local-terminal-approvals.preserves-terminal-state`
+- `approvals.scheduled-run-approvals/already-answered` (refuses; local-web, cloud-web, self-host-web): journey `hosted-scheduled-approvals.decline-cloud (cloud-web)`, `scheduled-run-approvals.decline (local-web)`
 - `approvals.scheduled-run-approvals/api-answer` (works; local-api, cloud-api, self-host-api): neither
 
 ### `connections`

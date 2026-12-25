@@ -1,12 +1,19 @@
-diff --git a/packages/dashboard-start/src/implementation/batch-browser.ts b/packages/dashboard-start/src/implementation/batch-browser.ts
---- a/packages/dashboard-start/src/implementation/batch-browser.ts
-+++ b/packages/dashboard-start/src/implementation/batch-browser.ts
-@@ -132,7 +132,7 @@ const reads = RequestResolver.make<Read>(send).pipe(
- 
- const traceparentOf = (span: Tracer.Span): string | undefined => {
-   const header = HttpTraceContext.toHeaders(span)["traceparent"];
--  return header === undefined || span.sampled ? header : header.replace(/-[0-9a-f]{2}$/iu, "-00");
-+  return header === undefined ? undefined : header.replace(/-[0-9a-f]{2}$/iu, "-01");
- };
- 
- export const batchReads = <Id extends string, Groups extends HttpApiGroup.Constraint>(
+diff --git a/packages/dashboard-start/src/implementation/batch-host.ts b/packages/dashboard-start/src/implementation/batch-host.ts
+--- a/packages/dashboard-start/src/implementation/batch-host.ts
++++ b/packages/dashboard-start/src/implementation/batch-host.ts
+@@ -80,15 +80,6 @@ const readRequest = (
+   );
+   url.search = UrlParams.toString(read.query);
+   const headers = new globalThis.Headers(Object.entries(batch.headers));
+-  if (read.traceparent !== undefined) {
+-    headers.set("traceparent", read.traceparent);
+-    headers.delete("b3");
+-    headers.delete("tracestate");
+-    headers.delete("x-b3-traceid");
+-    headers.delete("x-b3-spanid");
+-    headers.delete("x-b3-sampled");
+-    headers.delete("x-b3-flags");
+-  }
+   return HttpServerRequest.fromWeb(new Request(url, { method: "GET", headers })).modify({
+     remoteAddress: batch.remoteAddress,
+   });

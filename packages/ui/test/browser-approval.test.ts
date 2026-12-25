@@ -79,7 +79,9 @@ tests(declarations, {
         if (hasExpiry) {
           const iso = new Date(expiresAt).toISOString();
           expect(unavailableHtml).toContain(`dateTime="${iso}"`);
-          expect(unavailableHtml).toContain(reason === "expired" ? "Expired " : "Expires ");
+          expect(unavailableHtml).toContain(
+            reason === "expired" ? "Expired " : "Approval deadline ",
+          );
         } else {
           expect(unavailableHtml).not.toContain("<time");
         }

@@ -319,40 +319,52 @@ const terminalApproval = (app: AppId, requestId: ApprovalRequestId) =>
       .expiredApproval({ requestId, owner })
       .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
     if (expired !== undefined) {
-      if (expired.issuer !== issuer)
-        return yield* new ToolRunApprovalRefused({
-          reason: expired.issuer === undefined ? "unrecorded" : "another-person",
-        });
-      if (expired.invocation.app !== app) return { status: "unavailable" as const };
-      yield* usableApp(executor, owner, app);
-      yield* authorizeSavedTool(expired.invocation);
-      return {
-        status: "unavailable" as const,
-        reason: "expired" as const,
-        expiresAt: expired.expiresAt,
-      };
+      if (expired.issuer !== issuer || expired.invocation.app !== app)
+        return { status: "unavailable" as const };
+      return yield* Effect.gen(function* () {
+        yield* usableApp(executor, owner, app);
+        yield* authorizeSavedTool(expired.invocation);
+        return {
+          status: "unavailable" as const,
+          reason: "expired" as const,
+          expiresAt: expired.expiresAt,
+        };
+      }).pipe(
+        Effect.catchTags({
+          AppNotFound: () => Effect.succeed({ status: "unavailable" as const }),
+          OrganizationForbidden: () => Effect.succeed({ status: "unavailable" as const }),
+        }),
+      );
     }
     const outcome = yield* readApprovalOutcome(requestId);
-    if (outcome === undefined) return { status: "unavailable" as const };
-    if (outcome.source !== "dashboard")
-      return yield* new ToolRunApprovalRefused({ reason: "unrecorded" });
     const user = yield* CurrentUserId;
-    if (outcome.userId !== user)
-      return yield* new ToolRunApprovalRefused({ reason: "another-person" });
-    if (outcome.appId !== app) return { status: "unavailable" as const };
-    yield* usableApp(executor, owner, app);
-    yield* authorizeApp(app);
-    const reason = terminalReasonForCall(
-      outcome.status,
-      outcome.errorType,
-      outcome.expiresAt,
-      yield* Clock.currentTimeMillis,
+    if (
+      outcome === undefined ||
+      outcome.source !== "dashboard" ||
+      outcome.userId !== user ||
+      outcome.appId !== app
+    )
+      return { status: "unavailable" as const };
+    return yield* Effect.gen(function* () {
+      yield* usableApp(executor, owner, app);
+      yield* authorizeApp(app);
+      const reason = terminalReasonForCall(
+        outcome.status,
+        outcome.errorType,
+        outcome.expiresAt,
+        yield* Clock.currentTimeMillis,
+      );
+      return {
+        status: "unavailable" as const,
+        ...(reason === undefined ? {} : { reason }),
+        ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
+      };
+    }).pipe(
+      Effect.catchTags({
+        AppNotFound: () => Effect.succeed({ status: "unavailable" as const }),
+        OrganizationForbidden: () => Effect.succeed({ status: "unavailable" as const }),
+      }),
     );
-    return {
-      status: "unavailable" as const,
-      ...(reason === undefined ? {} : { reason }),
-      ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
-    };
   });
 
 export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (handlers) =>

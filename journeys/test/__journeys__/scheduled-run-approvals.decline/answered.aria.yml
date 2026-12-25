@@ -26,6 +26,10 @@
   - main:
     - link "Back to approvals":
       - /url: /approvals
-    - heading "Request no longer available" [level=1]
-    - paragraph: This request has expired, was handled, or is no longer running.
+    - heading "Request declined" [level=1]
+    - paragraph: This request was declined and will not run.
+    - paragraph:
+      - text: Approval deadline
+      - time: <time>
+      - text: .
   - status

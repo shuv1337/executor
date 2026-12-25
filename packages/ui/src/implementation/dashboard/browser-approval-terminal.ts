@@ -114,7 +114,7 @@ export function ApprovalResultView({
       : createElement(
           "p",
           { className: "mt-3 text-xs text-muted-foreground" },
-          reason === "expired" ? "Expired " : "Expires ",
+          reason === "expired" ? "Expired " : "Approval deadline ",
           createElement(
             "time",
             { dateTime: expiryMoment.toISOString(), suppressHydrationWarning: true },

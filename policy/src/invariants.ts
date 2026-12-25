@@ -2830,9 +2830,9 @@ export const invariants = {
   },
   "batch-browser-preserves-unsampled-traceparent": {
     file: "packages/dashboard-start/test/batch-traceparent.test.ts",
-    rule: "Dashboard batch reads, batch-host handlers, and in-process SSR fetches propagate -00 traceparent flags for unsampled spans and -01 only for sampled spans.",
+    rule: "Dashboard batch-host isolates per-read traceparent headers and strips stale b3, tracestate, and x-b3-* propagation headers from the batch envelope while preserving -00/-01 flags end to end.",
     whyNoSurface:
-      "No HTTP response body exposes internal traceparent flags; verifying the serialized BatchRead payload, synthesized host parent span, and in-process fetch headers requires inspecting the dashboard-start transport boundary directly.",
+      "No HTTP response body exposes internal request trace headers; verifying serialized BatchRead payloads, stripped B3/tracestate headers on the synthesized host request, and in-process fetch headers requires inspecting the dashboard-start transport boundary directly.",
     imports: [
       "../src/implementation/batch-browser.ts",
       "../src/implementation/batch-host.ts",
@@ -2841,9 +2841,9 @@ export const invariants = {
   },
   "browser-approval-renders-terminal-reason-and-expiry": {
     file: "packages/ui/test/browser-approval.test.ts",
-    rule: "BrowserApprovalCard renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions, while keeping pending interactive forms intact.",
+    rule: "ApprovalResultView renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions.",
     whyNoSurface:
-      "Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies UI rendering directly without standing up full hosted and local servers for every terminal branch.",
+      "Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies read-only terminal rendering directly without standing up full hosted and local servers for every terminal branch.",
     imports: [
       "../src/implementation/dashboard/browser-approval-terminal.ts",
       "@executor-js/mcp/browser",

@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "Forcing the sampled -01 traceparent flag on batch reads turns unsampled browser spans into sampled server traces."
+  "why": "Leaving batch envelope traceparent, b3, tracestate, and x-b3-* headers on per-read host requests leaks envelope trace context onto individual reads."
 }

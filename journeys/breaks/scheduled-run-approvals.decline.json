@@ -1,4 +1,4 @@
 {
-  "fails": "unchanged",
-  "why": "Decline approves the scheduled run, so its call writes the note; the saved page reads the same for both answers."
+  "fails": "answered",
+  "why": "Decline approves the scheduled run, so reopening the request shows that it was approved instead of declined."
 }
