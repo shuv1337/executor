@@ -29,14 +29,32 @@ export const BrowserApprovalAddress = Schema.Struct({
   mode: Schema.optionalKey(BrowserApprovalMode),
 });
 export type BrowserApprovalAddress = typeof BrowserApprovalAddress.Type;
+export const BrowserApprovalTerminalReason = Schema.Literals([
+  "approved",
+  "declined",
+  "canceled",
+  "expired",
+  "answered",
+  "ended",
+]);
+export type BrowserApprovalTerminalReason = typeof BrowserApprovalTerminalReason.Type;
+
 export const BrowserApprovalView = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("pending"),
     request: PendingInteraction,
     appName: Schema.optionalKey(Schema.String),
   }),
-  Schema.Struct({ status: Schema.Literal("answered") }),
-  Schema.Struct({ status: Schema.Literal("unavailable") }),
+  Schema.Struct({
+    status: Schema.Literal("answered"),
+    reason: Schema.optionalKey(BrowserApprovalTerminalReason),
+    expiresAt: Schema.optionalKey(Schema.Number),
+  }),
+  Schema.Struct({
+    status: Schema.Literal("unavailable"),
+    reason: Schema.optionalKey(BrowserApprovalTerminalReason),
+    expiresAt: Schema.optionalKey(Schema.Number),
+  }),
 ]);
 export type BrowserApprovalView = typeof BrowserApprovalView.Type;
 export const BrowserApprovalAcknowledgement = Schema.Struct({

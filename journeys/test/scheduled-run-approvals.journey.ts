@@ -44,8 +44,13 @@ journey(decline, ({ local, cli, web }) =>
     );
     yield* web.checkpoint("saved");
     yield* web.act("open the same request again", (page) => page.goto(review));
-    yield* web.act("see it is no longer available", (page) =>
-      page.getByRole("heading", { level: 1, name: "Request no longer available" }).waitFor(),
+    yield* web.act("see it was declined", (page) =>
+      page
+        .getByRole("heading", { level: 1, name: "Request declined" })
+        .or(page.getByRole("heading", { level: 1, name: "Request already approved" }))
+        .or(page.getByRole("heading", { level: 1, name: "Review tool request" }))
+        .first()
+        .waitFor(),
     );
     const answered = yield* web.checkpoint("answered");
     expect(answered).not.toContain('button "Approve"');

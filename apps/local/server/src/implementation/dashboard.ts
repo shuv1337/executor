@@ -47,12 +47,13 @@ import {
   shownApp,
   VersionId,
 } from "@executor-js/sdk/core";
-import { Effect, Layer, Result, Schema, Stream, Context } from "effect";
+import { Clock, Effect, Layer, Result, Schema, Stream, Context } from "effect";
 import type { SqlClient } from "effect/sql";
 import { ApprovalResponse, approvalElicitation } from "apps/contracts";
 import { type AppUiPages, type UiFailed } from "apps/ui/contracts";
 import {
   ToolRunApprovalRefused,
+  type BrowserApprovalTerminalReason,
   type BrowserApprovalView,
   type BrowserToolRun,
 } from "@executor-js/mcp/browser";
@@ -286,6 +287,62 @@ export const dashboard = (
       if (pending.invocation.app !== app) return yield* new ToolApprovalNotFound({ requestId });
       const found = yield* executor.apps.get({ app });
       return { ...pending, appName: found.name };
+    });
+  const terminalReasonForCall = (
+    status: "awaiting-approval" | "succeeded" | "failed" | "denied" | "expired",
+    errorType: string | null,
+    expiresAt: number | null,
+    now: number,
+  ): BrowserApprovalTerminalReason | undefined => {
+    switch (status) {
+      case "succeeded":
+      case "failed":
+        return "approved";
+      case "denied":
+        return errorType === "ApprovalCancelled" ? "canceled" : "declined";
+      case "expired":
+        return "expired";
+      case "awaiting-approval":
+        return expiresAt !== null && expiresAt <= now ? "expired" : undefined;
+    }
+  };
+  const terminalToolApproval = (app: AppId, requestId: ApprovalRequestId) =>
+    Effect.gen(function* () {
+      yield* browserOnly(config, auth);
+      const expired = yield* executor.tools
+        .expiredApproval({ requestId, owner })
+        .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
+      if (expired !== undefined) {
+        if (expired.issuer !== dashboardRun || expired.invocation.app !== app)
+          return { status: "unavailable" as const };
+        return yield* executor.apps.get({ app }).pipe(
+          Effect.as({
+            status: "unavailable" as const,
+            reason: "expired" as const,
+            expiresAt: expired.expiresAt,
+          }),
+          Effect.catchTag("AppNotFound", () => Effect.succeed({ status: "unavailable" as const })),
+        );
+      }
+      const outcome = yield* toolCallLog.approvalOutcome(requestId);
+      if (outcome === undefined || outcome.source !== "dashboard" || outcome.appId !== app)
+        return { status: "unavailable" as const };
+      return yield* Effect.gen(function* () {
+        yield* executor.apps.get({ app });
+        const reason = terminalReasonForCall(
+          outcome.status,
+          outcome.errorType,
+          outcome.expiresAt,
+          yield* Clock.currentTimeMillis,
+        );
+        return {
+          status: "unavailable" as const,
+          ...(reason === undefined ? {} : { reason }),
+          ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
+        };
+      }).pipe(
+        Effect.catchTag("AppNotFound", () => Effect.succeed({ status: "unavailable" as const })),
+      );
     });
   const overview = Effect.gen(function* () {
     const [{ apps, accounts, providers }, legacy] = yield* Effect.all(
@@ -816,7 +873,7 @@ export const dashboard = (
             },
           })),
           Effect.catchTag("ToolApprovalNotFound", () =>
-            Effect.succeed({ status: "unavailable" as const }),
+            terminalToolApproval(params.app, params.requestId),
           ),
         ),
       )
@@ -846,7 +903,7 @@ export const dashboard = (
             : { status: "answered" as const, result };
         }).pipe(
           Effect.catchTag("ToolApprovalNotFound", () =>
-            Effect.succeed({ status: "unavailable" as const }),
+            terminalToolApproval(params.app, params.requestId),
           ),
         ),
       )

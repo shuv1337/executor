@@ -4,5 +4,5 @@ export {
   ScheduleWorkerOptions,
   defaultScheduleWorkerOptions,
 } from "./contracts/schedule-worker.ts";
-export { ScheduleHostReady } from "./contracts/schedule-worker.ts";
+export { ScheduleHostReady, ScheduleTickTrack } from "./contracts/schedule-worker.ts";
 export { deliverEvents } from "./implementation/event-worker.ts";

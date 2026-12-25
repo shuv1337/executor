@@ -30,6 +30,8 @@ import {
   ScheduleConflict,
   ScheduleInvalid,
   ScheduleScopeRequired,
+  type ScheduledApprovalReview,
+  type ScheduledApprovalTerminalReason,
 } from "../contracts/schedules.ts";
 import { CallFailureSources, InvocationRun, type CallFailureSource } from "../contracts/runtime.ts";
 import { ScheduleObservation } from "../contracts/scheduler.ts";
@@ -423,6 +425,54 @@ export const makeSchedules = (
         .pipe(Effect.catchTag("ToolApprovalNotFound", () => new ScheduleNotFound()));
       return { run: publicRun(run), invocation, expiresAt };
     });
+  const terminalApprovalReason = (run: StoredScheduledRun): ScheduledApprovalTerminalReason => {
+    if (run.status === "expired" || run.status === "awaiting-approval") return "expired";
+    if (run.status === "denied" || run.answer === "decline") return "declined";
+    if (run.answer === "accept") return "approved";
+    return "canceled";
+  };
+  const reviewApproval = (
+    input: typeof ScheduleInputs.approval.Type,
+  ): Effect.Effect<
+    ScheduledApprovalReview,
+    StorageError | ScheduleNotFound | import("../contracts/apps.ts").AppNotFound
+  > =>
+    Effect.gen(function* () {
+      const run = yield* readRun(input.run, input.owner);
+      yield* apps.get({ app: run.app, owner: input.owner });
+      if (run.requestId === null) return yield* new ScheduleNotFound();
+      if (run.status === "awaiting-approval") {
+        const pending = yield* approvals
+          .get(run.requestId, run.owner)
+          .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
+        if (pending !== undefined)
+          return {
+            status: "pending" as const,
+            run: publicRun(run),
+            invocation: pending.invocation,
+            expiresAt: pending.expiresAt,
+          };
+        const currentTime = yield* Clock.currentTimeMillis;
+        if (run.expiresAt === null || run.expiresAt.getTime() > currentTime) {
+          const expired = yield* approvals
+            .expired(run.requestId, run.owner)
+            .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
+          if (expired === undefined) return yield* new ScheduleNotFound();
+          return {
+            status: "terminal" as const,
+            run: publicRun(run),
+            reason: "expired" as const,
+            expiresAt: expired.expiresAt,
+          };
+        }
+      }
+      return {
+        status: "terminal" as const,
+        run: publicRun(run),
+        reason: terminalApprovalReason(run),
+        ...(run.expiresAt === null ? {} : { expiresAt: run.expiresAt.getTime() }),
+      };
+    });
   const save = (
     previous: ScheduleSettings,
     next: {
@@ -610,6 +660,7 @@ export const makeSchedules = (
         }),
       ).pipe(Effect.flatMap((rows) => parse(Schema.Array(ScheduledRun), rows))),
     approval: getApproval,
+    review: reviewApproval,
     answer: (input: typeof ScheduleInputs.answer.Type) =>
       Effect.gen(function* () {
         const pending = yield* getApproval(input);

@@ -113,6 +113,20 @@ export const ScheduledApproval = Schema.Struct({
   invocation: ToolInvocation,
   expiresAt: Schema.Number,
 });
+export type ScheduledApprovalTerminalReason = "approved" | "declined" | "canceled" | "expired";
+export type ScheduledApprovalReview =
+  | {
+      readonly status: "pending";
+      readonly run: ScheduledRun;
+      readonly invocation: ToolInvocation;
+      readonly expiresAt: number;
+    }
+  | {
+      readonly status: "terminal";
+      readonly run: ScheduledRun;
+      readonly reason: ScheduledApprovalTerminalReason;
+      readonly expiresAt?: number;
+    };
 /** Persisted transition state; only the runner dispatches recorded answers. */
 export const StoredScheduledRun = Schema.Struct({
   ...ScheduledRun.fields,

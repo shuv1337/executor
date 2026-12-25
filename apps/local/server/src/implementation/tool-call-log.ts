@@ -174,6 +174,35 @@ export const localToolCallLog = (sql: SqlClient.SqlClient, agents: AgentLookup) 
     ) => loggedToolCall(store, caller, call, true, work),
     resume: <E, R>(requestId: ApprovalRequestId, work: Effect.Effect<ToolResumeResult, E, R>) =>
       loggedToolResume(store, requestId, work),
+    approvalOutcome: (requestId: ApprovalRequestId) =>
+      Effect.gen(function* () {
+        const rows = yield* sql`select app_id, source, status, error_type,
+            (extract(epoch from approval_expires_at) * 1000)::float8 as expires_ms
+          from local_tool_calls
+          where approval_id = ${requestId}
+          order by started_at desc, id desc
+          limit 1`;
+        const row = Option.getOrUndefined(
+          Schema.decodeUnknownOption(
+            Schema.Struct({
+              app_id: AppId,
+              source: ToolCallSource,
+              status: ToolCallStatus,
+              error_type: NullableString,
+              expires_ms: Millis,
+            }),
+          )(rows[0]),
+        );
+        return row === undefined
+          ? undefined
+          : {
+              appId: row.app_id,
+              source: row.source,
+              status: row.status,
+              errorType: row.error_type,
+              expiresAt: row.expires_ms,
+            };
+      }).pipe(reportFailure("read"), Effect.withSpan("product.tool_call_log.read")),
     prune: Effect.gen(function* () {
       const kept = timestamp((yield* Clock.currentTimeMillis) - retentionMillis);
       yield* sql`delete from local_tool_calls where started_at < ${kept}::timestamptz`;

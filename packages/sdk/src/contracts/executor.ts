@@ -68,6 +68,7 @@ import type {
   VersionId,
 } from "./shared.ts";
 import type { BlobStorage } from "./blobs.ts";
+import type { ScheduledApprovalReview, ScheduledRunId } from "./schedules.ts";
 import type { Caller } from "apps/contracts";
 import type { MarkdownReader, MarkdownUnavailable } from "./markdown.ts";
 
@@ -470,8 +471,20 @@ type FlatExecutor = {
 /** App-related namespaces remain beneath apps, including workflow execution management. */
 export type Executor = Omit<
   FlatExecutor,
-  "apps" | "appWorkflows" | "appWorkflowRuns" | "tools" | "publications"
+  "apps" | "appWorkflows" | "appWorkflowRuns" | "tools" | "publications" | "schedules"
 > & {
+  readonly schedules: FlatExecutor["schedules"] & {
+    /**
+     * Host-only: read a scheduled run's pending approval or terminal approval outcome.
+     */
+    readonly review: (input: {
+      readonly run: ScheduledRunId;
+      readonly owner?: OwnerId;
+    }) => Effect.Effect<
+      ScheduledApprovalReview,
+      Effect.Error<ReturnType<FlatExecutor["schedules"]["approval"]>>
+    >;
+  };
   readonly publications: FlatExecutor["publications"] & {
     /**
      * Host-only: `publish`, calling `beforeWrite` with the app it read before it reads or retains
@@ -492,6 +505,14 @@ export type Executor = Omit<
      * found. The host authorizes the reader and refuses requests it did not issue.
      */
     readonly approval: (input: {
+      readonly requestId: ApprovalRequestId;
+      readonly owner?: OwnerId;
+    }) => Effect.Effect<ToolApproval, StorageError | ToolApprovalNotFound>;
+    /**
+     * Host-only: read an unconsumed expired request and its issuer, so the host can verify
+     * ownership and report that the request expired.
+     */
+    readonly expiredApproval: (input: {
       readonly requestId: ApprovalRequestId;
       readonly owner?: OwnerId;
     }) => Effect.Effect<ToolApproval, StorageError | ToolApprovalNotFound>;
@@ -662,12 +683,14 @@ export type PromiseExecutor = Promisify<
     | "managedAccounts"
     | "brokeredAccounts"
     | "tools"
+    | "schedules"
     | "apps"
     | "publications"
   > & {
+    readonly schedules: Omit<Executor["schedules"], "review">;
     readonly tools: Omit<
       Executor["tools"],
-      "approval" | "searchable" | "searchableKept" | "search"
+      "approval" | "expiredApproval" | "searchable" | "searchableKept" | "search"
     >;
     readonly publications: Omit<Executor["publications"], "publishChecked">;
     readonly apps: Omit<

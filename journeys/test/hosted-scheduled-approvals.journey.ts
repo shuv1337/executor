@@ -27,7 +27,8 @@ journey(decline, ({ web, hosted }) =>
     yield* web.act("open the same request again", async (page) => {
       await page.goto(review);
       await page
-        .getByRole("heading", { level: 1, name: "Request no longer available" })
+        .getByRole("heading", { level: 1, name: "Request declined" })
+        .or(page.getByRole("heading", { level: 1, name: "Request already approved" }))
         .or(page.getByRole("heading", { level: 1, name: "Review tool request" }))
         .first()
         .waitFor();

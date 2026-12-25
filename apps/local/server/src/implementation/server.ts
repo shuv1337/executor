@@ -14,6 +14,7 @@ import {
   startScheduleWorker,
   defaultScheduleWorkerOptions,
   ScheduleObservation,
+  ScheduleTickTrack,
   deliverEvents,
 } from "@executor-js/sdk/scheduling";
 import { localScheduleHandlers } from "./schedules.ts";
@@ -406,9 +407,15 @@ export const localApi = (
         runner: "local",
         concurrency: scheduleConcurrency,
       });
-      const { wakeWebhookSources } = yield* analytics === undefined
-        ? scheduler
-        : scheduler.pipe(Effect.provideService(ScheduleObservation, scheduleAnalytics(analytics)));
+      const { wakeWebhookSources } = yield* (
+        analytics === undefined
+          ? scheduler
+          : scheduler.pipe(Effect.provideService(ScheduleObservation, scheduleAnalytics(analytics)))
+      ).pipe(
+        options.scheduleTickTrack === undefined
+          ? (effect) => effect
+          : Effect.provideService(ScheduleTickTrack, options.scheduleTickTrack),
+      );
       const managed = yield* installExecutorApp(executor, sql, config);
       const access = HttpRouter.middleware((httpEffect) =>
         Effect.gen(function* () {

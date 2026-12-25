@@ -191,7 +191,10 @@ const resumedEnding = (result: ToolResumeResult): ToolCallEnding | undefined =>
   Match.value(result).pipe(
     Match.when({ status: "completed" }, completed),
     Match.when({ status: "denied" }, (): ToolCallEnding => ({ status: "denied" })),
-    Match.when({ status: "cancelled" }, (): ToolCallEnding => ({ status: "denied" })),
+    Match.when({ status: "cancelled" }, (): ToolCallEnding => ({
+      status: "denied",
+      errorType: "ApprovalCancelled",
+    })),
     Match.when({ status: "already-consumed" }, () => undefined),
     Match.when({ status: "failed", reason: "expired" }, (): ToolCallEnding => ({
       status: "expired",

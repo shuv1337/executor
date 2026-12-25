@@ -545,7 +545,11 @@ layer(HostedLive, { excludeTestServices: true })("Hosted tool runner approvals",
         expect(
           (yield* api.request(actors.owner, "GET", `${path}/tools/approvals/${unread}`)).body,
           "the server used the request up",
-        ).toEqual({ status: "unavailable" });
+        ).toMatchObject({
+          status: "unavailable",
+          reason: "approved",
+          expiresAt: expect.any(Number),
+        });
       }),
     ),
   );

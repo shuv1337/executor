@@ -59,17 +59,23 @@ export const localScheduleHandlers = (
       .handle("approval", ({ params }) =>
         Effect.gen(function* () {
           yield* browserOnly(config, auth);
-          const pending = yield* executor.schedules.approval(params);
-          const app = yield* executor.apps.get({ app: pending.run.app });
+          const review = yield* executor.schedules.review(params);
+          if (review.status === "terminal")
+            return {
+              status: "unavailable" as const,
+              reason: review.reason,
+              ...(review.expiresAt === undefined ? {} : { expiresAt: review.expiresAt }),
+            };
+          const app = yield* executor.apps.get({ app: review.run.app });
           return yield* Schema.decodeUnknownEffect(BrowserApprovalView)({
             status: "pending",
             appName: app.name,
             request: {
               status: "approval-required",
-              requestId: pending.run.requestId,
-              invocation: pending.invocation,
-              elicitation: approvalElicitation(pending.invocation.tool, pending.invocation.input),
-              expiresAt: pending.expiresAt,
+              requestId: review.run.requestId,
+              invocation: review.invocation,
+              elicitation: approvalElicitation(review.invocation.tool, review.invocation.input),
+              expiresAt: review.expiresAt,
             },
           }).pipe(Effect.mapError(() => new StorageError()));
         }).pipe(

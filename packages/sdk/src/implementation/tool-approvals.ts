@@ -85,21 +85,29 @@ export function makeToolApprovals(
           ),
         ),
       );
+  const readApproval = (
+    requestId: ApprovalRequestId,
+    owner: OwnerId | undefined,
+    expired: boolean,
+  ) =>
+    Effect.gen(function* () {
+      const row = yield* read(requestId, owner);
+      const isExpired = row.expiresAt.getTime() <= (yield* Clock.currentTimeMillis);
+      if (row.status !== "pending" || isExpired !== expired)
+        return yield* new ToolApprovalNotFound({ requestId });
+      const payload = yield* decrypt(row).pipe(Effect.mapError(() => new StorageError()));
+      return {
+        invocation: payload.invocation,
+        ...(payload.human === true ? { human: true as const } : {}),
+        expiresAt: row.expiresAt.getTime(),
+        ...(payload.issuer === undefined ? {} : { issuer: payload.issuer }),
+      };
+    });
   return {
     prune,
-    get: (requestId: ApprovalRequestId, owner?: OwnerId) =>
-      Effect.gen(function* () {
-        const row = yield* read(requestId, owner);
-        if (row.status !== "pending" || row.expiresAt.getTime() <= (yield* Clock.currentTimeMillis))
-          return yield* new ToolApprovalNotFound({ requestId });
-        const payload = yield* decrypt(row).pipe(Effect.mapError(() => new StorageError()));
-        return {
-          invocation: payload.invocation,
-          ...(payload.human === true ? { human: true as const } : {}),
-          expiresAt: row.expiresAt.getTime(),
-          ...(payload.issuer === undefined ? {} : { issuer: payload.issuer }),
-        };
-      }),
+    get: (requestId: ApprovalRequestId, owner?: OwnerId) => readApproval(requestId, owner, false),
+    expired: (requestId: ApprovalRequestId, owner?: OwnerId) =>
+      readApproval(requestId, owner, true),
     save: (
       invocation: ToolInvocation,
       originalInput: Json,

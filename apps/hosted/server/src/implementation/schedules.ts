@@ -308,23 +308,42 @@ export const hostedScheduleHandlers = HttpApiBuilder.group(HostedApi, "schedules
         yield* browserOnly;
         const owner = yield* currentOwner;
         const executor = yield* Effect.flatten(HostedExecutor);
-        const pending = yield* executor.schedules.approval({ run: params.run, owner });
+        const review = yield* executor.schedules.review({ run: params.run, owner });
+        if (review.status === "terminal")
+          return yield* Effect.gen(function* () {
+            yield* actorManagerOwner(
+              review.run.app,
+              (yield* scheduleActors(executor, owner, review.run.app)).get(review.run.scheduleId) ??
+                null,
+            );
+            yield* usableApp(executor, owner, review.run.app);
+            return {
+              status: "unavailable" as const,
+              reason: review.reason,
+              ...(review.expiresAt === undefined ? {} : { expiresAt: review.expiresAt }),
+            };
+          }).pipe(
+            Effect.catchTags({
+              AppNotFound: () => Effect.succeed({ status: "unavailable" as const }),
+              OrganizationForbidden: () => Effect.succeed({ status: "unavailable" as const }),
+            }),
+          );
         yield* actorManagerOwner(
-          pending.run.app,
-          (yield* scheduleActors(executor, owner, pending.run.app)).get(pending.run.scheduleId) ??
+          review.run.app,
+          (yield* scheduleActors(executor, owner, review.run.app)).get(review.run.scheduleId) ??
             null,
         );
-        yield* checkInvocationAccounts(executor, owner, pending.invocation);
-        const app = yield* usableApp(executor, owner, pending.run.app);
+        const app = yield* usableApp(executor, owner, review.run.app);
+        yield* checkInvocationAccounts(executor, owner, review.invocation);
         return yield* Schema.decodeUnknownEffect(BrowserApprovalView)({
           status: "pending",
           appName: app.name,
           request: {
             status: "approval-required",
-            requestId: pending.run.requestId,
-            invocation: pending.invocation,
-            elicitation: approvalElicitation(pending.invocation.tool, pending.invocation.input),
-            expiresAt: pending.expiresAt,
+            requestId: review.run.requestId,
+            invocation: review.invocation,
+            elicitation: approvalElicitation(review.invocation.tool, review.invocation.input),
+            expiresAt: review.expiresAt,
           },
         }).pipe(Effect.mapError(() => new StorageError()));
       }).pipe(

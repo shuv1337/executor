@@ -67,7 +67,10 @@ const platformServices = (egress: Pick<EgressGuard, "record">) =>
     OtlpExporter.layerFlusher,
   );
 
-const startServer = (directory: string, options: LocalHostOptions = {}) =>
+const startServer = (
+  directory: string,
+  options: LocalHostOptions & { readonly clockTrack?: ControlledClock["track"] } = {},
+) =>
   Effect.gen(function* () {
     const settings = yield* localConfiguration(process.platform);
     const listener = yield* listenLocal({ port: 0, password: undefined });
@@ -75,6 +78,10 @@ const startServer = (directory: string, options: LocalHostOptions = {}) =>
     const server = yield* composeLocalServer(listener, settings, {
       product: "cli",
       mcpAfterRouterInventory: options.routerListingHold,
+      scheduleTickTrack:
+        options.clockTrack === undefined
+          ? undefined
+          : (label) => options.clockTrack!(label).pipe(Effect.map((tracked) => tracked.done)),
     });
     return { settings, url: server.url };
   }).pipe(Effect.provideService(ConfigProvider.ConfigProvider, configuration(directory, options)));
@@ -157,7 +164,10 @@ export const localHostWith = (options: LocalHostOptions) =>
         `${logLevel} ${Array.isArray(message) ? message.map(String).join(" ") : String(message)}`,
       );
     });
-    const { settings, url } = yield* startServer(directory, options).pipe(
+    const { settings, url } = yield* startServer(directory, {
+      ...options,
+      clockTrack: clock.track,
+    }).pipe(
       Effect.provideService(Clock.Clock, clock.clock),
       Effect.provide(platformServices(session.egress)),
       Effect.provide(Logger.layer([collect])),

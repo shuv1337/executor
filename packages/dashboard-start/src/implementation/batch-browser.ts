@@ -149,17 +149,18 @@ export const batchReads = <Id extends string, Groups extends HttpApiGroup.Constr
     HttpClient.transform(client, (direct, request) => {
       const read = readOf(request);
       if (read === undefined) return direct;
-      return Effect.flatMap(Effect.option(Effect.currentSpan), (span) =>
-        Effect.request(
+      return Effect.flatMap(Effect.option(Effect.currentSpan), (span) => {
+        const traceparent = Option.isSome(span)
+          ? HttpTraceContext.toHeaders(span.value)["traceparent"]
+          : undefined;
+        return Effect.request(
           new Read({
-            read: Option.isSome(span)
-              ? { ...read, traceparent: HttpTraceContext.toHeaders(span.value)["traceparent"] }
-              : read,
+            read: traceparent === undefined ? read : { ...read, traceparent },
             request,
             client,
           }),
           reads,
-        ).pipe(Effect.flatMap(Option.match({ onNone: () => direct, onSome: Effect.succeed }))),
-      );
+        ).pipe(Effect.flatMap(Option.match({ onNone: () => direct, onSome: Effect.succeed })));
+      });
     });
 };

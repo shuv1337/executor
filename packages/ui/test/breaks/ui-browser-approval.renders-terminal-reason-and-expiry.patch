@@ -1,0 +1,26 @@
+diff --git a/packages/ui/src/implementation/dashboard/browser-approval-terminal.ts b/packages/ui/src/implementation/dashboard/browser-approval-terminal.ts
+--- a/packages/ui/src/implementation/dashboard/browser-approval-terminal.ts
++++ b/packages/ui/src/implementation/dashboard/browser-approval-terminal.ts
+@@ -86,16 +86,16 @@ export function ApprovalResultView({
+   readonly completion?: ReactNode;
+ }) {
+   const format = useDisplayFormat();
+-  const unavailable = terminalUnavailableCopy(reason);
++  const unavailable = terminalUnavailableCopy(undefined);
+   const heading =
+     status === "answered"
+       ? "Response saved"
+       : status === "unavailable"
+         ? unavailable.title
+         : "Answer sent";
+   const body =
+     status === "answered"
+       ? terminalAnsweredDescription(reason, completion)
+       : status === "unavailable"
+         ? unavailable.description
+         : unreadableApprovalReply;
+-  const expiryMoment = expiresAt === undefined ? undefined : new Date(expiresAt);
++  const expiryMoment = undefined;
+ 
+   return createElement(
+     Fragment,

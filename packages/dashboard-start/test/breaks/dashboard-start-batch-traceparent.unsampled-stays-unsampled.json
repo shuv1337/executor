@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Leaving batch envelope traceparent, b3, tracestate, and x-b3-* headers on per-read host requests leaks envelope trace context onto individual reads."
+}
