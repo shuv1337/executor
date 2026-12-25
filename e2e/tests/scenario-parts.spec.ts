@@ -1,4 +1,9 @@
+import { layer } from "@effect/vitest";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { Effect, FileSystem, Path, Stream } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { describe, expect, it } from "vitest";
+import { filePattern } from "../scenario-files.ts";
 import { scenarios } from "../test-plan.ts";
 import times from "../scenario-times.json" with { type: "json" };
 import { split } from "../scenario-parts.ts";
@@ -85,4 +90,141 @@ describe("Splitting scenarios into parts by measured time", () => {
     expect(parts).toHaveLength(3);
     expectPartition(titles, parts);
   });
+});
+
+const checkout = process.cwd();
+const selfHostRun = {
+  targets: ["self-host"],
+  suite: "all",
+  cloudMode: "managed",
+  name: "",
+} as const;
+const selectedBy = (pattern: string) =>
+  Object.values(scenarios).filter((scenario) => new RegExp(pattern).test(scenario.title));
+const scheduledIn = (file: string) =>
+  scheduled("self-host")
+    .filter((title) => fileOf.get(title) === file)
+    .toSorted();
+
+layer(NodeServices.layer, { excludeTestServices: true })("Selecting scenarios by file", (it) => {
+  const file = "invitation-roles.spec.ts";
+  const other = "password-refresh.spec.ts";
+
+  it.effect("a file's name or its path selects exactly that file's scheduled scenarios", () =>
+    Effect.gen(function* () {
+      expect(scheduledIn(file).length).toBeGreaterThan(0);
+      for (const given of [
+        file,
+        `e2e/tests/${file}`,
+        `./e2e/tests/${file}`,
+        `${checkout}/e2e/tests/${file}`,
+      ]) {
+        const { pattern, count } = yield* filePattern({ ...selfHostRun, files: [given] });
+        const titles = selectedBy(pattern).map(({ title }) => title);
+        expect(titles.toSorted(), given).toEqual(scheduledIn(file));
+        expect(count, given).toBe(titles.length);
+      }
+    }),
+  );
+
+  it.effect("several files add up, and --test-name narrows what they select", () =>
+    Effect.gen(function* () {
+      const both = yield* filePattern({ ...selfHostRun, files: [file, other] });
+      expect(
+        selectedBy(both.pattern)
+          .map(({ title }) => title)
+          .toSorted(),
+      ).toEqual([...scheduledIn(file), ...scheduledIn(other)].toSorted());
+      const title = scheduledIn(file)[0]!;
+      const one = yield* filePattern({
+        ...selfHostRun,
+        files: [file],
+        name: title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
+      });
+      expect(selectedBy(one.pattern).map((scenario) => scenario.title)).toEqual([title]);
+    }),
+  );
+
+  it.effect("a file the plan does not hold is refused, wherever its path points", () =>
+    Effect.gen(function* () {
+      for (const given of ["no-such.spec.ts", "scenario-parts.spec.ts", `scripts/test/${file}`]) {
+        const refused = yield* filePattern({ ...selfHostRun, files: [file, given] }).pipe(
+          Effect.flip,
+        );
+        expect(refused.message).toContain(`--file ${given} names no spec file in e2e/test-plan.ts`);
+        expect(refused.message).toContain("bun run e2e:<name>");
+      }
+    }),
+  );
+
+  it.effect("a file with nothing scheduled on a target is refused with the plan's reason", () =>
+    Effect.gen(function* () {
+      const files = ["cloud-rollback.spec.ts"];
+      const cloud = { ...selfHostRun, files, targets: ["cloud"] } as const;
+      const selfHost = yield* filePattern({ ...selfHostRun, files }).pipe(Effect.flip);
+      expect(selfHost.message).toContain("has no scenario scheduled on self-host");
+      expect(selfHost.message).toContain("self-host serves one origin");
+      const managed = yield* filePattern(cloud).pipe(Effect.flip);
+      expect(managed.message).toContain("e2e:cloud --rollback");
+      const rolledBack = yield* filePattern({ ...cloud, cloudMode: "rolled-back" });
+      expect(selectedBy(rolledBack.pattern).map((scenario) => scenario.file)).toEqual(files);
+      const both = yield* filePattern({
+        ...cloud,
+        targets: ["cloud", "self-host"],
+        cloudMode: "rolled-back",
+      }).pipe(Effect.flip);
+      expect(both.message).toContain("has no scenario scheduled on self-host");
+    }),
+  );
+
+  it.effect("a --test-name none of the file's scenarios match is refused with their titles", () =>
+    Effect.gen(function* () {
+      const name = "^no such title$";
+      const refused = yield* filePattern({ ...selfHostRun, files: [file], name }).pipe(Effect.flip);
+      expect(refused.message).toContain(`--test-name ${JSON.stringify(name)} matches none`);
+      for (const title of scheduledIn(file)) expect(refused.message).toContain(`- ${title}`);
+      const invalid = yield* filePattern({ ...selfHostRun, files: [file], name: "(" }).pipe(
+        Effect.flip,
+      );
+      expect(invalid.message).toBe("The test-name filter is not a valid regular expression.");
+    }),
+  );
+
+  it.effect(
+    "the runner refuses an unknown --file before a run starts, and splits only the named files",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const processes = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "executor-scenario-files-" });
+        const start = (args: ReadonlyArray<string>) =>
+          Effect.gen(function* () {
+            const child = yield* processes.spawn(
+              ChildProcess.make(
+                "node",
+                [path.join(checkout, "e2e/run.ts"), "--target", "self-host", ...args],
+                {
+                  cwd,
+                  env: { EXECUTOR_E2E_HOST_SLOTS: "off", NO_COLOR: "1" },
+                  extendEnv: true,
+                },
+              ),
+            );
+            const [output, exitCode] = yield* Effect.all(
+              [child.all.pipe(Stream.decodeText(), Stream.mkString), child.exitCode],
+              { concurrency: "unbounded" },
+            );
+            return { output, exitCode: Number(exitCode) };
+          }).pipe(Effect.scoped);
+        const unknown = yield* start(["--file", "no-such.spec.ts"]);
+        expect(unknown.exitCode, unknown.output).not.toBe(0);
+        expect(unknown.output).toContain("--file no-such.spec.ts names no spec file");
+        const parts = yield* start(["--file", file, "--file", other, "--part", "3/3"]);
+        expect(parts.exitCode, parts.output).not.toBe(0);
+        expect(parts.output).toContain("the selected scenarios split into 2 parts");
+        expect(yield* fs.exists(path.join(cwd, ".local"))).toBe(false);
+      }).pipe(Effect.scoped),
+    60_000,
+  );
 });

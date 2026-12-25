@@ -73,7 +73,7 @@ jobs:
       - name: tests
         run: |
           set -euo pipefail
-          for suite in pglite typecheck-runner prepare-cache emulator-failures dashboard-file-names release-archives; do
+          for suite in pglite typecheck-runner prepare-cache emulator-failures dashboard-file-names release-archives scenario-parts; do
             echo "::group::e2e:$suite"
             bun run "e2e:$suite"
             echo "::endgroup::"

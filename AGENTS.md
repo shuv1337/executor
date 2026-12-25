@@ -74,6 +74,7 @@ below on PRs targeting `v2`:
   `apps/hosted/self-host/native`.
 - Named E2E scenarios: `bun run e2e:self-host --test-name '<scenario>'` or
   `bun run e2e:local --test-name '<scenario>'` for a scenario in `e2e/tests/*.spec.ts`.
+  `--test-name` matches scenario titles only; `--file <spec file>` runs every scenario of one file.
   Before `bun run e2e:prepare` or any E2E command, put the Node major in
   [`.node-version`](.node-version) first on `PATH`. On shuvdev, for example,
   `export PATH="$HOME/.vite-plus/js_runtime/node/24.20.0/bin:$PATH"`.

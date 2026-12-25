@@ -63,6 +63,35 @@ const CloudOrigin = Schema.String.check(
     { message: "Set E2E_CLOUD_URL to the exact test stage origin." },
   ),
 );
+export const cloudModeFor = (run: {
+  readonly attached: boolean;
+  readonly authRateLimit: boolean;
+  readonly rollback: boolean;
+  readonly oauthProxyPreview: boolean;
+  readonly removalRevocationBudget: boolean;
+  readonly releaseNotes: CloudNotesSource | undefined;
+}): CloudMode =>
+  run.attached
+    ? "attached"
+    : run.authRateLimit
+      ? "rate-limited"
+      : run.rollback
+        ? "rolled-back"
+        : run.oauthProxyPreview
+          ? "oauth-proxy-preview"
+          : run.removalRevocationBudget
+            ? "revocation-budget"
+            : run.releaseNotes !== undefined
+              ? cloudNotesModes[run.releaseNotes]
+              : "managed";
+
+export const targetsFor = (selected: "self-host" | "local" | "cloud" | "all" | "hosted") =>
+  selected === "all"
+    ? (["self-host", "local", "cloud"] as const)
+    : selected === "hosted"
+      ? (["self-host", "cloud"] as const)
+      : [selected];
+
 export const runSuite = ({
   target: selected,
   name = "",
@@ -118,12 +147,7 @@ export const runSuite = ({
       const shippedVendor =
         process.env.E2E_APPS_HOST_SHIPPED_VENDOR ??
         ((yield* fs.exists(preparedVendor)) ? preparedVendor : undefined);
-      const targets =
-        selected === "all"
-          ? (["self-host", "local", "cloud"] as const)
-          : selected === "hosted"
-            ? (["self-host", "cloud"] as const)
-            : [selected];
+      const targets = targetsFor(selected);
       const cloud =
         attachment !== undefined
           ? Option.some(attachment.origin)
@@ -221,19 +245,14 @@ export const runSuite = ({
         (yield* processes.string(ChildProcess.make("git", ["status", "--porcelain"]))).trim()
           .length > 0;
       const startedAt = new Date().toISOString();
-      const cloudMode: CloudMode = Option.isSome(cloud)
-        ? "attached"
-        : authRateLimit
-          ? "rate-limited"
-          : rollback
-            ? "rolled-back"
-            : oauthProxyPreview
-              ? "oauth-proxy-preview"
-              : removalRevocationBudget
-                ? "revocation-budget"
-                : releaseNotes !== undefined
-                  ? cloudNotesModes[releaseNotes]
-                  : "managed";
+      const cloudMode = cloudModeFor({
+        attached: Option.isSome(cloud),
+        authRateLimit,
+        rollback,
+        oauthProxyPreview,
+        removalRevocationBudget,
+        releaseNotes,
+      });
       const plan = scenariosForSuite(selected === "hosted" ? "hosted" : "all", cloudMode);
       const filter = yield* Effect.try({
         try: () => new RegExp(name),
