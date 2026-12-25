@@ -37,7 +37,7 @@ import {
   type CallInput,
   type McpExecutionResult,
 } from "../contracts/execute.ts";
-import { makeExecutions } from "./executions.ts";
+import { makeExecutions, signalToolCallStarted, ToolCallStarted } from "./executions.ts";
 import { executeNative } from "./native-elicitation.ts";
 import { callTools, describeCatalog, executeProgram, searchCatalog } from "./execute.ts";
 import { decodeSkillsInput, skills } from "./skills.ts";
@@ -161,16 +161,10 @@ const withJsonBody = (
   });
 };
 
-class ToolCallStarted extends Context.Service<ToolCallStarted, Deferred.Deferred<void>>()(
-  "executor/mcp/ToolCallStarted",
-) {}
-
 const observeExecution =
   (name: "mcp.execute" | "mcp.call" | "mcp.resume") =>
   <A extends McpExecutionResult, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
-      const toolCallStarted = yield* Effect.serviceOption(ToolCallStarted);
-      if (Option.isSome(toolCallStarted)) yield* Deferred.succeed(toolCallStarted.value, undefined);
       const started = yield* Clock.currentTimeMillis;
       yield* Effect.annotateCurrentSpan("executor.attempt.id", crypto.randomUUID());
       return yield* work.pipe(
@@ -309,7 +303,11 @@ const streamToolCall = <E, R>(
         Effect.map(Fiber.await(fiber), (exit) => ({ _tag: "done" as const, exit })),
       ),
     );
-    if (outcome._tag === "done") return yield* outcome.exit;
+    if (outcome._tag === "done") {
+      if (Exit.isFailure(outcome.exit) || outcome.exit.value.body._tag !== "Stream")
+        yield* Scope.close(childScope, outcome.exit);
+      return yield* outcome.exit;
+    }
     const body = Stream.succeed(keepAliveComment).pipe(
       Stream.concat(Stream.unwrap(Fiber.join(fiber).pipe(Effect.map(toSseBodyStream)))),
       Stream.onExit((exit) => Scope.close(childScope, exit)),
@@ -339,6 +337,7 @@ const withSseHeartbeat = (response: HttpServerResponse.HttpServerResponse) => {
 };
 
 const browserWaitProgress = Effect.gen(function* () {
+  yield* signalToolCallStarted;
   const context = yield* Effect.serviceOption(McpSchema.McpRequestContext);
   const progressToken = Option.getOrUndefined(context)?.requestMetadata?.progressToken;
   if (!Schema.is(McpSchema.ProgressToken)(progressToken)) return;

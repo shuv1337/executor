@@ -66,6 +66,67 @@ const openStream = (
     };
   });
 
+const readJsonReply = (
+  client: Effect.Success<ReturnType<typeof inProcessMcp>>,
+  body: object,
+  headers: Readonly<Record<string, string>>,
+) =>
+  client.exchange(body, headers, (web) =>
+    Effect.map(
+      Effect.promise(() => web.text()),
+      (text) => ({
+        status: web.status,
+        contentType: web.headers.get("content-type"),
+        protocolVersion: web.headers.get("mcp-protocol-version"),
+        sessionId: web.headers.get("mcp-session-id"),
+        text,
+      }),
+    ),
+  );
+
+const openSession = (client: Effect.Success<ReturnType<typeof inProcessMcp>>) =>
+  Effect.gen(function* () {
+    const opened = yield* readJsonReply(
+      client,
+      {
+        id: 1,
+        method: "initialize",
+        params: {
+          protocolVersion,
+          capabilities: {},
+          clientInfo: { name: "heartbeat-test", version: "1" },
+        },
+      },
+      {},
+    );
+    expect(opened.status).toBe(200);
+    expect(opened.contentType).toContain("application/json");
+    const sessionId = opened.sessionId!;
+    expect(sessionId).toBeTruthy();
+
+    const sessionHeaders = {
+      "mcp-session-id": sessionId,
+      "mcp-protocol-version": protocolVersion,
+    };
+    const initialized = yield* client.exchange(
+      { method: "notifications/initialized" },
+      sessionHeaders,
+      (web) => Effect.succeed({ status: web.status }),
+    );
+    expect(initialized.status).toBe(202);
+    return sessionHeaders;
+  });
+
+class AccessUnavailable extends Schema.TaggedError<AccessUnavailable>()("AccessUnavailable", {
+  message: Schema.String,
+}) {}
+
+class Rejected extends Schema.TaggedError<Rejected>()("ExecutionRejected", {
+  message: Schema.String,
+}) {}
+
+type BeforeExecute = NonNullable<Parameters<typeof inProcessMcp>[0]["beforeExecute"]>;
+
 tests(declarations, {
   "streaming-heartbeat": () =>
     Effect.gen(function* () {
@@ -75,65 +136,32 @@ tests(declarations, {
           readonly status: "completed";
           readonly value: Schema.Json;
         }> = () => Effect.succeed({ status: "completed", value: "fast" });
+        let beforeExecuteGate: BeforeExecute = Effect.void;
+        let failDiscovery = false;
+        const baseBackend = {
+          ...(yield* routerBackend(["mail"], () => "Work")),
+          resolvesCallAccounts: () => Effect.succeed(true),
+        };
         const client = yield* inProcessMcp({
           toolMode: Effect.succeed("legacy"),
+          beforeExecute: Effect.suspend(() => beforeExecuteGate),
           backend: {
-            ...(yield* routerBackend(["mail"], () => "Work")),
-            resolvesCallAccounts: () => Effect.succeed(true),
+            ...baseBackend,
+            startDiscovery: () =>
+              failDiscovery
+                ? Effect.fail(new AccessUnavailable({ message: "access check unavailable" }))
+                : Effect.succeed({ authority: "rev-1", discovery: baseBackend }),
+            discoveryAuthority: () => Effect.succeed("rev-1"),
             callTool: () => onCall(),
           },
         });
 
-        const opened = yield* client.exchange(
-          {
-            id: 1,
-            method: "initialize",
-            params: {
-              protocolVersion,
-              capabilities: {},
-              clientInfo: { name: "heartbeat-test", version: "1" },
-            },
-          },
-          {},
-          (web) =>
-            Effect.map(
-              Effect.promise(() => web.text()),
-              (text) => ({
-                status: web.status,
-                contentType: web.headers.get("content-type"),
-                sessionId: web.headers.get("mcp-session-id"),
-                text,
-              }),
-            ),
-        );
-        expect(opened.status).toBe(200);
-        expect(opened.contentType).toContain("application/json");
-        const sessionId = opened.sessionId!;
-        expect(sessionId).toBeTruthy();
+        const sessionHeaders = yield* openSession(client);
 
-        const sessionHeaders = {
-          "mcp-session-id": sessionId,
-          "mcp-protocol-version": protocolVersion,
-        };
-        const initialized = yield* client.exchange(
-          { method: "notifications/initialized" },
-          sessionHeaders,
-          (web) => Effect.succeed({ status: web.status }),
-        );
-        expect(initialized.status).toBe(202);
-
-        const listed = yield* client.exchange(
+        const listed = yield* readJsonReply(
+          client,
           { id: 2, method: "tools/list", params: {} },
           sessionHeaders,
-          (web) =>
-            Effect.map(
-              Effect.promise(() => web.text()),
-              (text) => ({
-                status: web.status,
-                contentType: web.headers.get("content-type"),
-                text,
-              }),
-            ),
         );
         expect(listed.status).toBe(200);
         expect(listed.contentType).toContain("application/json");
@@ -141,45 +169,96 @@ tests(declarations, {
           "If a write call fails with a transport error or timeout, check state before retrying; the change may already have been applied.",
         );
 
-        const missingSession = yield* client.exchange(
+        const missingSession = yield* readJsonReply(
+          client,
           {
             id: 3,
             method: "tools/call",
             params: { name: "call", arguments: { calls: { path: "tools.mail.read", input: {} } } },
           },
           { "mcp-session-id": "unknown-session", "mcp-protocol-version": protocolVersion },
-          (web) =>
-            Effect.map(
-              Effect.promise(() => web.text()),
-              (text) => ({
-                status: web.status,
-                contentType: web.headers.get("content-type"),
-                text,
-              }),
-            ),
         );
         expect(missingSession.status).toBe(404);
         expect(missingSession.contentType).toContain("application/json");
 
-        const jsonOnly = yield* client.exchange(
+        const jsonOnly = yield* readJsonReply(
+          client,
           {
             id: 4,
             method: "tools/call",
             params: { name: "call", arguments: { calls: { path: "tools.mail.read", input: {} } } },
           },
           { ...sessionHeaders, accept: "application/json" },
-          (web) =>
-            Effect.map(
-              Effect.promise(() => web.text()),
-              (text) => ({
-                status: web.status,
-                contentType: web.headers.get("content-type"),
-                text,
-              }),
-            ),
         );
         expect(jsonOnly.status).toBe(406);
         expect(jsonOnly.contentType).toContain("application/json");
+
+        failDiscovery = true;
+        const unverifiedStart = yield* readJsonReply(
+          client,
+          {
+            id: 10,
+            method: "tools/call",
+            params: { name: "call", arguments: { calls: { path: "tools.mail.read", input: {} } } },
+          },
+          sessionHeaders,
+        );
+        expect(unverifiedStart.status).toBe(200);
+        expect(unverifiedStart.contentType).toContain("application/json");
+        expect(unverifiedStart.protocolVersion).toBe(protocolVersion);
+        expect(unverifiedStart.text).not.toContain(": keep-alive");
+        expect(yield* Schema.decodeUnknownEffect(Json)(unverifiedStart.text)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 10,
+          result: { isError: true },
+        });
+        failDiscovery = false;
+
+        beforeExecuteGate = Effect.fail(new Rejected({ message: "quota exceeded" }) as never);
+        const rejectedBeforeExecute = yield* readJsonReply(
+          client,
+          {
+            id: 11,
+            method: "tools/call",
+            params: {
+              name: "execute",
+              arguments: { code: "return await tools.mail.read({})" },
+            },
+          },
+          sessionHeaders,
+        );
+        expect(rejectedBeforeExecute.status).toBe(200);
+        expect(rejectedBeforeExecute.contentType).toContain("application/json");
+        expect(rejectedBeforeExecute.protocolVersion).toBe(protocolVersion);
+        expect(rejectedBeforeExecute.text).not.toContain(": keep-alive");
+        expect(yield* Schema.decodeUnknownEffect(Json)(rejectedBeforeExecute.text)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 11,
+          result: { isError: true },
+        });
+        beforeExecuteGate = Effect.void;
+
+        const invalidResume = yield* readJsonReply(
+          client,
+          {
+            id: 12,
+            method: "tools/call",
+            params: {
+              name: "resume",
+              arguments: { requestId: "not-a-valid-request-id", response: { action: "accept" } },
+            },
+          },
+          sessionHeaders,
+        );
+        expect(invalidResume.status).toBe(200);
+        expect(invalidResume.contentType).toContain("application/json");
+        expect(invalidResume.protocolVersion).toBe(protocolVersion);
+        expect(invalidResume.text).not.toContain(": keep-alive");
+        expect(yield* Schema.decodeUnknownEffect(Json)(invalidResume.text)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 12,
+          result: { isError: true },
+        });
 
         const fast = yield* openStream(
           client,
@@ -328,6 +407,58 @@ tests(declarations, {
         yield* Deferred.await(interrupted);
         expect(yield* disconnected.next).toBe("eof");
         yield* disconnected.done;
+
+        const surfaceEntered = yield* Deferred.make<void>();
+        const releaseSurface = yield* Deferred.make<void>();
+        const optimizedClient = yield* inProcessMcp({
+          toolMode: Effect.succeed("optimized"),
+          backend: {
+            ...(yield* routerBackend(["mail"], () => "Work")),
+            resolvesCallAccounts: () => Effect.succeed(true),
+            callTool: () =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(surfaceEntered, undefined);
+                yield* Deferred.await(releaseSurface);
+                return { status: "completed" as const, value: "slow-surface" };
+              }),
+          },
+        });
+        const optimizedHeaders = yield* openSession(optimizedClient);
+        const slowSurface = yield* openStream(
+          optimizedClient,
+          {
+            id: 9,
+            method: "tools/call",
+            params: { name: "mail", arguments: { operation: "read", input: {} } },
+          },
+          optimizedHeaders,
+        );
+        yield* Deferred.await(surfaceEntered);
+        expect(yield* slowSurface.headers).toEqual({
+          status: 200,
+          contentType: "text/event-stream",
+          protocolVersion,
+          cacheControl: "no-store",
+        });
+        expect(yield* slowSurface.next).toBe(": keep-alive\n\n");
+        yield* clock.sleeping("5 seconds");
+        yield* clock.advance("5 seconds");
+        expect(yield* slowSurface.next).toBe(": keep-alive\n\n");
+        yield* Deferred.succeed(releaseSurface, undefined);
+        const slowSurfacePayload = yield* slowSurface.next;
+        expect(slowSurfacePayload).not.toBe("eof");
+        expect(yield* decodeSseData(slowSurfacePayload)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 9,
+          result: {
+            structuredContent: {
+              status: "completed",
+              execution: { ok: true, value: { ok: true, value: "slow-surface" } },
+            },
+          },
+        });
+        expect(yield* slowSurface.next).toBe("eof");
+        yield* slowSurface.done;
       }).pipe(Effect.provideService(Clock.Clock, clock.clock));
     }),
 });

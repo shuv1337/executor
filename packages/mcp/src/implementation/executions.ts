@@ -195,6 +195,18 @@ const authorityChanged =
   "The access this program started with changed while it waited, such as an edit to its scoped connection, so Executor stopped it rather than continue with tools it found under the old access.";
 export const runningPrograms = () => live.programs;
 
+export class ToolCallStarted extends Context.Service<ToolCallStarted, Deferred.Deferred<void>>()(
+  "executor/mcp/ToolCallStarted",
+) {}
+
+export const signalToolCallStarted: Effect.Effect<void> = Effect.flatMap(
+  Effect.serviceOption(ToolCallStarted),
+  Option.match({
+    onNone: () => Effect.void,
+    onSome: (started) => Deferred.succeed(started, undefined),
+  }),
+);
+
 export const makeExecutions = (
   limits: McpLimits,
   beforeExecute: Effect.Effect<void, ExecutionRejected> = Effect.void,
@@ -908,6 +920,7 @@ export const makeExecutions = (
             Effect.onError(() => stop(run)),
             Effect.onInterrupt(() => stop(run)),
           );
+          yield* signalToolCallStarted;
           const program = Effect.acquireUseRelease(
             Effect.sync(() => {
               live.programs += 1;
@@ -1071,6 +1084,7 @@ export const makeExecutions = (
             })
           )
             return pending.request;
+          yield* signalToolCallStarted;
           run.busy = true;
           forget(pending, "answered");
           if (pending.kind === "approval") approvalWait(run, pending.call, false);
