@@ -26,7 +26,7 @@ import {
 } from "./tool-call-log.ts";
 import { localMcpApproval } from "./mcp-approvals.ts";
 import { makeLocalMcpOAuth, type LocalMcpOAuth } from "./mcp-oauth.ts";
-import { localEventAuthority } from "./events.ts";
+import { localEventAuthority, localEventStanding } from "./events.ts";
 import { localMcpConnectionHandlers } from "./mcp-connections.ts";
 import { localAppManagement } from "./app-management.ts";
 import {
@@ -333,6 +333,7 @@ export const localApi = (
         events: {
           sender: httpEventSender(egress),
           authorize: localEventAuthority(Deferred.await(grants)),
+          standing: localEventStanding(Deferred.await(grants)),
           allowInsecureCallbacks: config.urlPolicy.allowLoopbackHttp,
           ...(appsPlatform ? { newFormatDeclared: newFormatDeclared(sql) } : {}),
         },

@@ -7,7 +7,7 @@
  * The SDK owns storage, matching, signing and retries. Products own authorization: who may list,
  * subscribe and keep receiving. These operations are host-only and not mounted on the SDK HTTP API.
  */
-import { Effect, Redacted, Schema } from "effect";
+import { Effect, Redacted, Schema, type Stream } from "effect";
 import {
   DeclaredEvent,
   EventName,
@@ -207,7 +207,7 @@ export class EventNotFound extends Schema.TaggedError<EventNotFound>()("EventNot
 export class EventSubscriptionInvalid extends Schema.TaggedError<EventSubscriptionInvalid>()(
   "EventSubscriptionInvalid",
   {
-    field: Schema.Literals(["arguments", "callbackUrl", "secret", "ttlMs"]),
+    field: Schema.Literals(["arguments", "callbackUrl", "secret", "ttlMs", "cursor", "maxAgeMs"]),
     message: Schema.String,
   },
 ) {}
@@ -266,9 +266,32 @@ export interface EventSender {
   ) => Effect.Effect<EventResponse, EventCallbackFailed>;
 }
 
-/** What a product checks before each delivery. */
+/** Bounds for replay and live tailing through {@link ExecutorEvents.follow}. */
+export const eventStreamLimits = {
+  /** Delay between live tail polls. */
+  pollMs: 1_000,
+  /** Overlap window re-read on each live poll so late-committed rows are not dropped. */
+  overlapMs: 10_000,
+  /** Maximum historical window replayed from a cursor. */
+  maxReplayMs: 60 * 60_000,
+  /** Maximum number of newest rows replayed before signaling truncation. */
+  maxReplayRows: 1_000,
+} as const;
+
+/** The subscriber identity and selection scope checked before delivering or streaming events. */
+export interface EventSubscriber {
+  readonly principal: string;
+  readonly subject: string;
+  readonly owner: OwnerId;
+  /** Null for a selection of every app the owner has. */
+  readonly app: AppId | null;
+  /** Null for a selection of every event of its app, or of every app. */
+  readonly event: EventName | null;
+}
+
+/** What a product checks before each delivery or streamed event. */
 export interface EventDeliveryAuthority {
-  readonly subscription: EventSubscription;
+  readonly subscription: EventSubscriber;
   /**
    * The app and event of this occurrence. A subscription to a selection receives several, so a
    * product checks them, not only the subscription's.
@@ -292,7 +315,56 @@ export interface EventDeliveryScope {
   readonly accounts?: readonly AccountId[];
 }
 
-/** Host event options. Without them, subscribing fails with `EventsUnavailable`. */
+/** Start a replayable, live-tailing event stream. */
+export interface FollowEvents {
+  readonly owner: OwnerId;
+  readonly principal: string;
+  readonly subject: string;
+  /** Event name as the subscriber wrote it (e.g. `<slug>.<event>` or `executor.app_event`). */
+  readonly name: string;
+  /** One app's event, all of one app's events (`event: null`), or every app of `owner`. */
+  readonly target:
+    | { readonly app: AppId; readonly event: EventName | null }
+    | { readonly app: null; readonly event: null };
+  readonly arguments: EventArguments;
+  /** Present when following a multi-event selection; shapes event data as `{ app, event, data }`. */
+  readonly selection?: EventSelection | undefined;
+  /** Opaque cursor from an earlier stream, or `null` / `undefined` to start live from now. */
+  readonly cursor?: string | null | undefined;
+  /** Optional maximum replay age in milliseconds, clamped to the 1 hour replay window. */
+  readonly maxAgeMs?: number | undefined;
+}
+
+/** One event occurrence delivered by {@link ExecutorEvents.follow}. */
+export interface StreamedEvent {
+  readonly kind: "event";
+  readonly eventId: string;
+  readonly name: string;
+  readonly timestamp: string;
+  readonly data: Schema.Json;
+  readonly cursor: string;
+}
+
+/** Poll checkpoint emitted when a live tick produces no events or observes truncation. */
+export interface StreamHeartbeat {
+  readonly kind: "heartbeat";
+  readonly cursor: string;
+  readonly truncated: boolean;
+}
+
+export type FollowedEvent = StreamedEvent | StreamHeartbeat;
+
+/** Active event stream: initial cursor/truncation metadata plus replayed and live items. */
+export interface EventFollow {
+  readonly cursor: string;
+  readonly truncated: boolean;
+  readonly events: Stream.Stream<
+    FollowedEvent,
+    EventAccessRevoked | StorageError | CredentialsError
+  >;
+}
+
+/** Host event options. Without them, subscribing or following fails with `EventsUnavailable`. */
 export interface EventOptions {
   readonly sender: EventSender;
   /**
@@ -304,6 +376,13 @@ export interface EventOptions {
   readonly authorize: (
     target: EventDeliveryAuthority,
   ) => Effect.Effect<EventDeliveryScope | void, EventAccessRevoked | EventNotVisible | Error>;
+  /**
+   * Recheck whether the subscriber still holds valid standing when no occurrence has arrived,
+   * such as at each poll tick of an idle stream. Fail with `EventAccessRevoked` to terminate.
+   */
+  readonly standing: (
+    subscription: EventSubscriber,
+  ) => Effect.Effect<void, EventAccessRevoked | Error>;
   readonly limits?: Partial<EventDeliveryLimits>;
   /**
    * Accept `http:` callback URLs. Only for development and tests against a loopback receiver;
@@ -400,6 +479,21 @@ export interface ExecutorEvents {
   readonly deliver: (options: {
     readonly maxDeliveries: number;
   }) => Effect.Effect<boolean, StorageError>;
+  /**
+   * Replay bounded history from `cursor` (or start live when `cursor` is null/absent) and tail
+   * new occurrences using the Effect Clock until interrupted or revoked.
+   */
+  readonly follow: (
+    input: FollowEvents,
+  ) => Effect.Effect<
+    EventFollow,
+    | EventNotFound
+    | EventSubscriptionInvalid
+    | EventAccessRevoked
+    | EventsUnavailable
+    | StorageError
+    | CredentialsError
+  >;
   /** When the next delivery is due, for hosts that sleep until then. */
   readonly nextWake: Effect.Effect<Date | null, StorageError>;
 }

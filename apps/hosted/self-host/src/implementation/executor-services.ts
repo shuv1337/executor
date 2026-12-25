@@ -52,7 +52,7 @@ import {
   pruneToolCallLog,
 } from "@executor-js/hosted-server";
 import { hostedResourceLifecycle } from "@executor-js/hosted-server/resource-lifecycle";
-import { hostedEventAuthority } from "@executor-js/hosted-server/events";
+import { hostedEventAuthority, hostedEventStanding } from "@executor-js/hosted-server/events";
 import { singleResourceOrigin } from "@executor-js/mcp-auth/grants";
 import { deliverEvents } from "@executor-js/sdk/scheduling";
 import { markdownRefusals } from "@executor-js/sdk/markdown";
@@ -182,6 +182,7 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
         events: {
           sender: httpEventSender(egress),
           authorize: hostedEventAuthority(Effect.succeed(productSql), singleResourceOrigin(origin)),
+          standing: hostedEventStanding(Effect.succeed(productSql), singleResourceOrigin(origin)),
           allowInsecureCallbacks: egress.policy.allowLoopbackHttp,
           ...(extension === undefined
             ? {}

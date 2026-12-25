@@ -22,7 +22,7 @@ import {
   type MarkdownReader,
   type RegistryOptions,
 } from "@executor-js/sdk/core";
-import { hostedEventAuthority } from "@executor-js/hosted-server/events";
+import { hostedEventAuthority, hostedEventStanding } from "@executor-js/hosted-server/events";
 import { SqlClient } from "effect/sql";
 import { makeExecutionMemo } from "alchemy/Runtime/ExecutionMemo";
 import * as Cloudflare from "alchemy/Cloudflare";
@@ -204,6 +204,10 @@ export const cloudExecutor = Effect.fn(function* (
         events: {
           sender: httpEventSender(egress),
           authorize: hostedEventAuthority(
+            Effect.succeed(Context.get(services, SqlClient.SqlClient)),
+            resourceOrigins,
+          ),
+          standing: hostedEventStanding(
             Effect.succeed(Context.get(services, SqlClient.SqlClient)),
             resourceOrigins,
           ),

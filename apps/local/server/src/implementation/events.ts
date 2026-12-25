@@ -3,6 +3,7 @@ import {
   EventAccessRevoked,
   EventNotVisible,
   type EventDeliveryAuthority,
+  type EventSubscriber,
 } from "@executor-js/sdk/core";
 import { Effect, Option } from "effect";
 import type { LocalMcpOAuth } from "./mcp-oauth.ts";
@@ -24,4 +25,21 @@ export const localEventAuthority =
               ? new EventNotVisible()
               : new EventAccessRevoked();
           return access;
+        });
+
+export const localEventStanding =
+  (oauth: Effect.Effect<LocalMcpOAuth>) => (subscription: EventSubscriber) =>
+    subscription.principal === administrator
+      ? Effect.void
+      : Effect.gen(function* () {
+          const current = yield* (yield* oauth).grant(GrantId.make(subscription.principal));
+          if (Option.isNone(current) || grantRefusal(current.value.grant) !== undefined)
+            return yield* new EventAccessRevoked();
+          if (
+            subscription.app !== null &&
+            subscription.event !== null &&
+            grantEventAccess(current.value.grant.policy, subscription.app, subscription.event) ===
+              undefined
+          )
+            return yield* new EventAccessRevoked();
         });

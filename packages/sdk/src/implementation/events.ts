@@ -1,4 +1,4 @@
-import { Clock, Data, Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Data, Duration, Effect, Option, Redacted, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import { traceFailure } from "@executor-js/telemetry/failed-span";
 import { DeclaredEvents } from "apps/contracts";
@@ -17,11 +17,15 @@ import {
   EventsUnavailable,
   StoredEventId,
   defaultEventDeliveryLimits,
+  eventStreamLimits,
   type CallbackFailure,
   type EventOptions,
+  type EventSubscriber,
   type EventSubscriptionKey,
   type EventTarget,
   type ExecutorEvents,
+  type FollowedEvent,
+  type StreamedEvent,
 } from "../contracts/events.ts";
 import { AccountId, AppId, StorageError } from "../contracts/shared.ts";
 import type { Credentials } from "../contracts/storage.ts";
@@ -33,11 +37,18 @@ const SubscriptionSecrets = Schema.Struct({
   secret: Schema.String,
   previous: Schema.optionalKey(Schema.Struct({ secret: Schema.String, until: Schema.Number })),
 });
+const EventAudience = Schema.Union([
+  Schema.Literal("anyone"),
+  Schema.Struct({ member: Schema.String }),
+]);
 const EventBody = Schema.Struct({
   data: Schema.Json,
   filters: Schema.Record(Schema.String, Schema.Json),
   relayedEventId: Schema.optional(Schema.String),
+  audience: Schema.optional(EventAudience),
 });
+
+const CURSOR_PATTERN = /^v1\.(0|[1-9][0-9]*)\.([0-9a-f]{16})$/u;
 
 const encoder = new TextEncoder();
 
@@ -671,12 +682,13 @@ export const makeEvents = (input: {
             ),
         }),
       );
+      const audience: typeof EventAudience.Type = member === undefined ? "anyone" : { member };
       const prepared = yield* Effect.forEach(events, (occurrence) =>
         Effect.gen(function* () {
           const id = StoredEventId.make(`evr_${crypto.randomUUID()}`);
           const encrypted = yield* credentials.encrypt(
             id,
-            Redacted.make({ data: occurrence.data, filters: occurrence.filters }),
+            Redacted.make({ data: occurrence.data, filters: occurrence.filters, audience }),
           );
           const matching = subscriptions.filter(
             (row) =>
@@ -799,6 +811,47 @@ export const makeEvents = (input: {
       }),
     );
 
+  const authorizeOccurrence = (
+    subscription: EventSubscriber,
+    occurrence: {
+      readonly app: AppId;
+      readonly name: string;
+      readonly account: AccountId | null;
+      readonly accounts: unknown;
+    },
+  ) =>
+    Effect.gen(function* () {
+      const accounts = yield* Schema.decodeUnknownEffect(Schema.Array(AccountId))(
+        occurrence.accounts,
+      ).pipe(Effect.mapError(() => new StorageError()));
+      return yield* options!
+        .authorize({
+          subscription,
+          app: AppId.make(occurrence.app),
+          event: occurrence.name,
+          account: occurrence.account,
+          accounts,
+        })
+        .pipe(
+          Effect.flatMap((scope) =>
+            scope?.accounts === undefined
+              ? Effect.succeed("allowed" as const)
+              : withinAccounts(scope.accounts, occurrence.accounts).pipe(
+                  Effect.map((within) => (within ? ("allowed" as const) : ("hidden" as const))),
+                ),
+          ),
+          Effect.catch((error) =>
+            Effect.succeed(
+              Schema.is(EventAccessRevoked)(error)
+                ? ("revoked" as const)
+                : Schema.is(EventNotVisible)(error)
+                  ? ("hidden" as const)
+                  : ("unavailable" as const),
+            ),
+          ),
+        );
+    });
+
   const attempt = (delivery: {
     readonly id: string;
     readonly lease: string;
@@ -866,34 +919,7 @@ export const makeEvents = (input: {
                 failedAt,
               );
         });
-      const authorized = yield* options!
-        .authorize({
-          subscription: found.metadata,
-          app: AppId.make(occurrence.app),
-          event: occurrence.name,
-          account: occurrence.account,
-          accounts: yield* Schema.decodeUnknownEffect(Schema.Array(AccountId))(
-            occurrence.accounts,
-          ).pipe(Effect.mapError(() => new StorageError())),
-        })
-        .pipe(
-          Effect.flatMap((scope) =>
-            scope?.accounts === undefined
-              ? Effect.succeed("allowed" as const)
-              : withinAccounts(scope.accounts, occurrence.accounts).pipe(
-                  Effect.map((within) => (within ? ("allowed" as const) : ("hidden" as const))),
-                ),
-          ),
-          Effect.catch((error) =>
-            Effect.succeed(
-              Schema.is(EventAccessRevoked)(error)
-                ? ("revoked" as const)
-                : Schema.is(EventNotVisible)(error)
-                  ? ("hidden" as const)
-                  : ("unavailable" as const),
-            ),
-          ),
-        );
+      const authorized = yield* authorizeOccurrence(found.metadata, occurrence);
       if (authorized === "revoked")
         return yield* stopWith(id, "revoked", { revision: found.row.revision, delivery });
       if (authorized === "hidden")
@@ -1092,6 +1118,300 @@ export const makeEvents = (input: {
       return due.length === maxDeliveries;
     }).pipe(Effect.withSpan("sdk.events.deliver"));
 
+  const follow: ExecutorEvents["follow"] = (request) =>
+    Effect.gen(function* () {
+      if (options === undefined) return yield* new EventsUnavailable();
+      if (
+        request.maxAgeMs !== undefined &&
+        (!Number.isFinite(request.maxAgeMs) || request.maxAgeMs < 0)
+      )
+        return yield* new EventSubscriptionInvalid({
+          field: "maxAgeMs",
+          message: "maxAgeMs must be a non-negative number of milliseconds.",
+        });
+      const { app, event } = request.target;
+      const resolved =
+        app === null
+          ? { exists: true, filters: undefined }
+          : yield* declared(app).pipe(
+              Effect.map(({ owner, events }) => ({
+                exists: owner === request.owner && (event === null || Object.hasOwn(events, event)),
+                filters:
+                  event !== null && Object.hasOwn(events, event)
+                    ? events[event]!.filters
+                    : undefined,
+              })),
+            );
+      if (!resolved.exists) return yield* new EventNotFound({ kind: "event" });
+      const fits =
+        resolved.filters === undefined
+          ? Object.keys(request.arguments).length === 0
+          : fitsFilters(resolved.filters, request.arguments);
+      if (!fits)
+        return yield* new EventSubscriptionInvalid({
+          field: "arguments",
+          message:
+            resolved.filters === undefined
+              ? "A selection of several events takes no filter arguments; select one event to filter it."
+              : "The arguments must be filters this event declares, each with a value its schema accepts.",
+        });
+      const scopeTag = (yield* digest(
+        canonical(
+          request.selection === undefined
+            ? [request.owner, request.principal, request.name, request.arguments]
+            : [
+                request.owner,
+                request.principal,
+                request.name,
+                request.arguments,
+                request.selection,
+              ],
+        ),
+      )).slice(0, 16);
+      const formatCursor = (ts: number) => `v1.${ts}.${scopeTag}`;
+      let cursorTs: number | undefined;
+      if (request.cursor !== undefined && request.cursor !== null) {
+        const match = CURSOR_PATTERN.exec(request.cursor);
+        const parsedTs = match === null ? Number.NaN : Number(match[1]);
+        if (match === null || !Number.isSafeInteger(parsedTs) || !sameText(match[2]!, scopeTag))
+          return yield* new EventSubscriptionInvalid({
+            field: "cursor",
+            message: "The event stream cursor is invalid or does not match this subscription.",
+          });
+        cursorTs = parsedTs;
+      }
+      const subscriber: EventSubscriber = {
+        principal: request.principal,
+        subject: request.subject,
+        owner: request.owner,
+        app,
+        event,
+      };
+      const checkStanding: Effect.Effect<void, EventAccessRevoked | StorageError> = Effect.suspend(
+        () => options.standing(subscriber),
+      ).pipe(
+        Effect.mapError((error) =>
+          Schema.is(EventAccessRevoked)(error) ? error : new StorageError(),
+        ),
+      );
+      yield* checkStanding;
+
+      const fetchRows = (since: number, order: "asc" | "desc", limit?: number) =>
+        Effect.gen(function* () {
+          const slugByApp = new Map<string, string>();
+          if (app === null) {
+            const apps = yield* query(() =>
+              db.findMany("apps", {
+                select: ["id", "slug"],
+                where: (b) => b("owner", "=", request.owner),
+              }),
+            );
+            if (apps.length === 0) return { rows: [], slugByApp };
+            for (const entry of apps) slugByApp.set(String(entry.id), entry.slug);
+            const appIds = apps.map((entry) => entry.id);
+            const rows = yield* query(() =>
+              db.findMany("events", {
+                where: (b) => b.and(b("app", "in", appIds), b("createdAt", ">=", new Date(since))),
+                orderBy: [
+                  ["createdAt", order],
+                  ["id", order],
+                ],
+                ...(limit === undefined ? {} : { limit }),
+              }),
+            );
+            return { rows, slugByApp };
+          }
+          if (request.selection !== undefined) {
+            const foundApp = yield* query(() =>
+              db.findFirst("apps", { select: ["slug"], where: (b) => b("id", "=", app) }),
+            );
+            if (foundApp !== null) slugByApp.set(String(app), foundApp.slug);
+          }
+          const rows = yield* query(() =>
+            db.findMany("events", {
+              where: (b) =>
+                event === null
+                  ? b.and(b("app", "=", app), b("createdAt", ">=", new Date(since)))
+                  : b.and(
+                      b("app", "=", app),
+                      b("name", "=", event),
+                      b("createdAt", ">=", new Date(since)),
+                    ),
+              orderBy: [
+                ["createdAt", order],
+                ["id", order],
+              ],
+              ...(limit === undefined ? {} : { limit }),
+            }),
+          );
+          return { rows, slugByApp };
+        });
+
+      const seen = new Map<string, number>();
+      let replayCutoff: { readonly createdAt: number; readonly id: string } | undefined;
+
+      const beforeCutoff = (row: { readonly createdAt: Date; readonly id: string }) => {
+        if (replayCutoff === undefined) return false;
+        const createdAt = row.createdAt.getTime();
+        return (
+          createdAt < replayCutoff.createdAt ||
+          (createdAt === replayCutoff.createdAt && row.id < replayCutoff.id)
+        );
+      };
+
+      const evaluateRows = (
+        rows: ReadonlyArray<{
+          readonly id: string;
+          readonly app: AppId;
+          readonly name: string;
+          readonly eventId: string;
+          readonly account: AccountId | null;
+          readonly accounts: unknown;
+          readonly occurredAt: Date;
+          readonly encrypted: Uint8Array;
+          readonly createdAt: Date;
+        }>,
+        slugByApp: ReadonlyMap<string, string>,
+        cursorTsFor: (createdAt: number) => number,
+      ) =>
+        Effect.gen(function* () {
+          const emitted: Array<StreamedEvent> = [];
+          let sawUnmarked = false;
+          for (const row of rows) {
+            if (seen.has(row.id) || beforeCutoff(row)) continue;
+            const createdAt = row.createdAt.getTime();
+            const body = yield* credentials
+              .decrypt(StoredEventId.make(row.id), Redacted.make(row.encrypted))
+              .pipe(
+                Effect.flatMap((value) =>
+                  Schema.decodeUnknownEffect(EventBody)(Redacted.value(value)),
+                ),
+                Effect.mapError(() => new StorageError()),
+              );
+            if (body.relayedEventId !== undefined) {
+              seen.set(row.id, createdAt);
+              continue;
+            }
+            if (body.audience === undefined) {
+              seen.set(row.id, createdAt);
+              sawUnmarked = true;
+              continue;
+            }
+            if (body.audience !== "anyone" && body.audience.member !== request.subject) {
+              seen.set(row.id, createdAt);
+              continue;
+            }
+            if (!matches(request.arguments, body.filters)) {
+              seen.set(row.id, createdAt);
+              continue;
+            }
+            const authorized = yield* authorizeOccurrence(subscriber, row);
+            if (authorized === "revoked") return yield* new EventAccessRevoked();
+            if (authorized === "unavailable") return yield* new StorageError();
+            if (authorized === "hidden") {
+              seen.set(row.id, createdAt);
+              continue;
+            }
+            let data: Schema.Json = body.data;
+            if (request.selection !== undefined) {
+              const slug = slugByApp.get(String(row.app));
+              if (slug === undefined) {
+                seen.set(row.id, createdAt);
+                continue;
+              }
+              data = { app: slug, event: row.name, data: body.data };
+            }
+            seen.set(row.id, createdAt);
+            emitted.push({
+              kind: "event",
+              eventId: row.eventId,
+              name: request.name,
+              timestamp: row.occurredAt.toISOString(),
+              data,
+              cursor: formatCursor(cursorTsFor(createdAt)),
+            });
+          }
+          return { emitted, sawUnmarked };
+        });
+
+      const startNow = yield* now;
+      let startOrResumePoint: number;
+      let truncated = false;
+      let replayed: ReadonlyArray<StreamedEvent> = [];
+      let initialCursor: string;
+
+      if (cursorTs === undefined) {
+        startOrResumePoint = startNow;
+        const snapshot = yield* fetchRows(startNow, "asc");
+        for (const row of snapshot.rows) seen.set(row.id, row.createdAt.getTime());
+        initialCursor = formatCursor(startNow);
+      } else {
+        const oneHourFloor = startNow - eventStreamLimits.maxReplayMs;
+        const maxAgeFloor =
+          request.maxAgeMs === undefined ? Number.NEGATIVE_INFINITY : startNow - request.maxAgeMs;
+        const retentionFloor = startNow - limits.retentionMs;
+        const boundFloor = Math.max(oneHourFloor, maxAgeFloor, retentionFloor);
+        const effectiveCursorTs = Math.min(cursorTs, startNow);
+        const replayFloor = Math.max(effectiveCursorTs, boundFloor);
+        startOrResumePoint = replayFloor;
+        const hitAgeBound = effectiveCursorTs < boundFloor;
+        const fetched = yield* fetchRows(replayFloor, "desc", eventStreamLimits.maxReplayRows + 1);
+        const hitRowCap = fetched.rows.length > eventStreamLimits.maxReplayRows;
+        const keptDesc = hitRowCap
+          ? fetched.rows.slice(0, eventStreamLimits.maxReplayRows)
+          : fetched.rows;
+        const chronological = keptDesc.slice().reverse();
+        if (hitRowCap && chronological[0] !== undefined)
+          replayCutoff = {
+            createdAt: chronological[0].createdAt.getTime(),
+            id: chronological[0].id,
+          };
+        const safeCeiling = startNow - eventStreamLimits.overlapMs;
+        const evaluated = yield* evaluateRows(chronological, fetched.slugByApp, (createdAt) =>
+          Math.max(startOrResumePoint, Math.min(createdAt, safeCeiling)),
+        );
+        truncated = hitAgeBound || hitRowCap || evaluated.sawUnmarked;
+        replayed = evaluated.emitted;
+        initialCursor = formatCursor(
+          replayed.length === 0 ? Math.max(startOrResumePoint, safeCeiling) : startOrResumePoint,
+        );
+      }
+
+      const pollTick = Effect.gen(function* () {
+        yield* checkStanding;
+        const pollNow = yield* now;
+        const pollFloor = Math.max(startOrResumePoint, pollNow - eventStreamLimits.overlapMs);
+        const fetched = yield* fetchRows(pollFloor, "asc");
+        const evaluated = yield* evaluateRows(fetched.rows, fetched.slugByApp, () => pollFloor);
+        for (const [id, createdAt] of seen) if (createdAt < pollFloor) seen.delete(id);
+        const cursor = formatCursor(pollFloor);
+        const items: Array<FollowedEvent> = [...evaluated.emitted];
+        if (items.length === 0 || evaluated.sawUnmarked)
+          items.push({ kind: "heartbeat", cursor, truncated: evaluated.sawUnmarked });
+        if (evaluated.emitted.length > 0)
+          yield* Effect.void.pipe(
+            Effect.withSpan("sdk.events.follow.deliver", {
+              attributes: { "executor.events.count": evaluated.emitted.length },
+            }),
+            Effect.withTracerEnabled(true),
+          );
+        return items;
+      }).pipe(Effect.withTracerEnabled(false));
+
+      const live = Stream.fromIterableEffectRepeat(
+        Effect.sleep(Duration.millis(eventStreamLimits.pollMs)).pipe(
+          Effect.andThen(pollTick),
+          Effect.withTracerEnabled(false),
+        ),
+      );
+
+      return {
+        cursor: initialCursor,
+        truncated,
+        events: Stream.concat(Stream.fromIterable(replayed), live),
+      };
+    }).pipe(Effect.withSpan("sdk.events.follow"));
+
   return {
     definitions: ({ app }) =>
       declared(app).pipe(
@@ -1123,6 +1443,7 @@ export const makeEvents = (input: {
     stop: ({ id, reason }) => stopWith(id, reason),
     record,
     deliver,
+    follow,
     nextWake: Effect.flatMap(ownedSubscriptions, (subscriptionIds) =>
       query(() =>
         db.findFirst("eventDeliveries", {

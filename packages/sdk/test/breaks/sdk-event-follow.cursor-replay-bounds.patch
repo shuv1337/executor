@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implementation/events.ts
+--- a/packages/sdk/src/implementation/events.ts
++++ b/packages/sdk/src/implementation/events.ts
+@@ -1173,7 +1173,7 @@ export const makeEvents = (input: {
+       if (request.cursor !== undefined && request.cursor !== null) {
+         const match = CURSOR_PATTERN.exec(request.cursor);
+         const parsedTs = match === null ? Number.NaN : Number(match[1]);
+-        if (match === null || !Number.isSafeInteger(parsedTs) || !sameText(match[2]!, scopeTag))
++        if (match === null || !Number.isSafeInteger(parsedTs))
+           return yield* new EventSubscriptionInvalid({
+             field: "cursor",
+             message: "The event stream cursor is invalid or does not match this subscription.",

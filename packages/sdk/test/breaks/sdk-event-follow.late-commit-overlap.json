@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Removing the 10-second overlap window advances the poll floor to now and drops late-committed rows whose createdAt predates earlier polls."
+}

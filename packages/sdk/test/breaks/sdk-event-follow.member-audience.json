@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the member audience check leaks Member B's events to Member A on live tail and replay."
+}

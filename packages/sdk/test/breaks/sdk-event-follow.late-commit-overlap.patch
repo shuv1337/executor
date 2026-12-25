@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/contracts/events.ts b/packages/sdk/src/contracts/events.ts
+--- a/packages/sdk/src/contracts/events.ts
++++ b/packages/sdk/src/contracts/events.ts
+@@ -270,7 +270,7 @@ export const eventStreamLimits = {
+   /** Delay between live tail polls. */
+   pollMs: 1_000,
+   /** Overlap window re-read on each live poll so late-committed rows are not dropped. */
+-  overlapMs: 10_000,
++  overlapMs: 0,
+   /** Maximum historical window replayed from a cursor. */
+   maxReplayMs: 60 * 60_000,
+   /** Maximum number of newest rows replayed before signaling truncation. */
