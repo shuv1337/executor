@@ -161,8 +161,9 @@ tests(declarations, {
       expect(failure.message).toContain("http://app.example.com");
       expect(failure.message).toContain("URL policy");
       expect(failure.recovery.action).toContain("EXECUTOR_URL_ALLOW_HTTP_ORIGINS");
-      expect(failure.recovery.action).toContain("http://app.example.com");
+      expect(failure.recovery.action).toContain('["http://app.example.com"]');
       expect(failure.recovery.instructions).toContain("EXECUTOR_URL_ALLOW_HTTP_ORIGINS");
+      expect(failure.recovery.instructions).toContain('["http://app.example.com"]');
       expect(failure.recovery.instructions).toContain("HTTPS");
 
       const reserved = yield* h.oauthSetup(

@@ -131,7 +131,7 @@ export default {
     },
     "apps-call-preserves-tool-call-failed-details": {
       title:
-        "executor apps call and executor call preserve structured ToolCallFailed error bodies (code, status, message, recovery, and structured details) instead of collapsing to an opaque 502",
+        "executor apps call and executor call preserve structured ToolCallFailed error bodies (code, status, message, recovery, and structured details) while redacting and failing closed on echoed credentials",
       verifies: [
         "tools.find-and-call/call-host-error-detail",
         "cli executor apps call",
@@ -140,7 +140,7 @@ export default {
     },
     "not-signed-in-preserves-explicit-host": {
       title:
-        "CLI NotSignedIn failures preserve an explicit --host in both the error message and recovery instructions",
+        "CLI NotSignedIn recovery instructions preserve a validated --host while rejecting invalid hosts without echoing secrets or raw input",
       verifies: [
         "sign-in.cli-sign-in/apps-without-sign-in",
         "cli executor apps list",

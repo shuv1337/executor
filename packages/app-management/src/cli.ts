@@ -73,6 +73,7 @@ import {
 } from "./client-error.ts";
 import {
   answerLimit,
+  cleanHostRecord,
   cleanHostText,
   hostDiagnostic,
   readAnswer,
@@ -102,6 +103,19 @@ class CallCredentialRejected extends Schema.TaggedError<CallCredentialRejected>(
   "CallCredentialRejected",
   {},
 ) {}
+
+class HostedAuthenticationRequired extends Schema.TaggedError<HostedAuthenticationRequired>()(
+  "HostedAuthenticationRequired",
+  { host: Schema.String, status: Schema.Int },
+) {}
+
+class CleanedToolFailure extends Schema.TaggedError<CleanedToolFailure>()("CleanedToolFailure", {
+  code: Schema.String,
+  status: Schema.optional(Schema.Int),
+  message: Schema.String,
+  recovery: Schema.optional(HostRecovery),
+  details: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
+}) {}
 
 const organization = Flag.String("organization").pipe(
   Flag.withDescription(
@@ -165,7 +179,7 @@ const access = ({ origin: host, local: localToken }: Host, organization: Option.
       return { token: localToken, organization: undefined };
     }
     yield* Schema.decodeUnknownEffect(RegistryOrigin)(host).pipe(
-      Effect.mapError(() => new AppClientError({ reason: "authentication", host })),
+      Effect.mapError(() => new LoginFailed({ reason: "host" })),
     );
     const token = yield* Config.Redacted("EXECUTOR_ACCESS_TOKEN").pipe(Config.option);
     if (Option.isSome(token)) {
@@ -317,6 +331,52 @@ type Management = HttpApiClient.ForApi<
 type Framework = HttpApiClient.ForApi<
   ReturnType<typeof frameworkApi<Access["Identifier"], Access["Service"]>>
 >["framework"];
+const toolCallErrors = [...ToolResumeFailure.members, ToolListingTimedOut] as const;
+const isDecodedToolError = (error: unknown) =>
+  toolCallErrors.some((member) => Schema.is(member)(error));
+const cleanDecodedToolFailure = (
+  error: unknown,
+  secrets: ReadonlyArray<string>,
+  path: string,
+): CleanedToolFailure | HostRequestFailed => {
+  const status = operationStatus(toolCallErrors, error);
+  const failClosed = () =>
+    new HostRequestFailed({
+      reason: "status",
+      method: "POST",
+      path,
+      ...(status === undefined ? {} : { status }),
+    });
+  const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(toolCallErrors)))(error);
+  if (Option.isNone(wire)) return failClosed();
+  const fields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(wire.value);
+  const known = Schema.decodeUnknownOption(WireError)(wire.value);
+  if (Option.isNone(fields) || Option.isNone(known)) return failClosed();
+  const code = cleanHostText(known.value._tag, secrets, 4096);
+  const message = cleanHostText(known.value.message, secrets, 4096);
+  if (code === undefined || message === undefined) return failClosed();
+  let recovery: typeof HostRecovery.Type | undefined;
+  if (UserFacingError.is(error)) {
+    const action = cleanHostText(error.recovery.action, secrets, 4096);
+    const instructions = cleanHostText(error.recovery.instructions, secrets, 4096);
+    if (action === undefined || instructions === undefined) return failClosed();
+    recovery = { action, instructions };
+  }
+  const rawDetails = errorDetails(fields.value).details;
+  let details: Record<string, Schema.Json> | undefined;
+  if (rawDetails !== undefined) {
+    const cleaned = cleanHostRecord(rawDetails, secrets, 4096);
+    if (cleaned === undefined) return failClosed();
+    details = cleaned;
+  }
+  return new CleanedToolFailure({
+    code,
+    ...(status === undefined ? {} : { status }),
+    message,
+    ...(recovery === undefined ? {} : { recovery }),
+    ...(details === undefined ? {} : { details }),
+  });
+};
 const connect = (host: Host, organization: Option.Option<string>) =>
   Effect.gen(function* () {
     const target = yield* access(host, organization);
@@ -347,7 +407,15 @@ const connect = (host: Host, organization: Option.Option<string>) =>
         skills: yield* HttpApiClient.group(ExecutorApi, { group: "skills", httpClient }),
 
         call: (app: AppId, tool: ToolName, input: Json) =>
-          tools.call({ payload: { app, tool, input } }),
+          tools
+            .call({ payload: { app, tool, input } })
+            .pipe(
+              Effect.mapError((error) =>
+                isDecodedToolError(error)
+                  ? cleanDecodedToolFailure(error, [Redacted.value(target.token)], "/v1/tools/call")
+                  : error,
+              ),
+            ),
       };
     }
     const prefix = `/api/organizations/${encodeURIComponent(target.organization)}`;
@@ -366,9 +434,18 @@ const connect = (host: Host, organization: Option.Option<string>) =>
       tenant,
       skills: yield* HttpApiClient.group(ExecutorApi, { group: "skills", httpClient: sdkClient }),
       call: (app: AppId, tool: ToolName, input: Json) =>
-        tools
-          .call({ params: { ...tenant, app }, payload: { tool, input } })
-          .pipe(Effect.map((value): ToolCallResult => ({ status: "completed", value }))),
+        tools.call({ params: { ...tenant, app }, payload: { tool, input } }).pipe(
+          Effect.map((value): ToolCallResult => ({ status: "completed", value })),
+          Effect.mapError((error) =>
+            isDecodedToolError(error)
+              ? cleanDecodedToolFailure(
+                  error,
+                  [Redacted.value(target.token)],
+                  `${prefix}/apps/${app}/tools/call`,
+                )
+              : error,
+          ),
+        ),
     };
   });
 const manage = <A, E>(
@@ -584,12 +661,8 @@ const toolsNotSignedIn = (host: string | undefined) =>
   host === undefined
     ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
     : `Not signed in to ${host} for tools. Run executor login --host ${host}. For a local server at --host, set EXECUTOR_API_KEY to its API key; EXECUTOR_ACCESS_TOKEN sends a pasted access token instead.`;
-const notSignedInFor = (host: string | undefined) =>
-  host === undefined
-    ? notSignedIn
-    : `Not signed in to ${host} for app commands. Run executor login --host ${host}. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
 const signInRecovery = (host: string | undefined) =>
-  host === undefined
+  host === undefined || !Schema.is(RegistryOrigin)(host)
     ? undefined
     : {
         action: `Run executor login --host ${host}.`,
@@ -646,6 +719,7 @@ const hostRequestFailure = (error: HostRequestFailed): AppCommandFailure => {
           ? `${error.answer.message} ${scopedSignIn}`
           : error.answer.message,
       ...(error.answer.recovery === undefined ? {} : { recovery: error.answer.recovery }),
+      ...(error.answer.details === undefined ? {} : { details: error.answer.details }),
     };
   const status = error.status === undefined ? {} : { status: error.status };
   if (error.reason === "network")
@@ -730,6 +804,23 @@ const describeLoaded = (
           "For an OAuth app probe, use an MCP client with executor mcp. A successful MCP call does not establish access to the REST endpoint.",
       },
     };
+  if (Schema.is(CleanedToolFailure)(error))
+    return {
+      code: error.code,
+      ...(error.status === undefined ? {} : { status: error.status }),
+      message: error.message,
+      ...(error.recovery === undefined ? {} : { recovery: error.recovery }),
+      ...(error.details === undefined ? {} : { details: error.details }),
+    };
+  if (Schema.is(HostedAuthenticationRequired)(error)) {
+    const recovery = signInRecovery(error.host);
+    return {
+      code: "NotSignedIn",
+      status: error.status,
+      message: notSignedIn,
+      ...(recovery === undefined ? {} : { recovery }),
+    };
+  }
   if (
     (Schema.is(AppClientError)(error) || Schema.is(AppAccessDenied)(error)) &&
     error.reason === "authentication"
@@ -739,7 +830,7 @@ const describeLoaded = (
     return {
       code: "NotSignedIn",
       status: Schema.is(AppAccessDenied)(error) ? 403 : 401,
-      message: notSignedInFor(host),
+      message: notSignedIn,
       ...(recovery === undefined ? {} : { recovery }),
     };
   }
@@ -851,19 +942,16 @@ const describeLoaded = (
       message: `${error.file} is not a record this CLI wrote. Run executor logout to clear it, or remove the file.`,
     };
   if (isPlatformError(error)) return { code: "LocalFileError", message: error.message };
-  const knownErrors = [
-    ...packageOperationErrors,
-    ...ToolResumeFailure.members,
-    ToolListingTimedOut,
-  ] as const;
-  const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(knownErrors)))(error);
+  const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(packageOperationErrors)))(
+    error,
+  );
   if (Option.isSome(wire)) {
     const fields = Schema.decodeUnknownOption(Schema.Record(Schema.String, Schema.Json))(
       wire.value,
     );
     const known = Schema.decodeUnknownOption(WireError)(wire.value);
     if (Option.isSome(fields) && Option.isSome(known)) {
-      const status = operationStatus(knownErrors, error);
+      const status = operationStatus(packageOperationErrors, error);
       return {
         code: known.value._tag,
         ...(status === undefined ? {} : { status }),
@@ -912,14 +1000,26 @@ export const appsCommand = <E = never, R = never>(
   ) =>
     Effect.gen(function* () {
       const named = yield* namedHost(flag);
-      if (Option.isSome(named))
+      if (Option.isSome(named)) {
+        const validHost = Schema.is(RegistryOrigin)(named.value) ? named.value : undefined;
         return yield* run({ origin: named.value }).pipe(
-          Effect.mapError((error) =>
-            Schema.is(AppClientError)(error) && error.host === undefined
-              ? new AppClientError({ reason: error.reason, host: named.value })
-              : error,
-          ),
+          Effect.mapError((error) => {
+            if (validHost === undefined) return error;
+            if (Schema.is(AppClientError)(error) && error.host === undefined)
+              return new AppClientError({ reason: error.reason, host: validHost });
+            if (
+              typeof error === "object" &&
+              error !== null &&
+              "_tag" in error &&
+              error._tag === "AppAccessDenied" &&
+              "reason" in error &&
+              error.reason === "authentication"
+            )
+              return new HostedAuthenticationRequired({ host: validHost, status: 403 });
+            return error;
+          }),
         );
+      }
       if (localServer === undefined) return yield* new AppClientError({ reason: "authentication" });
       const { url, token } = yield* localServer;
       return yield* run({ origin: url, local: token });

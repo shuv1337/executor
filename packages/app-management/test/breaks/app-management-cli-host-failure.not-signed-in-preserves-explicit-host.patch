@@ -1,22 +1,17 @@
 diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
 --- a/packages/app-management/src/cli.ts
 +++ b/packages/app-management/src/cli.ts
-@@ -584,17 +584,8 @@ const toolsNotSignedIn = (host: string | undefined) =>
+@@ -667,13 +667,7 @@ const toolsNotSignedIn = (host: string | undefined) =>
    host === undefined
      ? "No Executor host is named or signed in to. Run executor login to sign in to hosted Executor, or pass --host."
      : `Not signed in to ${host} for tools. Run executor login --host ${host}. For a local server at --host, set EXECUTOR_API_KEY to its API key; EXECUTOR_ACCESS_TOKEN sends a pasted access token instead.`;
--const notSignedInFor = (host: string | undefined) =>
--  host === undefined
--    ? notSignedIn
--    : `Not signed in to ${host} for app commands. Run executor login --host ${host}. A self-hosted Executor from before app commands used that sign-in refuses it: update the host. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; for a local server at --host, set EXECUTOR_API_KEY to its API key.`;
 -const signInRecovery = (host: string | undefined) =>
--  host === undefined
+-  host === undefined || !Schema.is(RegistryOrigin)(host)
 -    ? undefined
 -    : {
 -        action: `Run executor login --host ${host}.`,
 -        instructions: `Sign in to ${host} with executor login --host ${host} (or set EXECUTOR_API_KEY when targeting a local server at that origin), then repeat the command.`,
 -      };
-+const notSignedInFor = (_host: string | undefined) => notSignedIn;
 +const signInRecovery = (_host: string | undefined) => undefined;
  const loginFailure = (reason: LoginFailed["reason"]): string =>
    ({

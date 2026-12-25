@@ -650,12 +650,13 @@ const operatorScopeRefused = (
 const invalidRedirect = (callbackUrl: string | undefined): ErrorPresentation => {
   if (callbackUrl !== undefined && callbackUrl.startsWith("http://")) {
     const origin = URL.parse(callbackUrl)?.origin ?? callbackUrl;
+    const allowlistExample = JSON.stringify([origin]);
     return {
       title: "HTTP callback URL blocked by URL policy",
       description: `Executor’s URL policy refused the plain HTTP callback origin ${origin}. OAuth callbacks require HTTPS unless the exact origin is explicitly allowlisted.`,
       recovery: {
-        action: `Serve Executor over HTTPS, or allowlist ${origin} in EXECUTOR_URL_ALLOW_HTTP_ORIGINS.`,
-        instructions: `Executor’s URL policy rejected the OAuth callback URL ${callbackUrl} before contacting the service because it uses plain http:// and ${origin} is not permitted by this instance’s URL policy. Serve Executor over HTTPS (recommended). For a trusted private or local HTTP deployment, add the exact origin ${origin} (no trailing slash) to EXECUTOR_URL_ALLOW_HTTP_ORIGINS, or enable EXECUTOR_URL_ALLOW_LOOPBACK_HTTP for loopback addresses. Preserve redirect validation and do not weaken SSRF or HTTPS enforcement.`,
+        action: `Serve Executor over HTTPS, or allowlist ${origin} in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (for example, ${allowlistExample}).`,
+        instructions: `Executor’s URL policy rejected the OAuth callback URL ${callbackUrl} before contacting the service because it uses plain http:// and ${origin} is not permitted by this instance’s URL policy. Serve Executor over HTTPS (recommended). For a trusted private or local HTTP deployment, set EXECUTOR_URL_ALLOW_HTTP_ORIGINS to a JSON array containing the exact origin without a trailing slash (for example, ${allowlistExample}), or enable EXECUTOR_URL_ALLOW_LOOPBACK_HTTP for loopback addresses. Preserve redirect validation and do not weaken SSRF or HTTPS enforcement.`,
       },
     };
   }
@@ -665,7 +666,7 @@ const invalidRedirect = (callbackUrl: string | undefined): ErrorPresentation => 
     recovery: {
       action: "Check this Executor instance’s public address.",
       instructions:
-        "Compare Executor’s configured public origin and OAuth callback URL with the service’s allowed redirect URLs. Non-loopback HTTP callback origins also require HTTPS or explicit allowlisting in EXECUTOR_URL_ALLOW_HTTP_ORIGINS. Check URL validity and exact matching. Fix the relevant configuration; preserve redirect validation.",
+        "Compare Executor’s configured public origin and OAuth callback URL with the service’s allowed redirect URLs. Non-loopback HTTP callback origins also require HTTPS or explicit allowlisting in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (JSON array of exact origins without trailing slashes). Check URL validity and exact matching. Fix the relevant configuration; preserve redirect validation.",
     },
   };
 };
@@ -752,7 +753,7 @@ export const OAuthSetupFailed = UserFacingError.define({
               action:
                 "Review the app’s server URL and this instance’s network policy. Use HTTPS public OAuth endpoints, or allowlist a trusted exact origin in EXECUTOR_URL_ALLOW_HTTP_ORIGINS.",
               instructions:
-                "Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s URL policy. Plain HTTP origins and private or internal destinations are refused unless the exact origin (without a trailing slash) is explicitly listed in EXECUTOR_URL_ALLOW_HTTP_ORIGINS (or on loopback when EXECUTOR_URL_ALLOW_LOOPBACK_HTTP is enabled). Prefer HTTPS public endpoints; only add a trusted exact origin to EXECUTOR_URL_ALLOW_HTTP_ORIGINS when operating a private deployment. Do not bypass address validation or weaken SSRF or HTTPS protections.",
+                'Inspect the app’s OAuth discovery URL and advertised endpoints against this Executor instance’s URL policy. Plain HTTP origins and private or internal destinations are refused unless the exact origin (without a trailing slash) is explicitly listed in EXECUTOR_URL_ALLOW_HTTP_ORIGINS as a JSON array (for example, ["http://example.internal:8080"]), or on loopback when EXECUTOR_URL_ALLOW_LOOPBACK_HTTP is enabled. Prefer HTTPS public endpoints; only add a trusted exact origin to EXECUTOR_URL_ALLOW_HTTP_ORIGINS when operating a private deployment. Do not bypass address validation or weaken SSRF or HTTPS protections.',
             },
           },
           resource_mismatch: {

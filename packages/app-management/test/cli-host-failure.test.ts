@@ -684,18 +684,101 @@ tests(declarations, {
             action: "Check the error.",
             instructions: "Inspect the app failure.",
           },
+          details: {
+            app: "app_lab",
+            version: "dpl_lab",
+            tool: "lab_tool",
+            reason: "The app threw Error: rate limit exceeded",
+            failure: {
+              source: "app",
+              errorName: "Error",
+              message: "rate limit exceeded",
+            },
+          },
         },
       });
       expect(callResult.stderr).toContain("Code: ToolCallFailed (HTTP 502)");
       expect(callResult.stderr).toContain("Next step: Check the error.");
 
+      const echoedAppsHost = yield* startFixedServer(
+        {},
+        {
+          otherwise: fixedAnswer(502, {
+            ...structuredBody,
+            reason: `The app threw Error: echoed ${apiKey}`,
+            failure: {
+              source: "app",
+              errorName: "Error",
+              message: `echoed ${apiKey}`,
+            },
+            message: `The app threw Error: echoed ${apiKey}`,
+          }),
+        },
+      );
+      const echoedAppsCli = yield* openTestCli({
+        host: echoedAppsHost.url,
+        apiKey: Redacted.make(apiKey),
+      });
+      const redactedApps = yield* echoedAppsCli.run(appsCall);
+      expect(redactedApps.exitCode).toBe(1);
+      expect(JSON.parse(redactedApps.rawStdout)).toMatchObject({
+        error: {
+          code: "ToolCallFailed",
+          status: 502,
+          message: "The app threw Error: echoed <redacted>",
+          details: {
+            reason: "The app threw Error: echoed <redacted>",
+            failure: { message: "echoed <redacted>" },
+          },
+        },
+      });
+      expect(redactedApps.rawStdout + redactedApps.stderr).not.toContain(apiKey);
+
+      const recoverableAppsHost = yield* startFixedServer(
+        {},
+        {
+          otherwise: fixedAnswer(502, {
+            ...structuredBody,
+            reason: "The app threw Error: failed",
+            failure: {
+              source: "app",
+              errorName: "Error",
+              message: `echoed ${apiKey.replaceAll("-", "%2D")}`,
+            },
+            message: "The app threw Error: failed",
+          }),
+        },
+      );
+      const recoverableAppsCli = yield* openTestCli({
+        host: recoverableAppsHost.url,
+        apiKey: Redacted.make(apiKey),
+      });
+      const closedApps = yield* recoverableAppsCli.run(appsCall);
+      expect(closedApps.exitCode).toBe(1);
+      expect(JSON.parse(closedApps.rawStdout)).toEqual({
+        error: {
+          code: "UnexpectedStatus",
+          status: 502,
+          message:
+            "The host answered POST /v1/tools/call with HTTP 502, which this command does not expect.",
+          recovery: {
+            action: "Retry. If it persists, report the command and this status.",
+            instructions: expect.stringContaining("read the app's state"),
+          },
+        },
+      });
+      expect(closedApps.rawStdout + closedApps.stderr).not.toContain(apiKey.slice(12));
+
       const leakedHost = yield* startFixedServer(
         {},
         {
           otherwise: fixedAnswer(502, {
-            _tag: "ToolCallFailed",
-            message: `echoed ${apiKey.replaceAll("-", "%2D")}`,
-            recovery: { action: "Retry.", instructions: "Check." },
+            ...structuredBody,
+            failure: {
+              source: "app",
+              errorName: "Error",
+              message: `echoed ${apiKey.replaceAll("-", "%2D")}`,
+            },
           }),
         },
       );
@@ -717,21 +800,29 @@ tests(declarations, {
     }),
   "not-signed-in-preserves-explicit-host": () =>
     Effect.gen(function* () {
-      const host = yield* startFixedServer({});
+      const host = yield* startFixedServer({
+        "/api/apps": fixedAnswer(403, {
+          _tag: "AppAccessDenied",
+          reason: "authentication",
+          message: "This request is not authenticated for app management.",
+        }),
+      });
       const cli = yield* openTestCli({});
       const expectedLogin = `executor login --host ${host.url}`;
-      for (const args of [
-        ["apps", "list", "--host", host.url],
-        [...appsCall, "--host", host.url],
-        [...toolsCall, "--host", host.url],
-      ]) {
+      for (const [args, expectLegacyCopy] of [
+        [["apps", "list", "--host", host.url], true],
+        [[...appsCall, "--host", host.url], true],
+        [[...toolsCall, "--host", host.url], false],
+      ] as const) {
         const result = yield* cli.run(args);
         expect(result.exitCode).toBe(1);
         expect(JSON.parse(result.rawStdout)).toMatchObject({
           error: {
             code: "NotSignedIn",
             status: 401,
-            message: expect.stringContaining(expectedLogin),
+            message: expect.stringContaining(
+              expectLegacyCopy ? "Run executor login," : expectedLogin,
+            ),
             recovery: {
               action: expect.stringContaining(expectedLogin),
               instructions: expect.stringContaining(expectedLogin),
@@ -740,6 +831,39 @@ tests(declarations, {
         });
         expect(result.stderr).toContain("Code: NotSignedIn (HTTP 401)");
         expect(result.stderr).toContain("Next step: Run executor login --host http://<loopback>.");
+      }
+
+      const denied = yield* cli.run(["apps", "list", "--host", host.url], {
+        environment: { EXECUTOR_API_KEY: apiKey },
+      });
+      expect(denied.exitCode).toBe(1);
+      expect(JSON.parse(denied.rawStdout)).toMatchObject({
+        error: {
+          code: "NotSignedIn",
+          status: 403,
+          message: expect.stringContaining("Run executor login,"),
+          recovery: {
+            action: expect.stringContaining(expectedLogin),
+            instructions: expect.stringContaining(expectedLogin),
+          },
+        },
+      });
+
+      for (const [invalidHost, forbiddenFragment] of [
+        ["http://127.0.0.1:9/", "http://127.0.0.1:9/"],
+        ["https://bob:hunter2@executor.example.com", "hunter2"],
+        ["https://executor.example.com; touch /tmp/pwn", "/tmp/pwn"],
+      ] as const) {
+        const rejected = yield* cli.run(["apps", "list", "--host", invalidHost]);
+        expect(rejected.exitCode).toBe(1);
+        expect(JSON.parse(rejected.rawStdout)).toMatchObject({
+          error: {
+            code: "LoginFailed",
+            details: { reason: "host" },
+          },
+        });
+        expect(rejected.rawStdout + rejected.stderr).not.toContain(forbiddenFragment);
+        expect(rejected.rawStdout + rejected.stderr).not.toContain(invalidHost);
       }
     }),
 });
