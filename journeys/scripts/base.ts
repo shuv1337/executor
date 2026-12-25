@@ -112,6 +112,9 @@ for (const [step, args] of steps)
   await timed(step, () => {
     run("bun", args, { cwd: checkout, stdio: ["ignore", "ignore", "pipe"] });
   });
+await timed("journeys:vendor", () => {
+  run("bun", ["run", "journeys:vendor"], { cwd: root, stdio: ["ignore", "ignore", "pipe"] });
+});
 
 writeFileSync(
   join(out, "base.json"),

@@ -44,8 +44,9 @@ in `journeys/src/journeys/rename-app.ts`. Its fields:
   agent answers approvals: `"browser"` or `"native"`), `personIn` (a person in the dashboard beside
   an MCP agent), `client: "oauth"` (an MCP client that signs in with
   OAuth), `catalog`, `provider`, `providerTokens` and `npmRegistry` (stand-ins, see
-  [lab](../lab/README.md#stand-ins)), `limits` (lower execute limits on Local) and `leavesOut`
-  (below). `journeys/src/implementation/journey-check.ts` says which combinations are allowed.
+  [lab](../lab/README.md#stand-ins)), `limits` (lower execute limits on Local),
+  `newFormat` (new-format apps on Local, below) and `leavesOut` (below).
+  `journeys/src/implementation/journey-check.ts` says which combinations are allowed.
 
 The **body** is `journey(declaration, (context) => Effect)` in `journeys/test/<file>.journey.ts`.
 The context holds only what the declaration asked for: `local` or `hosted`, `cli`, `web`, `mcp`,
@@ -187,6 +188,20 @@ selected journeys' instances and starts only the products they need
   no settle marks.
 - Before the first hosted run on a machine: `bun run images:pull`.
 
+## New-format apps on Local
+
+A Local journey that deploys an app on `apps` 2 declares `newFormat: true`, which starts its server
+with `EXECUTOR_APPS_PLATFORM=true`. The app host installs an app's `effect` from npm unless it ships
+a vendor set for those exact versions, and a journey has no network, so the harness hands every such
+server the set in `.local/journeys/apps-host/vendor`.
+
+`bun run journeys:vendor` builds that set from `packages/apps-next/bun.lock`, whose versions and
+integrity hashes pin it, and keeps it while the lock and the bundler are unchanged. `journeys:build`,
+`journeys:base` and `journeys:breaks` run it, so the same set serves a normal run, a base run and a
+run with a break applied. It covers apps that depend on nothing but `apps` and `effect` at the
+versions `packages/apps-next/package.json` pins, that import neither `apps/openapi` nor
+`apps/graphql`, and that have no `ui/` page.
+
 ## Running journeys
 
 ```sh
@@ -196,7 +211,8 @@ bun run journeys journeys/test/rename-app.journey.ts --journey rename-app.rename
 bun run journeys journeys/test/rename-app.journey.ts --update
 ```
 
-- `journeys:build` builds what the journeys run (rerun it after product changes).
+- `journeys:build` builds what the journeys run (rerun it after product changes). Its last step,
+  `bun run journeys:vendor`, is for [new-format apps](#new-format-apps-on-local).
 - Pass files to run; never filter with `-t`, which counts the rest as skipped and fails the run. Use
   `--journey <id>[,<id>]` to run some journeys of a file.
 - `--update` records new or changed trees and transcripts. Review every changed recording before

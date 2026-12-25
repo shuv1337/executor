@@ -55,7 +55,7 @@ export const apiBlocked: ReadonlyArray<Blocked> = [
   {
     behavior: "apps.deploy/registry-trailing-slash",
     surface: "local-api",
-    seam: "Local journeys need a new-format Apps host and a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.",
+    seam: "Local journeys can run new-format apps (newFormat), but need a pinned npm stand-in that records metadata and tarball paths under a registry prefix. Only self-host journeys can request the npm stand-in today, and the in-process Local host cannot enable new-format apps.",
   },
   ...on(["local-api"], registryStandIn, [
     "publishing.install-published/api-registry",

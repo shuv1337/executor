@@ -1,9 +1,9 @@
 import { expect } from "@effect/vitest";
 import type { ApiDriver } from "@executor-js/lab";
-import { Effect, Redacted } from "effect";
+import { Effect, Redacted, Schema } from "effect";
 import { journey } from "../src/implementation/harness.ts";
-import { link, list, manage } from "../src/journeys/api-accounts.ts";
-import { answers } from "./support/api-apps.ts";
+import { link, linkedHealth, list, manage } from "../src/journeys/api-accounts.ts";
+import { answers, decoded, deployNew, lateRepository } from "./support/api-apps.ts";
 import {
   accountPath,
   accountsListing,
@@ -18,6 +18,7 @@ import {
   type Web,
   readConnection,
 } from "./support/api-accounts.ts";
+import { checkedKeyFiles, revokedMessage } from "./support/checked-key.ts";
 import { openSignedIn } from "./support/hosted.ts";
 
 const wrongKey = { label: "a key this server never issued", value: Redacted.make("not-a-key") };
@@ -168,3 +169,63 @@ for (const declaration of [manage.cloud])
       (page) => page.getByRole("heading", { level: 1, name: /Ledger/u }).waitFor(),
     ),
   );
+
+const Started = Schema.Struct({ id: Schema.String });
+const Health = Schema.Struct({ account: Schema.String, apps: Schema.Array(Schema.Unknown) });
+const syntheticKey = "synthetic-notes-key";
+
+journey(linkedHealth, ({ api }) =>
+  Effect.gen(function* () {
+    const app = (yield* deployNew(api, "Notes", checkedKeyFiles, {
+      ...lateRepository,
+      opaqueIds: [{ field: "url", because: "its host name holds the app's id" }],
+    })).id;
+    const started = yield* api.request("POST", "/v1/account-connections", {
+      body: { owner: "local", target: { app, requirement: "notes", scope: "user" } },
+    });
+    yield* answers(started, 200);
+    const submitted = yield* api.request("POST", "/v1/account-connections/submit", {
+      body: {
+        connection: (yield* decoded(started, Started)).id,
+        owner: "local",
+        method: "key",
+        label: "Kitchen notes",
+        fields: { api_key: syntheticKey },
+      },
+    });
+    yield* answers(submitted, 200);
+    const account = (yield* decoded(submitted, Started)).id;
+
+    const single = `/v1/accounts/${account}/health`;
+    const read = `${single}?apps=${JSON.stringify([app])}`;
+    const refused = [
+      {
+        app,
+        checkable: true,
+        check: {
+          status: "credentials_rejected",
+          checkedAt: expect.any(String),
+          current: true,
+          message: revokedMessage,
+        },
+      },
+    ];
+    const unchecked = yield* api.request("GET", read);
+    yield* answers(unchecked, 200);
+    expect((yield* decoded(unchecked, Health)).apps).toEqual([
+      { app, checkable: true, check: null },
+    ]);
+
+    const checked = yield* api.request("POST", single, { body: { apps: [app] } });
+    yield* answers(checked, 200);
+    const one = yield* api.request("GET", read);
+    yield* answers(one, 200);
+    expect((yield* decoded(one, Health)).apps).toEqual(refused);
+    const links = JSON.stringify([{ app, account }]);
+    const every = yield* api.request("GET", `/v1/account-health?owner=local&links=${links}`);
+    yield* answers(every, 200);
+    expect(yield* decoded(every, Schema.Array(Health))).toEqual([{ account, apps: refused }]);
+    for (const answer of [submitted, checked, one, every])
+      expect(answer.text).not.toContain(syntheticKey);
+  }),
+);

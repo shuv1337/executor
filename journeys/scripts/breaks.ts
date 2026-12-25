@@ -55,6 +55,11 @@ const selected =
         (id) => journeys.find((journey) => journey.id === id) ?? fail(`no journey ${id}`),
       );
 
+if (selected.some((journey) => journey.newFormat === true)) {
+  say("preparing the new-format vendor set");
+  run("nice", ["-n", "10", "bun", "run", "journeys:vendor"], { cwd: root });
+}
+
 const head = run("git", ["-C", root, "rev-parse", "HEAD"]).trim();
 const working = run("git", ["-C", root, "diff", "HEAD", "--binary", "--", "apps", "packages"], {
   encoding: "latin1",

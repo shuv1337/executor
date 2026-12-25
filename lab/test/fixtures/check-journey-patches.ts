@@ -41,7 +41,12 @@ NodeRuntime.runMain(
         name: "journey-patch-fixture",
         private: true,
         type: "module",
-        scripts: { "apps:build": "true", "telemetry:build": "true", "web:build": "true" },
+        scripts: {
+          "apps:build": "true",
+          "telemetry:build": "true",
+          "web:build": "true",
+          "journeys:vendor": "true",
+        },
       }),
     );
     yield* write("target.txt", "clean\n");

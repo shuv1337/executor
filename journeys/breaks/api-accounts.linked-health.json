@@ -1,0 +1,4 @@
+{
+  "fails": "transcript",
+  "why": "Local's account health leaves out the linked app's recorded check, so an account the app refused still reads as never checked."
+}

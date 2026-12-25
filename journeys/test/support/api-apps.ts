@@ -124,14 +124,19 @@ const DeployedApp = Schema.Struct({
   activeVersion: Schema.NullOr(Schema.String),
 });
 
-export const deployNew = (api: ApiDriver, name: string, files: Readonly<Record<string, string>>) =>
+export const deployNew = (
+  api: ApiDriver,
+  name: string,
+  files: Readonly<Record<string, string>>,
+  shaping: ApiShaping = lateRepository,
+) =>
   Effect.gen(function* () {
     const deployed = yield* api.request(
       "POST",
       isLocal(api) ? "/v1/apps/deploy" : `${api.base}/apps/deploy`,
       {
         body: { ...(isLocal(api) ? { owner: "local" } : {}), name, files: sourceFiles(files) },
-        ...lateRepository,
+        ...shaping,
       },
     );
     yield* answers(deployed, 200);

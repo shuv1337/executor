@@ -32,6 +32,8 @@ const webhookStaysListed =
 
 const hookFailureText =
   "The Lab does not run Apps v2. The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.";
+const localHookFailureText =
+  "No browser journey opens a failed new-format account hook on Local yet, though a Local journey can now turn new-format apps on (newFormat). The fork's account health tests exercise the stored error and the overdue events read, including when the credential is unavailable.";
 
 export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   {
@@ -39,7 +41,7 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
     surface: "mcp",
     seam: "Local OAuth computes the revision before returning a scoped grant. The lab cannot supply a scoped grant without a revision to verifiedLocalAccess or make crypto.subtle.digest fail inside connectionRevision. It needs control of those two results to check the HTTP 503 responses to a scoped MCP request.",
   },
-  ...at("local-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
+  ...at("local-web", localHookFailureText, ["accounts.app-accounts/hook-failure-text"]),
   ...at("cloud-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
   ...at("self-host-web", hookFailureText, ["accounts.app-accounts/hook-failure-text"]),
   {
@@ -69,13 +71,8 @@ export const toolsAccountsBlocked: ReadonlyArray<Blocked> = [
   },
   {
     behavior: "accounts.manage-account/linked-app-health",
-    surface: "local-api",
-    seam: "The Lab does not run Apps v2. The fork's local account check scenario reads and rechecks a linked account through the SDK HTTP API.",
-  },
-  {
-    behavior: "accounts.manage-account/linked-app-health",
     surface: "local-web",
-    seam: "The Lab does not run Apps v2. The fork's local account check scenario reads the dashboard and linked account over HTTP.",
+    seam: "No browser journey opens a linked new-format account on Local yet: a Local journey can now turn new-format apps on (newFormat), and api-accounts.linked-health reads this result through the API only. The fork's local account check scenario reads the dashboard's own answers over HTTP, not the page.",
   },
   {
     behavior: "accounts.manage-account/linked-app-health",

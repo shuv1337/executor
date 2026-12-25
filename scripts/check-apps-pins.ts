@@ -5,7 +5,9 @@ const version = (
   JSON.parse(readFileSync("packages/apps-next/package.json", "utf8")) as { version: string }
 ).version;
 const pin = /["']?apps["']?\s*:\s*["'](2\.\d+\.\d+-next\.\d+)["']/gu;
-const files = execFileSync("git", ["ls-files", "e2e", "packages/apps-next"], { encoding: "utf8" })
+const files = execFileSync("git", ["ls-files", "e2e", "journeys", "packages/apps-next"], {
+  encoding: "utf8",
+})
   .split("\n")
   .filter((file) => /\.(ts|tsx|json)$/u.test(file) && file !== "packages/apps-next/package.json");
 
@@ -19,7 +21,7 @@ for (const file of files) {
 }
 if (stale.length > 0) {
   console.error(
-    `Every new-format app in the scenarios and test apps pins apps ${version}, the version packages/apps-next/package.json names and every host runs:\n${stale.join("\n")}`,
+    `Every new-format app in the scenarios, journeys and test apps pins apps ${version}, the version packages/apps-next/package.json names and every host runs:\n${stale.join("\n")}`,
   );
   process.exit(1);
 }

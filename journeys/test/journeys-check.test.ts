@@ -157,6 +157,12 @@ const rows: ReadonlyArray<Row> = [
     refusal: "lower execute limits are settings of a Local instance",
   },
   {
+    rule: "new-format apps outside Local",
+    journey: "groups.manage-cloud",
+    change: (journey) => ({ ...journey, newFormat: true }),
+    refusal: "new-format apps are turned on for a Local instance only",
+  },
+  {
     rule: "a catalog stand-in outside Local",
     journey: "groups.manage-cloud",
     change: (journey) => ({ ...journey, catalog: "stand-in" }),
