@@ -66,7 +66,7 @@ const shown = `${relative(process.cwd(), vendor)}: apps ${apps.version} with ${O
 )
   .map(([name, version]) => `${name} ${version}`)
   .join(" and ")}`;
-const kept = await readdir(vendor).catch(() => []);
+const kept = await readdir(vendor).catch((): Array<string> => []);
 const supported = join(vendor, "supported.json");
 if (
   kept.includes(`${key}.json`) &&
