@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/server/src/implementation/bearer-access.ts b/apps/hosted/server/src/implementation/bearer-access.ts
+index 1111111111..2222222222 100644
+--- a/apps/hosted/server/src/implementation/bearer-access.ts
++++ b/apps/hosted/server/src/implementation/bearer-access.ts
+@@ -884,7 +884,7 @@ export const apiBearerAccess = (
+         ).pipe(
+           Effect.filterOrFail(
+             (grant) => grant.kind !== "mcp" || grantRefusal(grant.grant) === undefined,
+-            () => unauthorized("grant_refused"),
++            () => unauthorized("wrong_resource"),
+           ),
+           Effect.map((grant) => ({
+             userId: grant.userId,

@@ -207,6 +207,7 @@ export const AuthFailureReason = Schema.Literals([
   "expired",
   "revoked",
   "wrong_resource",
+  "grant_refused",
   "attempts_exceeded",
   "origin_mismatch",
   "bearer_not_allowed",
