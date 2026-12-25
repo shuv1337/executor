@@ -1,11 +1,11 @@
-import type {
+import {
   AppId,
-  ApprovalRequestId,
-  OwnerId,
-  ToolCallResult,
-  ToolKind,
-  ToolName,
-  ToolResumeResult,
+  type ApprovalRequestId,
+  type OwnerId,
+  type ToolCallResult,
+  type ToolKind,
+  type ToolName,
+  type ToolResumeResult,
 } from "@executor-js/sdk/core";
 import {
   loggedToolCall as sharedLoggedToolCall,
@@ -13,6 +13,8 @@ import {
   toolCallAccountIds,
   toolCallNameLength as nameLength,
   ToolCallId,
+  ToolCallSource,
+  ToolCallStatus,
   type ToolCallCaller,
   type ToolCallEnding,
   type ToolCallLogStore,
@@ -417,6 +419,38 @@ export const dashboardRunReference = (requestId: ApprovalRequestId) =>
     return Option.getOrUndefined(
       Schema.decodeUnknownOption(Schema.Struct({ id: ToolCallId }))(rows[0]),
     )?.id;
+  }).pipe(awaited("read"));
+
+const ApprovalOutcomeRow = Schema.Struct({
+  app_id: AppId,
+  source: ToolCallSource,
+  user_id: Schema.NullOr(Schema.String),
+  status: ToolCallStatus,
+  error_type: Schema.NullOr(Schema.String),
+  expires_ms: Schema.NullOr(Schema.Number),
+});
+
+export const readApprovalOutcome = (requestId: ApprovalRequestId) =>
+  Effect.gen(function* () {
+    const organization = yield* CurrentOrganization;
+    const sql = yield* logDatabase;
+    const rows = yield* sql`select app_id, source, user_id, status, error_type,
+        (extract(epoch from approval_expires_at) * 1000)::float8 as expires_ms
+      from hosted_tool_calls
+      where organization_id = ${organization.organization} and approval_id = ${requestId}
+      order by started_at desc, id desc
+      limit 1`;
+    const row = Option.getOrUndefined(Schema.decodeUnknownOption(ApprovalOutcomeRow)(rows[0]));
+    return row === undefined
+      ? undefined
+      : {
+          appId: row.app_id,
+          source: row.source,
+          userId: row.user_id,
+          status: row.status,
+          errorType: row.error_type,
+          expiresAt: row.expires_ms,
+        };
   }).pipe(awaited("read"));
 
 const updateResumed = (requestId: ApprovalRequestId, ending: ToolCallEnding, startedAt: number) =>

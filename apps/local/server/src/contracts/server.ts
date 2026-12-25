@@ -30,4 +30,5 @@ export interface LocalServerOptions {
     settings: ServerConfig,
   ) => Layer.Layer<never, never, HttpRouter.HttpRouter>;
   readonly mcpAfterRouterInventory?: Effect.Effect<void> | undefined;
+  readonly scheduleTickTrack?: ((label: string) => Effect.Effect<Effect.Effect<void>>) | undefined;
 }

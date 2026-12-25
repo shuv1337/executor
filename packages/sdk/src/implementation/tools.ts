@@ -1905,6 +1905,10 @@ export const makeTools = (
         .pipe(Effect.withSpan("sdk.tools.pruneApprovals")),
     approval: (input: Parameters<Executor["tools"]["approval"]>[0]) =>
       approvals.get(input.requestId, input.owner).pipe(Effect.withSpan("sdk.tools.approval")),
+    expiredApproval: (input: Parameters<Executor["tools"]["expiredApproval"]>[0]) =>
+      approvals
+        .expired(input.requestId, input.owner)
+        .pipe(Effect.withSpan("sdk.tools.expiredApproval")),
     resume: (input: Parameters<Executor["tools"]["resume"]>[0], options?: ToolInvocationOptions) =>
       Schema.decodeUnknownEffect(ToolInputs.resume)(input, { onExcessProperty: "error" })
         .pipe(

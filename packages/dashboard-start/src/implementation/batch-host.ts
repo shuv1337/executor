@@ -80,9 +80,15 @@ const readRequest = (
     origin,
   );
   url.search = UrlParams.toString(read.query);
-  return HttpServerRequest.fromWeb(
-    new Request(url, { method: "GET", headers: Object.entries(batch.headers) }),
-  ).modify({ remoteAddress: batch.remoteAddress });
+  const headers = new globalThis.Headers(Object.entries(batch.headers));
+  if (read.traceparent !== undefined) {
+    headers.set("traceparent", read.traceparent);
+    headers.delete("b3");
+    headers.delete("tracestate");
+  }
+  return HttpServerRequest.fromWeb(new Request(url, { method: "GET", headers })).modify({
+    remoteAddress: batch.remoteAddress,
+  });
 };
 
 const decoder = new TextDecoder();

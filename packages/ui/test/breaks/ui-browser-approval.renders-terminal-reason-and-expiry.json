@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring terminal reason and expiresAt renders every ended approval as a generic unavailable card without its decision or expiry timestamp."
+}

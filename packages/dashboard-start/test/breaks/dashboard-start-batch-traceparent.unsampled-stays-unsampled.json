@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Forcing the sampled -01 traceparent flag on batch reads turns unsampled browser spans into sampled server traces."
+}

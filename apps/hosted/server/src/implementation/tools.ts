@@ -24,10 +24,11 @@ import {
 import { ApprovalResponse, approvalElicitation } from "apps/contracts";
 import {
   ToolRunApprovalRefused,
+  type BrowserApprovalTerminalReason,
   type BrowserApprovalView,
   type BrowserToolRun,
 } from "@executor-js/mcp/browser";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { HostedApi } from "../contracts/api.ts";
 import { CallFailures, RunFailures } from "../contracts/tools.ts";
@@ -36,6 +37,7 @@ import {
   dashboardRunReference,
   loggedToolCall,
   loggedToolResume,
+  readApprovalOutcome,
   recordCallDetails,
 } from "./tool-call-log.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
@@ -290,6 +292,69 @@ const reviewedTool = (app: AppId, requestId: ApprovalRequestId) =>
     return { ...pending, issuer, appName: found.name };
   });
 
+const terminalReasonForCall = (
+  status: "awaiting-approval" | "succeeded" | "failed" | "denied" | "expired",
+  errorType: string | null,
+  expiresAt: number | null,
+  now: number,
+): BrowserApprovalTerminalReason | undefined => {
+  switch (status) {
+    case "succeeded":
+    case "failed":
+      return "approved";
+    case "denied":
+      return errorType === "ApprovalCancelled" ? "canceled" : "declined";
+    case "expired":
+      return "expired";
+    case "awaiting-approval":
+      return expiresAt !== null && expiresAt <= now ? "expired" : undefined;
+  }
+};
+const terminalApproval = (app: AppId, requestId: ApprovalRequestId) =>
+  Effect.gen(function* () {
+    const issuer = yield* dashboardRun;
+    const owner = yield* currentOwner;
+    const executor = yield* Effect.flatten(HostedExecutor);
+    const expired = yield* executor.tools
+      .expiredApproval({ requestId, owner })
+      .pipe(Effect.catchTag("ToolApprovalNotFound", () => Effect.succeed(undefined)));
+    if (expired !== undefined) {
+      if (expired.issuer !== issuer)
+        return yield* new ToolRunApprovalRefused({
+          reason: expired.issuer === undefined ? "unrecorded" : "another-person",
+        });
+      if (expired.invocation.app !== app) return { status: "unavailable" as const };
+      yield* usableApp(executor, owner, app);
+      yield* authorizeSavedTool(expired.invocation);
+      return {
+        status: "unavailable" as const,
+        reason: "expired" as const,
+        expiresAt: expired.expiresAt,
+      };
+    }
+    const outcome = yield* readApprovalOutcome(requestId);
+    if (outcome === undefined) return { status: "unavailable" as const };
+    if (outcome.source !== "dashboard")
+      return yield* new ToolRunApprovalRefused({ reason: "unrecorded" });
+    const user = yield* CurrentUserId;
+    if (outcome.userId !== user)
+      return yield* new ToolRunApprovalRefused({ reason: "another-person" });
+    if (outcome.appId !== app) return { status: "unavailable" as const };
+    yield* usableApp(executor, owner, app);
+    yield* authorizeApp(app);
+    const reason = terminalReasonForCall(
+      outcome.status,
+      outcome.errorType,
+      outcome.expiresAt,
+      yield* Clock.currentTimeMillis,
+    );
+    return {
+      status: "unavailable" as const,
+      ...(reason === undefined ? {} : { reason }),
+      ...(outcome.expiresAt === null ? {} : { expiresAt: outcome.expiresAt }),
+    };
+  });
+
 export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (handlers) =>
   handlers
     .handle("list", ({ params, query }) => listTools({ app: params.app, ...query }))
@@ -316,7 +381,7 @@ export const hostedToolHandlers = HttpApiBuilder.group(HostedApi, "tools", (hand
           },
         })),
         Effect.catchTag("ToolApprovalNotFound", () =>
-          Effect.succeed({ status: "unavailable" as const }),
+          terminalApproval(params.app, params.requestId),
         ),
       ),
     )

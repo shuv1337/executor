@@ -1,4 +1,14 @@
-import { Effect, Exit, Option, Request, RequestResolver, Result, Schema, Stream } from "effect";
+import {
+  Effect,
+  Exit,
+  Option,
+  Request,
+  RequestResolver,
+  Result,
+  Schema,
+  Stream,
+  type Tracer,
+} from "effect";
 import { HttpApi, type HttpApiGroup } from "effect/http-api";
 import {
   FindMyWay,
@@ -119,6 +129,11 @@ const reads = RequestResolver.make<Read>(send).pipe(
   RequestResolver.batchN(maxBatchReads),
 );
 
+const traceparentOf = (span: Tracer.Span): string | undefined => {
+  const header = HttpTraceContext.toHeaders(span)["traceparent"];
+  return header === undefined || span.sampled ? header : header.replace(/-[0-9a-f]{2}$/iu, "-00");
+};
+
 export const batchReads = <Id extends string, Groups extends HttpApiGroup.Constraint>(
   api: HttpApi.HttpApi<Id, Groups>,
 ): ((client: HttpClient.HttpClient) => HttpClient.HttpClient) => {
@@ -149,17 +164,16 @@ export const batchReads = <Id extends string, Groups extends HttpApiGroup.Constr
     HttpClient.transform(client, (direct, request) => {
       const read = readOf(request);
       if (read === undefined) return direct;
-      return Effect.flatMap(Effect.option(Effect.currentSpan), (span) =>
-        Effect.request(
+      return Effect.flatMap(Effect.option(Effect.currentSpan), (span) => {
+        const traceparent = Option.isSome(span) ? traceparentOf(span.value) : undefined;
+        return Effect.request(
           new Read({
-            read: Option.isSome(span)
-              ? { ...read, traceparent: HttpTraceContext.toHeaders(span.value)["traceparent"] }
-              : read,
+            read: traceparent === undefined ? read : { ...read, traceparent },
             request,
             client,
           }),
           reads,
-        ).pipe(Effect.flatMap(Option.match({ onNone: () => direct, onSome: Effect.succeed }))),
-      );
+        ).pipe(Effect.flatMap(Option.match({ onNone: () => direct, onSome: Effect.succeed })));
+      });
     });
 };

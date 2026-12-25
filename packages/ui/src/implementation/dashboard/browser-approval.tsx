@@ -1,4 +1,9 @@
 import { LocalTime, timeOfDay } from "../components/local-time.tsx";
+import {
+  ApprovalResultView,
+  unreadableApprovalReply,
+  type ApprovalResultStatus,
+} from "./browser-approval-terminal.ts";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   BrowserApprovalFailed,
@@ -37,8 +42,7 @@ const defaults = (request: PendingInteraction) =>
       ],
     ),
   );
-const unreadableReply =
-  "Executor received your answer, but this page could not read its reply. If you approved, the tool may have run and made changes. Reload the page, and check before running it again.";
+const unreadableReply = unreadableApprovalReply;
 const failureMessage = (cause: Cause.Cause<BrowserApprovalFailure>) => {
   const error = Cause.squash(cause);
   return error instanceof ToolRunApprovalRefused
@@ -63,7 +67,7 @@ const replyUnreadable = (cause: Cause.Cause<BrowserApprovalFailure>) => {
   const error = Cause.squash(cause);
   return error instanceof BrowserApprovalFailed && error.reason === "reply-unreadable";
 };
-type Outcome = "answered" | "unavailable" | "reply-unreadable";
+type Outcome = ApprovalResultStatus;
 
 export function BrowserApprovalPage({ atoms }: { readonly atoms: BrowserApprovalAtoms }) {
   return (
@@ -122,35 +126,14 @@ export function BrowserApprovalCard({
           completion={completion}
         />
       ) : (
-        <ApprovalResult status={view.value.status} completion={completion} />
+        <ApprovalResultView
+          status={view.value.status}
+          reason={view.value.reason}
+          expiresAt={view.value.expiresAt}
+          completion={completion}
+        />
       )}
     </ApprovalCard>
-  );
-}
-function ApprovalResult({
-  status,
-  completion,
-}: {
-  readonly status: Outcome;
-  readonly completion?: ReactNode;
-}) {
-  return (
-    <>
-      <h1 className="text-[22px] font-semibold tracking-[-0.035em] leading-[1.35]">
-        {status === "answered"
-          ? "Response saved"
-          : status === "unavailable"
-            ? "Request no longer available"
-            : "Answer sent"}
-      </h1>
-      <p className="mt-3 text-sm text-muted-foreground">
-        {status === "answered"
-          ? (completion ?? "You can return to your agent.")
-          : status === "unavailable"
-            ? "This request has expired, was handled, or is no longer running."
-            : unreadableReply}
-      </p>
-    </>
   );
 }
 function ApprovalForm({
@@ -215,7 +198,7 @@ function ApprovalForm({
     else if (replyUnreadable(result.cause)) setSaved("reply-unreadable");
     else setError(failureMessage(result.cause));
   };
-  if (saved !== undefined) return <ApprovalResult status={saved} completion={completion} />;
+  if (saved !== undefined) return <ApprovalResultView status={saved} completion={completion} />;
   const tool = request.status === "approval-required" ? request.invocation.tool : request.tool.tool;
   return (
     <form

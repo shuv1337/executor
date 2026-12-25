@@ -344,6 +344,8 @@ export const failureReason = (call: ToolCall): string | undefined => {
       return "The tool asked for more input and did not get it.";
     case "ToolBlocked":
       return "The app's approval policy blocked the call.";
+    case "ApprovalCancelled":
+      return "The approval request was canceled.";
     case "ToolApprovalRequired":
       return "The tool needs approval, and the caller could not ask for it.";
     case "ToolPolicyFailed":

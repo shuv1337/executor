@@ -15,3 +15,9 @@ export const defaultScheduleWorkerOptions = { concurrency: 8, pollMilliseconds: 
 export const ScheduleHostReady = Context.Reference<Effect.Effect<void>>("scheduler/HostReady", {
   defaultValue: () => Effect.void,
 });
+
+export const ScheduleTickTrack = Context.Reference<
+  (label: string) => Effect.Effect<Effect.Effect<void>>
+>("scheduler/TickTrack", {
+  defaultValue: () => () => Effect.succeed(Effect.void),
+});

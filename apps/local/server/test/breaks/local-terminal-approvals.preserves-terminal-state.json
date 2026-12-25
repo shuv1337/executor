@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning a bare unavailable view for terminal scheduled run approvals drops the terminal reason and expiresAt timestamp."
+}

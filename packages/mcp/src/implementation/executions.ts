@@ -65,7 +65,11 @@ import {
   resumeUnavailableMessage,
   type ResumeUnavailableReason,
 } from "../contracts/execute.ts";
-import type { BrowserApprovalView, BrowserApprovalAcknowledgement } from "../contracts/browser.ts";
+import type {
+  BrowserApprovalView,
+  BrowserApprovalAcknowledgement,
+  BrowserApprovalTerminalReason,
+} from "../contracts/browser.ts";
 import type { McpCallAudience } from "../contracts/mcp-apps.ts";
 import { programScheduler } from "./program-scheduler.ts";
 import { failureReference, reportFailure } from "./diagnostics.ts";
@@ -109,8 +113,11 @@ const jsonBytes = (value: unknown) => new TextEncoder().encode(JSON.stringify(va
 const exactPromptBytes = 100_000;
 
 type Operation = { readonly waiting: Set<InteractionId> };
+const actionReason = (action: ElicitationResponse["action"]): BrowserApprovalTerminalReason =>
+  action === "accept" ? "approved" : action === "decline" ? "declined" : "canceled";
 type Pending = {
   readonly browserAnswer: Deferred.Deferred<ElicitationResponse | undefined>;
+  browserDecision?: BrowserApprovalTerminalReason;
   readonly run: Run;
   readonly respond: (
     input: unknown,
@@ -223,7 +230,13 @@ export const makeExecutions = (
 
     const ended = new Map<
       InteractionId,
-      { readonly caller: string; readonly reason: Ended; readonly until: number }
+      {
+        readonly caller: string;
+        readonly reason: Ended;
+        readonly terminal?: BrowserApprovalTerminalReason;
+        readonly expiresAt: number;
+        readonly until: number;
+      }
     >();
     const reasonFor = (caller: string, requestId: InteractionId) => {
       if (!issuedInteractionId.test(requestId)) return "malformed" as const;
@@ -328,13 +341,15 @@ export const makeExecutions = (
         );
       });
     const wake = (run: Run) => Queue.offer(run.events, { kind: "wake" });
-    const forget = (pending: Pending, reason: Ended) => {
+    const forget = (pending: Pending, reason: Ended, decision?: BrowserApprovalTerminalReason) => {
       const id = pending.request.requestId;
       if (requests.get(id) === pending) {
         ended.delete(id);
         ended.set(id, {
           caller: pending.run.caller,
           reason,
+          terminal: decision ?? pending.browserDecision ?? reason,
+          expiresAt: pending.request.expiresAt,
           until: clock.currentTimeMillisUnsafe() + endedRetentionMs,
         });
         for (const oldest of ended.keys()) {
@@ -800,10 +815,36 @@ export const makeExecutions = (
       browserView: (caller: string, id: InteractionId): Effect.Effect<BrowserApprovalView> =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
-          if (pending === undefined) return { status: "unavailable" };
-          return (yield* Deferred.isDone(pending.browserAnswer))
-            ? { status: "answered" }
-            : { status: "pending", request: pending.request };
+          if (pending !== undefined)
+            return (yield* Deferred.isDone(pending.browserAnswer))
+              ? {
+                  status: "answered",
+                  ...(pending.browserDecision === undefined
+                    ? {}
+                    : { reason: pending.browserDecision }),
+                  expiresAt: pending.request.expiresAt,
+                }
+              : { status: "pending", request: pending.request };
+          if (!issuedInteractionId.test(id)) return { status: "unavailable" };
+          const known = ended.get(id);
+          if (known !== undefined)
+            return known.caller === caller
+              ? {
+                  status: "unavailable",
+                  reason: known.terminal ?? known.reason,
+                  expiresAt: known.expiresAt,
+                }
+              : { status: "unavailable" };
+          const issued = records?.read(id);
+          if (issued === undefined || issued.caller !== caller) return { status: "unavailable" };
+          const reason =
+            issued.end ??
+            (issued.expiresAt <= clock.currentTimeMillisUnsafe() ? "expired" : undefined);
+          return {
+            status: "unavailable",
+            ...(reason === undefined ? {} : { reason }),
+            expiresAt: issued.expiresAt,
+          };
         }),
       answerInBrowser: (
         caller: string,
@@ -817,6 +858,7 @@ export const makeExecutions = (
           if (yield* Deferred.isDone(pending.browserAnswer)) return { status: "answered" };
           const response = yield* pending.respond(input);
           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
+          pending.browserDecision = actionReason(response.action);
           if (approver !== undefined) browserApprovers.set(id, approver);
           yield* Deferred.succeed(pending.browserAnswer, response);
           return { status: "answered" };
@@ -1072,7 +1114,7 @@ export const makeExecutions = (
           )
             return pending.request;
           run.busy = true;
-          forget(pending, "answered");
+          forget(pending, "answered", actionReason(response.action));
           if (pending.kind === "approval") approvalWait(run, pending.call, false);
           const begin = Match.value(pending).pipe(
             Match.when({ kind: "approval" }, (pending) =>

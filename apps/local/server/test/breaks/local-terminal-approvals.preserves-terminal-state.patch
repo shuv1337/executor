@@ -1,0 +1,16 @@
+diff --git a/apps/local/server/src/implementation/schedules.ts b/apps/local/server/src/implementation/schedules.ts
+--- a/apps/local/server/src/implementation/schedules.ts
++++ b/apps/local/server/src/implementation/schedules.ts
+@@ -63,11 +63,7 @@ export const localScheduleHandlers = (
+           yield* browserOnly(config, auth);
+           const review = yield* executor.schedules.review(params);
+           if (review.status === "terminal")
+-            return {
+-              status: "unavailable" as const,
+-              reason: review.reason,
+-              ...(review.expiresAt === undefined ? {} : { expiresAt: review.expiresAt }),
+-            };
++            return { status: "unavailable" as const };
+           const app = yield* executor.apps.get({ app: review.run.app });
+           return yield* Schema.decodeUnknownEffect(BrowserApprovalView)({
+             status: "pending",
