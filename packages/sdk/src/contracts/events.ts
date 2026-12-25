@@ -274,8 +274,10 @@ export const eventStreamLimits = {
   overlapMs: 10_000,
   /** Maximum historical window replayed from a cursor. */
   maxReplayMs: 60 * 60_000,
-  /** Maximum number of newest rows replayed before signaling truncation. */
+  /** Maximum number of newest rows replayed or fetched per live poll before signaling truncation. */
   maxReplayRows: 1_000,
+  /** Maximum number of row IDs retained in the live deduplication window. */
+  maxSeenRows: 2_000,
 } as const;
 
 /** The subscriber identity and selection scope checked before delivering or streaming events. */

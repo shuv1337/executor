@@ -434,6 +434,7 @@ tests(declarations, {
             "ev_post_rollout",
           ]);
 
+          yield* clock.advance("1 millis");
           const live = yield* events.follow({
             owner: OWNER,
             principal: "grant-a",
@@ -487,6 +488,8 @@ tests(declarations, {
               },
             ],
           });
+          yield* clock.advance("1 millis");
+          const liveStartAt = yield* Clock.currentTimeMillis;
           const live = yield* events.follow({
             owner: OWNER,
             principal: "grant-1",
@@ -512,6 +515,43 @@ tests(declarations, {
           expect(idleItems.every((item) => item.kind === "heartbeat")).toBe(true);
           expect(spans).toEqual([]);
 
+          yield* events.record({
+            app: APP_ID,
+            accounts: [],
+            events: [
+              {
+                name: EVENT_NAME,
+                id: "ev_at_start_now",
+                occurredAt: yield* Clock.currentTimeMillis,
+                data: { boundary: true },
+                filters: { repo: "acme/boundary" },
+                account: null,
+              },
+            ],
+          });
+          const boundaryLive = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-boundary",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: { repo: "acme/boundary" },
+            cursor: null,
+          });
+          const boundaryItems: Array<FollowedEvent> = [];
+          const boundaryFiber = yield* Stream.runForEach(boundaryLive.events, (item) =>
+            Effect.sync(() => {
+              boundaryItems.push(item);
+            }),
+          ).pipe(Effect.forkChild);
+          yield* clock.sleeping("1 second");
+          yield* clock.advance("1 second");
+          yield* Fiber.interrupt(boundaryFiber);
+          expect(
+            boundaryItems.filter((item) => item.kind === "event").map((item) => item.eventId),
+          ).toEqual(["ev_at_start_now"]);
+          expect(liveStartAt).toBe(START_MS + 1);
+
           const sameScopeCanonical = yield* events.follow({
             owner: OWNER,
             principal: "grant-1",
@@ -523,10 +563,21 @@ tests(declarations, {
           });
           expect(sameScopeCanonical.truncated).toBe(false);
 
+          const unfilteredCursor = (yield* events.follow({
+            owner: OWNER,
+            principal: "grant-1",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: {},
+            cursor: null,
+          })).cursor;
+
           for (const bad of [
             {
               owner: OTHER_OWNER,
               principal: "grant-1",
+              subject: "member-a",
               name: FULL_NAME,
               target: { app: null, event: null } as const,
               arguments: {},
@@ -535,6 +586,7 @@ tests(declarations, {
             {
               owner: OWNER,
               principal: "grant-other",
+              subject: "member-a",
               name: FULL_NAME,
               target: { app: APP_ID, event: EVENT_NAME } as const,
               arguments: { repo: "acme/widgets", priority: 1 },
@@ -543,6 +595,25 @@ tests(declarations, {
             {
               owner: OWNER,
               principal: "grant-1",
+              subject: "member-b",
+              name: FULL_NAME,
+              target: { app: APP_ID, event: EVENT_NAME } as const,
+              arguments: { repo: "acme/widgets", priority: 1 },
+              cursor: live.cursor,
+            },
+            {
+              owner: OWNER,
+              principal: "grant-1",
+              subject: "member-a",
+              name: FULL_NAME,
+              target: { app: APP_ID, event: null } as const,
+              arguments: {},
+              cursor: unfilteredCursor,
+            },
+            {
+              owner: OWNER,
+              principal: "grant-1",
+              subject: "member-a",
               name: "other.event",
               target: { app: APP_ID, event: EVENT_NAME } as const,
               arguments: { repo: "acme/widgets", priority: 1 },
@@ -551,6 +622,7 @@ tests(declarations, {
             {
               owner: OWNER,
               principal: "grant-1",
+              subject: "member-a",
               name: FULL_NAME,
               target: { app: APP_ID, event: EVENT_NAME } as const,
               arguments: { repo: "acme/other", priority: 1 },
@@ -559,6 +631,7 @@ tests(declarations, {
             {
               owner: OWNER,
               principal: "grant-1",
+              subject: "member-a",
               name: FULL_NAME,
               target: { app: APP_ID, event: EVENT_NAME } as const,
               arguments: { repo: "acme/widgets", priority: 1 },
@@ -569,7 +642,7 @@ tests(declarations, {
               events.follow({
                 owner: bad.owner,
                 principal: bad.principal,
-                subject: "member-a",
+                subject: bad.subject,
                 name: bad.name,
                 target: bad.target,
                 arguments: bad.arguments,
@@ -628,6 +701,7 @@ tests(declarations, {
             data: { app: APP_SLUG, event: EVENT_NAME, data: { ok: true } },
           });
 
+          yield* clock.advance("1 millis");
           const tenMinBase = yield* events.follow({
             owner: OWNER,
             principal: "grant-1",
@@ -715,6 +789,7 @@ tests(declarations, {
             "ev_within_1h",
           ]);
 
+          yield* clock.advance("1 millis");
           const capBase = yield* events.follow({
             owner: OWNER,
             principal: "grant-cap",
@@ -786,6 +861,70 @@ tests(declarations, {
           expect(capEvents).toHaveLength(1_000);
           expect(capEvents[0]!.eventId).toBe("cap_5");
           expect(capEvents.at(-1)!.eventId).toBe("cap_1004");
+
+          yield* clock.advance("1 second");
+          const liveCapStream = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-live-cap",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: { repo: "acme/live-cap" },
+            cursor: null,
+          });
+          const liveCapCollected: Array<FollowedEvent> = [];
+          const liveCapFiber = yield* Stream.runForEach(liveCapStream.events, (item) =>
+            Effect.sync(() => {
+              liveCapCollected.push(item);
+            }),
+          ).pipe(Effect.forkChild);
+          yield* clock.sleeping("1 second");
+          const liveCapStart = yield* Clock.currentTimeMillis;
+          const liveCapRows = yield* Effect.forEach(
+            Array.from({ length: 1_005 }, (_, index) => index),
+            (index) =>
+              Effect.gen(function* () {
+                const id = StoredEventId.make(`evr_live_cap_${String(index).padStart(4, "0")}`);
+                const encrypted = yield* credentials
+                  .encrypt(
+                    id,
+                    Redacted.make({
+                      data: { index },
+                      filters: { repo: "acme/live-cap" },
+                      audience: "anyone",
+                    }),
+                  )
+                  .pipe(Effect.orDie);
+                const timestamp = new Date(liveCapStart + index);
+                return {
+                  id,
+                  app: APP_ID,
+                  name: EVENT_NAME,
+                  event_id: `live_cap_${index}`,
+                  account: null,
+                  accounts: "[]",
+                  occurred_at: timestamp,
+                  encrypted,
+                  created_at: timestamp,
+                };
+              }),
+            { concurrency: 16 },
+          );
+          yield* Effect.forEach(
+            Arr.chunksOf(liveCapRows, 200),
+            (chunk) =>
+              sql`insert into executor_events ${sql.insert([...chunk])}`.pipe(Effect.orDie),
+            { discard: true },
+          );
+          yield* clock.advance("2 seconds");
+          yield* Fiber.interrupt(liveCapFiber);
+          const liveCapEvents = liveCapCollected.filter((item) => item.kind === "event");
+          expect(liveCapEvents).toHaveLength(1_000);
+          expect(liveCapEvents[0]!.eventId).toBe("live_cap_5");
+          expect(liveCapEvents.at(-1)!.eventId).toBe("live_cap_1004");
+          expect(liveCapCollected.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(
+            true,
+          );
         }).pipe(Effect.provideService(Clock.Clock, clock.clock));
       }),
     { runs: 1 },
@@ -864,6 +1003,89 @@ tests(declarations, {
           expect(replayed.map((item) => (item.kind === "event" ? item.eventId : null))).toEqual([
             "ev_late_reconnect",
           ]);
+
+          yield* clock.advance("1 second");
+          const pausedStream = yield* events.follow({
+            owner: OWNER,
+            principal: "grant-paused",
+            subject: "member-a",
+            name: FULL_NAME,
+            target: { app: APP_ID, event: EVENT_NAME },
+            arguments: { repo: "acme/paused" },
+            cursor: null,
+          });
+          const pull = yield* Stream.toPull(pausedStream.events);
+          const pullAfterTick = Effect.gen(function* () {
+            const f = yield* pull.pipe(Effect.forkChild);
+            yield* clock.sleeping("1 second");
+            yield* clock.advance("1 second");
+            return yield* Fiber.join(f);
+          });
+
+          const firstChunk = yield* pullAfterTick;
+          expect(firstChunk.every((item) => item.kind === "heartbeat" && !item.truncated)).toBe(
+            true,
+          );
+
+          yield* clock.advance("15 seconds");
+          yield* events.record({
+            app: APP_ID,
+            accounts: [],
+            events: [
+              {
+                name: EVENT_NAME,
+                id: "ev_during_short_pause",
+                occurredAt: yield* Clock.currentTimeMillis,
+                data: { paused: "short" },
+                filters: { repo: "acme/paused" },
+                account: null,
+              },
+            ],
+          });
+          yield* clock.advance("20 seconds");
+          const shortChunk = yield* pullAfterTick;
+          expect(
+            shortChunk.filter((item) => item.kind === "event").map((item) => item.eventId),
+          ).toEqual(["ev_during_short_pause"]);
+          expect(shortChunk.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(
+            false,
+          );
+
+          yield* clock.advance("1 minute");
+          yield* events.record({
+            app: APP_ID,
+            accounts: [],
+            events: [
+              {
+                name: EVENT_NAME,
+                id: "ev_missed_long_pause",
+                occurredAt: yield* Clock.currentTimeMillis,
+                data: { paused: "missed" },
+                filters: { repo: "acme/paused" },
+                account: null,
+              },
+            ],
+          });
+          yield* clock.advance("65 minutes");
+          yield* events.record({
+            app: APP_ID,
+            accounts: [],
+            events: [
+              {
+                name: EVENT_NAME,
+                id: "ev_within_long_pause",
+                occurredAt: yield* Clock.currentTimeMillis,
+                data: { paused: "recovered" },
+                filters: { repo: "acme/paused" },
+                account: null,
+              },
+            ],
+          });
+          const longChunk = yield* pullAfterTick;
+          expect(
+            longChunk.filter((item) => item.kind === "event").map((item) => item.eventId),
+          ).toEqual(["ev_within_long_pause"]);
+          expect(longChunk.some((item) => item.kind === "heartbeat" && item.truncated)).toBe(true);
         }).pipe(Effect.provideService(Clock.Clock, clock.clock));
       }),
     { runs: 1 },
@@ -927,6 +1149,20 @@ tests(declarations, {
           );
           expect(Result.isFailure(startup)).toBe(true);
           if (Result.isFailure(startup)) expect(startup.failure._tag).toBe("EventAccessRevoked");
+
+          const probe = yield* Effect.result(
+            events.follow({
+              owner: OWNER,
+              principal: "grant-idle",
+              subject: "member-a",
+              name: "widgets.nonexistent",
+              target: { app: APP_ID, event: "nonexistent" },
+              arguments: { invalidFilter: "probe" },
+              cursor: null,
+            }),
+          );
+          expect(Result.isFailure(probe)).toBe(true);
+          if (Result.isFailure(probe)) expect(probe.failure._tag).toBe("EventAccessRevoked");
         }).pipe(Effect.provideService(Clock.Clock, clock.clock));
       }),
     { runs: 1 },
