@@ -78,8 +78,10 @@ below on PRs targeting `v2`:
   [`.node-version`](.node-version) first on `PATH`. On shuvdev, for example,
   `export PATH="$HOME/.vite-plus/js_runtime/node/24.20.0/bin:$PATH"`.
 - Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
-  suites, `fork-ci/native` runs the Go tests, and `fork-ci/security-e2e` runs the
-  fork's security scenarios. Rely on those jobs instead of a local full suite.
+  suites, `fork-ci/native` runs the Go tests, `fork-ci/security-e2e` runs the
+  fork's self-host and local security scenarios, and `fork-ci/cloud-security-e2e`
+  runs the managed Cloud security scenarios in parallel. Rely on those jobs
+  instead of a local full suite.
 
 ## Heavy commands go to boat.dev (upstream only)
 

@@ -884,7 +884,7 @@ export const apiBearerAccess = (
         ).pipe(
           Effect.filterOrFail(
             (grant) => grant.kind !== "mcp" || grantRefusal(grant.grant) === undefined,
-            () => unauthorized("wrong_resource"),
+            () => unauthorized("grant_refused"),
           ),
           Effect.map((grant) => ({
             userId: grant.userId,

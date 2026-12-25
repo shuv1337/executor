@@ -82,7 +82,7 @@ jobs:
   # Self-host scenarios for scoped-connection widening, OAuth registration and held
   # scopes, app User-Agent, private-registry build egress, load-failure containment,
   # the apps SDK release gate, parked MCP program retention and loss reporting, plus
-  # local MCP search. Both jobs use Bun 1.4.4:
+  # local MCP search. All Bun jobs use Bun 1.4.4:
   # the collector build and upstream's new-file patches need the newer Bun.
   # No extra secrets: the runner mints its own API key. CI disables the prepare cache.
   security-e2e:
@@ -131,18 +131,13 @@ jobs:
       - name: Local connection-scoped tool listing scenarios
         run: bun run e2e:local --test-name '^Local scoped connections limit an OAuth client to their tools and revoke it$|^Local MCP connection listings |^Local MCP stops on connection edits and names the tool|^a local scoped connection refuses a call that runs with an account linked in place|^A Local OAuth connection without a revision' --workers 1
       # executor login's MCP token reaches /api/context, app management and Git, and
-      # nothing wider (#167). bearerAuthRefusals is scheduled on managed Cloud only.
+      # nothing wider (#167). bearerAuthRefusals runs in cloud-security-e2e.
       - name: CLI sign-in API audience scenarios
         run: |
           bun run e2e:self-host --test-name '^executor login signs in to the host.s MCP resource|^client commands use --host, then EXECUTOR_HOST|^a CLI sign-in approved for one connection searches' --workers 1
-          bun run e2e:cloud --test-name '^MCP and API bearer authentication refuses every stored state' --workers 1
       # A full-account access token reaches a deployed app's tool through the CLI's --organization (#258).
       - name: Access-token CLI organization scenario
         run: bun run e2e:self-host --test-name '^PAT CLI with --organization describes' --workers 1
-      - name: Cloud team installation from onboarding and workflow
-        run: bun run e2e:cloud --test-name "^A new Cloud team's Executor app|^Request and workflow attempts" --workers 1
-      - name: Cloud MCP write across a role change
-        run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1
       - name: Background account and question scope
         run: bun run e2e:self-host --test-name '^resumed and rerun workflows keep|^a warm detached workflow and its child keep|^answering a new-format app.s question distinguishes|^two members each answer the question' --workers 1
       - name: Member managed keys
@@ -198,3 +193,33 @@ jobs:
         run: bun run e2e:self-host --test-name '^A search being paged keeps its order|^An MCP search without a query pages|^A held kept-order read' --workers 1
       - name: CodeMode walk cache and comparator sort scenarios
         run: bun run e2e:self-host --test-name '^Hosted MCP execute isolates walk budgets' --workers 1
+
+  # Managed Cloud security scenarios run in parallel with security-e2e (#169).
+  cloud-security-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: 1.4.4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: bun install --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
+      # Upstream CI downloads a separately built collector after prepare; this fork
+      # has no such artifact job. Build and qualify the exact pinned crate here.
+      - name: Build and verify the Linux x64 telemetry collector
+        run: node packages/telemetry/scripts/build-collector.ts --target linux-x64 --install-toolchain build check smoke
+      - run: bun run e2e:prepare
+      # bearerAuthRefusals is scheduled on managed Cloud only (#167).
+      - name: Bearer authentication refusal scenarios
+        run: bun run e2e:cloud --test-name '^MCP and API bearer authentication refuses every stored state' --workers 1
+      - name: Cloud team installation from onboarding and workflow
+        run: bun run e2e:cloud --test-name "^A new Cloud team's Executor app|^Request and workflow attempts" --workers 1
+      - name: Cloud MCP write across a role change
+        run: bun run e2e:cloud --test-name '^PAT MCP clients recheck current organization roles without reconnecting$' --workers 1

@@ -2731,6 +2731,13 @@ export const invariants = {
       "effect/http",
     ],
   },
+  "hosted-bearer-grant-refusal-telemetry": {
+    file: "apps/hosted/server/test/bearer-auth-failure-reason.test.ts",
+    rule: "apiBearerAccess records auth.failure.reason as grant_refused on the request span when an OAuth MCP grant is refused by grantRefusal (retired app-server resource or incompatible approval mode), distinguishes it from wrong_resource audience mismatches, keeps the same Unauthorized refusal without leaking the bearer token, and records no failure reason when a valid grant is accepted.",
+    whyNoSurface:
+      "auth.failure.reason is an internal request-span telemetry attribute that no HTTP response returns, and retired per-app server or mismatched approval-mode grants exist only as stored database rows rather than grants any public surface can mint.",
+    imports: ["../src/implementation/bearer-access.ts", "@executor-js/mcp-auth"],
+  },
 } as const satisfies Readonly<Record<string, Invariant>>;
 
 export type InvariantId = keyof typeof invariants;

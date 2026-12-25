@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If apiBearerAccess records wrong_resource on grantRefusal, telemetry conflates retired app-server and approval-mode refusals with generic audience mismatches."
+}
