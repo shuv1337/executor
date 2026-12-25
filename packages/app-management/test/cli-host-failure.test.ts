@@ -853,6 +853,8 @@ tests(declarations, {
         ["http://127.0.0.1:9/", "http://127.0.0.1:9/"],
         ["https://bob:hunter2@executor.example.com", "hunter2"],
         ["https://executor.example.com; touch /tmp/pwn", "/tmp/pwn"],
+        ["https://a$(id)", "$(id)"],
+        ["https://a.com;id", ";id"],
       ] as const) {
         const rejected = yield* cli.run(["apps", "list", "--host", invalidHost]);
         expect(rejected.exitCode).toBe(1);
