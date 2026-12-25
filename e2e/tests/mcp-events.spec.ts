@@ -95,6 +95,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP events", (it) => {
                 accept: "application/json, text/event-stream",
                 "mcp-protocol-version": revision,
                 "mcp-method": "events/stream",
+                "mcp-name": name,
                 "x-executor-organization": actors.organization.id,
               }),
               HttpClientRequest.bodyJson({

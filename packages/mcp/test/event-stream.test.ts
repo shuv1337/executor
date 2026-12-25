@@ -1,6 +1,6 @@
 import { expect } from "@effect/vitest";
 import { inProcessMcp, localHost, routerBackend, tests } from "@executor-js/lab";
-import { Data, Effect, Exit, Queue, Schema, Scope, Stream } from "effect";
+import { Data, Effect, Exit, Predicate, Queue, Record, Schema, Scope, Stream } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import declarations from "./event-stream.verifies.ts";
 
@@ -17,9 +17,10 @@ const message = (method: string, params: object, id: string | number = 1) => ({
   method,
   params: { ...params, _meta: metadata },
 });
-const headersFor = (method: string) => ({
+const headersFor = (method: string, params: { readonly name?: string } = {}) => ({
   "mcp-protocol-version": revision,
   "mcp-method": method,
+  ...(params.name === undefined ? {} : { "mcp-name": params.name }),
 });
 const messagesOf = (text: string) =>
   Effect.forEach(
@@ -78,11 +79,15 @@ const connect = Effect.fnUntraced(function* (options: {
   });
   const ask = (
     method: string,
-    params: object = {},
-    headers: Readonly<Record<string, string>> = {},
-  ) =>
-    client
-      .exchange(message(method, params), { ...headersFor(method), ...headers }, (web) =>
+    params: { readonly name?: string; readonly [key: string]: unknown } = {},
+    headers: Readonly<Record<string, string | undefined>> = {},
+  ) => {
+    const sent: Readonly<Record<string, string | undefined>> = {
+      ...headersFor(method, params),
+      ...headers,
+    };
+    return client
+      .exchange(message(method, params), Record.filter(sent, Predicate.isString), (web) =>
         Effect.map(
           Effect.promise(() => web.text()),
           (text) => ({ status: web.status, type: web.headers.get("content-type"), text }),
@@ -98,6 +103,7 @@ const connect = Effect.fnUntraced(function* (options: {
           ),
         ),
       );
+  };
   return { client, ask };
 });
 const refusal = (code: number, data?: object) => ({
@@ -227,13 +233,13 @@ const local = Effect.gen(function* () {
   );
   const signedIn = HttpClient.mapRequest(agent, HttpClientRequest.bearerToken(access_token));
 
-  const stream = (id: number, params: object) =>
+  const stream = (id: number, params: { readonly name: string; readonly [key: string]: unknown }) =>
     Effect.gen(function* () {
       const response = yield* signedIn.execute(
         post("/mcp", message("events/stream", params, id)).pipe(
           HttpClientRequest.setHeaders({
             accept: "application/json, text/event-stream",
-            ...headersFor("events/stream"),
+            ...headersFor("events/stream", params),
           }),
         ),
       );
@@ -495,10 +501,9 @@ tests(declarations, {
           }),
       });
       const open = (
-        params: object,
-        headers?: Readonly<Record<string, string>>,
-        method = "events/stream",
-      ) => ask(method, params, headers);
+        params: { readonly name?: string; readonly [key: string]: unknown },
+        headers?: Readonly<Record<string, string | undefined>>,
+      ) => ask("events/stream", params, headers);
       const push = { feature: "deliveryMode", value: "push" };
       expect(yield* open({ name: "mail.unknown" })).toEqual(refusal(-32023, { kind: "event" }));
       expect(yield* open({ name: "absent.event" })).toEqual(refusal(-32023, { kind: "event" }));
@@ -518,20 +523,32 @@ tests(declarations, {
       expect(
         yield* open({ name: "executor.app_event", arguments: { event: "message.received" } }),
       ).toEqual(refusal(-32602, { field: "arguments" }));
-      expect(yield* open({})).toEqual(refusal(-32602));
+      expect(yield* open({ name: "mail.message.received", maxAgeMs: "soon" })).toEqual(
+        refusal(-32602),
+      );
+      expect(yield* open({}, { "mcp-name": "mail.message.received" })).toMatchObject({
+        status: 400,
+        messages: [{ error: { code: -32020 } }],
+      });
       followed.length = 0;
       const name = "mail.message.received";
       for (const [headers, status, code] of [
+        [{ "mcp-name": undefined }, 400, -32020],
         [{ "mcp-name": "mail.other" }, 400, -32020],
+        [{ "mcp-name": "=?base64?!?=" }, 400, -32020],
         [{ "mcp-method": "events/list" }, 400, -32020],
         [{ "mcp-protocol-version": "2025-11-25" }, 400, -32020],
         [{ "mcp-session-id": "held" }, 400, -32600],
         [{ accept: "application/json" }, 406, -32600],
         [{ accept: "application/json, text/event-stream;q=0" }, 406, -32600],
+        [{ accept: "application/json, text/event-stream;q=2" }, 406, -32600],
         [{ "content-type": "text/plain" }, 415, -32600],
         [{ origin: "https://elsewhere.test" }, 403, -32600],
       ] as const)
-        expect(yield* open({ name }, headers), JSON.stringify(headers)).toMatchObject({
+        expect(
+          yield* open({ name }, headers),
+          `${status} ${Object.entries(headers)}`,
+        ).toMatchObject({
           status,
           messages: [{ error: { code } }],
         });
@@ -553,7 +570,10 @@ tests(declarations, {
           }),
       });
       const params = { name: "mail.message.received" };
-      const open = client.hold(message("events/stream", params), headersFor("events/stream"));
+      const open = client.hold(
+        message("events/stream", params),
+        headersFor("events/stream", params),
+      );
       const first = yield* Scope.make();
       expect(yield* open.pipe(Scope.provide(first))).toContain("notifications/events/active");
       yield* Effect.replicateEffect(open, 31);

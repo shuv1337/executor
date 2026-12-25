@@ -31,7 +31,7 @@ If you use a [scoped connection](/docs/mcp/scoped-connections), enable either **
 
 On Local and Self-host, `events/stream` delivers events over the response to one request, so a client behind a firewall needs no callback URL. A server that offers it lists `io.modelcontextprotocol/events` under `capabilities.extensions` in its `server/discover` result.
 
-POST `events/stream` to `/mcp` with the `2026-07-28` headers and `_meta`. Its `params` take:
+POST `events/stream` to `/mcp` with the `2026-07-28` headers and `_meta`. `Mcp-Name` is required and must match `params.name`; without it, or if they differ, the server answers HTTP `400` with error code `-32020`. The `params` take:
 
 - `name` and `arguments`: the selection, as for a webhook subscription.
 - `cursor`: the last cursor you received, to replay what you missed. Omit it or send `null` to start from now.

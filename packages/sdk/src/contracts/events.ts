@@ -366,12 +366,12 @@ export type FollowedEvent = StreamedEvent | StreamHeartbeat | StreamFault;
 export interface EventFollow {
   readonly cursor: string;
   readonly truncated: boolean;
+  /** The payload schema the app declares, when the target is one event. */
+  readonly payload: AppEventDefinition["payload"] | undefined;
   /**
    * Fails when the subscriber loses access, the app or event is gone, or the app no longer declares
    * the filters the arguments name.
    */
-  /** The payload schema the app declares, when the target is one event. */
-  readonly payload: AppEventDefinition["payload"] | undefined;
   readonly events: Stream.Stream<
     FollowedEvent,
     EventAccessRevoked | EventNotFound | EventDefinitionChanged

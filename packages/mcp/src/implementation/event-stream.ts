@@ -73,9 +73,8 @@ const mediaTypes = (header: string | undefined) =>
   (header ?? "").split(",").flatMap((part) => {
     const [type, ...parameters] = part.split(";").map((piece) => piece.trim().toLowerCase());
     const quality = parameters.find((parameter) => parameter.startsWith("q="));
-    return type === undefined || (quality !== undefined && !(Number(quality.slice(2)) > 0))
-      ? []
-      : [type];
+    const value = quality === undefined ? 1 : Number(quality.slice(2));
+    return type === undefined || !Number.isFinite(value) || value <= 0 || value > 1 ? [] : [type];
   });
 
 const transportRefusal = (
@@ -134,7 +133,9 @@ const transportRefusal = (
   if (headers["mcp-method"] !== entry.method)
     return mismatch("Mcp-Method header does not match request method");
   const name = headers["mcp-name"];
-  if (name !== undefined && McpServer.decodeNameHeader(name) !== entry.params?.["name"])
+  if (name === undefined) return mismatch("Mcp-Name header is required");
+  const requested = entry.params?.["name"];
+  if (typeof requested !== "string" || McpServer.decodeNameHeader(name) !== requested)
     return mismatch("Mcp-Name header does not match request parameters");
   if (headers["mcp-session-id"] !== undefined)
     return badRequest(invalid, "events/stream has no session; send it without Mcp-Session-Id");
