@@ -15,6 +15,7 @@ import {
   EventNotVisible,
   StorageError,
   type EventDeliveryAuthority,
+  type EventSubscriber,
 } from "@executor-js/sdk/core";
 import { Clock, Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
@@ -22,7 +23,7 @@ import { GroupDatabase } from "../contracts/groups.ts";
 import { OrganizationId, organizationOwner } from "../contracts/organization.ts";
 import { patConnectionPolicy, storedStrings } from "./bearer-access.ts";
 import { patGrantOf } from "./pat-grants.ts";
-import { ownedAccountIds, resourceAuthorityForApp } from "./resource-policy.ts";
+import { ownedAccountIds, resourceAuthority, resourceAuthorityForApp } from "./resource-policy.ts";
 
 const GrantRow = Schema.Struct({
   userId: Schema.String,
@@ -153,4 +154,41 @@ export const hostedEventAuthority =
     }).pipe(
       Effect.provideService(GroupDatabase, database.pipe(Effect.orDie)),
       Effect.withSpan("hosted.events.authorize"),
+    );
+
+export const hostedEventStanding =
+  (database: Effect.Effect<SqlClient.SqlClient, StorageError>, origins: ResourceOrigins) =>
+  (subscription: EventSubscriber) =>
+    Effect.gen(function* () {
+      const sql = yield* database;
+      const standing = yield* grantStanding(sql, subscription.principal, origins);
+      if (
+        Option.isNone(standing) ||
+        standing.value.userId !== subscription.subject ||
+        organizationOwner(standing.value.organization) !== subscription.owner
+      )
+        return yield* new EventAccessRevoked();
+      if (subscription.app !== null && subscription.event !== null) {
+        const access = grantEventAccess(
+          standing.value.policy,
+          subscription.app,
+          subscription.event,
+        );
+        if (access === undefined) return yield* new EventAccessRevoked();
+        const { access: app } = yield* resourceAuthorityForApp(
+          standing.value.organization,
+          standing.value.userId,
+          subscription.app,
+        ).pipe(
+          Effect.catchTag("OrganizationForbidden", () => Effect.fail(new EventAccessRevoked())),
+        );
+        if (!app.canUse) return yield* new EventAccessRevoked();
+        return;
+      }
+      yield* resourceAuthority(standing.value.organization, standing.value.userId).pipe(
+        Effect.catchTag("OrganizationForbidden", () => Effect.fail(new EventAccessRevoked())),
+      );
+    }).pipe(
+      Effect.provideService(GroupDatabase, database.pipe(Effect.orDie)),
+      Effect.withSpan("hosted.events.standing"),
     );

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping the cursor scope-tag check lets a cursor minted for another owner, principal, name or filter set replay this stream."
+}

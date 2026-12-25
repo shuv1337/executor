@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping the per-tick standing check leaves an idle stream open after its grant is revoked."
+}

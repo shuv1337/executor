@@ -93,7 +93,7 @@ const grantedBackend = (sql: SqlClient.SqlClient, executor: Executor, principal:
             ? { owner: localOwner, app: null, event: null }
             : { app: target.app, event: target.event },
         key: { ...key, principal },
-        subject: principal,
+        subject: localActor,
       }),
     unsubscribeEvent: ({ key }) => executor.events.unsubscribe({ ...key, principal }),
     eventDefinitions: () =>

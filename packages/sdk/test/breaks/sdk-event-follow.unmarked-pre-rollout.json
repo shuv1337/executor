@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating rows without an audience field as anyone delivers pre-rollout rows instead of withholding them and signaling truncation."
+}
