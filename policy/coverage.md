@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 44        | 0    | 30           | 1         | 13      |
-| `tools`         | 52        | 1    | 25           | 18        | 8       |
+| `tools`         | 53        | 1    | 25           | 19        | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 36        | 0    | 22           | 10        | 4       |
 | `approvals`     | 17        | 0    | 11           | 2         | 4       |
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 426       | 9    | 240          | 45        | 132     |
+| all             | 427       | 9    | 240          | 46        | 132     |
 
 ## Entrypoints
 
@@ -704,6 +704,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.browse-tools/api-list` (works; local-api, cloud-api, self-host-api): journey `api-runtime.tools-cloud (cloud-api)`, `api-runtime.tools-local (local-api)`, `api-runtime.tools-self-host (self-host-api)`
 - `tools.execute/verified-discovery` (works; mcp): test `mcp-execution-authority.paired-start`
 - `tools.execute/write-failure` (fails; mcp): test `mcp-execution-authority.write-failure`
+- `tools.execute/streaming-heartbeat` (works; mcp): test `mcp-call-heartbeat.streaming-heartbeat`
 - `tools.execute/unverified-start` (refuses; mcp): test `mcp-execution-authority.unverified-start`
 - `tools.execute/chained-calls` (works; cli, mcp): journey `execute.chained-cli (cli)`, `execute.chained-mcp (mcp)`
 - `tools.execute/role-change-write` (works; mcp): neither

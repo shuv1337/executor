@@ -464,7 +464,7 @@ export const DescribeTool = McpTool.make("describe", {
   .annotate(McpTool.Destructive, false);
 
 export const callDescription =
-  "Call Executor app tools directly by exact path from search. Pass one {path, input} as calls, or an array of independent calls to run them concurrently; results come back in the same order, each with ok and its value or error. Use execute instead when one call's output feeds another, or to filter a large result before it reaches you. Never ask the user for secrets in chat; accounts connect through Executor's secure links.";
+  "Call Executor app tools directly by exact path from search. Pass one {path, input} as calls, or an array of independent calls to run them concurrently; results come back in the same order, each with ok and its value or error. Use execute instead when one call's output feeds another, or to filter a large result before it reaches you. Never ask the user for secrets in chat; accounts connect through Executor's secure links. If a write call fails with a transport error or timeout, check state before retrying; the change may already have been applied.";
 export const CallTool = McpTool.make("call", {
   description: `${callDescription} If approval-required or input-required is returned, show it to the user and call resume with their answer; never repeat the call to continue it.`,
   dependencies: [HttpServerRequest.HttpServerRequest],

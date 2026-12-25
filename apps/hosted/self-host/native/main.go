@@ -1153,12 +1153,14 @@ func startingGate(opened <-chan struct{}, next http.Handler) http.Handler {
 
 // Bound request reads and idle keep-alives, not response duration: MCP,
 // subscriptions and SSE can legitimately remain open indefinitely.
+// IdleTimeout stays above common proxy keep-alive defaults (Cloudflare Tunnel
+// 90s, Caddy 120s) to avoid idle-close ECONNRESET races on reused connections.
 func newPublicServer(handler http.Handler) *http.Server {
 	return &http.Server{
 		Handler:           handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Minute,
-		IdleTimeout:       90 * time.Second,
+		IdleTimeout:       125 * time.Second,
 		MaxHeaderBytes:    1 << 20,
 	}
 }

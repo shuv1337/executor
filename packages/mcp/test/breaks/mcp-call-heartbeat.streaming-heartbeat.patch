@@ -1,0 +1,20 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -854,15 +854,7 @@
+             const instructions =
+               discoverIds.length === 0
+                 ? undefined
+                 : yield* surfaceInstructions(options.backend, state);
+-            const streamsToolCall =
+-              !parsed.batch &&
+-              single !== undefined &&
+-              single.method === "tools/call" &&
+-              single.id !== undefined &&
+-              acceptsEventStream(request);
+-            const response = streamsToolCall
+-              ? yield* streamToolCall(respondWith(nextRequest))
+-              : yield* respondWith(nextRequest);
++            const response = yield* respondWith(nextRequest);
+             const legacy2025 = request.headers["mcp-protocol-version"] === "2025-03-26";
+             const rewriters = new Map<JsonRpcId, ResultRewriter>();

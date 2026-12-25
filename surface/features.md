@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 426
+- behaviors: 427
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2750,6 +2750,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `write-failure` fails: If an app reports a missing tool after a possible write, execute and call preserve the failure and warn against repeating the change.
 - behavior `write-failure` proof: The response identifies the failed call and includes the non-retryable write warning. A discovery miss returned as UnknownTool has no failed call.
 - behavior `write-failure` only on: `mcp`
+- behavior `streaming-heartbeat` works: When an MCP client accepts event streams, a call or execute request opens an event stream immediately and sends keep-alive comments while running before delivering the final JSON-RPC response.
+- behavior `streaming-heartbeat` proof: Held call and execute requests return text/event-stream headers before the tool resolves, emit : keep-alive comments on 5-second clock intervals, interrupt the running call on client disconnect, and deliver the final JSON-RPC result on completion while keeping non-execution and rejected requests as JSON.
+- behavior `streaming-heartbeat` only on: `mcp`
 - behavior `unverified-start` refuses: When Executor cannot verify access, execute and call refuse to start.
 - behavior `unverified-start` proof: No program starts and the app receives no discovery or tool requests.
 - behavior `unverified-start` only on: `mcp`

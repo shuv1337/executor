@@ -710,7 +710,7 @@ reads fail with "Could not reach the server".
 ### Rate limits behind a proxy
 
 The public listener allows 10 seconds for headers, 30 minutes to read a request
-and 90 seconds between keep-alive requests. It does not impose a deadline on
+and 125 seconds between keep-alive requests. It does not impose a deadline on
 streaming responses. Git pack POSTs on the app Git routes use a two-minute
 read idle timeout instead of the 30-minute deadline and have no 2 GiB body limit.
 OAuth client registration allows 64 KiB, 32 redirect URIs of up to 2,048 characters

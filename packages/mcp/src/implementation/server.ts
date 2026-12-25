@@ -2,16 +2,18 @@ import {
   Cause,
   Clock,
   Context,
+  Deferred,
   Effect,
   Exit,
+  Fiber,
   Layer,
   Match,
   Option,
   Predicate,
   Schema,
+  Scope,
   Stream,
   Tracer,
-  type Scope,
 } from "effect";
 import { McpProtocol, McpSchema, McpServer } from "effect/ai";
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -159,10 +161,16 @@ const withJsonBody = (
   });
 };
 
+class ToolCallStarted extends Context.Service<ToolCallStarted, Deferred.Deferred<void>>()(
+  "executor/mcp/ToolCallStarted",
+) {}
+
 const observeExecution =
   (name: "mcp.execute" | "mcp.call" | "mcp.resume") =>
   <A extends McpExecutionResult, E, R>(work: Effect.Effect<A, E, R>) =>
     Effect.gen(function* () {
+      const toolCallStarted = yield* Effect.serviceOption(ToolCallStarted);
+      if (Option.isSome(toolCallStarted)) yield* Deferred.succeed(toolCallStarted.value, undefined);
       const started = yield* Clock.currentTimeMillis;
       yield* Effect.annotateCurrentSpan("executor.attempt.id", crypto.randomUUID());
       return yield* work.pipe(
@@ -234,6 +242,84 @@ const browserSessionSuffix = (session: string) => `,"browser",${JSON.stringify(s
 const browserIdentity = (product: string, session: string) =>
   JSON.stringify([product, "browser", session]);
 
+const sseEncoder = new TextEncoder();
+const keepAliveComment = sseEncoder.encode(": keep-alive\n\n");
+
+const mediaTypes = (header: string | undefined) =>
+  (header ?? "").split(",").flatMap((part) => {
+    const [type, ...parameters] = part.split(";").map((piece) => piece.trim().toLowerCase());
+    const quality = parameters.find((parameter) => parameter.startsWith("q="));
+    const value = quality === undefined ? 1 : Number(quality.slice(2));
+    return type === undefined || !Number.isFinite(value) || value <= 0 || value > 1 ? [] : [type];
+  });
+
+const acceptsEventStream = (request: HttpServerRequest.HttpServerRequest) =>
+  mediaTypes(request.headers["accept"]).includes("text/event-stream");
+
+const frameSseLines = (text: string): ReadonlyArray<Uint8Array> => {
+  const lines = text.split("\n").filter((line) => line.length > 0);
+  return lines.length === 0
+    ? []
+    : [sseEncoder.encode(lines.map((line) => `data: ${line}\n\n`).join(""))];
+};
+
+const toSseBodyStream = (
+  response: HttpServerResponse.HttpServerResponse,
+): Stream.Stream<Uint8Array, unknown> => {
+  const contentType =
+    (response.body._tag === "Empty" ? undefined : response.body.contentType) ??
+    response.headers["content-type"] ??
+    "application/json";
+  const isEventStream = contentType.split(";")[0]?.trim().toLowerCase() === "text/event-stream";
+  if (response.body._tag === "Stream") {
+    if (isEventStream) return response.body.stream;
+    return response.body.stream.pipe(
+      Stream.decodeText,
+      Stream.splitLines,
+      Stream.filter((line) => line.length > 0),
+      Stream.map((line) => sseEncoder.encode(`data: ${line}\n\n`)),
+    );
+  }
+  if (response.body._tag === "Uint8Array") {
+    if (isEventStream) return Stream.succeed(response.body.body);
+    const frames = frameSseLines(new TextDecoder().decode(response.body.body));
+    return frames.length === 0 ? Stream.empty : Stream.fromIterable(frames);
+  }
+  return Stream.empty;
+};
+
+const streamToolCall = <E, R>(
+  run: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>,
+): Effect.Effect<HttpServerResponse.HttpServerResponse, E, R | Scope.Scope> =>
+  Effect.gen(function* () {
+    const parentScope = yield* Effect.scope;
+    const childScope = yield* Scope.fork(parentScope);
+    const started = yield* Deferred.make<void>();
+    const fiber = yield* Effect.forkIn(
+      Effect.interruptible(run).pipe(
+        Effect.provideService(Scope.Scope, childScope),
+        Effect.provideService(ToolCallStarted, started),
+      ),
+      childScope,
+      { startImmediately: true },
+    );
+    const outcome = yield* Effect.interruptible(
+      Effect.raceFirst(
+        Effect.as(Deferred.await(started), { _tag: "started" as const }),
+        Effect.map(Fiber.await(fiber), (exit) => ({ _tag: "done" as const, exit })),
+      ),
+    );
+    if (outcome._tag === "done") return yield* outcome.exit;
+    const body = Stream.succeed(keepAliveComment).pipe(
+      Stream.concat(Stream.unwrap(Fiber.join(fiber).pipe(Effect.map(toSseBodyStream)))),
+      Stream.onExit((exit) => Scope.close(childScope, exit)),
+    );
+    return HttpServerResponse.stream(body, {
+      contentType: "text/event-stream",
+      headers: { "cache-control": "no-store" },
+    });
+  });
+
 const withSseHeartbeat = (response: HttpServerResponse.HttpServerResponse) => {
   const body = response.body;
   const contentType = response.headers["content-type"];
@@ -242,10 +328,9 @@ const withSseHeartbeat = (response: HttpServerResponse.HttpServerResponse) => {
     contentType?.split(";")[0]?.trim() !== "text/event-stream"
   )
     return response;
-  const comment = new TextEncoder().encode(": keep-alive\n\n");
   const heartbeat = Stream.tick("5 seconds").pipe(
     Stream.drop(1),
-    Stream.map(() => comment),
+    Stream.map(() => keepAliveComment),
   );
   return HttpServerResponse.setBody(
     response,
@@ -769,7 +854,15 @@ export const makeMcp = (options: McpOptions) =>
               discoverIds.length === 0
                 ? undefined
                 : yield* surfaceInstructions(options.backend, state);
-            const response = yield* respondWith(nextRequest);
+            const streamsToolCall =
+              !parsed.batch &&
+              single !== undefined &&
+              single.method === "tools/call" &&
+              single.id !== undefined &&
+              acceptsEventStream(request);
+            const response = streamsToolCall
+              ? yield* streamToolCall(respondWith(nextRequest))
+              : yield* respondWith(nextRequest);
             const legacy2025 = request.headers["mcp-protocol-version"] === "2025-03-26";
             const rewriters = new Map<JsonRpcId, ResultRewriter>();
             if (instructions !== undefined)

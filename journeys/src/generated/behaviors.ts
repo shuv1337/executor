@@ -384,6 +384,7 @@ export const behaviorIds = [
   "tools.execute/pauses-for-approval",
   "tools.execute/program-error",
   "tools.execute/role-change-write",
+  "tools.execute/streaming-heartbeat",
   "tools.execute/unverified-start",
   "tools.execute/verified-discovery",
   "tools.execute/write-failure",
