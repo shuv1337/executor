@@ -78,10 +78,14 @@ below on PRs targeting `v2`:
   [`.node-version`](.node-version) first on `PATH`. On shuvdev, for example,
   `export PATH="$HOME/.vite-plus/js_runtime/node/24.20.0/bin:$PATH"`.
 - Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
-  suites, `fork-ci/native` runs the Go tests, `fork-ci/security-e2e` runs the
+  suites, `fork-ci/native` runs the Go tests, `fork-ci/local-journeys` runs every
+  journey on the `local-api` surface, `fork-ci/security-e2e` runs the
   fork's self-host and local security scenarios, and `fork-ci/cloud-security-e2e`
   runs the managed Cloud security scenarios in parallel. Rely on those jobs
   instead of a local full suite.
+- A change to the `apps` version or to what an app build declares changes the Local API
+  recordings. Re-record them with `bun run journeys <files> --journey <ids> --update` and
+  review every changed line.
 
 ## Heavy commands go to boat.dev (upstream only)
 
