@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
 | `cli`           | 86        | 59             | 16      | 11      |
-| `mcp`           | 60        | 23             | 11      | 26      |
+| `mcp`           | 61        | 23             | 11      | 27      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -857,6 +857,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.execute/pauses-for-approval` (works): journey `execute.pause-mcp`
 - `tools.execute/program-error` (fails): journey `execute.error-mcp`
 - `tools.execute/role-change-write` (works): blocked: The generic MCP journeys do not run the Cloud session's access hint path. The fork's managed Cloud PAT role-change E2E keeps the same session open across the role change and counts the resulting writes.
+- `tools.execute/streaming-heartbeat` (works): none
 - `tools.execute/unverified-start` (refuses): none
 - `tools.execute/verified-discovery` (works): none
 - `tools.execute/write-failure` (fails): none

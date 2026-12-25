@@ -186,7 +186,7 @@ func TestPublicListenerBounds(t *testing.T) {
 		w.WriteHeader(http.StatusAccepted)
 	})))
 	if server.ReadHeaderTimeout <= 0 || server.ReadTimeout < 10*time.Minute ||
-		server.IdleTimeout <= 0 || server.MaxHeaderBytes <= 0 || server.WriteTimeout != 0 {
+		server.IdleTimeout <= 120*time.Second || server.MaxHeaderBytes <= 0 || server.WriteTimeout != 0 {
 		t.Fatal("public listener must bound reads and idle connections but allow streaming replies")
 	}
 	for _, test := range []struct {

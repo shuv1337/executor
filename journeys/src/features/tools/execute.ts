@@ -29,6 +29,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "streaming-heartbeat",
+      outcome: "works",
+      observed:
+        "When an MCP client accepts event streams, a call or execute request opens an event stream immediately and sends keep-alive comments while running before delivering the final JSON-RPC response.",
+      proof:
+        "Held call and execute requests return text/event-stream headers before the tool resolves, emit : keep-alive comments on 5-second clock intervals, interrupt the running call on client disconnect, and deliver the final JSON-RPC result on completion while keeping non-execution and rejected requests as JSON.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "unverified-start",
       outcome: "refuses",
       observed: "When Executor cannot verify access, execute and call refuse to start.",

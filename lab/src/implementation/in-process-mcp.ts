@@ -34,6 +34,7 @@ export const inProcessMcp = (
     | "interactions"
     | "toolMode"
     | "eventStreams"
+    | "browser"
   > & {
     readonly clientName?: string;
     readonly withRequestScope?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -49,7 +50,10 @@ export const inProcessMcp = (
       caller: Effect.succeed("agent"),
       mode: Effect.succeed(mode),
       toolMode: options.toolMode ?? Effect.succeed("legacy"),
-      browser: { pollMs: 0, url: () => Effect.succeed("https://example.test/approve") },
+      browser: options.browser ?? {
+        pollMs: 0,
+        url: () => Effect.succeed("https://example.test/approve"),
+      },
       instructions: "Executor lab",
       limits: defaultMcpLimits,
       annotateSkillRead: () => Effect.void,

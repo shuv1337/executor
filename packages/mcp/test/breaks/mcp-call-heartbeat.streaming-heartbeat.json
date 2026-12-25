@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without streaming tools/call immediately, call and execute block until completion instead of opening an SSE stream with keep-alive heartbeats."
+}
