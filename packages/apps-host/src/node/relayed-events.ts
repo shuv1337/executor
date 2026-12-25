@@ -166,6 +166,7 @@ export const relayedEvents = (input: {
                 description: event.description ?? event.name,
                 filters: event.inputSchema,
                 payload: event.payloadSchema ?? {},
+                relayed: true,
               },
             ],
       );

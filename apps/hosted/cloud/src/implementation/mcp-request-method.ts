@@ -6,6 +6,7 @@ type StatelessClientMethod =
   | "server/discover"
   | "subscriptions/listen"
   | "events/list"
+  | "events/stream"
   | "events/subscribe"
   | "events/unsubscribe";
 type ClientMethod =
@@ -30,6 +31,7 @@ const methods = new Set(
     "logging/setLevel": true,
     "subscriptions/listen": true,
     "events/list": true,
+    "events/stream": true,
     "events/subscribe": true,
     "events/unsubscribe": true,
     "notifications/initialized": true,

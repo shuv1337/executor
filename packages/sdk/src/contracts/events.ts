@@ -333,7 +333,7 @@ export interface FollowEvents {
   readonly selection?: EventSelection | undefined;
   /** Opaque cursor from an earlier stream, or `null` / `undefined` to start live from now. */
   readonly cursor?: string | null | undefined;
-  /** Optional maximum replay age in milliseconds, clamped to the 1 hour replay window. */
+  /** Optional maximum age of what `cursor` replays, clamped to the 1 hour replay window. */
   readonly maxAgeMs?: number | undefined;
 }
 
@@ -354,15 +354,27 @@ export interface StreamHeartbeat {
   readonly truncated: boolean;
 }
 
-export type FollowedEvent = StreamedEvent | StreamHeartbeat;
+/** A live poll the store could not answer. Nothing is skipped: the next poll reads it again. */
+export interface StreamFault {
+  readonly kind: "fault";
+  readonly cursor: string;
+}
+
+export type FollowedEvent = StreamedEvent | StreamHeartbeat | StreamFault;
 
 /** Active event stream: initial cursor/truncation metadata plus replayed and live items. */
 export interface EventFollow {
   readonly cursor: string;
   readonly truncated: boolean;
+  /** The payload schema the app declares, when the target is one event. */
+  readonly payload: AppEventDefinition["payload"] | undefined;
+  /**
+   * Fails when the subscriber loses access, the app or event is gone, or the app no longer declares
+   * the filters the arguments name.
+   */
   readonly events: Stream.Stream<
     FollowedEvent,
-    EventAccessRevoked | StorageError | CredentialsError
+    EventAccessRevoked | EventNotFound | EventDefinitionChanged
   >;
 }
 

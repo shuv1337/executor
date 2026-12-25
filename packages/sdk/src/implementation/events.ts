@@ -1,4 +1,4 @@
-import { Clock, Data, Duration, Effect, Option, Redacted, Schema, Stream } from "effect";
+import { Clock, Data, Duration, Effect, Option, Redacted, Result, Schema, Stream } from "effect";
 import { Base64 } from "effect/encoding";
 import { traceFailure } from "@executor-js/telemetry/failed-span";
 import { DeclaredEvents } from "apps/contracts";
@@ -1145,28 +1145,27 @@ export const makeEvents = (input: {
           field: "maxAgeMs",
           message: "maxAgeMs must be a non-negative number of milliseconds.",
         });
-      const resolved =
+      const resolveTarget =
         app === null
-          ? { exists: true, filters: undefined }
-          : yield* declared(app).pipe(
+          ? Effect.succeed({ exists: true, declared: undefined })
+          : declared(app).pipe(
               Effect.map(({ owner, events }) => ({
                 exists: owner === request.owner && (event === null || Object.hasOwn(events, event)),
-                filters:
-                  event !== null && Object.hasOwn(events, event)
-                    ? events[event]!.filters
-                    : undefined,
+                declared:
+                  event !== null && Object.hasOwn(events, event) ? events[event] : undefined,
               })),
             );
-      if (!resolved.exists) return yield* new EventNotFound({ kind: "event" });
-      const fits =
-        resolved.filters === undefined
+      const fits = (filters: Readonly<Record<string, unknown>> | undefined) =>
+        filters === undefined
           ? Object.keys(request.arguments).length === 0
-          : fitsFilters(resolved.filters, request.arguments);
-      if (!fits)
+          : fitsFilters(filters, request.arguments);
+      const resolved = yield* resolveTarget;
+      if (!resolved.exists) return yield* new EventNotFound({ kind: "event" });
+      if (!fits(resolved.declared?.filters))
         return yield* new EventSubscriptionInvalid({
           field: "arguments",
           message:
-            resolved.filters === undefined
+            resolved.declared === undefined
               ? "A selection of several events takes no filter arguments; select one event to filter it."
               : "The arguments must be filters this event declares, each with a value its schema accepts.",
         });
@@ -1295,13 +1294,8 @@ export const makeEvents = (input: {
           advanceCutoff({ createdAt: oldestKept[1], id: oldestKept[0] });
       };
 
-      const boundFloorAt = (time: number) => {
-        const oneHourFloor = time - eventStreamLimits.maxReplayMs;
-        const maxAgeFloor =
-          request.maxAgeMs === undefined ? Number.NEGATIVE_INFINITY : time - request.maxAgeMs;
-        const retentionFloor = time - limits.retentionMs;
-        return Math.max(oneHourFloor, maxAgeFloor, retentionFloor);
-      };
+      const boundFloorAt = (time: number) =>
+        time - Math.min(eventStreamLimits.maxReplayMs, limits.retentionMs);
 
       const evaluateRows = (
         rows: ReadonlyArray<{
@@ -1320,6 +1314,7 @@ export const makeEvents = (input: {
       ) =>
         Effect.gen(function* () {
           const emitted: Array<StreamedEvent> = [];
+          const read: Array<readonly [id: string, createdAt: number]> = [];
           let sawUnmarked = false;
           for (const row of rows) {
             if (seen.has(row.id) || beforeCutoff(row)) continue;
@@ -1333,39 +1328,39 @@ export const makeEvents = (input: {
                 Effect.mapError(() => new StorageError()),
               );
             if (body.relayedEventId !== undefined) {
-              seen.set(row.id, createdAt);
+              read.push([row.id, createdAt]);
               continue;
             }
             if (body.audience === undefined) {
-              seen.set(row.id, createdAt);
+              read.push([row.id, createdAt]);
               sawUnmarked = true;
               continue;
             }
             if (body.audience !== "anyone" && body.audience.member !== request.subject) {
-              seen.set(row.id, createdAt);
+              read.push([row.id, createdAt]);
               continue;
             }
             if (!matches(request.arguments, body.filters)) {
-              seen.set(row.id, createdAt);
+              read.push([row.id, createdAt]);
               continue;
             }
             const authorized = yield* authorizeOccurrence(subscriber, row);
             if (authorized === "revoked") return yield* new EventAccessRevoked();
             if (authorized === "unavailable") return yield* new StorageError();
             if (authorized === "hidden") {
-              seen.set(row.id, createdAt);
+              read.push([row.id, createdAt]);
               continue;
             }
             let data: Schema.Json = body.data;
             if (request.selection !== undefined) {
               const slug = slugByApp.get(String(row.app));
               if (slug === undefined) {
-                seen.set(row.id, createdAt);
+                read.push([row.id, createdAt]);
                 continue;
               }
               data = { app: slug, event: row.name, data: body.data };
             }
-            seen.set(row.id, createdAt);
+            read.push([row.id, createdAt]);
             emitted.push({
               kind: "event",
               eventId: row.eventId,
@@ -1375,6 +1370,7 @@ export const makeEvents = (input: {
               cursor: formatCursor(cursorTsFor(createdAt)),
             });
           }
+          for (const [id, createdAt] of read) seen.set(id, createdAt);
           return { emitted, sawUnmarked };
         });
 
@@ -1391,7 +1387,10 @@ export const makeEvents = (input: {
         lastEmittedCursorTs = startNow;
         initialCursor = formatCursor(startNow);
       } else {
-        const boundFloor = boundFloorAt(startNow);
+        const boundFloor = Math.max(
+          boundFloorAt(startNow),
+          request.maxAgeMs === undefined ? Number.NEGATIVE_INFINITY : startNow - request.maxAgeMs,
+        );
         const effectiveCursorTs = Math.min(cursorTs, startNow);
         const replayFloor = Math.max(effectiveCursorTs, boundFloor);
         startOrResumePoint = replayFloor;
@@ -1419,8 +1418,21 @@ export const makeEvents = (input: {
         initialCursor = formatCursor(lastEmittedCursorTs);
       }
 
+      const checkLive = Effect.gen(function* () {
+        const standing = yield* Effect.result(checkStanding);
+        const live = yield* resolveTarget;
+        if (Result.isFailure(standing))
+          return yield* app !== null &&
+          !live.exists &&
+          Schema.is(EventAccessRevoked)(standing.failure)
+            ? new EventNotFound({ kind: "event" })
+            : standing.failure;
+        if (!live.exists) return yield* new EventNotFound({ kind: "event" });
+        if (!fits(live.declared?.filters)) return yield* new EventDefinitionChanged();
+      });
+
       const pollTick = Effect.gen(function* () {
-        yield* checkStanding;
+        yield* checkLive;
         const pollNow = yield* now;
         const ageBound = boundFloorAt(pollNow);
         const desiredFloor = Math.max(
@@ -1435,20 +1447,20 @@ export const makeEvents = (input: {
           ? fetched.rows.slice(0, eventStreamLimits.maxReplayRows)
           : fetched.rows;
         const chronological = keptDesc.slice().reverse();
+        const safeCeiling = Math.max(startOrResumePoint, pollNow - eventStreamLimits.overlapMs);
+        let nextCursorTs = lastEmittedCursorTs;
+        const evaluated = yield* evaluateRows(chronological, fetched.slugByApp, (createdAt) => {
+          nextCursorTs = Math.max(nextCursorTs, Math.min(createdAt, safeCeiling));
+          return nextCursorTs;
+        });
         if (hitRowCap && chronological[0] !== undefined)
           advanceCutoff({
             createdAt: chronological[0].createdAt.getTime(),
             id: chronological[0].id,
           });
-        const safeCeiling = Math.max(startOrResumePoint, pollNow - eventStreamLimits.overlapMs);
-        const evaluated = yield* evaluateRows(chronological, fetched.slugByApp, (createdAt) => {
-          const next = Math.max(lastEmittedCursorTs, Math.min(createdAt, safeCeiling));
-          lastEmittedCursorTs = next;
-          return next;
-        });
         lastPollAt = pollNow;
         pruneSeen(pollFloor);
-        lastEmittedCursorTs = Math.max(lastEmittedCursorTs, safeCeiling);
+        lastEmittedCursorTs = Math.max(nextCursorTs, safeCeiling);
         const cursor = formatCursor(lastEmittedCursorTs);
         const tickTruncated = hitAgeBound || hitRowCap || evaluated.sawUnmarked;
         const items: Array<FollowedEvent> = [...evaluated.emitted];
@@ -1462,7 +1474,14 @@ export const makeEvents = (input: {
             Effect.withTracerEnabled(true),
           );
         return items;
-      }).pipe(Effect.withTracerEnabled(false));
+      }).pipe(
+        Effect.catchTag("StorageError", () =>
+          Effect.sync((): ReadonlyArray<FollowedEvent> => [
+            { kind: "fault", cursor: formatCursor(lastEmittedCursorTs) },
+          ]),
+        ),
+        Effect.withTracerEnabled(false),
+      );
 
       const live = Stream.fromIterableEffectRepeat(
         Effect.sleep(Duration.millis(eventStreamLimits.pollMs)).pipe(
@@ -1474,6 +1493,7 @@ export const makeEvents = (input: {
       return {
         cursor: initialCursor,
         truncated,
+        payload: resolved.declared?.payload,
         events: Stream.concat(Stream.fromIterable(replayed), live),
       };
     }).pipe(Effect.withSpan("sdk.events.follow"));

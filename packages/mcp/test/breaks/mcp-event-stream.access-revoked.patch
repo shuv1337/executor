@@ -1,0 +1,14 @@
+diff --git a/packages/mcp/src/implementation/event-stream.ts b/packages/mcp/src/implementation/event-stream.ts
+--- a/packages/mcp/src/implementation/event-stream.ts
++++ b/packages/mcp/src/implementation/event-stream.ts
+@@ -279,9 +279,7 @@
+               }),
+             ),
+             Stream.flattenIterable,
+-            Stream.catch((error) =>
+-              Stream.succeed(notify("terminated", { error: streamError(error) })),
+-            ),
++            Stream.catch(() => Stream.empty),
+           ),
+         ),
+         Stream.concat(Stream.succeed(frame({ id, result: { resultType: "complete", _meta } }))),

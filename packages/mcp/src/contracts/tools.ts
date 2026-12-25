@@ -60,4 +60,5 @@ export interface McpOptions {
   readonly interactions?: InteractionRecords;
   readonly allowPendingSummaries?: Effect.Effect<boolean>;
   readonly partition?: Effect.Effect<string>;
+  readonly eventStreams?: boolean;
 }

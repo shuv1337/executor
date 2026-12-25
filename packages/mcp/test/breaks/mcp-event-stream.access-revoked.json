@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Closing a revoked stream without its terminated notice looks like a dropped connection, so the client keeps reconnecting."
+}

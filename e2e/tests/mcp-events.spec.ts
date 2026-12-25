@@ -1,10 +1,12 @@
 import { expect, layer } from "@effect/vitest";
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Effect, Schema, Stream } from "effect";
+import { HttpClient, HttpClientRequest } from "effect/http";
 import { randomUUID } from "node:crypto";
 import { scenarios } from "../test-plan.ts";
 import { Api } from "../support/api.ts";
 import { Actors } from "../support/actors.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
+import { Target } from "../support/platform.ts";
 import {
   Discovered,
   EventList,
@@ -12,8 +14,13 @@ import {
   Granted,
   Occurrence,
   eventFixtures,
+  meta,
+  revision,
   secrets,
 } from "../support/events.ts";
+import { reveal } from "../support/failure-text.ts";
+
+const Notification = Schema.Struct({ method: Schema.String, params: Schema.Unknown });
 
 layer(HostedLive, { excludeTestServices: true })("MCP events", (it) => {
   it.effect(
@@ -23,7 +30,9 @@ layer(HostedLive, { excludeTestServices: true })("MCP events", (it) => {
         context,
         Effect.gen(function* () {
           const api = yield* Api,
-            actors = yield* Actors;
+            actors = yield* Actors,
+            target = yield* Target,
+            selfHost = target.metadata.target === "self-host";
           const {
             prefix,
             suffix,
@@ -61,9 +70,12 @@ layer(HostedLive, { excludeTestServices: true })("MCP events", (it) => {
           const discovered = yield* ok(Discovered, yield* rpc("server/discover"));
           expect(discovered.capabilities.events).toEqual({});
           const listed = yield* ok(EventList, yield* rpc("events/list"));
-          expect(listed.events.map((event) => event.name)).toEqual([appEvent]);
+          expect(listed.events.map((event) => event.name)).toEqual([
+            appEvent,
+            `${emitter.slug}.issue.opened`,
+          ]);
           expect(listed.events[0]).toMatchObject({
-            delivery: ["webhook"],
+            delivery: selfHost ? ["webhook", "push"] : ["webhook"],
             inputSchema: {
               type: "object",
               properties: { app: { type: "string" }, event: { type: "string" } },
@@ -71,8 +83,56 @@ layer(HostedLive, { excludeTestServices: true })("MCP events", (it) => {
             payloadSchema: { type: "object", required: ["app", "event", "data"] },
           });
           expect(listed.events[0]?.inputSchema.required).toBeUndefined();
-          expect(JSON.stringify(listed)).not.toContain(emitter.slug);
+          expect(JSON.stringify(listed.events[0])).not.toContain(emitter.slug);
           expect(JSON.stringify(listed)).not.toContain(receiver.slug);
+
+          const streamed = { name, arguments: { repo: "acme/widgets" } };
+          if (selfHost) {
+            const http = yield* HttpClient.HttpClient;
+            const request = yield* HttpClientRequest.post(`${target.metadata.origin}/mcp`).pipe(
+              HttpClientRequest.bearerToken(reveal(key.key)),
+              HttpClientRequest.setHeaders({
+                accept: "application/json, text/event-stream",
+                "mcp-protocol-version": revision,
+                "mcp-method": "events/stream",
+                "mcp-name": name,
+                "x-executor-organization": actors.organization.id,
+              }),
+              HttpClientRequest.bodyJson({
+                jsonrpc: "2.0",
+                id: 1,
+                method: "events/stream",
+                params: { ...streamed, _meta: meta },
+              }),
+            );
+            const pushed = yield* Stream.unwrap(
+              Effect.map(http.execute(request), (response) => response.stream),
+            ).pipe(
+              Stream.decodeText,
+              Stream.splitLines,
+              Stream.filter((line) => line.startsWith("data:")),
+              Stream.mapEffect((line) =>
+                Schema.decodeUnknownEffect(Schema.fromJsonString(Notification))(line.slice(5)),
+              ),
+              Stream.tap(({ method }) =>
+                method === "notifications/events/active" ? emit("acme/widgets", 90) : Effect.void,
+              ),
+              Stream.take(2),
+              Stream.runCollect,
+            );
+            expect(pushed).toMatchObject([
+              { method: "notifications/events/active", params: { truncated: false } },
+              {
+                method: "notifications/events/event",
+                params: { name, data: { title: "Issue 90", number: 90 } },
+              },
+            ]);
+          }
+          expect(
+            yield* refused(
+              yield* rpc("events/stream", { ...streamed, name: `${emitter.slug}.issue.closed` }),
+            ),
+          ).toMatchObject({ code: selfHost ? -32023 : -32026 });
 
           expect(yield* refused(yield* subscribe({ secret: "not-a-secret" }))).toMatchObject({
             code: -32602,

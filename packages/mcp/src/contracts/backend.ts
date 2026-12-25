@@ -17,7 +17,9 @@ import type {
   AppSkillDocument,
   AppId,
   EventCallbackFailed,
+  EventAccessRevoked,
   EventDefinitionChanged,
+  EventFollow,
   EventNotFound,
   EventSubscription,
   EventSubscriptionGrant,
@@ -47,12 +49,15 @@ import type { ElicitationRequestId } from "./interactions.ts";
 
 export type McpEventKey = Omit<EventSubscriptionKey, "principal">;
 
+export type McpEventSelector = Omit<McpEventKey, "callbackUrl">;
+
 export interface AppEventType {
   readonly slug: string;
   readonly name: string;
   readonly description: string;
   readonly filters: Readonly<Record<string, unknown>>;
   readonly payload: Readonly<Record<string, unknown>>;
+  readonly relayed?: boolean | undefined;
 }
 
 export type McpEventTarget =
@@ -194,6 +199,12 @@ export interface McpBackend<E extends Error> {
       readonly target: McpEventTarget;
     },
   ) => Effect.Effect<EventSubscriptionGrant, E | McpEventError>;
+  readonly followEvent: (input: {
+    readonly key: McpEventSelector;
+    readonly target: McpEventTarget;
+    readonly cursor?: string | null | undefined;
+    readonly maxAgeMs?: number | undefined;
+  }) => Effect.Effect<EventFollow, E | McpEventError | EventAccessRevoked>;
   readonly unsubscribeEvent: (input: {
     readonly app: AppId | null;
     readonly key: McpEventKey;

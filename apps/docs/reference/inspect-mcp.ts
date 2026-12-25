@@ -23,6 +23,7 @@ const backend: McpBackend<Error> = {
   callTool: unused,
   findEventSubscription: unused,
   subscribeEvent: unused,
+  followEvent: unused,
   unsubscribeEvent: unused,
   resumeInvocation: unused,
 };

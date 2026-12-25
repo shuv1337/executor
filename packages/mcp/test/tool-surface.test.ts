@@ -201,6 +201,7 @@ const fakeBackend = (): McpBackend<Error> => {
       ),
     findEventSubscription: () => Effect.succeed(null),
     subscribeEvent: () => unused,
+    followEvent: () => unused,
     unsubscribeEvent: () => unused,
   };
 };

@@ -1,12 +1,18 @@
 import { Effect, Schema } from "effect";
 import { McpSchema } from "effect/ai";
 
-export type EventsMethod = "events/subscribe" | "events/unsubscribe";
+const eventsMethods = [
+  "events/subscribe",
+  "events/unsubscribe",
+  "events/stream",
+  "events/poll",
+] as const;
+export type EventsMethod = (typeof eventsMethods)[number];
 
 export const eventsMethodOf = (request: Request): EventsMethod | undefined => {
   if (request.method !== "POST") return undefined;
   const method = request.headers.get("mcp-method");
-  return method === "events/subscribe" || method === "events/unsubscribe" ? method : undefined;
+  return eventsMethods.find((known) => known === method);
 };
 
 const Rpc = Schema.Struct({

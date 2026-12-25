@@ -1,0 +1,11 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -775,7 +775,6 @@
+             if (instructions !== undefined)
+               for (const id of discoverIds)
+                 rewriters.set(id, (result) => ({ ...result, instructions }));
+-            if (options.eventStreams === true)
+               for (const { id, method } of parsed.entries)
+                 if (id !== undefined && method === "server/discover") {
+                   const prior = rewriters.get(id);

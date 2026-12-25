@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/event-stream.ts b/packages/mcp/src/implementation/event-stream.ts
+--- a/packages/mcp/src/implementation/event-stream.ts
++++ b/packages/mcp/src/implementation/event-stream.ts
+@@ -16,7 +16,7 @@
+ const subscriptionKey = "io.modelcontextprotocol/subscriptionId";
+ 
+ const streamErrorCode = {
+-  notFound: -32023,
++  notFound: McpSchema.NOT_FOUND_ERROR_CODE,
+   forbidden: -32024,
+   resourceExhausted: -32025,
+   unsupported: -32026,

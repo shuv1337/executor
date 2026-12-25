@@ -221,7 +221,8 @@ export const eventRpc = (organizationId: string) =>
             "content-type": "application/json",
             "mcp-protocol-version": revision,
             "mcp-method": method,
-            ...(method === "tools/call" && typeof params.name === "string"
+            ...((method === "tools/call" || method === "events/stream") &&
+            typeof params.name === "string"
               ? { "mcp-name": params.name }
               : {}),
             "x-executor-organization": organizationId,

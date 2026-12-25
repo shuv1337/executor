@@ -74,6 +74,7 @@ export const selfHostMcp = Effect.gen(function* () {
         mcpSessionStore(records),
         mcpInteractionStore(records, () => clock.currentTimeMillisUnsafe()),
         maxSessions,
+        true,
       ),
       (handler) => ({
         ...handler,

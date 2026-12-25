@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Checking only the grant on each poll leaves a stream open and silent after its event or filter is deployed away."
+}

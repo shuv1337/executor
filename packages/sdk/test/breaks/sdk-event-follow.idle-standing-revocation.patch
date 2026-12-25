@@ -1,11 +1,12 @@
 diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implementation/events.ts
 --- a/packages/sdk/src/implementation/events.ts
 +++ b/packages/sdk/src/implementation/events.ts
-@@ -1420,7 +1420,6 @@ export const makeEvents = (input: {
+@@ -1419,7 +1419,7 @@
        }
  
-       const pollTick = Effect.gen(function* () {
--        yield* checkStanding;
-         const pollNow = yield* now;
-         const ageBound = boundFloorAt(pollNow);
-         const desiredFloor = Math.max(
+       const checkLive = Effect.gen(function* () {
+-        const standing = yield* Effect.result(checkStanding);
++        const standing = Result.succeed(undefined) as Result.Result<void, EventAccessRevoked | StorageError>;
+         const live = yield* resolveTarget;
+         if (Result.isFailure(standing))
+           return yield* app !== null &&

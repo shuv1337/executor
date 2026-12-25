@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without heartbeats a quiet stream looks dead to its client, which closes and reopens it."
+}

@@ -1,0 +1,11 @@
+diff --git a/packages/mcp/src/implementation/event-stream.ts b/packages/mcp/src/implementation/event-stream.ts
+--- a/packages/mcp/src/implementation/event-stream.ts
++++ b/packages/mcp/src/implementation/event-stream.ts
+@@ -357,7 +357,6 @@
+         .followEvent({
+           key: selector,
+           target,
+-          ...(cursor === undefined ? {} : { cursor }),
+           ...(maxAgeMs === undefined ? {} : { maxAgeMs }),
+         })
+         .pipe(

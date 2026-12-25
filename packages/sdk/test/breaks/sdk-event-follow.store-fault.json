@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Letting a failed poll through ends the stream at the first moment the store cannot answer."
+}

@@ -33,6 +33,7 @@ const backend: McpBackend<Error> = {
   callTool: () => unreachable("callTool"),
   findEventSubscription: () => unreachable("findEventSubscription"),
   subscribeEvent: () => unreachable("subscribeEvent"),
+  followEvent: () => unreachable("followEvent"),
   unsubscribeEvent: () => unreachable("unsubscribeEvent"),
   resumeInvocation: () => unreachable("resumeInvocation"),
 };

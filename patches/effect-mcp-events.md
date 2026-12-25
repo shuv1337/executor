@@ -24,6 +24,14 @@ Only webhook delivery is modelled, which is what ChatGPT implements
 delivery, `notifications/events/*` and `gap`/`terminated` envelopes are not.
 The delivery itself is the application's: Executor signs and sends it.
 
+Executor's `events/stream` (SEP-3415 push delivery) is not part of this patch.
+`packages/mcp/src/implementation/event-stream.ts` answers it before a request
+reaches this server, so it repeats the transport checks `McpServer.layerHttp`
+makes and adds `capabilities.extensions["io.modelcontextprotocol/events"]` to the
+`server/discover` result. It uses the published codes `-32023` to `-32026`; the
+webhook methods here keep the draft's. When an Effect release serves push
+delivery, move the stream onto its handler and drop those checks.
+
 The declarations of the internal modules are left as released; only
 `McpSchema.d.ts` and `McpServer.d.ts` describe the additions. The patch is meant
 for upstream. Remove this part when an Effect release serves events.

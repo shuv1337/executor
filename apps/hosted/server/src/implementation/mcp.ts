@@ -385,6 +385,22 @@ export const hostedMcpBackend = Effect.gen(function* () {
           subject,
         });
       }).pipe((work) => observe("subscribeEvent", work)),
+    followEvent: ({ key, target, ...input }) =>
+      Effect.gen(function* () {
+        const { principal, subject } = yield* subscriber;
+        if (target.app !== null)
+          yield* requireUsableApp(target.app).pipe(
+            Effect.catchTag("AppNotFound", () => Effect.fail(new EventNotFound({ kind: "event" }))),
+          );
+        return yield* (yield* sdk).events.follow({
+          ...input,
+          ...key,
+          target,
+          owner: organization.owner,
+          principal,
+          subject,
+        });
+      }).pipe((work) => observe("followEvent", work)),
     unsubscribeEvent: ({ key }) =>
       Effect.gen(function* () {
         const { principal } = yield* subscriber;

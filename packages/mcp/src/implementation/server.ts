@@ -41,6 +41,7 @@ import { callTools, describeCatalog, executeProgram, searchCatalog } from "./exe
 import { decodeSkillsInput, skills } from "./skills.ts";
 import { makeSkillLoads, runningSkillLoads, skillCatalog } from "./skill-catalog.ts";
 import { eventsHandler } from "./events.ts";
+import { discoverEventStreams, makeEventStreams, opensEventStream } from "./event-stream.ts";
 import { withOperationSpan } from "./telemetry.ts";
 import { makeNativeApps } from "./native-apps.ts";
 import { type CatalogListing, CurrentCatalogListing, makeNativeCatalog } from "./native-catalog.ts";
@@ -291,6 +292,7 @@ export const makeMcp = (options: McpOptions) =>
       options.allowPendingSummaries,
     );
     const skillLoads = yield* makeSkillLoads;
+    const streamEvents = makeEventStreams(options);
     const handler = (mode: ElicitationMode) =>
       Effect.gen(function* () {
         const delivery = options.browser;
@@ -616,7 +618,7 @@ export const makeMcp = (options: McpOptions) =>
         const answer = yield* Layer.mergeAll(
           toolkit.pipe(Layer.provide(surfaceProbe.layer)),
           surfaceLayer(dispatch),
-          McpServer.events(eventsHandler(options.backend)),
+          McpServer.events(eventsHandler(options.backend, options.eventStreams)),
           McpServer.skillCatalog(skillCatalog(options.backend, skillLoads)),
           nativeLayer,
         ).pipe(
@@ -648,6 +650,9 @@ export const makeMcp = (options: McpOptions) =>
             if (request.method !== "POST") return yield* answer;
             const body = yield* Effect.orElseSucceed(request.text, () => "");
             const parsed = parseRequestBody(body);
+            const only = parsed?.batch === false ? parsed.entries[0] : undefined;
+            if (mode !== "native" && opensEventStream(request, parsed?.raw, only))
+              return yield* streamEvents(request, only);
             if (
               native !== undefined &&
               registersNative(body, parsed?.entries, nativeRegistration.known)
@@ -663,7 +668,7 @@ export const makeMcp = (options: McpOptions) =>
             };
             const surfaced = Effect.provideService(answer, CurrentSurfaceRequest, state);
             if (parsed === undefined) return yield* surfaced;
-            const single = !parsed.batch ? parsed.entries[0] : undefined;
+            const single = only;
             const listing =
               single === undefined
                 ? undefined
@@ -770,6 +775,12 @@ export const makeMcp = (options: McpOptions) =>
             if (instructions !== undefined)
               for (const id of discoverIds)
                 rewriters.set(id, (result) => ({ ...result, instructions }));
+            if (options.eventStreams === true)
+              for (const { id, method } of parsed.entries)
+                if (id !== undefined && method === "server/discover") {
+                  const prior = rewriters.get(id);
+                  rewriters.set(id, (result) => discoverEventStreams(prior?.(result) ?? result));
+                }
             if (response.status < 400)
               for (const id of listIds) {
                 const cursor = listCursors.get(id);

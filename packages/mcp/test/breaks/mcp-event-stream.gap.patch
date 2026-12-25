@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/event-stream.ts b/packages/mcp/src/implementation/event-stream.ts
+--- a/packages/mcp/src/implementation/event-stream.ts
++++ b/packages/mcp/src/implementation/event-stream.ts
+@@ -261,8 +261,6 @@
+               },
+             }),
+           ]);
+-        if (item.kind === "heartbeat" && item.truncated)
+-          return Effect.succeed([active(item.cursor, true)]);
+         return Effect.succeed(
+           now - sentAt >= heartbeatMs ? [notify("heartbeat", { cursor: item.cursor })] : [],
+         );

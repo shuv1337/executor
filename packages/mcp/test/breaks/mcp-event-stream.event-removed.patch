@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/events.ts b/packages/sdk/src/implementation/events.ts
+--- a/packages/sdk/src/implementation/events.ts
++++ b/packages/sdk/src/implementation/events.ts
+@@ -1432,7 +1432,7 @@
+       });
+ 
+       const pollTick = Effect.gen(function* () {
+-        yield* checkLive;
++        yield* checkStanding;
+         const pollNow = yield* now;
+         const ageBound = boundFloorAt(pollNow);
+         const desiredFloor = Math.max(

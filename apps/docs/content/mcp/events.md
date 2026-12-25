@@ -1,22 +1,22 @@
 ---
 title: MCP events
-description: "Subscribe to app events with executor.app_event or direct app event names over webhooks using events/list, events/subscribe, and events/unsubscribe."
+description: "Receive app events with executor.app_event or direct app event names, over webhooks with events/subscribe or over an open connection with events/stream."
 ---
 
-Executor implements the draft `2026-07-28` MCP Events extension (`events/list`, `events/subscribe`, and `events/unsubscribe`) so an MCP client can receive push notifications when an app emits a declared event. `events/list` advertises the shared `executor.app_event` subscription (covering all accessible apps, one app, or one filtered event), and clients can also subscribe to a specific `<app-slug>.<event-name>` directly. Clients subscribe with a webhook callback URL and a Standard Webhooks signing secret (`whsec_...`), answer a verification challenge when Executor sends one, and receive signed HTTP POST deliveries for matching events.
+Executor implements the `2026-07-28` MCP Events extension (`events/list`, `events/subscribe`, `events/unsubscribe`, and on Local and Self-host `events/stream`) so an MCP client can receive push notifications when an app emits a declared event. `events/list` advertises the shared `executor.app_event` subscription (covering all accessible apps, one app, or one filtered event), and clients can also subscribe to a specific `<app-slug>.<event-name>` directly. Clients either subscribe with a webhook callback URL and a Standard Webhooks signing secret (`whsec_...`), answer a verification challenge when Executor sends one, and receive signed HTTP POST deliveries for matching events, or [open a stream](#streaming-events-without-a-webhook) and receive them on the connection itself.
 
-- **Available on:** Local, Self-host, and Cloud (shipped in `2.0.0-beta.79`).
+- **Available on:** Local, Self-host, and Cloud (shipped in `2.0.0-beta.79`). Streaming is available on Local and Self-host; Cloud delivers by webhook only.
 - **Prerequisites:**
   - Support for the draft **`2026-07-28`** MCP protocol revision (ordinary `2025-11-25` initialize responses do not advertise events). Send `MCP-Protocol-Version: 2026-07-28`, `MCP-Method: <method>`, `Accept: application/json, text/event-stream`, `Content-Type: application/json`, and the protocol `_meta` block on every `events/*` request.
   - An authorized MCP connection (OAuth grant, personal access token, or local server API key) with access to an app that declares events.
-  - Use an HTTPS callback allowed by Executor’s destination policy. Local loopback HTTP can be available when the policy allows it. Verify each signed POST and echo a valid verification challenge in a successful JSON response.
-- **Main JSON-RPC method:** `events/subscribe` against `/mcp`.
+  - For webhooks, use an HTTPS callback allowed by Executor’s destination policy. Local loopback HTTP can be available when the policy allows it. Verify each signed POST and echo a valid verification challenge in a successful JSON response.
+- **Main JSON-RPC methods:** `events/subscribe` and `events/stream` against `/mcp`.
 
 You'll know it worked when your webhook receiver verifies and echoes any `verification` challenge with HTTP `2xx`, `events/subscribe` returns a subscription `id` and `refreshBefore`, and emitting an app event delivers a signed JSON payload to your callback URL.
 
 ## How subscriptions work
 
-Calling `events/list` on `/mcp` returns one shared event definition named `executor.app_event` (title `"Executor app events"`, delivery `["webhook"]`). You can subscribe in two ways:
+Calling `events/list` on `/mcp` returns a shared event definition named `executor.app_event` (title `"Executor app events"`), followed by the events your apps declare. Each names how it can be delivered: `["webhook", "push"]` where `events/stream` can carry it, otherwise `["webhook"]`. Webhooks and streams select events in the same two ways:
 
 1. **Broad or filtered via `executor.app_event`:** Pass `name: "executor.app_event"` with optional `arguments`:
    - `{}` subscribes to all events from every app your connection can access.
@@ -26,6 +26,56 @@ Calling `events/list` on `/mcp` returns one shared event definition named `execu
 2. **Direct app event name:** Pass `name: "<app-slug>.<event-name>"` with optional declared filter fields in `arguments` (for example `{ repo: "acme/widgets" }`). Delivered payloads place the event's fields directly in `data`.
 
 If you use a [scoped connection](/docs/mcp/scoped-connections), enable either **All events** or the specific event names under that app on the **Connections** page. An exact event subscription returns `-32012` for a disallowed event, or `-32011` if the app cannot be resolved in your visible app list. Broad subscriptions are accepted and omit unauthorized occurrences at delivery.
+
+## Streaming events without a webhook
+
+On Local and Self-host, `events/stream` delivers events over the response to one request, so a client behind a firewall needs no callback URL. A server that offers it lists `io.modelcontextprotocol/events` under `capabilities.extensions` in its `server/discover` result.
+
+POST `events/stream` to `/mcp` with the `2026-07-28` headers and `_meta`. `Mcp-Name` is required and must match `params.name`; without it, or if they differ, the server answers HTTP `400` with error code `-32020`. The `params` take:
+
+- `name` and `arguments`: the selection, as for a webhook subscription.
+- `cursor`: the last cursor you received, to replay what you missed. Omit it or send `null` to start from now.
+- `maxAgeMs`: the oldest event to replay, in milliseconds.
+- `heartbeatMs`: how often a quiet stream should show it is alive. Executor keeps it between 5 and 25 seconds, and uses 15 seconds if you leave it out.
+
+```bash
+curl --fail-with-body -sSN -X POST "$MCP_URL" \
+  -H "Authorization: Bearer ${MCP_TOKEN}" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "MCP-Protocol-Version: 2026-07-28" \
+  -H "MCP-Method: events/stream" \
+  -H "MCP-Name: tracker.issue.opened" \
+  -d '{
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "events/stream",
+    "params": {
+      "name": "tracker.issue.opened",
+      "arguments": { "repo": "acme/widgets" },
+      "_meta": {
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}
+      }
+    }
+  }'
+```
+
+A stream that cannot open answers at once with a JSON-RPC error. An open one sends JSON-RPC notifications as server-sent events, each with the request's `id` in `_meta["io.modelcontextprotocol/subscriptionId"]`:
+
+| Notification | Meaning |
+| --- | --- |
+| `notifications/events/active` | The stream is open: `cursor`, the granted `heartbeatMs`, and `truncated`. Sent again with `truncated: true` if the stream later has to skip events. |
+| `notifications/events/event` | One event: `eventId`, `name`, `timestamp`, `data` and `cursor`. |
+| `notifications/events/heartbeat` | Nothing was sent for `heartbeatMs`. Carries the current `cursor`. |
+| `notifications/events/error` | Events could not be read. The stream stays open, retries, and skips nothing. |
+| `notifications/events/terminated` | The stream has ended for the reason in `error`: `-32024` when the connection lost access, `-32023` when the app no longer has the event, and `-32026` when it no longer has a filter you used. The request's final result follows. |
+
+Save the latest `cursor` from any of them and send it when you reconnect. Treat a stream that has been silent for three heartbeats as lost. Executor replays at most the last hour and the newest 1,000 events; `truncated: true` means some were left out, so read the current state with a tool if it matters. An event can arrive again after a reconnect: ignore an `eventId` you have already handled.
+
+A cursor belongs to the connection, event and arguments it was issued for. One connection can hold 32 streams. An event whose data is not an object, or that an app's own MCP server emits, is delivered by webhook only.
+
+You'll know it worked when the first message is `notifications/events/active`, and emitting an app event prints a `notifications/events/event` within a couple of seconds.
 
 ## Subscribing and verifying a webhook
 
@@ -312,7 +362,8 @@ curl --fail-with-body -sS -X POST "$MCP_URL" \
 
 | Limit | Value |
 | --- | --- |
-| Delivery mode | `webhook` only (no cursor replay; requesting another mode or non-null cursor returns `-32014`) |
+| Delivery mode | `events/subscribe` accepts `webhook` only (no cursor replay; requesting another mode or non-null cursor returns `-32014`) |
+| Streams (Local and Self-host) | 32 open per connection; replay of the last hour, newest 1,000 events; heartbeat every 5–25 seconds |
 | Signing secret | `whsec_` prefix + base64 of 24–64 raw bytes |
 | Subscription TTL | Positive integer clamped to 60 seconds–7 days; omit for 24 hours; `ttlMs: null` requests 7 days |
 | Delivery attempts | Up to 14 including the first (5 s exponential backoff capped at 1 hour, 4 h 25 min 15 s in scheduled delays) |
@@ -321,13 +372,21 @@ curl --fail-with-body -sS -X POST "$MCP_URL" \
 | Payload size | 250 KiB max emitted JSON data; 256 KiB max delivery body; 100 emits per invocation |
 | Permanent stop codes | HTTP `410` or `413` from the receiver stops retries for that delivery |
 
-Error codes returned by `events/*`:
+Error codes returned by `events/list`, `events/subscribe` and `events/unsubscribe`:
 
 - `-32602`: Invalid parameters (nonpositive TTL, invalid TTL type, missing `_meta`, bad secret format, invalid URL, or invalid filters).
 - `-32011`: App or event not found (or app not visible to this connection).
 - `-32012`: Connection is not authorized for that event.
 - `-32014`: Unsupported delivery mode, cursor replay requested, or existing subscription filters no longer match the event schema on renewal.
 - `-32015`: Callback verification failed (`data.reason` describes why).
+
+Error codes returned by `events/stream`:
+
+- `-32602`: Invalid parameters, filters, or a cursor issued for another selection.
+- `-32023`: App or event not found (or app not visible to this connection).
+- `-32024`: Connection is not authorized for that event, or no longer is.
+- `-32025`: This connection already holds 32 streams.
+- `-32026`: The event or the server delivers by webhook only, or the event's filters changed.
 
 ## Related
 

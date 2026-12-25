@@ -1,4 +1,4 @@
-import { Clock, Effect, Schema } from "effect";
+import { Clock, Deferred, Effect, Fiber, Schema } from "effect";
 import { HttpEffect, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { McpOptions } from "../../../packages/mcp/src/index.ts";
 
@@ -28,7 +28,12 @@ export const inProcessMcp = (
     ...options
   }: Pick<
     McpOptions,
-    "backend" | "beforeExecute" | "allowPendingSummaries" | "interactions" | "toolMode"
+    | "backend"
+    | "beforeExecute"
+    | "allowPendingSummaries"
+    | "interactions"
+    | "toolMode"
+    | "eventStreams"
   > & {
     readonly clientName?: string;
     readonly withRequestScope?: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -52,7 +57,11 @@ export const inProcessMcp = (
     const protocolVersion = "2025-06-18";
     let session: string | undefined;
     let id = 0;
-    const send = (body: object, headers: Readonly<Record<string, string>>) =>
+    const exchange = <A>(
+      body: object,
+      headers: Readonly<Record<string, string>>,
+      read: (web: Response) => Effect.Effect<A>,
+    ) =>
       Effect.gen(function* () {
         const request = HttpServerRequest.fromWeb(
           new Request("http://mcp.test/mcp", {
@@ -65,30 +74,53 @@ export const inProcessMcp = (
             body: JSON.stringify({ jsonrpc: "2.0", ...body }),
           }),
         );
-        let text = "";
-        let status = 0;
+        const answered = yield* Deferred.make<A>();
         yield* HttpEffect.toHandled(host.http, (_request, response) =>
           Effect.gen(function* () {
             const web = HttpServerResponse.toWeb(response, {
               context: yield* Effect.context<never>(),
             });
-            status = web.status;
-            session = web.headers.get("mcp-session-id") ?? session;
-            text = yield* Effect.promise(() => web.text());
+            yield* Deferred.succeed(answered, yield* read(web));
           }),
         ).pipe(
           Effect.provideService(HttpServerRequest.HttpServerRequest, request),
           withRequestScope,
         );
-        return {
-          status,
-          text:
-            text
-              .split("\n")
-              .filter((line) => line.startsWith("data:"))
-              .at(-1)
-              ?.slice(5) ?? text,
-        };
+        return yield* Deferred.await(answered);
+      });
+    const send = (body: object, headers: Readonly<Record<string, string>>) =>
+      exchange(body, headers, (web) =>
+        Effect.gen(function* () {
+          session = web.headers.get("mcp-session-id") ?? session;
+          const text = yield* Effect.promise(() => web.text());
+          return {
+            status: web.status,
+            text:
+              text
+                .split("\n")
+                .filter((line) => line.startsWith("data:"))
+                .at(-1)
+                ?.slice(5) ?? text,
+          };
+        }),
+      );
+    const hold = (body: object, headers: Readonly<Record<string, string>>) =>
+      Effect.gen(function* () {
+        const first = yield* Deferred.make<string>();
+        const closing = yield* Deferred.make<void>();
+        const held = yield* exchange(body, headers, (web) =>
+          Effect.gen(function* () {
+            const reader = web.body!.getReader();
+            const { value } = yield* Effect.promise(() => reader.read());
+            yield* Deferred.succeed(first, new TextDecoder().decode(value));
+            yield* Deferred.await(closing);
+            yield* Effect.promise(() => reader.cancel());
+          }),
+        ).pipe(Effect.forkScoped);
+        yield* Effect.addFinalizer(() =>
+          Effect.andThen(Deferred.succeed(closing, undefined), Fiber.await(held)),
+        );
+        return yield* Deferred.await(first);
       });
     const post = (body: object) =>
       send(
@@ -121,7 +153,7 @@ export const inProcessMcp = (
       Effect.flatMap(Schema.decodeUnknownEffect(listing)),
       Effect.map(({ result }) => result),
     );
-    return { call, listTools, send, programs: host.programs };
+    return { call, listTools, send, exchange, hold, programs: host.programs };
   });
 
 export const approvalBackend = Effect.gen(function* () {
@@ -138,6 +170,7 @@ export const approvalBackend = Effect.gen(function* () {
     readSkill: unused,
     findEventSubscription: unused,
     subscribeEvent: unused,
+    followEvent: unused,
     unsubscribeEvent: unused,
     authorizeElicitation: () => Effect.void,
     listApps: () =>

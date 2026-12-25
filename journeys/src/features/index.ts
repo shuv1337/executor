@@ -58,6 +58,7 @@ import { feature as skillsEditSkills } from "./skills/edit-skills.ts";
 import { feature as skillsReadSkills } from "./skills/read-skills.ts";
 import { feature as automationSchedules } from "./automation/schedules.ts";
 import { feature as automationWebhookSetup } from "./automation/webhook-setup.ts";
+import { feature as automationEventStreams } from "./automation/event-streams.ts";
 import { feature as automationWebhooks } from "./automation/webhooks.ts";
 import { feature as automationWorkflows } from "./automation/workflows.ts";
 import { feature as approvalsAgentApprovals } from "./approvals/agent-approvals.ts";
@@ -139,6 +140,7 @@ export const featureMap: FeatureMap = {
   automation: [
     automationSchedules,
     automationWebhookSetup,
+    automationEventStreams,
     automationWebhooks,
     automationWorkflows,
   ],
