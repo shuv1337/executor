@@ -83,7 +83,7 @@ jobs:
   # that pin the fork's apps version and capabilities. A change to either must re-record them.
   local-journeys:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -97,6 +97,9 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install Playwright Chromium
         run: bunx playwright install --with-deps chromium
+      # journeys:build builds the collector too, but stops when its pinned Rust toolchain is missing.
+      - name: Build the Linux x64 telemetry collector
+        run: node packages/telemetry/scripts/build-collector.ts --target linux-x64 --install-toolchain build
       - run: bun run journeys:build
       - run: sudo scripts/no-network/netns.sh up
       # Every journey declared on local-api, so a new one is covered without editing this file.
