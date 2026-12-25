@@ -611,6 +611,7 @@ export const makeMcp = (options: McpOptions) =>
                                 requestId,
                                 delivery.pollMs ?? 25_000,
                                 browserWaitProgress,
+                                options.backend,
                               );
                               if (response !== undefined) {
                                 const approver = yield* executions.browserApprover(requestId);
@@ -673,7 +674,13 @@ export const makeMcp = (options: McpOptions) =>
                             Effect.gen(function* () {
                               const requestId = yield* interactionId(input.requestId);
 
-                              const answered = yield* executions.browserAnswer(id, requestId, 0);
+                              const answered = yield* executions.browserAnswer(
+                                id,
+                                requestId,
+                                0,
+                                Effect.void,
+                                options.backend,
+                              );
                               if (answered !== undefined) {
                                 const approver = yield* executions.browserApprover(requestId);
                                 return yield* executions.resume(

@@ -1,5 +1,11 @@
 import { expect } from "@effect/vitest";
-import { inProcessMcp, makeControlledClock, routerBackend, tests } from "@executor-js/lab";
+import {
+  approvalBackend,
+  inProcessMcp,
+  makeControlledClock,
+  routerBackend,
+  tests,
+} from "@executor-js/lab";
 import { Clock, Deferred, Effect, Fiber, Queue, Schema, Stream } from "effect";
 import declarations from "./call-heartbeat.verifies.ts";
 
@@ -459,6 +465,115 @@ tests(declarations, {
         });
         expect(yield* slowSurface.next).toBe("eof");
         yield* slowSurface.done;
+
+        const PendingApproval = Schema.Struct({
+          result: Schema.Struct({
+            structuredContent: Schema.Struct({
+              status: Schema.Literal("approval-required"),
+              requestId: Schema.String,
+            }),
+          }),
+        });
+        let browserAuthority = "rev-1";
+        const baseApproval = yield* approvalBackend;
+        const browserClient = yield* inProcessMcp(
+          {
+            browser: { pollMs: 25_000, url: () => Effect.succeed("https://example.test/approve") },
+            backend: {
+              ...baseApproval,
+              startDiscovery: () =>
+                Effect.succeed({ authority: browserAuthority, discovery: baseApproval }),
+              discoveryAuthority: () => Effect.succeed(browserAuthority),
+            },
+          },
+          "browser",
+        );
+        const browserHeaders = yield* openSession(browserClient);
+
+        const parkApproval = (id: number) =>
+          Effect.gen(function* () {
+            const parked = yield* openStream(
+              browserClient,
+              {
+                id,
+                method: "tools/call",
+                params: {
+                  name: "call",
+                  arguments: { calls: { path: "tools.lab.review", input: {} } },
+                },
+              },
+              browserHeaders,
+            );
+            expect(yield* parked.next).toBe(": keep-alive\n\n");
+            const payload = yield* parked.next;
+            expect(payload).not.toBe("eof");
+            const decoded = yield* decodeSseData(payload).pipe(
+              Effect.flatMap(Schema.decodeUnknownEffect(PendingApproval)),
+            );
+            expect(yield* parked.next).toBe("eof");
+            yield* parked.done;
+            return decoded.result.structuredContent.requestId;
+          });
+
+        const unchangedId = yield* parkApproval(20);
+        const waitingResume = yield* openStream(
+          browserClient,
+          {
+            id: 21,
+            method: "tools/call",
+            params: { name: "resume", arguments: { requestId: unchangedId } },
+          },
+          browserHeaders,
+        );
+        expect(yield* waitingResume.headers).toEqual({
+          status: 200,
+          contentType: "text/event-stream",
+          protocolVersion,
+          cacheControl: "no-store",
+        });
+        expect(yield* waitingResume.next).toBe(": keep-alive\n\n");
+        yield* clock.sleeping("5 seconds");
+        yield* clock.advance("5 seconds");
+        expect(yield* waitingResume.next).toBe(": keep-alive\n\n");
+        yield* clock.advance("20 seconds");
+        const waitChunks: string[] = [];
+        const collectUntilEof: Effect.Effect<void> = Effect.flatMap(waitingResume.next, (chunk) =>
+          chunk === "eof"
+            ? Effect.void
+            : Effect.suspend(() => {
+                waitChunks.push(chunk);
+                return collectUntilEof;
+              }),
+        );
+        yield* collectUntilEof;
+        yield* waitingResume.done;
+        expect(yield* decodeSseData(waitChunks.join(""))).toMatchObject({
+          jsonrpc: "2.0",
+          id: 21,
+          result: { structuredContent: { status: "approval-required", requestId: unchangedId } },
+        });
+
+        browserAuthority = "rev-2";
+        const changedResume = yield* readJsonReply(
+          browserClient,
+          {
+            id: 22,
+            method: "tools/call",
+            params: { name: "resume", arguments: { requestId: unchangedId } },
+          },
+          browserHeaders,
+        );
+        expect(changedResume.status).toBe(200);
+        expect(changedResume.contentType).toContain("application/json");
+        expect(changedResume.protocolVersion).toBe(protocolVersion);
+        expect(changedResume.text).not.toContain(": keep-alive");
+        expect(changedResume.text).not.toContain("notifications/progress");
+        expect(yield* Schema.decodeUnknownEffect(Json)(changedResume.text)).toMatchObject({
+          jsonrpc: "2.0",
+          id: 22,
+          result: { structuredContent: { status: "unavailable", reason: "ended" } },
+        });
+        expect(browserClient.programs()).toBe(0);
       }).pipe(Effect.provideService(Clock.Clock, clock.clock));
     }),
 });

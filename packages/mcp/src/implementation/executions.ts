@@ -846,10 +846,16 @@ export const makeExecutions = (
         id: InteractionId,
         pollMs: number,
         onWait: Effect.Effect<void> = Effect.void,
+        backend?: McpBackend<Error>,
       ) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
           if (pending === undefined) return undefined;
+          if (
+            backend !== undefined &&
+            !sameAuthority(pending.run.authority, yield* authorityOf(backend))
+          )
+            return undefined;
           if (pollMs > 0 && !Deferred.isDoneUnsafe(pending.browserAnswer)) yield* onWait;
           return yield* Deferred.await(pending.browserAnswer).pipe(
             Effect.timeoutOrElse({
