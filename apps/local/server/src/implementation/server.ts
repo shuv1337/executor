@@ -26,6 +26,10 @@ import {
   oauthAgentLookup,
 } from "./tool-call-log.ts";
 import { localMcpApproval } from "./mcp-approvals.ts";
+import {
+  localRememberedApprovalHandlers,
+  revokeLocalRememberedApprovalsForGrant,
+} from "./remembered-approvals.ts";
 import { makeLocalMcpOAuth, type LocalMcpOAuth } from "./mcp-oauth.ts";
 import { localEventAuthority, localEventStanding } from "./events.ts";
 import { localMcpConnectionHandlers } from "./mcp-connections.ts";
@@ -294,6 +298,7 @@ export const localApi = (
             auth,
             crypto,
             profileAccounts.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
+            (grantId) => revokeLocalRememberedApprovalsForGrant(sql, grantId, "grant_revoked"),
           ),
           analytics: localAnalytics({
             directory,
@@ -752,6 +757,7 @@ export const localApi = (
           Layer.provide(localScheduleHandlers(shown(executor), sql, config, auth)),
           Layer.provide(localAppBrowserHandlers(shown(executor), sql)),
           Layer.provide(localMcpConnectionHandlers(executor, sql, oauth)),
+          Layer.provide(localRememberedApprovalHandlers(sql, config, auth)),
           Layer.provide(
             localToolCallHandlers(localToolCallReads(sql, executor, oauthAgentIcons(oauth))),
           ),

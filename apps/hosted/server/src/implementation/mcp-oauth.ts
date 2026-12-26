@@ -99,7 +99,7 @@ export type { RefreshRejection };
 
 export type GrantObservers = Pick<
   GrantOAuthOptions,
-  "onRefreshRejected" | "onGrantCreated" | "resolveResource"
+  "onRefreshRejected" | "onGrantCreated" | "onGrantRevoked" | "resolveResource"
 >;
 
 export type HostedOAuthOptions = HostedOAuthOrigins & GrantObservers;
@@ -110,6 +110,7 @@ const hostedGrantOAuth = ({
   issuer,
   onRefreshRejected,
   onGrantCreated,
+  onGrantRevoked,
   resolveResource,
 }: HostedOAuthOptions) =>
   grantOAuthPlugins({
@@ -118,6 +119,7 @@ const hostedGrantOAuth = ({
     issuer,
     onRefreshRejected,
     onGrantCreated,
+    onGrantRevoked,
     resolveResource,
     scopes: ["mcp", "executor", "desktop", "offline_access"],
     deviceAuthorization: true,

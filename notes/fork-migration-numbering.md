@@ -28,6 +28,13 @@ upstream's new Cloud migrations as follows (#194):
 
 `private_hosted_migrations` retains 1–12 and includes `13_oauth_token_indexes`;
 `14_drop_account_groups` is deferred. Neither journal records deferred steps.
+`private_hosted_migrations` appends `15_remembered_approvals` (#120) for the
+`hosted_remembered_approvals` and `hosted_remembered_approval_accounts` tables
+and nullable `hosted_tool_calls.remembered_grant_id` column, preserving ID 14
+for deferred `14_drop_account_groups`.
+`private_local_migrations` appends `4_remembered_approvals` (#120) for the
+`local_remembered_approvals` and `local_remembered_approval_accounts` tables
+and nullable `local_tool_calls.remembered_grant_id` column.
 `apps_host_migrations` moves to the extracted module with fork IDs 28 and 29
 and their SQL unchanged.
 

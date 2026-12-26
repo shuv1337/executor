@@ -14,6 +14,10 @@ import { Effect, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import { localRequest, requestOrigin, sessionCookie, type LocalAuth } from "./auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
+import {
+  mintLocalRememberedApproval,
+  resolveLocalRememberedBinding,
+} from "./remembered-approvals.ts";
 
 const ApprovalQuery = Schema.Struct({
   sessionId: BrowserSessionId,
@@ -35,6 +39,7 @@ export const localMcpApproval = (
       return HttpServerResponse.empty({ status: 405 });
     if (
       request.headers.authorization !== undefined ||
+      request.headers["sec-fetch-site"] === "cross-site" ||
       (request.method === "POST" && request.headers.origin !== requestOrigin(config, request))
     )
       return HttpServerResponse.empty({ status: 403 });
@@ -94,13 +99,69 @@ export const localMcpApproval = (
             ? view.request.invocation.app
             : view.request.tool.app,
       });
-      return HttpServerResponse.jsonUnsafe({ ...view, appName: app.name });
+      const forbidRemember = yield* (
+        approvals.isRememberForbidden?.(grant.id, address) ?? Effect.succeed(false)
+      );
+      const authorityMatches = yield* (
+        approvals.authorityMatches?.(grant.id, address, access.connectionRevision) ??
+          Effect.succeed(true)
+      );
+      const resolved =
+        view.request.status === "approval-required"
+          ? yield* resolveLocalRememberedBinding(sql, executor, access, view.request, {
+              addressMode: address.mode,
+              forbidRemember: forbidRemember || !authorityMatches,
+              oauth,
+            })
+          : undefined;
+      return HttpServerResponse.jsonUnsafe({
+        ...view,
+        appName: app.name,
+        ...(resolved === undefined ? {} : { remember: resolved.remember }),
+      });
     }
     const answer = yield* HttpServerRequest.schemaBodyJson(BrowserApprovalAnswer);
+    const shouldMint =
+      answer.remember === true &&
+      answer.response.action === "accept" &&
+      address.mode === undefined &&
+      view.status === "pending" &&
+      view.request.status === "approval-required" &&
+      view.request.human !== true;
+    if (shouldMint) {
+      const caller = yield* CurrentCaller;
+      const rememberApprover =
+        caller?.kind === "human" ? { ...caller, method: "browser" as const } : undefined;
+      return HttpServerResponse.jsonUnsafe(
+        yield* approvals.answer(grant.id, address, answer.response, rememberApprover, {
+          authority: access.connectionRevision,
+          onAccepted: (pendingRequest) =>
+            Effect.gen(function* () {
+              if (pendingRequest.status !== "approval-required" || pendingRequest.human === true)
+                return;
+              const forbidRemember = yield* (
+                approvals.isRememberForbidden?.(grant.id, address) ?? Effect.succeed(false)
+              );
+              if (forbidRemember) return;
+              const resolved = yield* resolveLocalRememberedBinding(
+                sql,
+                executor,
+                access,
+                pendingRequest,
+                { addressMode: address.mode, forbidRemember, oauth },
+              );
+              if (resolved === undefined) return;
+              yield* mintLocalRememberedApproval(sql, resolved, pendingRequest.requestId);
+            }),
+        }),
+      );
+    }
     const human = yield* CurrentCaller;
     const approver = human?.kind === "human" ? { ...human, method: "browser" as const } : undefined;
     return HttpServerResponse.jsonUnsafe(
-      yield* approvals.answer(grant.id, address, answer.response, approver),
+      yield* approvals.answer(grant.id, address, answer.response, approver, {
+        authority: access.connectionRevision,
+      }),
     );
   }).pipe(
     Effect.catchTags({

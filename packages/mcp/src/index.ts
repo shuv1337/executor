@@ -14,6 +14,7 @@ export { failureReference, refusedMcpRequest } from "./implementation/diagnostic
 
 export * from "./contracts/browser.ts";
 export * from "./contracts/browser-tools.ts";
+export * from "./contracts/remembered-approvals.ts";
 
 export * from "./contracts/targets.ts";
 export * from "./contracts/storage.ts";

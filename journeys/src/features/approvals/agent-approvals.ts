@@ -1,5 +1,5 @@
 import type { Feature } from "../../contracts/feature.ts";
-import { cli, hosted, http, reach, route, tool } from "../../implementation/build.ts";
+import { cli, hosted, http, orgApi, reach, route, tool } from "../../implementation/build.ts";
 
 export const feature: Feature = {
   id: "approvals.agent-approvals",
@@ -14,6 +14,9 @@ export const feature: Feature = {
         route("/mcp/approve/$requestId"),
         http("GET", "/dashboard/api/mcp/approvals/:requestId"),
         http("POST", "/dashboard/api/mcp/approvals/:requestId"),
+        http("GET", "/dashboard/api/remembered-approvals"),
+        http("DELETE", "/dashboard/api/remembered-approvals/:grantId"),
+        http("DELETE", "/dashboard/api/remembered-approvals"),
       ],
     ),
     ...hosted(
@@ -22,6 +25,9 @@ export const feature: Feature = {
         route("/mcp/approve/$requestId"),
         http("GET", "/api/mcp/approvals/:requestId"),
         http("POST", "/api/mcp/approvals/:requestId"),
+        orgApi("GET", "/remembered-approvals"),
+        orgApi("DELETE", "/remembered-approvals/:grantId"),
+        orgApi("DELETE", "/remembered-approvals"),
       ],
     ),
     reach(
@@ -52,8 +58,10 @@ export const feature: Feature = {
     {
       id: "remember-approval",
       outcome: "works",
-      observed: "Remember this approval approves the call and later calls like it.",
-      proof: "A later identical call runs without asking.",
+      observed:
+        "Checking the 30-minute remember option on a browser MCP approval approves the call and allows matching calls on the same tool, connection, and account for 30 minutes until revoked.",
+      proof:
+        "Matching calls run without asking for 30 minutes, expire at 30 minutes, fail closed when tool, app, deployment, connection, grant, user, or account changes, and stop immediately after revocation.",
       surfaces: ["local-web", "cloud-web", "self-host-web", "mcp", "cli"],
     },
     {

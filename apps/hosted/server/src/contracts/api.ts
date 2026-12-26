@@ -35,6 +35,7 @@ import { HostedTools } from "./tools.ts";
 import { HostedSkills } from "./skills.ts";
 import { HostedFeedback } from "./feedback.ts";
 import { HostedToolCalls } from "./tool-call-log.ts";
+import { HostedRememberedApprovals } from "./remembered-approvals.ts";
 
 export const Health = Schema.Struct({ status: Schema.Literal("ok") });
 
@@ -182,6 +183,7 @@ export const HostedApi = HttpApi.make("executor-hosted")
     HostedMcpConnections,
     HostedFeedback,
     HostedToolCalls,
+    HostedRememberedApprovals,
   )
   .add(
     HttpApiGroup.make("context").add(

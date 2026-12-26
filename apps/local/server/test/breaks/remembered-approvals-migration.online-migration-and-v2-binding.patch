@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/contracts/remembered-approvals.ts b/packages/mcp/src/contracts/remembered-approvals.ts
+--- a/packages/mcp/src/contracts/remembered-approvals.ts
++++ b/packages/mcp/src/contracts/remembered-approvals.ts
+@@ -175,7 +175,7 @@ export const computeRememberedApprovalBindingHash = (
+     binding.appId,
+     binding.deploymentId,
+     binding.toolName,
+-    binding.toolRevision,
++    null,
+     binding.accountFingerprint,
+   ]);
+   return Effect.promise(async () => {

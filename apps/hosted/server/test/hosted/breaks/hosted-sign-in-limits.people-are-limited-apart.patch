@@ -14,12 +14,12 @@ index 3088618bae..c0dfe55df5 100644
 diff --git a/apps/hosted/self-host/src/auth.ts b/apps/hosted/self-host/src/auth.ts
 --- a/apps/hosted/self-host/src/auth.ts
 +++ b/apps/hosted/self-host/src/auth.ts
-@@ -42,7 +42,7 @@ export const selfHostAuth = Effect.gen(function* () {
-   const database = yield* AuthDatabase;
+@@ -88,7 +88,7 @@ export const selfHostAuth = Effect.gen(function* () {
    const sql = yield* SqlClient.SqlClient;
+   const clock = yield* Clock.Clock;
    const discovery = yield* selfHostSsoDiscovery(settings);
--  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery);
-+  const base = selfHostAuthOptions(settings, [], discovery);
-   const departed = yield* SelfHostMemberDeparted;
-   const options = {
-     ...base,
+-  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery, {
++  const base = selfHostAuthOptions(settings, [], discovery, {
+     onGrantRevoked: (grantId) =>
+       Effect.runPromise(
+         revokeHostedRememberedApprovalsForGrantId(sql, grantId, "grant_revoked").pipe(

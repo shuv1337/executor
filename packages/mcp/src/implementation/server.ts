@@ -954,12 +954,21 @@ export const makeMcp = (options: McpOptions) =>
     const approvals: BrowserApprovals = {
       get: (product, address) =>
         executions.browserView(addressed(product, address), address.requestId),
-      answer: (product, address, response, approver) =>
+      answer: (product, address, response, approver, options) =>
         executions.answerInBrowser(
           addressed(product, address),
           address.requestId,
           response,
           approver,
+          options,
+        ),
+      isRememberForbidden: (product, address) =>
+        executions.isRememberForbidden(addressed(product, address), address.requestId),
+      authorityMatches: (product, address, currentAuthority) =>
+        executions.authorityMatches(
+          addressed(product, address),
+          address.requestId,
+          currentAuthority,
         ),
     };
     return {

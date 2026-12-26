@@ -68,8 +68,11 @@ import {
 import type {
   BrowserApprovalView,
   BrowserApprovalAcknowledgement,
+  BrowserApprovalAnswerOptions,
   BrowserApprovalTerminalReason,
+  RememberedApprovalId,
 } from "../contracts/browser.ts";
+import { CurrentRememberedApproval } from "../contracts/remembered-approvals.ts";
 import type { McpCallAudience } from "../contracts/mcp-apps.ts";
 import { programScheduler } from "./program-scheduler.ts";
 import { failureReference, reportFailure } from "./diagnostics.ts";
@@ -117,6 +120,7 @@ const actionReason = (action: ElicitationResponse["action"]): BrowserApprovalTer
   action === "accept" ? "approved" : action === "decline" ? "declined" : "canceled";
 type Pending = {
   readonly browserAnswer: Deferred.Deferred<ElicitationResponse | undefined>;
+  answering?: boolean;
   browserDecision?: BrowserApprovalTerminalReason;
   readonly run: Run;
   readonly respond: (
@@ -155,6 +159,7 @@ type Run = {
   readonly pending: Map<InteractionId, Pending>;
   readonly operations: Set<Operation>;
   readonly insisted: Set<string>;
+  readonly forbidRemember: Set<string>;
   readonly progress: ExecutionProgress;
   readonly expired: Deferred.Deferred<void>;
   remainingMs: number;
@@ -458,7 +463,7 @@ export const makeExecutions = (
             requestId: issued ?? ElicitationRequestId.make(`elc_${crypto.randomUUID()}`),
             tool,
             elicitation: form.request,
-            expiresAt: (yield* Clock.currentTimeMillis) + defaultElicitationLimits.timeoutMs,
+            expiresAt: (yield* clock.currentTimeMillis) + defaultElicitationLimits.timeoutMs,
           };
           const pending: Pending = {
             kind: "input",
@@ -513,6 +518,7 @@ export const makeExecutions = (
       backend: McpBackend<Error>,
       operation: Operation,
       request: typeof ToolPending.Type,
+      rememberedGrantId?: RememberedApprovalId,
     ): Effect.Effect<ToolCallResult, Error> =>
       backend
         .resumeInvocation(
@@ -532,6 +538,9 @@ export const makeExecutions = (
           },
         )
         .pipe(
+          rememberedGrantId === undefined
+            ? (effect) => effect
+            : Effect.provideService(CurrentRememberedApproval, rememberedGrantId),
           Effect.flatMap((result) =>
             Match.value(result).pipe(
               Match.when({ status: "completed" }, (result) => Effect.succeed(result)),
@@ -669,6 +678,9 @@ export const makeExecutions = (
                       insist: (requestId) => {
                         run.insisted.add(requestId);
                       },
+                      forbidRemember: (requestId) => {
+                        run.forbidRemember.add(requestId);
+                      },
                       path: (call === undefined ? undefined : run.progress.calls[call]?.name) ?? "",
                       ask: (requestId, form, signal) =>
                         elicitation(
@@ -684,15 +696,31 @@ export const makeExecutions = (
                         "executor.tool.name": input.tool,
                       },
                     }),
-                    Effect.flatMap((result): Effect.Effect<ToolCallResult, Error> =>
-                      result.status === "completed"
-                        ? Effect.succeed(result)
-                        : run.approval === "client" &&
-                            result.human !== true &&
-                            !run.insisted.has(result.requestId)
-                          ? approveNow(run, backend, operation, result)
-                          : Effect.succeed(offer(run, result)),
-                    ),
+                    Effect.flatMap((result): Effect.Effect<ToolCallResult, Error> => {
+                      if (result.status === "completed") return Effect.succeed(result);
+                      if (
+                        run.approval === "client" &&
+                        result.human !== true &&
+                        !run.insisted.has(result.requestId)
+                      )
+                        return approveNow(run, backend, operation, result);
+                      if (
+                        run.approval === "executor" &&
+                        result.human !== true &&
+                        !run.forbidRemember.has(result.requestId) &&
+                        backend.matchRememberedApproval !== undefined
+                      ) {
+                        return backend.matchRememberedApproval(result).pipe(
+                          Effect.orElseSucceed(() => undefined),
+                          Effect.flatMap((matched) =>
+                            matched === undefined
+                              ? Effect.succeed(offer(run, result))
+                              : approveNow(run, backend, operation, result, matched.grantId),
+                          ),
+                        );
+                      }
+                      return Effect.succeed(offer(run, result));
+                    }),
                   ),
               (result, response) => {
                 if (result.status === "completed")
@@ -858,22 +886,67 @@ export const makeExecutions = (
             expiresAt: issued.expiresAt,
           };
         }),
-      answerInBrowser: (
+      isRememberForbidden: (caller: string, id: InteractionId): Effect.Effect<boolean> =>
+        Effect.map(current(caller, id), (pending) =>
+          pending === undefined ? true : pending.run.forbidRemember.has(id),
+        ),
+      authorityMatches: (
+        caller: string,
+        id: InteractionId,
+        currentAuthority: string | undefined,
+      ): Effect.Effect<boolean> =>
+        Effect.map(current(caller, id), (pending) =>
+          pending === undefined ? false : sameAuthority(pending.run.authority, currentAuthority),
+        ),
+      answerInBrowser: <E = never>(
         caller: string,
         id: InteractionId,
         input: ElicitationResponse,
         approver?: ApprovedBy,
-      ): Effect.Effect<BrowserApprovalAcknowledgement, ElicitationResponseInvalid> =>
+        options?: BrowserApprovalAnswerOptions<E>,
+      ): Effect.Effect<BrowserApprovalAcknowledgement, ElicitationResponseInvalid | E> =>
         Effect.gen(function* () {
+          const isAnswering = (target: Pending) => target.answering === true;
           const pending = yield* current(caller, id);
           if (pending === undefined) return { status: "unavailable" };
-          if (yield* Deferred.isDone(pending.browserAnswer)) return { status: "answered" };
+          if ((yield* Deferred.isDone(pending.browserAnswer)) || isAnswering(pending))
+            return { status: "answered" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            return { status: "unavailable" as const };
+          }
           const response = yield* pending.respond(input);
           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
-          pending.browserDecision = actionReason(response.action);
-          if (approver !== undefined) browserApprovers.set(id, approver);
-          yield* Deferred.succeed(pending.browserAnswer, response);
-          return { status: "answered" };
+          if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
+            return { status: "answered" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            return { status: "unavailable" as const };
+          }
+          pending.answering = true;
+          return yield* Effect.gen(function* () {
+            if (response.action === "accept" && options?.onAccepted !== undefined) {
+              yield* options.onAccepted(pending.request, response);
+            }
+            pending.browserDecision = actionReason(response.action);
+            if (approver !== undefined) browserApprovers.set(id, approver);
+            yield* Deferred.succeed(pending.browserAnswer, response);
+            return { status: "answered" as const };
+          }).pipe(
+            Effect.onExit(() =>
+              Effect.sync(() => {
+                if (!Deferred.isDoneUnsafe(pending.browserAnswer)) {
+                  pending.answering = false;
+                }
+              }),
+            ),
+          );
         }),
 
       browserApprover: (id: InteractionId) =>
@@ -945,6 +1018,7 @@ export const makeExecutions = (
             events: yield* Queue.unbounded<Event>(),
             pending: new Map(),
             insisted: new Set(),
+            forbidRemember: new Set(),
             operations: new Set(),
             progress: executionProgress(yield* failureReference),
             expired: yield* Deferred.make<void>(),
@@ -1162,6 +1236,9 @@ export const makeExecutions = (
                       stopping: () => stopping,
                       insist: (requestId) => {
                         run.insisted.add(requestId);
+                      },
+                      forbidRemember: (requestId) => {
+                        run.forbidRemember.add(requestId);
                       },
                       path:
                         (pending.call === undefined

@@ -29,6 +29,8 @@ const errorMessage = Match.type<HostedError>().pipe(
     AppLinkCreatorNotAuthorized: (error) => error.description,
     ConnectionIdTaken: () => "This connection could not be created. Close the form and try again.",
     ConnectedAgentNotFound: () => "This agent is no longer connected.",
+    RememberedApprovalNotFound: () =>
+      "This remembered approval has expired or was already revoked.",
     ConnectionKeyNotFound: () => "This key was already revoked.",
     ConnectionAccessInvalid: ({ reason }) =>
       ({

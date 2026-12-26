@@ -20,6 +20,7 @@ import {
   type ToolCallLogStore,
   type ToolCallRow,
 } from "@executor-js/sdk/tool-call-log";
+import { CurrentRememberedApproval } from "@executor-js/mcp";
 import {
   Cause,
   Clock,
@@ -459,6 +460,7 @@ const updateResumed = (requestId: ApprovalRequestId, ending: ToolCallEnding, sta
     const organization = yield* CurrentOrganization;
     const sql = yield* logDatabase;
     const user = yield* CurrentUserId;
+    const rememberedGrantId = yield* CurrentRememberedApproval;
     const answered = ending.status !== "expired";
     const ran = ending.status === "succeeded" || ending.status === "failed";
     const rows = yield* sql`update hosted_tool_calls set
@@ -468,6 +470,7 @@ const updateResumed = (requestId: ApprovalRequestId, ending: ToolCallEnding, sta
         decided_by_name = (select left(u.name, ${nameLength}) from "user" u
           where u.id = ${answered ? (user ?? null) : null}::text),
         decided_at = ${answered ? timestamp(startedAt) : null}::timestamptz,
+        remembered_grant_id = ${rememberedGrantId ?? null}::text,
         duration_ms = coalesce(duration_ms, 0) + ${ran ? Math.max(0, now - startedAt) : 0}::integer
       where organization_id = ${organization.organization} and approval_id = ${requestId}
         and (status = 'awaiting-approval'
@@ -503,8 +506,9 @@ const resumeRow = (
   wait: boolean,
 ) =>
   Effect.gen(function* () {
+    const rememberedGrantId = yield* CurrentRememberedApproval;
     const update = updateResumed(requestId, ending, startedAt);
-    if (!wait) {
+    if (!wait && rememberedGrantId === undefined) {
       yield* detached(
         update.pipe(
           Effect.retry({ times: 1 }),

@@ -1078,6 +1078,65 @@ cloud public.hosted_provisioning  index hosted_provisioning_member: CREATE INDEX
 cloud public.hosted_provisioning  index hosted_provisioning_pending: CREATE INDEX hosted_provisioning_pending ON public.hosted_provisioning USING btree (available_at) WHERE (status = ANY (ARRAY['queued'::text, 'running'::text]))
 cloud public.hosted_provisioning  index hosted_provisioning_pkey: CREATE UNIQUE INDEX hosted_provisioning_pkey ON public.hosted_provisioning USING btree (id)
 cloud public.hosted_provisioning  table
+cloud public.hosted_remembered_approval_accounts  column account_id: text not null
+cloud public.hosted_remembered_approval_accounts  column account_label: text not null
+cloud public.hosted_remembered_approval_accounts  column remembered_grant_id: text not null
+cloud public.hosted_remembered_approval_accounts  constraint hosted_remembered_approval_account_remembered_grant_id_not_null: NOT NULL remembered_grant_id
+cloud public.hosted_remembered_approval_accounts  constraint hosted_remembered_approval_accounts_account_id_not_null: NOT NULL account_id
+cloud public.hosted_remembered_approval_accounts  constraint hosted_remembered_approval_accounts_account_label_not_null: NOT NULL account_label
+cloud public.hosted_remembered_approval_accounts  constraint hosted_remembered_approval_accounts_pkey: PRIMARY KEY (remembered_grant_id, account_id)
+cloud public.hosted_remembered_approval_accounts  constraint hosted_remembered_approval_accounts_remembered_grant_id_fkey: FOREIGN KEY (remembered_grant_id) REFERENCES hosted_remembered_approvals(id) ON DELETE CASCADE
+cloud public.hosted_remembered_approval_accounts  index hosted_remembered_approval_accounts_account: CREATE INDEX hosted_remembered_approval_accounts_account ON public.hosted_remembered_approval_accounts USING btree (account_id)
+cloud public.hosted_remembered_approval_accounts  index hosted_remembered_approval_accounts_pkey: CREATE UNIQUE INDEX hosted_remembered_approval_accounts_pkey ON public.hosted_remembered_approval_accounts USING btree (remembered_grant_id, account_id)
+cloud public.hosted_remembered_approval_accounts  table
+cloud public.hosted_remembered_approvals  column account_fingerprint: text not null
+cloud public.hosted_remembered_approvals  column app_format: text not null
+cloud public.hosted_remembered_approvals  column app_id: text not null
+cloud public.hosted_remembered_approvals  column app_name: text not null
+cloud public.hosted_remembered_approvals  column binding_hash: text not null
+cloud public.hosted_remembered_approvals  column connection_id: text
+cloud public.hosted_remembered_approvals  column connection_name: text
+cloud public.hosted_remembered_approvals  column connection_revision: text not null
+cloud public.hosted_remembered_approvals  column created_at: timestamp with time zone not null
+cloud public.hosted_remembered_approvals  column deployment_id: text not null
+cloud public.hosted_remembered_approvals  column expires_at: timestamp with time zone not null
+cloud public.hosted_remembered_approvals  column grant_id: text not null
+cloud public.hosted_remembered_approvals  column id: text not null
+cloud public.hosted_remembered_approvals  column last_used_at: timestamp with time zone
+cloud public.hosted_remembered_approvals  column organization_id: text not null
+cloud public.hosted_remembered_approvals  column owner: text not null
+cloud public.hosted_remembered_approvals  column revoked_at: timestamp with time zone
+cloud public.hosted_remembered_approvals  column revoked_reason: text
+cloud public.hosted_remembered_approvals  column source_approval_id: text not null
+cloud public.hosted_remembered_approvals  column tool_name: text not null
+cloud public.hosted_remembered_approvals  column tool_revision: text
+cloud public.hosted_remembered_approvals  column use_count: integer not null default 0
+cloud public.hosted_remembered_approvals  column user_id: text not null
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_account_fingerprint_not_null: NOT NULL account_fingerprint
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_app_format_check: CHECK ((app_format = ANY (ARRAY['v1'::text, 'v2'::text])))
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_app_format_not_null: NOT NULL app_format
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_app_id_not_null: NOT NULL app_id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_app_name_not_null: NOT NULL app_name
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_binding_hash_not_null: NOT NULL binding_hash
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_connection_revision_not_null: NOT NULL connection_revision
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_created_at_not_null: NOT NULL created_at
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_deployment_id_not_null: NOT NULL deployment_id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_expires_at_not_null: NOT NULL expires_at
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_grant_id_not_null: NOT NULL grant_id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_id_not_null: NOT NULL id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_organization_id_not_null: NOT NULL organization_id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_owner_not_null: NOT NULL owner
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_pkey: PRIMARY KEY (id)
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_source_approval_id_not_null: NOT NULL source_approval_id
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_tool_name_not_null: NOT NULL tool_name
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_use_count_not_null: NOT NULL use_count
+cloud public.hosted_remembered_approvals  constraint hosted_remembered_approvals_user_id_not_null: NOT NULL user_id
+cloud public.hosted_remembered_approvals  index hosted_remembered_approvals_binding_active: CREATE INDEX hosted_remembered_approvals_binding_active ON public.hosted_remembered_approvals USING btree (binding_hash, expires_at DESC) WHERE (revoked_at IS NULL)
+cloud public.hosted_remembered_approvals  index hosted_remembered_approvals_connection_active: CREATE INDEX hosted_remembered_approvals_connection_active ON public.hosted_remembered_approvals USING btree (organization_id, user_id, connection_id) WHERE ((revoked_at IS NULL) AND (connection_id IS NOT NULL))
+cloud public.hosted_remembered_approvals  index hosted_remembered_approvals_grant_active: CREATE INDEX hosted_remembered_approvals_grant_active ON public.hosted_remembered_approvals USING btree (organization_id, user_id, grant_id) WHERE (revoked_at IS NULL)
+cloud public.hosted_remembered_approvals  index hosted_remembered_approvals_org_user_active: CREATE INDEX hosted_remembered_approvals_org_user_active ON public.hosted_remembered_approvals USING btree (organization_id, user_id, created_at DESC) WHERE (revoked_at IS NULL)
+cloud public.hosted_remembered_approvals  index hosted_remembered_approvals_pkey: CREATE UNIQUE INDEX hosted_remembered_approvals_pkey ON public.hosted_remembered_approvals USING btree (id)
+cloud public.hosted_remembered_approvals  table
 cloud public.hosted_tool_call_accounts  column account_id: text not null
 cloud public.hosted_tool_call_accounts  column account_name: text not null
 cloud public.hosted_tool_call_accounts  column call_id: text not null
@@ -1106,6 +1165,7 @@ cloud public.hosted_tool_calls  column error_type: text
 cloud public.hosted_tool_calls  column id: text not null
 cloud public.hosted_tool_calls  column kind: text
 cloud public.hosted_tool_calls  column organization_id: text not null
+cloud public.hosted_tool_calls  column remembered_grant_id: text
 cloud public.hosted_tool_calls  column run_id: text
 cloud public.hosted_tool_calls  column session_id: text
 cloud public.hosted_tool_calls  column source: text not null

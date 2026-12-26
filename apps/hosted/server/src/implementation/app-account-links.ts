@@ -54,6 +54,18 @@ import {
   visibleAccounts,
 } from "./resource-policy.ts";
 import { audited } from "./security-audit.ts";
+import { revokeHostedRememberedApprovalsForAppAccount } from "./remembered-approvals.ts";
+
+const revokeUnlinked = (organization: string, app: AppId, account: AccountId) =>
+  Effect.flatMap(policyDatabase, (sql) =>
+    revokeHostedRememberedApprovalsForAppAccount(
+      sql,
+      organization,
+      app,
+      account,
+      "account_unlinked",
+    ),
+  );
 
 const caller = Effect.gen(function* () {
   const user = yield* CurrentUserId;
@@ -558,8 +570,8 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           }
           const app = yield* executor.apps.get({ owner, app: params.app });
           resolved = app.id;
-          if (isNewFormat(executor, app))
-            return yield* lockedChange(
+          if (isNewFormat(executor, app)) {
+            const result = yield* lockedChange(
               executor,
               { app: app.id, access: "unlink", account: params.account },
               (_sql, actor) =>
@@ -573,6 +585,10 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
                   return { authority, unlinked };
                 }),
             );
+            const { organization } = yield* CurrentOrganization;
+            yield* revokeUnlinked(organization, params.app, params.account);
+            return result;
+          }
           const { removed, authority } = yield* lockedChange(
             executor,
             { app: params.app, access: "unlink", account: params.account },
@@ -593,6 +609,8 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
               }),
           );
           if (!removed) return yield* new AccountNotFound({ account: params.account });
+          const { organization } = yield* CurrentOrganization;
+          yield* revokeUnlinked(organization, params.app, params.account);
           yield* wake;
           return {
             authority,
@@ -644,6 +662,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
                     });
               }),
           );
+          yield* revokeUnlinked(organization, params.app, params.account);
           yield* wake;
           return { app: params.app, account: params.account };
         }).pipe(
@@ -746,8 +765,17 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           const executor = yield* Effect.flatten(HostedExecutor);
           const app = yield* executor.apps.get({ owner, app: params.app });
           yield* requirePermittedAccount(app.id, params.account);
-          if (isNewFormat(executor, app))
-            return yield* newFormatUnlink(executor, app, { kind: "user", userId: user }, params);
+          if (isNewFormat(executor, app)) {
+            const unlinked = yield* newFormatUnlink(
+              executor,
+              app,
+              { kind: "user", userId: user },
+              params,
+            );
+            const { organization } = yield* CurrentOrganization;
+            yield* revokeUnlinked(organization, params.app, params.account);
+            return unlinked;
+          }
           const sql = yield* policyDatabase;
           const removed = yield* executor[StorageHost].transaction(
             removeLink(sql, executor.webhooks, {
@@ -758,6 +786,14 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
             }),
           );
           if (!removed) return yield* new AccountNotFound({ account: params.account });
+          const { organization } = yield* CurrentOrganization;
+          yield* revokeHostedRememberedApprovalsForAppAccount(
+            sql,
+            organization,
+            params.app,
+            params.account,
+            "account_unlinked",
+          );
           yield* wake;
           return { requirement: params.requirement, account: params.account };
         }),

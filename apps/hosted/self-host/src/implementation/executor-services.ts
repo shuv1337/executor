@@ -50,6 +50,7 @@ import {
   executorDefaultRedeployed,
   hostedAppCopies,
   pruneToolCallLog,
+  revokeHostedRememberedApprovalsForMember,
 } from "@executor-js/hosted-server";
 import { hostedResourceLifecycle } from "@executor-js/hosted-server/resource-lifecycle";
 import { hostedEventAuthority, hostedEventStanding } from "@executor-js/hosted-server/events";
@@ -199,14 +200,24 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
       yield* lifecycle.attach(executor, { requireVerifiedEmail: false });
       yield* Deferred.succeed(ready, executor);
       yield* Effect.forkScoped(deliverEvents(executor));
-      const auth = yield* extension?.memberDeparted === undefined
-        ? selfHostAuth
-        : selfHostAuth.pipe(
-            Effect.provideService(
-              SelfHostMemberDeparted,
-              endLinksAfterDeparture(extension.memberDeparted(executor), background),
-            ),
-          );
+      const onMemberDeparted: MemberDeparted = (organization, member) =>
+        Effect.andThen(
+          revokeHostedRememberedApprovalsForMember(
+            productSql,
+            organization,
+            member,
+            "member_departed",
+          ),
+          extension?.memberDeparted === undefined
+            ? Effect.void
+            : endLinksAfterDeparture(extension.memberDeparted(executor), background)(
+                organization,
+                member,
+              ),
+        );
+      const auth = yield* selfHostAuth.pipe(
+        Effect.provideService(SelfHostMemberDeparted, onMemberDeparted),
+      );
       const catalogCopyRebuild = yield* startupCatalogCopyRebuild;
       yield* runStartupDataSteps(
         {

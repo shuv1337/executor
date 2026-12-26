@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting toolRevision from the 12-field binding hash lets Apps v2 tool revision changes collide with an existing remembered approval."
+}

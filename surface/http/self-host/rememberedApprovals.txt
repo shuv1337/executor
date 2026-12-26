@@ -1,0 +1,53 @@
+# The 3 typed endpoints of the rememberedApprovals API group served by the self-hosted server on its product host.
+# Each line is `METHOD PATH  fact`: parameters, body, responses and declared errors, read from the
+# endpoint's OpenAPI description. Schemas without a name are expanded inline; named ones are in schemas.txt.
+DELETE /api/organizations/:organization/remembered-approvals  200 Success
+DELETE /api/organizations/:organization/remembered-approvals  200 application/json.revoked: integer (minimum -9007199254740991, maximum 9007199254740991)
+DELETE /api/organizations/:organization/remembered-approvals  200 application/json: closed object
+DELETE /api/organizations/:organization/remembered-approvals  api middleware executor/RequestRejection
+DELETE /api/organizations/:organization/remembered-approvals  api middleware hosted/RequireBrowserSession
+DELETE /api/organizations/:organization/remembered-approvals  api middleware hosted/RequireOrganization
+DELETE /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.revokeAll
+DELETE /api/organizations/:organization/remembered-approvals  error 400: RequestInvalid
+DELETE /api/organizations/:organization/remembered-approvals  error 401: Unauthorized
+DELETE /api/organizations/:organization/remembered-approvals  error 403: ConnectionKeyRefused | Forbidden | OrganizationForbidden
+DELETE /api/organizations/:organization/remembered-approvals  error 500: StorageError
+DELETE /api/organizations/:organization/remembered-approvals  error 503: AuthenticationUnavailable
+DELETE /api/organizations/:organization/remembered-approvals  path organization: string (minLength 1) | string (pattern "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength 45)
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  200 <No Content>
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  api middleware executor/RequestRejection
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  api middleware hosted/RequireBrowserSession
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  api middleware hosted/RequireOrganization
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  endpoint rememberedApprovals.revoke
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 400: RequestInvalid
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 401: Unauthorized
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 403: ConnectionKeyRefused | Forbidden | OrganizationForbidden
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 404: RememberedApprovalNotFound
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 500: StorageError
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  error 503: AuthenticationUnavailable
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  path grantId: string (pattern "^rgnt_[A-Za-z0-9_-]{8,128}$")
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  path organization: string (minLength 1) | string (pattern "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength 45)
+GET /api/organizations/:organization/remembered-approvals  200 Success
+GET /api/organizations/:organization/remembered-approvals  200 application/json: Array<closed object>
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].accounts: Array<string>
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].appId: string
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].appName: string
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].connectionId: string | null
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].connectionName: string | null
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].createdAt: number | "Infinity" | "-Infinity" | "NaN"
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].expiresAt: number | "Infinity" | "-Infinity" | "NaN"
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].id: string (pattern "^rgnt_[A-Za-z0-9_-]{8,128}$")
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].lastUsedAt: number | "Infinity" | "-Infinity" | "NaN" | null
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].toolName: string
+GET /api/organizations/:organization/remembered-approvals  200 application/json[].useCount: integer (minimum -9007199254740991, maximum 9007199254740991)
+GET /api/organizations/:organization/remembered-approvals  200 application/json[]: closed object
+GET /api/organizations/:organization/remembered-approvals  api middleware executor/RequestRejection
+GET /api/organizations/:organization/remembered-approvals  api middleware hosted/RequireBrowserSession
+GET /api/organizations/:organization/remembered-approvals  api middleware hosted/RequireOrganization
+GET /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.list
+GET /api/organizations/:organization/remembered-approvals  error 400: RequestInvalid
+GET /api/organizations/:organization/remembered-approvals  error 401: Unauthorized
+GET /api/organizations/:organization/remembered-approvals  error 403: ConnectionKeyRefused | Forbidden | OrganizationForbidden
+GET /api/organizations/:organization/remembered-approvals  error 500: StorageError
+GET /api/organizations/:organization/remembered-approvals  error 503: AuthenticationUnavailable
+GET /api/organizations/:organization/remembered-approvals  path organization: string (minLength 1) | string (pattern "^[a-z0-9]+(?:-[a-z0-9]+)*$", maxLength 45)

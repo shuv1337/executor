@@ -187,6 +187,7 @@ export interface GrantOAuthOptions {
   readonly scopes: Scope[];
   readonly onRefreshRejected?: ((rejection: RefreshRejection) => void) | undefined;
   readonly onGrantCreated?: ((grant: CreatedGrant) => Promise<void>) | undefined;
+  readonly onGrantRevoked?: ((grantId: GrantId) => Promise<void>) | undefined;
   readonly resolveResource?:
     | ((input: {
         readonly userId: string;
@@ -559,6 +560,12 @@ export const grantOAuthPlugins = (settings: GrantOAuthOptions) => {
           ctx.context.adapter.deleteMany({ model, where: [{ field: "referenceId", value: id }] }),
         );
       yield* endSessions(ctx, id);
+      if (settings.onGrantRevoked !== undefined) {
+        yield* Effect.tryPromise({
+          try: () => settings.onGrantRevoked!(id),
+          catch: () => undefined,
+        }).pipe(Effect.ignore);
+      }
     });
   const bindSession = (
     ctx: GenericEndpointContext,

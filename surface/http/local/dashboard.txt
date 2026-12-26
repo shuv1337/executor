@@ -1303,6 +1303,12 @@ GET /dashboard/api/apps/:app/tools/:tool  query version?: string (pattern "^dpl_
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 Success
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json: closed object | closed object | closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.appName?: string
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.accounts: Array<string>
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.app: string
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.connection?: string
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.tool: string
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.ttlMs: 1800000
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?: closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request: closed object | closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.approvalUrl?: string
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.elicitation._meta?: object | null
@@ -1442,8 +1448,12 @@ GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2: closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1.status: "pending"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|1: closed object
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2.expiresAt?: number | "Infinity" | "-Infinity" | "NaN"
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2.reason?: "approved" | "declined" | "canceled" | "expired" | "answered" | "ended"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2.status: "answered"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2: closed object
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|3.expiresAt?: number | "Infinity" | "-Infinity" | "NaN"
+GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|3.reason?: "approved" | "declined" | "canceled" | "expired" | "answered" | "ended"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|3.status: "unavailable"
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|3: closed object
 GET /dashboard/api/apps/:app/tools/approvals/:requestId  api middleware DashboardAccess
@@ -2700,6 +2710,7 @@ POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  200 application/json|2: closed object
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  api middleware DashboardAccess
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  api middleware executor/RequestRejection
+POST /dashboard/api/apps/:app/tools/approvals/:requestId  body application/json.remember?: boolean
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  body application/json.response: closed object | closed object
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  body application/json.response|1._meta?: object | null
 POST /dashboard/api/apps/:app/tools/approvals/:requestId  body application/json.response|1.action: "accept"

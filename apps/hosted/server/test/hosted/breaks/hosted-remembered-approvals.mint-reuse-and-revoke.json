@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring revoked_at when matching hosted remembered approvals lets a revoked grant continue auto-approving calls."
+}

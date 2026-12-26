@@ -1,8 +1,8 @@
 {
   "api": {
-    "bytes": 5475170,
-    "staticBytes": 3934049,
-    "why": "Signed packages: redirect-checked DID fetches, organization liveness and purge, owner-serialized package writes, app-bound publishing and private bundle URLs"
+    "bytes": 5534869,
+    "staticBytes": 3993010,
+    "why": "Add explicit 30-minute per-tool remembered browser approval endpoints, eager revocation hooks, and 15_remembered_approvals migration."
   },
   "api-apps": {
     "bytes": 5866822,
@@ -60,13 +60,13 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "mcp-server": {
-    "bytes": 2630760,
-    "staticBytes": 2511010,
-    "why": "Keep signed Cloud v1 forwarding and replay checks, connection-scoped discovery and person-only approvals alongside browser-grant RPC."
+    "bytes": 2691930,
+    "staticBytes": 2572175,
+    "why": "Add 12-field bound 30-minute remembered browser approval matching, single-flight minting, and fail-closed enforcement on browser MCP approvals."
   },
   "mcp-server-apps": {
-    "bytes": 2905947,
-    "staticBytes": 2767604,
-    "why": "Keep signed Cloud v1 forwarding and replay checks, connection-scoped discovery and person-only approvals alongside browser-grant RPC."
+    "bytes": 2971326,
+    "staticBytes": 2832981,
+    "why": "Add 12-field bound 30-minute remembered browser approval matching (v1 + Apps v2 memberLinks), single-flight minting, and fail-closed enforcement on browser MCP approvals."
   }
 }

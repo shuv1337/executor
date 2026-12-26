@@ -46,6 +46,7 @@ export interface SkillsUnavailable {
   readonly unavailable?: { readonly reason: string } | undefined;
 }
 import type { ElicitationRequestId } from "./interactions.ts";
+import type { RememberedApprovalId } from "./browser.ts";
 
 export type McpEventKey = Omit<EventSubscriptionKey, "principal">;
 
@@ -222,6 +223,9 @@ export interface McpBackend<E extends Error> {
     caller: string,
     requestId: typeof ElicitationRequestId.Type,
   ) => Effect.Effect<LostQuestion | undefined, E>;
+  readonly matchRememberedApproval?: (
+    request: typeof ToolPending.Type,
+  ) => Effect.Effect<{ readonly grantId: RememberedApprovalId } | undefined, E>;
   readonly resumeInvocation: (
     request: typeof ToolPending.Type,
     response: Parameters<Executor["tools"]["resume"]>[0]["response"],
@@ -266,6 +270,7 @@ export interface McpCall {
   readonly path: string;
   readonly stopping: () => boolean;
   readonly insist: (requestId: string) => void;
+  readonly forbidRemember?: (requestId: string) => void;
   readonly ask: (
     requestId: typeof ElicitationRequestId.Type,
     form: Parameters<ElicitationHandler>[0],

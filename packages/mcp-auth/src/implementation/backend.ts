@@ -597,5 +597,10 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
         Effect.mapError(() => new ElicitationFailed({ reason: "forbidden" })),
         Effect.andThen(() => backend.authorizeElicitation(input)),
       ),
+    ...(backend.matchRememberedApproval === undefined
+      ? {}
+      : {
+          matchRememberedApproval: (request) => backend.matchRememberedApproval!(request),
+        }),
   };
 };

@@ -1,0 +1,12 @@
+diff --git a/packages/ui/src/implementation/dashboard/browser-approval-remember.ts b/packages/ui/src/implementation/dashboard/browser-approval-remember.ts
+--- a/packages/ui/src/implementation/dashboard/browser-approval-remember.ts
++++ b/packages/ui/src/implementation/dashboard/browser-approval-remember.ts
+@@ -9,7 +9,7 @@ export const canOfferRemember = (
+   request: PendingInteraction,
+   remember: BrowserApprovalRemember | undefined,
+ ): remember is BrowserApprovalRemember =>
+-  request.status === "approval-required" && remember !== undefined && request.human !== true;
++  false;
+ 
+ export const legacyPersistScopes = (request: PendingInteraction): ReadonlyArray<string> => {
+   if (request.status === "approval-required") return [];

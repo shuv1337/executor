@@ -3,13 +3,20 @@ import type { AppId, ApprovalRequestId } from "@executor-js/sdk";
 import { toolRunApprovalAtoms } from "../../contracts/apps.ts";
 import { ApprovalsPage as SharedApprovalsPage } from "@executor-js/ui/dashboard/approvals";
 import { BrowserApprovalCard } from "@executor-js/ui/dashboard/browser-approval";
-import { pendingApprovalsAtom, scheduledReviewAtoms } from "../../contracts/schedules.ts";
+import {
+  pendingApprovalsAtom,
+  rememberedApprovalsAtom,
+  revokeAllRememberedApprovalsAtom,
+  revokeRememberedApprovalAtom,
+  scheduledReviewAtoms,
+} from "../../contracts/schedules.ts";
 import { HostedFailure } from "../components/dashboard-bindings.tsx";
 import { type OrganizationPageReads, useOrganizationRoute } from "../components/organization.tsx";
 import { AppApprovalFrame, ScheduledApprovalFrame } from "../components/page-pending.tsx";
 
 export const approvalsPageReads: OrganizationPageReads = (organization) => [
   pendingApprovalsAtom(organization),
+  rememberedApprovalsAtom(organization),
 ];
 
 export function ApprovalsPage() {
@@ -18,6 +25,11 @@ export function ApprovalsPage() {
     <SharedApprovalsPage
       query={pendingApprovalsAtom(organization)}
       Failure={HostedFailure}
+      remembered={{
+        query: rememberedApprovalsAtom(organization),
+        revoke: revokeRememberedApprovalAtom(organization),
+        revokeAll: revokeAllRememberedApprovalsAtom(organization),
+      }}
       review={(item) => (
         <Link
           to="/org/$organizationSlug/approvals/$runId"

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Allowing human approvals to offer remember metadata leaks remember eligibility onto human-only tool calls."
+}

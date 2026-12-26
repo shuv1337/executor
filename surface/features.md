@@ -36,9 +36,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - claimed self-host web routes: 33
 - claimed docs routes: 2
 - claimed marketing routes: 6
-- claimed local HTTP endpoints: 225
-- claimed Cloud HTTP endpoints: 194
-- claimed self-host HTTP endpoints: 157
+- claimed local HTTP endpoints: 228
+- claimed Cloud HTTP endpoints: 197
+- claimed self-host HTTP endpoints: 160
 - claimed CLI commands: 41
 - claimed MCP tools: 6
 - claimed IPC channels: 9
@@ -506,15 +506,24 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - surfaces: `local-web`, `cloud-web`, `self-host-web`, `local-api`, `cli`, `mcp`
 - reach `local-web` 1: Open the approval link the agent shows › Review request
 - reach `local-web` 1 web-route: `/mcp/approve/$requestId`
+- reach `local-web` 1 http: `DELETE /dashboard/api/remembered-approvals`
+- reach `local-web` 1 http: `DELETE /dashboard/api/remembered-approvals/:grantId`
 - reach `local-web` 1 http: `GET /dashboard/api/mcp/approvals/:requestId`
+- reach `local-web` 1 http: `GET /dashboard/api/remembered-approvals`
 - reach `local-web` 1 http: `POST /dashboard/api/mcp/approvals/:requestId`
 - reach `cloud-web` 1: Open the approval link the agent shows › Review request
 - reach `cloud-web` 1 web-route: `/mcp/approve/$requestId`
+- reach `cloud-web` 1 http: `DELETE /api/organizations/:organization/remembered-approvals`
+- reach `cloud-web` 1 http: `DELETE /api/organizations/:organization/remembered-approvals/:grantId`
 - reach `cloud-web` 1 http: `GET /api/mcp/approvals/:requestId`
+- reach `cloud-web` 1 http: `GET /api/organizations/:organization/remembered-approvals`
 - reach `cloud-web` 1 http: `POST /api/mcp/approvals/:requestId`
 - reach `self-host-web` 1: Open the approval link the agent shows › Review request
 - reach `self-host-web` 1 web-route: `/mcp/approve/$requestId`
+- reach `self-host-web` 1 http: `DELETE /api/organizations/:organization/remembered-approvals`
+- reach `self-host-web` 1 http: `DELETE /api/organizations/:organization/remembered-approvals/:grantId`
 - reach `self-host-web` 1 http: `GET /api/mcp/approvals/:requestId`
+- reach `self-host-web` 1 http: `GET /api/organizations/:organization/remembered-approvals`
 - reach `self-host-web` 1 http: `POST /api/mcp/approvals/:requestId`
 - reach `local-api` 1: Call the local HTTP API with the server's API key
 - reach `local-api` 1 http: `POST /v1/tools/approvals/prune`
@@ -528,8 +537,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `approve-in-browser` works: On the approval page, Just this once approves the call, and the agent's resume continues it.
 - behavior `approve-in-browser` proof: The tool call completes and appears in the activity log as approved.
 - behavior `approve-in-browser` only on: `local-web`, `cloud-web`, `self-host-web`, `mcp`, `cli`
-- behavior `remember-approval` works: Remember this approval approves the call and later calls like it.
-- behavior `remember-approval` proof: A later identical call runs without asking.
+- behavior `remember-approval` works: Checking the 30-minute remember option on a browser MCP approval approves the call and allows matching calls on the same tool, connection, and account for 30 minutes until revoked.
+- behavior `remember-approval` proof: Matching calls run without asking for 30 minutes, expire at 30 minutes, fail closed when tool, app, deployment, connection, grant, user, or account changes, and stop immediately after revocation.
 - behavior `remember-approval` only on: `local-web`, `cloud-web`, `self-host-web`, `mcp`, `cli`
 - behavior `decline` works: Decline refuses the call, and the agent is told it was declined.
 - behavior `decline` proof: The service is unchanged and the call is recorded as denied.

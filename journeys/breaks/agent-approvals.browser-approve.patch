@@ -1,17 +1,17 @@
 diff --git a/apps/local/server/src/implementation/mcp-approvals.ts b/apps/local/server/src/implementation/mcp-approvals.ts
 --- a/apps/local/server/src/implementation/mcp-approvals.ts
 +++ b/apps/local/server/src/implementation/mcp-approvals.ts
-@@ -110,7 +110,12 @@
+@@ -158,7 +158,12 @@
      const human = yield* CurrentCaller;
      const approver = human?.kind === "human" ? { ...human, method: "browser" as const } : undefined;
      return HttpServerResponse.jsonUnsafe(
--      yield* approvals.answer(grant.id, address, answer.response, approver),
+-      yield* approvals.answer(grant.id, address, answer.response, approver, {
 +      yield* approvals.answer(
 +        grant.id,
 +        address,
 +        answer.response.action === "accept" ? { action: "decline" } : answer.response,
 +        approver,
-+      ),
++        {
+         authority: access.connectionRevision,
+       }),
      );
-   }).pipe(
-     Effect.catchTags({
