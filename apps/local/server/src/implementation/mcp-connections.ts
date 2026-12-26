@@ -140,25 +140,25 @@ export const localMcpConnectionHandlers = (
             sql,
             params.connection,
             "connection_updated",
-          );
+          ).pipe(Effect.mapError(() => new AuthStorageError()));
           return yield* view(saved);
         }),
       )
       .handle("revoke", ({ params }) =>
         oauth.connections.revoke(params.connection).pipe(
-          Effect.andThen(
-            revokeLocalRememberedApprovalsForConnection(
-              sql,
-              params.connection,
-              "connection_revoked",
-            ),
-          ),
-          Effect.asVoid,
           Effect.mapError((status) =>
             status === 404
               ? new ConnectionNotFound({ connection: params.connection })
               : new AuthStorageError(),
           ),
+          Effect.andThen(
+            revokeLocalRememberedApprovalsForConnection(
+              sql,
+              params.connection,
+              "connection_revoked",
+            ).pipe(Effect.mapError(() => new AuthStorageError())),
+          ),
+          Effect.asVoid,
         ),
       );
   });

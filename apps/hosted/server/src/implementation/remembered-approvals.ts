@@ -418,7 +418,10 @@ export const revokeHostedRememberedApprovalsForConnection = (
         and user_id = ${userId}
         and connection_id = ${connectionId}
         and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeHostedRememberedApprovalsForGrant = (
   sql: SqlClient.SqlClient,
@@ -435,7 +438,26 @@ export const revokeHostedRememberedApprovalsForGrant = (
         and user_id = ${userId}
         and grant_id = ${grantId}
         and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
+
+export const revokeHostedRememberedApprovalsForGrantId = (
+  sql: SqlClient.SqlClient,
+  grantId: string,
+  reason: string,
+) =>
+  Effect.gen(function* () {
+    const now = timestamp(yield* Clock.currentTimeMillis);
+    yield* sql`update hosted_remembered_approvals
+      set revoked_at = ${now}::timestamptz, revoked_reason = ${reason}
+      where grant_id = ${grantId}
+        and revoked_at is null`;
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeHostedRememberedApprovalsForAccount = (
   sql: SqlClient.SqlClient,
@@ -451,7 +473,10 @@ export const revokeHostedRememberedApprovalsForAccount = (
           select remembered_grant_id from hosted_remembered_approval_accounts
           where account_id = ${accountId}
         )`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeHostedRememberedApprovalsForAppAccount = (
   sql: SqlClient.SqlClient,
@@ -471,7 +496,10 @@ export const revokeHostedRememberedApprovalsForAppAccount = (
           select remembered_grant_id from hosted_remembered_approval_accounts
           where account_id = ${accountId}
         )`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeHostedRememberedApprovalsForMember = (
   sql: SqlClient.SqlClient,
@@ -486,7 +514,10 @@ export const revokeHostedRememberedApprovalsForMember = (
       where organization_id = ${organizationId}
         and user_id = ${userId}
         and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeHostedRememberedApprovalsForUser = (
   sql: SqlClient.SqlClient,
@@ -499,4 +530,7 @@ export const revokeHostedRememberedApprovalsForUser = (
       set revoked_at = ${now}::timestamptz, revoked_reason = ${reason}
       where user_id = ${userId}
         and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );

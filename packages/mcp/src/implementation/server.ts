@@ -964,6 +964,12 @@ export const makeMcp = (options: McpOptions) =>
         ),
       isRememberForbidden: (product, address) =>
         executions.isRememberForbidden(addressed(product, address), address.requestId),
+      authorityMatches: (product, address, currentAuthority) =>
+        executions.authorityMatches(
+          addressed(product, address),
+          address.requestId,
+          currentAuthority,
+        ),
     };
     return {
       http,

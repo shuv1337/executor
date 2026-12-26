@@ -157,14 +157,29 @@ export const localPagesAccess =
       return operator;
     });
 
-export const localAppsHostCalls = <G extends Error>(current: Effect.Effect<Grant, G>) => ({
-  restrict: (backend: McpBackend<Error>) => restrictMcpBackend(backend, current),
-  caller: Effect.map(current, ({ target }) =>
+export const localAppsHostCalls = <G extends Error>(
+  current: Effect.Effect<
+    { readonly grant: Grant; readonly connectionRevision?: string | undefined },
+    G
+  >,
+) => ({
+  restrict: (backend: McpBackend<Error>) =>
+    restrictMcpBackend(
+      backend,
+      Effect.map(current, ({ grant }) => grant),
+    ),
+  caller: Effect.map(current, ({ grant: { target }, connectionRevision }) =>
     target.kind === "mcp" && target.connection !== undefined
-      ? { ...localOperator, connection: { id: target.connection } }
+      ? {
+          ...localOperator,
+          connection: {
+            id: target.connection,
+            ...(connectionRevision === undefined ? {} : { revision: connectionRevision }),
+          },
+        }
       : localOperator,
   ),
-  pins: (app: string) => Effect.map(current, (grant) => grantPins(grant, AppId.make(app))),
+  pins: (app: string) => Effect.map(current, ({ grant }) => grantPins(grant, AppId.make(app))),
 });
 
 export const withLocalAppsHost =

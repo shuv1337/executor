@@ -678,6 +678,42 @@ tests(declarations, {
       );
       expect(afterConnEdit.status).toBe("approval-required");
 
+      yield* json(
+        admin,
+        put("/dashboard/api/mcp/connections/conn-a", {
+          name: "Conn A Stale Revision Test",
+          apps: [
+            {
+              app: app.id,
+              runsAs: [{ kind: "account", id: accA }],
+              tools: { kind: "all" },
+            },
+            {
+              app: secondApp.id,
+              runsAs: [{ kind: "app" }],
+              tools: { kind: "all" },
+            },
+          ],
+        }),
+        Schema.Unknown,
+      );
+      const stalePath = approvalPath(afterConnEdit.approvalUrl, afterConnEdit.requestId);
+      const staleView = yield* json(browser, HttpClientRequest.get(stalePath), PendingView);
+      expect(staleView.remember).toBeUndefined();
+      const staleAnswer = yield* json(
+        browser,
+        post(stalePath, { response: { action: "accept", content: {} }, remember: true }),
+        Schema.Struct({ status: Schema.Literals(["answered", "unavailable"]) }),
+      );
+      expect(staleAnswer.status).toBe("unavailable");
+      expect(yield* listRemembered()).toEqual([]);
+      const onNewRevision = expectPending(
+        yield* call1("execute", {
+          code: `return await tools[${JSON.stringify(app.slug)}].publish({ label: "on-new-rev" })`,
+        }),
+      );
+      expect(onNewRevision.status).toBe("approval-required");
+
       yield* mintFor(call1, app.slug, "publish", "before-unlink");
       yield* send(
         browser,

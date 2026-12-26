@@ -53,14 +53,13 @@ export const withMemberDeparture = <E, R, ROut, LE, RIn>(
     const member = departedMember(path, answered);
     if (Option.isNone(member)) return HttpServerResponse.fromWeb(web);
     yield* Effect.gen(function* () {
-      const sql = yield* Effect.flatten(GroupDatabase).pipe(Effect.orElseSucceed(() => undefined));
-      if (sql !== undefined)
-        yield* revokeHostedRememberedApprovalsForMember(
-          sql,
-          member.value.organizationId,
-          member.value.userId,
-          "member_departed",
-        );
+      const sql = yield* Effect.flatten(GroupDatabase);
+      yield* revokeHostedRememberedApprovalsForMember(
+        sql,
+        member.value.organizationId,
+        member.value.userId,
+        "member_departed",
+      );
       const departure = yield* CloudMemberDeparted;
       if (departure === undefined) return;
       const departed = yield* departure;

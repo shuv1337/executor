@@ -34,6 +34,7 @@ import {
   McpOAuthServer,
   mcpBrowserGrantError,
   mcpConnectionStore,
+  revokeHostedRememberedApprovalsForGrantId,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
 import { betterAuth } from "better-auth";
@@ -42,6 +43,7 @@ import { cloudSessionCookiePrefix } from "../contracts/browser.ts";
 import { RuntimeContext } from "alchemy";
 import * as Cloudflare from "alchemy/Cloudflare";
 import { Context, Effect, Layer, Option, Redacted, Schema, type Scope } from "effect";
+import { SqlClient } from "effect/sql";
 import { HttpBody, HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { SendAuthEmail } from "../contracts/email.ts";
 import { cloudSecrets, v1McpForwardSecret, v1SessionHandoffSecret } from "./secrets.ts";
@@ -145,6 +147,14 @@ export const cloudAuth = (send: SendAuthEmail) =>
                 source: "dashboard",
                 client_id: grant.clientId,
               }),
+            ),
+          ),
+        onGrantRevoked: (grantId) =>
+          runCallback(
+            withSql(
+              Effect.flatMap(SqlClient.SqlClient, (sql) =>
+                revokeHostedRememberedApprovalsForGrantId(sql, grantId, "grant_revoked"),
+              ),
             ),
           ),
       },

@@ -182,9 +182,8 @@ export const removeAccount = ({
           Effect.flatMap(visibleAccountRefusal(executor, refusal), Effect.fail),
         ),
       );
-    const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-    if (sql !== undefined)
-      yield* revokeHostedRememberedApprovalsForAccount(sql, account, "account_removed");
+    const sql = yield* policyDatabase;
+    yield* revokeHostedRememberedApprovalsForAccount(sql, account, "account_removed");
     return removed;
   });
 export const disconnectAccount = Effect.flatMap(AccountGrants.delete, removeAccount);

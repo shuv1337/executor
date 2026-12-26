@@ -155,7 +155,10 @@ export { browserTelemetry } from "./implementation/telemetry.ts";
 
 export { hostedEventRelayCallback, hostedWebhookCallback } from "./implementation/webhooks.ts";
 export { browserMcpRequest, hostedMcpApproval } from "./implementation/mcp-approvals.ts";
-export { revokeHostedRememberedApprovalsForMember } from "./implementation/remembered-approvals.ts";
+export {
+  revokeHostedRememberedApprovalsForGrantId,
+  revokeHostedRememberedApprovalsForMember,
+} from "./implementation/remembered-approvals.ts";
 
 export { makeOrganizationIcons } from "./implementation/organization-icons.ts";
 

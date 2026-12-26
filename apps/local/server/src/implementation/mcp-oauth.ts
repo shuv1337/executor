@@ -75,7 +75,7 @@ export const makeLocalMcpOAuth = <E>(
   pairing: LocalAuth,
   crypto: Crypto,
   profiles: Effect.Effect<ReadonlyArray<ProfileAccount>, E>,
-  onGrantRevoked?: (grantId: GrantId) => Effect.Effect<void>,
+  onGrantRevoked?: (grantId: GrantId) => Effect.Effect<void, unknown>,
 ) =>
   Effect.gen(function* () {
     const clock = yield* Clock.Clock;

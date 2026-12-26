@@ -32,6 +32,7 @@ import {
   deleteUserRecords,
   grantExpiry,
   authEndpointTemplates,
+  revokeHostedRememberedApprovalsForGrantId,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
 import { ByteSize, Clock, Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -87,8 +88,16 @@ export const selfHostAuth = Effect.gen(function* () {
   const settings = yield* selfHostAuthSettings;
   const database = yield* AuthDatabase;
   const sql = yield* SqlClient.SqlClient;
+  const clock = yield* Clock.Clock;
   const discovery = yield* selfHostSsoDiscovery(settings);
-  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery);
+  const base = selfHostAuthOptions(settings, ["x-executor-client-ip"], discovery, {
+    onGrantRevoked: (grantId) =>
+      Effect.runPromise(
+        revokeHostedRememberedApprovalsForGrantId(sql, grantId, "grant_revoked").pipe(
+          Effect.provideService(Clock.Clock, clock),
+        ),
+      ),
+  });
   const departed = yield* SelfHostMemberDeparted;
   const options = {
     ...base,

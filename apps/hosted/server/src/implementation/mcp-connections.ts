@@ -25,7 +25,7 @@ import { Effect, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { HttpServerRequest } from "effect/http";
 import { HostedApi } from "../contracts/api.ts";
-import { CurrentPrincipal, CurrentUserId } from "../contracts/auth.ts";
+import { AuthenticationUnavailable, CurrentPrincipal, CurrentUserId } from "../contracts/auth.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import { McpAuthentication, McpOAuthServer, type McpConnectionStore } from "../contracts/mcp.ts";
 import { CurrentOrganization, OrganizationForbidden } from "../contracts/organization.ts";
@@ -354,15 +354,14 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
               ...(payload.toolMode === undefined ? {} : { toolMode: payload.toolMode }),
             });
             yield* applyLinks(executor, actor.userId, validated.plan);
-            const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-            if (sql !== undefined)
-              yield* revokeHostedRememberedApprovalsForConnection(
-                sql,
-                actor.resource,
-                actor.userId,
-                params.connection,
-                "connection_updated",
-              );
+            const sql = yield* policyDatabase;
+            yield* revokeHostedRememberedApprovalsForConnection(
+              sql,
+              actor.resource,
+              actor.userId,
+              params.connection,
+              "connection_updated",
+            );
             return view(saved);
           }),
         )
@@ -378,15 +377,16 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
             }
             const actor = yield* manager("revoke", params.connection);
             const revoked = yield* auth.connections.revoke(actor, params.connection);
-            const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-            if (sql !== undefined)
-              yield* revokeHostedRememberedApprovalsForConnection(
-                sql,
-                actor.resource,
-                actor.userId,
-                params.connection,
-                "connection_revoked",
-              );
+            const sql = yield* policyDatabase.pipe(
+              Effect.mapError(() => new AuthenticationUnavailable()),
+            );
+            yield* revokeHostedRememberedApprovalsForConnection(
+              sql,
+              actor.resource,
+              actor.userId,
+              params.connection,
+              "connection_revoked",
+            ).pipe(Effect.mapError(() => new AuthenticationUnavailable()));
             return revoked;
           }).pipe(
             audited("mcp_connection.revoke", { kind: "mcp_connection", id: (revoked) => revoked }),
@@ -488,15 +488,16 @@ export const hostedMcpConnectionHandlers = HttpApiBuilder.group(
           Effect.gen(function* () {
             const current = yield* owner;
             const revoked = yield* connections.revokeAgent(current, params.agent);
-            const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-            if (sql !== undefined)
-              yield* revokeHostedRememberedApprovalsForGrant(
-                sql,
-                current.resource,
-                current.userId,
-                params.agent,
-                "agent_revoked",
-              );
+            const sql = yield* policyDatabase.pipe(
+              Effect.mapError(() => new AuthenticationUnavailable()),
+            );
+            yield* revokeHostedRememberedApprovalsForGrant(
+              sql,
+              current.resource,
+              current.userId,
+              params.agent,
+              "agent_revoked",
+            ).pipe(Effect.mapError(() => new AuthenticationUnavailable()));
             return revoked;
           }).pipe(
             audited("mcp_agent.revoke", { kind: "mcp_agent", id: (revoked) => revoked }),

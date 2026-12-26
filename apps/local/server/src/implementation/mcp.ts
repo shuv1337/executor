@@ -336,7 +336,7 @@ const composeBackend = <G extends Error>(
         return yield* new GrantForbidden({ refusal: { reason: "app", app } });
     });
   const extended = appsHostBackend(executor, local, {
-    ...localAppsHostCalls(currentGrant),
+    ...localAppsHostCalls(current),
     recordCall,
     recordResume,
     ...(origin === undefined

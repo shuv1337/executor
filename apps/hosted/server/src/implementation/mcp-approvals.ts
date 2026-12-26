@@ -155,11 +155,15 @@ export const hostedMcpApproval = (
       const forbidRemember = yield* (
         approvals.isRememberForbidden?.(caller, address) ?? Effect.succeed(false)
       );
+      const authorityMatches = yield* (
+        approvals.authorityMatches?.(caller, address, access.connectionRevision) ??
+          Effect.succeed(true)
+      );
       const resolved =
         view.request.status === "approval-required"
           ? yield* resolveHostedRememberedBinding(sql, executor, access, view.request, {
               addressMode: address.mode,
-              forbidRemember,
+              forbidRemember: forbidRemember || !authorityMatches,
             })
           : undefined;
       return HttpServerResponse.jsonUnsafe({
@@ -191,6 +195,7 @@ export const hostedMcpApproval = (
         approver,
         shouldMint && executor !== undefined && sql !== undefined
           ? {
+              authority: access.connectionRevision,
               onAccepted: (pendingRequest) =>
                 Effect.gen(function* () {
                   if (

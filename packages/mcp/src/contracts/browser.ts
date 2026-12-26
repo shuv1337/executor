@@ -181,6 +181,7 @@ export interface BrowserDelivery {
   readonly pollMs?: number;
 }
 export interface BrowserApprovalAnswerOptions<E = never> {
+  readonly authority?: string | undefined;
   readonly onAccepted?: (
     request: PendingInteraction,
     response: typeof ElicitationResponse.Type,
@@ -202,5 +203,10 @@ export interface BrowserApprovals {
   readonly isRememberForbidden?: (
     product: string,
     address: BrowserApprovalAddress,
+  ) => Effect.Effect<boolean>;
+  readonly authorityMatches?: (
+    product: string,
+    address: BrowserApprovalAddress,
+    currentAuthority: string | undefined,
   ) => Effect.Effect<boolean>;
 }

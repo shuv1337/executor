@@ -890,6 +890,14 @@ export const makeExecutions = (
         Effect.map(current(caller, id), (pending) =>
           pending === undefined ? true : pending.run.forbidRemember.has(id),
         ),
+      authorityMatches: (
+        caller: string,
+        id: InteractionId,
+        currentAuthority: string | undefined,
+      ): Effect.Effect<boolean> =>
+        Effect.map(current(caller, id), (pending) =>
+          pending === undefined ? false : sameAuthority(pending.run.authority, currentAuthority),
+        ),
       answerInBrowser: <E = never>(
         caller: string,
         id: InteractionId,
@@ -903,10 +911,24 @@ export const makeExecutions = (
           if (pending === undefined) return { status: "unavailable" };
           if ((yield* Deferred.isDone(pending.browserAnswer)) || isAnswering(pending))
             return { status: "answered" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            return { status: "unavailable" as const };
+          }
           const response = yield* pending.respond(input);
           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
           if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
             return { status: "answered" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            return { status: "unavailable" as const };
+          }
           pending.answering = true;
           return yield* Effect.gen(function* () {
             if (response.action === "accept" && options?.onAccepted !== undefined) {

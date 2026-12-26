@@ -102,11 +102,15 @@ export const localMcpApproval = (
       const forbidRemember = yield* (
         approvals.isRememberForbidden?.(grant.id, address) ?? Effect.succeed(false)
       );
+      const authorityMatches = yield* (
+        approvals.authorityMatches?.(grant.id, address, access.connectionRevision) ??
+          Effect.succeed(true)
+      );
       const resolved =
         view.request.status === "approval-required"
           ? yield* resolveLocalRememberedBinding(sql, executor, access, view.request, {
               addressMode: address.mode,
-              forbidRemember,
+              forbidRemember: forbidRemember || !authorityMatches,
               oauth,
             })
           : undefined;
@@ -130,6 +134,7 @@ export const localMcpApproval = (
         caller?.kind === "human" ? { ...caller, method: "browser" as const } : undefined;
       return HttpServerResponse.jsonUnsafe(
         yield* approvals.answer(grant.id, address, answer.response, rememberApprover, {
+          authority: access.connectionRevision,
           onAccepted: (pendingRequest) =>
             Effect.gen(function* () {
               if (pendingRequest.status !== "approval-required" || pendingRequest.human === true)

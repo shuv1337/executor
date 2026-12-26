@@ -220,6 +220,7 @@ export const resolveLocalRememberedBinding = (
         requesterUser?.id !== userId ||
         requesterOrg?.id !== localOperator.organization.id ||
         (requesterConnection?.id ?? null) !== connectionId ||
+        (connectionId !== null && requesterConnection?.revision !== connectionRevision) ||
         pinsKey(requester?.pins) !== pinsKey(pins)
       ) {
         return undefined;
@@ -411,7 +412,10 @@ export const revokeLocalRememberedApprovalsForConnection = (
     yield* sql`update local_remembered_approvals
       set revoked_at = ${now}::timestamptz, revoked_reason = ${reason}
       where connection_id = ${connectionId} and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeLocalRememberedApprovalsForGrant = (
   sql: SqlClient.SqlClient,
@@ -423,7 +427,10 @@ export const revokeLocalRememberedApprovalsForGrant = (
     yield* sql`update local_remembered_approvals
       set revoked_at = ${now}::timestamptz, revoked_reason = ${reason}
       where grant_id = ${grantId} and revoked_at is null`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeLocalRememberedApprovalsForAccount = (
   sql: SqlClient.SqlClient,
@@ -439,7 +446,10 @@ export const revokeLocalRememberedApprovalsForAccount = (
           select remembered_grant_id from local_remembered_approval_accounts
           where account_id = ${accountId}
         )`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 export const revokeLocalRememberedApprovalsForAppAccount = (
   sql: SqlClient.SqlClient,
@@ -457,7 +467,10 @@ export const revokeLocalRememberedApprovalsForAppAccount = (
           select remembered_grant_id from local_remembered_approval_accounts
           where account_id = ${accountId}
         )`;
-  }).pipe(Effect.ignore);
+  }).pipe(
+    Effect.asVoid,
+    Effect.mapError(() => new StorageError()),
+  );
 
 const requireLocalBrowserSession = (config: ServerConfig, auth: LocalAuth) =>
   Effect.gen(function* () {
