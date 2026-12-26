@@ -56,6 +56,17 @@ import {
 import { audited } from "./security-audit.ts";
 import { revokeHostedRememberedApprovalsForAppAccount } from "./remembered-approvals.ts";
 
+const revokeUnlinked = (organization: string, app: AppId, account: AccountId) =>
+  Effect.flatMap(policyDatabase, (sql) =>
+    revokeHostedRememberedApprovalsForAppAccount(
+      sql,
+      organization,
+      app,
+      account,
+      "account_unlinked",
+    ),
+  );
+
 const caller = Effect.gen(function* () {
   const user = yield* CurrentUserId;
   if (user === undefined) return yield* new OrganizationForbidden();
@@ -575,15 +586,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
                 }),
             );
             const { organization } = yield* CurrentOrganization;
-            const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-            if (sql !== undefined)
-              yield* revokeHostedRememberedApprovalsForAppAccount(
-                sql,
-                organization,
-                params.app,
-                params.account,
-                "account_unlinked",
-              );
+            yield* revokeUnlinked(organization, params.app, params.account);
             return result;
           }
           const { removed, authority } = yield* lockedChange(
@@ -607,15 +610,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
           );
           if (!removed) return yield* new AccountNotFound({ account: params.account });
           const { organization } = yield* CurrentOrganization;
-          const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-          if (sql !== undefined)
-            yield* revokeHostedRememberedApprovalsForAppAccount(
-              sql,
-              organization,
-              params.app,
-              params.account,
-              "account_unlinked",
-            );
+          yield* revokeUnlinked(organization, params.app, params.account);
           yield* wake;
           return {
             authority,
@@ -667,15 +662,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
                     });
               }),
           );
-          const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-          if (sql !== undefined)
-            yield* revokeHostedRememberedApprovalsForAppAccount(
-              sql,
-              organization,
-              params.app,
-              params.account,
-              "account_unlinked",
-            );
+          yield* revokeUnlinked(organization, params.app, params.account);
           yield* wake;
           return { app: params.app, account: params.account };
         }).pipe(
@@ -786,15 +773,7 @@ export const hostedAppAccountHandlers = HttpApiBuilder.group(HostedApi, "appAcco
               params,
             );
             const { organization } = yield* CurrentOrganization;
-            const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
-            if (sql !== undefined)
-              yield* revokeHostedRememberedApprovalsForAppAccount(
-                sql,
-                organization,
-                params.app,
-                params.account,
-                "account_unlinked",
-              );
+            yield* revokeUnlinked(organization, params.app, params.account);
             return unlinked;
           }
           const sql = yield* policyDatabase;

@@ -218,7 +218,7 @@ export const hostedMcpApproval = (
                   yield* mintHostedRememberedApproval(sql, resolved, pendingRequest.requestId);
                 }),
             }
-          : undefined,
+          : { authority: access.connectionRevision },
       ),
     );
   }).pipe(

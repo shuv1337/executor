@@ -159,7 +159,9 @@ export const localMcpApproval = (
     const human = yield* CurrentCaller;
     const approver = human?.kind === "human" ? { ...human, method: "browser" as const } : undefined;
     return HttpServerResponse.jsonUnsafe(
-      yield* approvals.answer(grant.id, address, answer.response, approver),
+      yield* approvals.answer(grant.id, address, answer.response, approver, {
+        authority: access.connectionRevision,
+      }),
     );
   }).pipe(
     Effect.catchTags({
