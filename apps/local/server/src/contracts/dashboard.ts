@@ -20,6 +20,7 @@ import {
 import { DashboardSchedules } from "./schedules.ts";
 import { DashboardMcpConnections } from "./mcp-connections.ts";
 import { DashboardToolCalls } from "./tool-calls.ts";
+import { DashboardRememberedApprovals } from "./remembered-approvals.ts";
 import { AccountWebhooksActive } from "@executor-js/sdk/core";
 import { AppWebhooksActive } from "@executor-js/sdk/core";
 import {
@@ -844,5 +845,6 @@ const dashboardApi = HttpApi.make("local-dashboard").add(
   DashboardWebhooks.middleware(DashboardAccess),
   DashboardMcpConnections.middleware(DashboardAccess),
   DashboardToolCalls.middleware(DashboardAccess),
+  DashboardRememberedApprovals.middleware(DashboardAccess),
 );
 export const DashboardApi = dashboardApi.middleware(RequestRejection);

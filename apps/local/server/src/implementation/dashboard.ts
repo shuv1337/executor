@@ -64,6 +64,10 @@ import { createCatalog, deployedCopy } from "@executor-js/catalog";
 import type { LocalOwnerMigration } from "@executor-js/app-management/contracts/local-owners";
 import { connectForApp } from "./account-connections.ts";
 import { localOwner as owner, localOwners } from "./owners.ts";
+import {
+  revokeLocalRememberedApprovalsForAccount,
+  revokeLocalRememberedApprovalsForAppAccount,
+} from "./remembered-approvals.ts";
 import type { HostEgress } from "@executor-js/utils/url-policy";
 import type { AuthStorageError } from "../contracts/auth.ts";
 import type { ServerConfig } from "../contracts/config.ts";
@@ -667,9 +671,26 @@ export const dashboard = (
         changeLinks(
           params.app,
           unlinkAccount(sql, executor, { ...params, scope: "app" }).pipe(
+            Effect.tap(() =>
+              revokeLocalRememberedApprovalsForAppAccount(
+                sql,
+                params.app,
+                params.account,
+                "account_unlinked",
+              ),
+            ),
             Effect.tap(() => wakeWebhookSources),
           ),
-          newFormatUnlink(executor, { ...params, scope: "app" }),
+          newFormatUnlink(executor, { ...params, scope: "app" }).pipe(
+            Effect.tap(() =>
+              revokeLocalRememberedApprovalsForAppAccount(
+                sql,
+                params.app,
+                params.account,
+                "account_unlinked",
+              ),
+            ),
+          ),
         ),
       )
       .handle("appConnect", ({ params, payload }) => connectWithFields(params, "app", payload))
@@ -703,9 +724,26 @@ export const dashboard = (
         changeLinks(
           params.app,
           unlinkAccount(sql, executor, { ...params, scope: "user" }).pipe(
+            Effect.tap(() =>
+              revokeLocalRememberedApprovalsForAppAccount(
+                sql,
+                params.app,
+                params.account,
+                "account_unlinked",
+              ),
+            ),
             Effect.tap(() => wakeWebhookSources),
           ),
-          newFormatUnlink(executor, { ...params, scope: "user" }),
+          newFormatUnlink(executor, { ...params, scope: "user" }).pipe(
+            Effect.tap(() =>
+              revokeLocalRememberedApprovalsForAppAccount(
+                sql,
+                params.app,
+                params.account,
+                "account_unlinked",
+              ),
+            ),
+          ),
         ),
       )
       .handle("userConnect", ({ params, payload }) => connectWithFields(params, "user", payload))
@@ -789,7 +827,9 @@ export const dashboard = (
                 account: params.account,
                 apps: [first, ...rest],
               });
-            return yield* executor.accounts.remove(params);
+            const removed = yield* executor.accounts.remove(params);
+            yield* revokeLocalRememberedApprovalsForAccount(sql, params.account, "account_removed");
+            return removed;
           }),
         ),
       )

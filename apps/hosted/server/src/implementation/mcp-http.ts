@@ -61,6 +61,7 @@ import {
   sameAccounts,
   type AppAccounts,
   type AppId,
+  type ToolPending,
 } from "@executor-js/sdk/core";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
@@ -90,6 +91,7 @@ import { resourceAuthorityForLinks } from "./resource-policy.ts";
 import { BearerHashes } from "./bearer-access.ts";
 import { hostedMcpBackend } from "./mcp.ts";
 import { patGrantOf } from "./pat-grants.ts";
+import { matchHostedRememberedApproval } from "./remembered-approvals.ts";
 import { CurrentToolCallLogBatch, makeToolCallLogBatch } from "./tool-call-log.ts";
 
 type HostedBackend = Effect.Success<typeof hostedMcpBackend>;
@@ -318,6 +320,11 @@ export const requestBackend = (appsHost: boolean): McpBackend<RequestError> => (
     gated(
       (backend) => backend.resumeLostQuestion?.(caller, requestId) ?? Effect.succeed(undefined),
     ),
+  matchRememberedApproval: (pending) =>
+    Effect.flatMap(
+      RequestBackend,
+      (backend) => backend.matchRememberedApproval?.(pending) ?? Effect.succeed(undefined),
+    ),
   resumeInvocation: (request, response, options) =>
     Effect.flatMap(RequestBackend, (backend) =>
       backend.resumeInvocation(request, response, options),
@@ -455,8 +462,20 @@ export const dispatchHostedMcp = <E, R>(
           backend,
           Effect.succeed(fresh.grant),
         );
+        const rememberServices = yield* Effect.context<HostedExecutor | GroupDatabase>().pipe(
+          Effect.map(Context.pick(HostedExecutor, GroupDatabase)),
+        );
         return {
           ...restricted,
+          matchRememberedApproval: (pending: typeof ToolPending.Type) =>
+            Effect.gen(function* () {
+              const executor = yield* Effect.flatten(HostedExecutor);
+              const sql = yield* Effect.flatten(GroupDatabase);
+              return yield* matchHostedRememberedApproval(sql, executor, fresh, pending);
+            }).pipe(
+              Effect.provideContext(rememberServices),
+              Effect.catch(() => Effect.succeed(undefined)),
+            ),
           discoveryAuthority: (purpose?: "routers") => {
             if (mcpCallerConnection(fresh) === undefined)
               return purpose === "routers"
@@ -771,6 +790,12 @@ export const dispatchHostedMcp = <E, R>(
             .callTool(input, options)
             .pipe(Effect.provideService(SelectionReadAhead, read));
         }).pipe(statementGroup),
+      matchRememberedApproval: (pending) =>
+        current.pipe(
+          Effect.flatMap(
+            (fresh) => fresh.matchRememberedApproval?.(pending) ?? Effect.succeed(undefined),
+          ),
+        ),
       resumeInvocation: (pending, response, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.resumeInvocation(pending, response, options))),
       startDiscovery: (purpose) =>

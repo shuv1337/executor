@@ -75,8 +75,10 @@ export const makeLocalMcpOAuth = <E>(
   pairing: LocalAuth,
   crypto: Crypto,
   profiles: Effect.Effect<ReadonlyArray<ProfileAccount>, E>,
+  onGrantRevoked?: (grantId: GrantId) => Effect.Effect<void>,
 ) =>
   Effect.gen(function* () {
+    const clock = yield* Clock.Clock;
     const origin = config.browserOrigin ?? `http://127.0.0.1:${config.port}`;
     const fs = yield* FileSystem.FileSystem,
       path = yield* Path.Path;
@@ -107,6 +109,14 @@ export const makeLocalMcpOAuth = <E>(
           : Effect.fail(new APIError("FORBIDDEN")),
       checkResource: (_ctx, _userId, resource) =>
         resource === "local" ? Effect.void : Effect.fail(new APIError("FORBIDDEN")),
+      ...(onGrantRevoked === undefined
+        ? {}
+        : {
+            onGrantRevoked: (grantId) =>
+              Effect.runPromise(
+                onGrantRevoked(grantId).pipe(Effect.provideService(Clock.Clock, clock)),
+              ),
+          }),
     });
     const options = {
       baseURL: origin,

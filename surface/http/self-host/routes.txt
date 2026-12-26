@@ -1,5 +1,5 @@
-# Every HTTP route the self-hosted server serves to requests for its product host: 168 routes,
-# 142 of them typed endpoints described in the API group file of the same name.
+# Every HTTP route the self-hosted server serves to requests for its product host: 171 routes,
+# 145 of them typed endpoints described in the API group file of the same name.
 # Recorded from the router table of a real in-process boot on a fresh data directory, by `bun run surface`.
 # Who gets in: each route got one request with no credentials, cookies or Origin header (`anonymous`),
 # and each GET, HEAD or any-method route also got one request as each of these callers: signed-in member, organization API key.
@@ -59,6 +59,12 @@ DELETE /api/organizations/:organization/groups/:group  router middleware layers 
 DELETE /api/organizations/:organization/oauth-clients/:client  anonymous: rejected 403 Forbidden
 DELETE /api/organizations/:organization/oauth-clients/:client  endpoint oauthClients.remove
 DELETE /api/organizations/:organization/oauth-clients/:client  router middleware layers 6
+DELETE /api/organizations/:organization/remembered-approvals  anonymous: rejected 403 Forbidden
+DELETE /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.revokeAll
+DELETE /api/organizations/:organization/remembered-approvals  router middleware layers 6
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  anonymous: rejected 403 Forbidden
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  endpoint rememberedApprovals.revoke
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  router middleware layers 6
 DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  anonymous: rejected 403 Forbidden
 DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  endpoint webhookSetup.remove
 DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  router middleware layers 6
@@ -437,6 +443,11 @@ GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  en
 GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  organization API key: rejected 403 OrganizationForbidden
 GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  router middleware layers 6
 GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  signed-in member: rejected 403 OrganizationForbidden
+GET /api/organizations/:organization/remembered-approvals  anonymous: rejected 401 Unauthorized
+GET /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.list
+GET /api/organizations/:organization/remembered-approvals  organization API key: rejected 401 Unauthorized
+GET /api/organizations/:organization/remembered-approvals  router middleware layers 6
+GET /api/organizations/:organization/remembered-approvals  signed-in member: admitted 200
 GET /api/organizations/:organization/resources  anonymous: rejected 401 Unauthorized
 GET /api/organizations/:organization/resources  endpoint resourceAccess.directory
 GET /api/organizations/:organization/resources  organization API key: admitted 200

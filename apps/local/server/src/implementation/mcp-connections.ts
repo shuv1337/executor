@@ -16,6 +16,7 @@ import type { SqlClient } from "effect/sql";
 import { linkedAccounts } from "./app-accounts.ts";
 import { newFormatLinks } from "./new-format-app-accounts.ts";
 import { appsHostAppView, appsHostPlane } from "@executor-js/apps-host";
+import { revokeLocalRememberedApprovalsForConnection } from "./remembered-approvals.ts";
 
 const resolveApp = (sql: SqlClient.SqlClient, executor: Executor, input: ConnectionApp) =>
   Effect.gen(function* () {
@@ -135,11 +136,23 @@ export const localMcpConnectionHandlers = (
                   : new AuthStorageError(),
               ),
             );
+          yield* revokeLocalRememberedApprovalsForConnection(
+            sql,
+            params.connection,
+            "connection_updated",
+          );
           return yield* view(saved);
         }),
       )
       .handle("revoke", ({ params }) =>
         oauth.connections.revoke(params.connection).pipe(
+          Effect.andThen(
+            revokeLocalRememberedApprovalsForConnection(
+              sql,
+              params.connection,
+              "connection_revoked",
+            ),
+          ),
           Effect.asVoid,
           Effect.mapError((status) =>
             status === 404

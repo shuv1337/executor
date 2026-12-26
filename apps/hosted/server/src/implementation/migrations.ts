@@ -19,6 +19,7 @@ import {
   buildOAuthTokenIndexesConcurrently,
   migrateOAuthTokenIndexes,
 } from "./oauth-token-indexes.ts";
+import { migrateRememberedApprovals } from "./remembered-approvals.ts";
 
 export class HostedMigrationFailed extends Schema.TaggedError<HostedMigrationFailed>()(
   "HostedMigrationFailed",
@@ -108,6 +109,7 @@ const hostedProductMigrations = migrateProductSteps("private_hosted_migrations",
   "11_tool_call_log": migrateToolCallLog,
   "12_personal_accounts": migratePersonalAccounts,
   "13_oauth_token_indexes": migrateOAuthTokenIndexes,
+  "15_remembered_approvals": migrateRememberedApprovals,
 });
 
 const migrationLock = 641028113;

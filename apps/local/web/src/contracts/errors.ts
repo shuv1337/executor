@@ -51,6 +51,11 @@ const errorMessage = Match.type<DashboardError>().pipe(
       ),
     ConnectionNotFound: () =>
       message("Connection unavailable", "This connection was revoked or no longer exists."),
+    RememberedApprovalNotFound: () =>
+      message(
+        "Remembered approval not found",
+        "This remembered approval has expired or was already revoked.",
+      ),
     ConnectionIdTaken: () =>
       message("Connection not created", "Close the form and create the connection again."),
     ConnectionAccessInvalid: ({ reason }) =>

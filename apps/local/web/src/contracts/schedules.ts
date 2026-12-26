@@ -4,6 +4,7 @@ import { revalidated } from "@executor-js/ui/contracts/refresh";
 import { browserApproval } from "@executor-js/ui/contracts/browser-approval";
 import { BrowserAtoms } from "./telemetry.ts";
 import type { AccountScope, AppId, ScheduleId, ScheduleSettings } from "@executor-js/sdk";
+import type { RememberedApprovalId } from "@executor-js/mcp/browser";
 import { Data, Effect } from "effect";
 import { Atom } from "effect/reactivity";
 import { acknowledge, acknowledgedQuery, upsert } from "@executor-js/ui/contracts/mutations";
@@ -136,5 +137,32 @@ export const scheduledReviewAtoms = Atom.family((id: string) =>
     BrowserAtoms,
     `/dashboard/api/scheduled-runs/${encodeURIComponent(id)}/approval`,
     (get) => acknowledge(get, runsSource, (runs) => runs.filter((run) => run.id !== id)),
+  ),
+);
+
+export const rememberedApprovalsAtom = DashboardClient.query(
+  "rememberedApprovals",
+  "list",
+  hydrated({}),
+).pipe(revalidated, settles, acknowledgedQuery);
+
+export const revokeRememberedApprovalAtom = DashboardClient.runtime.fn(
+  (grantId: RememberedApprovalId, get) =>
+    Effect.flatMap(DashboardClient, (client) =>
+      client.rememberedApprovals.revoke({ params: { grantId } }),
+    ).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          acknowledge(get, rememberedApprovalsAtom, (rows) =>
+            rows.filter((row) => row.id !== grantId),
+          ),
+        ),
+      ),
+    ),
+);
+
+export const revokeAllRememberedApprovalsAtom = DashboardClient.runtime.fn((_: void, get) =>
+  Effect.flatMap(DashboardClient, (client) => client.rememberedApprovals.revokeAll({})).pipe(
+    Effect.tap(() => Effect.sync(() => acknowledge(get, rememberedApprovalsAtom, () => []))),
   ),
 );

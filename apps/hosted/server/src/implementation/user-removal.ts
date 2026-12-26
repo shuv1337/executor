@@ -21,6 +21,7 @@ import { removeAppLinksOf, removeReusedLinksInAppsOf } from "./app-accounts.ts";
 import { recordSecurityAudit } from "./security-audit.ts";
 import { ScheduleWakeup } from "../contracts/schedules.ts";
 import { policyDatabase } from "./resource-policy.ts";
+import { revokeHostedRememberedApprovalsForUser } from "./remembered-approvals.ts";
 
 const Membership = Schema.Struct({
   id: OrganizationId,
@@ -141,6 +142,7 @@ export const removeUser = Effect.gen(function* () {
         Effect.flatMap(Option.match({ onNone: () => Effect.void, onSome: (wake) => wake })),
       );
   }
+  yield* revokeHostedRememberedApprovalsForUser(sql, user, "user_removed");
   const removals = yield* OrganizationRemovals;
   for (const organization of deleted) yield* removals.begin(organization.id, organization.id);
   yield* (yield* SessionAuthentication).removeUser(user);

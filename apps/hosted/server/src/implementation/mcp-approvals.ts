@@ -22,6 +22,11 @@ import { mcpSessionKey } from "./mcp-http.ts";
 import { HostedExecutor } from "../contracts/executor.ts";
 import { hostedMcpBackend } from "./mcp.ts";
 import { mcpCaller, personApprover, personCaller } from "./caller.ts";
+import { policyDatabase } from "./resource-policy.ts";
+import {
+  mintHostedRememberedApproval,
+  resolveHostedRememberedBinding,
+} from "./remembered-approvals.ts";
 
 import { HostedApprovalQuery } from "../contracts/mcp-browser.ts";
 const browserAccess = Effect.gen(function* () {
@@ -146,7 +151,22 @@ export const hostedMcpApproval = (
             : view.request.tool.app,
         owner: access.access.owner,
       });
-      return HttpServerResponse.jsonUnsafe({ ...view, appName: app.name });
+      const sql = yield* policyDatabase;
+      const forbidRemember = yield* (
+        approvals.isRememberForbidden?.(caller, address) ?? Effect.succeed(false)
+      );
+      const resolved =
+        view.request.status === "approval-required"
+          ? yield* resolveHostedRememberedBinding(sql, executor, access, view.request, {
+              addressMode: address.mode,
+              forbidRemember,
+            })
+          : undefined;
+      return HttpServerResponse.jsonUnsafe({
+        ...view,
+        appName: app.name,
+        ...(resolved === undefined ? {} : { remember: resolved.remember }),
+      });
     }
     const answer = yield* HttpServerRequest.schemaBodyJson(BrowserApprovalAnswer);
 
@@ -154,8 +174,47 @@ export const hostedMcpApproval = (
       personCaller(access, access.access.organization, issuer ?? "", "ui"),
       "browser",
     );
+    const shouldMint =
+      answer.remember === true &&
+      answer.response.action === "accept" &&
+      address.mode === undefined &&
+      view.status === "pending" &&
+      view.request.status === "approval-required" &&
+      view.request.human !== true;
+    const executor = shouldMint ? yield* Effect.flatten(HostedExecutor) : undefined;
+    const sql = shouldMint ? yield* policyDatabase : undefined;
     return HttpServerResponse.jsonUnsafe(
-      yield* approvals.answer(caller, address, answer.response, approver),
+      yield* approvals.answer(
+        caller,
+        address,
+        answer.response,
+        approver,
+        shouldMint && executor !== undefined && sql !== undefined
+          ? {
+              onAccepted: (pendingRequest) =>
+                Effect.gen(function* () {
+                  if (
+                    pendingRequest.status !== "approval-required" ||
+                    pendingRequest.human === true
+                  )
+                    return;
+                  const forbidRemember = yield* (
+                    approvals.isRememberForbidden?.(caller, address) ?? Effect.succeed(false)
+                  );
+                  if (forbidRemember) return;
+                  const resolved = yield* resolveHostedRememberedBinding(
+                    sql,
+                    executor,
+                    access,
+                    pendingRequest,
+                    { addressMode: address.mode, forbidRemember },
+                  );
+                  if (resolved === undefined) return;
+                  yield* mintHostedRememberedApproval(sql, resolved, pendingRequest.requestId);
+                }),
+            }
+          : undefined,
+      ),
     );
   }).pipe(
     Effect.catchTags({

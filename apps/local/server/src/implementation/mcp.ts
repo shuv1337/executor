@@ -63,6 +63,7 @@ import {
 } from "@executor-js/apps-host";
 import { withRequestLookups } from "@executor-js/apps-host/portable";
 import { localAppsHostCalls } from "./apps-host.ts";
+import { matchLocalRememberedApproval } from "./remembered-approvals.ts";
 import { SqlClient } from "effect/sql";
 import { Context, Effect, Schema } from "effect";
 import { HttpServerResponse } from "effect/http";
@@ -251,6 +252,10 @@ const composeBackend = <G extends Error>(
     searchableKept: (inputs) => scoped((b) => b.searchableKept(inputs)),
     searchTools: (input) => scoped((b) => b.searchTools(input)),
     callTool: (input, options) => scoped((b) => b.callTool(input, options)),
+    matchRememberedApproval: (pending) =>
+      Effect.flatMap(current, (access) =>
+        matchLocalRememberedApproval(sql, executor, access, pending),
+      ),
     resumeInvocation: (request, response, options) =>
       scoped((b) => b.resumeInvocation(request, response, options)),
     authorizeElicitation: (input) =>
@@ -570,6 +575,11 @@ export const localMcp = (
           ),
         callTool: (input, options) =>
           Effect.flatMap(RequestBackend, (b) => b.callTool(input, options)),
+        matchRememberedApproval: (pending) =>
+          Effect.flatMap(
+            RequestBackend,
+            (b) => b.matchRememberedApproval?.(pending) ?? Effect.succeed(undefined),
+          ),
         resumeInvocation: (request, response, options) =>
           Effect.flatMap(RequestBackend, (b) => b.resumeInvocation(request, response, options)),
         authorizeElicitation: (input) =>

@@ -5,6 +5,7 @@ import { protectedQuery } from "./protected-query.ts";
 import { browserApproval } from "@executor-js/ui/contracts/browser-approval";
 import { BrowserAtoms } from "./telemetry.ts";
 import type { AccountScope, AppId, ScheduleId, ScheduleSettings } from "@executor-js/sdk";
+import type { RememberedApprovalId } from "@executor-js/mcp/browser";
 import { Data, Effect } from "effect";
 import { Atom } from "effect/reactivity";
 import { acknowledge, upsert } from "@executor-js/ui/contracts/mutations";
@@ -184,3 +185,39 @@ export const scheduledReviewAtoms = (key: {
   readonly organization: OrganizationReference;
   readonly run: string;
 }) => review(new ReviewKey(key));
+
+export const rememberedApprovalsAtom = Atom.family((organization: OrganizationReference) =>
+  HostedClient.query("rememberedApprovals", "list", hydrated({ params: { organization } })).pipe(
+    revalidated,
+    settles,
+    protectedQuery,
+  ),
+);
+
+export const revokeRememberedApprovalAtom = Atom.family((organization: OrganizationReference) =>
+  HostedClient.runtime.fn((grantId: RememberedApprovalId, get) =>
+    Effect.flatMap(HostedClient, (client) =>
+      client.rememberedApprovals.revoke({ params: { organization, grantId } }),
+    ).pipe(
+      Effect.tap(() =>
+        Effect.sync(() =>
+          acknowledge(get, rememberedApprovalsAtom(organization), (rows) =>
+            rows.filter((row) => row.id !== grantId),
+          ),
+        ),
+      ),
+    ),
+  ),
+);
+
+export const revokeAllRememberedApprovalsAtom = Atom.family((organization: OrganizationReference) =>
+  HostedClient.runtime.fn((_: void, get) =>
+    Effect.flatMap(HostedClient, (client) =>
+      client.rememberedApprovals.revokeAll({ params: { organization } }),
+    ).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => acknowledge(get, rememberedApprovalsAtom(organization), () => [])),
+      ),
+    ),
+  ),
+);

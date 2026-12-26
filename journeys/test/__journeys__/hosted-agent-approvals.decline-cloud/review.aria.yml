@@ -3,6 +3,8 @@
   - paragraph: Notebook · record
   - heading "Review tool request" [level=1]
   - text: "Approve record? Arguments: { \"message\": \"Buy bread\" }"
+  - checkbox "Remember notebook.record on this connection + account for 30 minutes"
+  - text: Remember notebook.record on this connection + account for 30 minutes
   - button "Approve"
   - button "Decline"
   - button "Cancel"

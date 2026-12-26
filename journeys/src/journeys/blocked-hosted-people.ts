@@ -15,7 +15,7 @@ const providerAcceptsAnyToken =
 const setupPromptOrder =
   "map and product disagree: the map says that once the assistant has added the MCP server, the setup guide says Executor is connected and offers the first prompt to send; the product says Executor is connected (Approved for <client>) and offers Next: connect accounts, and the first prompt comes a step later (apps/hosted/web/src/implementation/pages/agent-setup.tsx, where the guide's next step is accounts and the prompt step follows it)";
 const unremembered =
-  "map and product disagree, as on Local: the approval page offers Remember this approval only when the request carries _meta.persist, and no Executor approval sets it (packages/ui/src/implementation/dashboard/browser-approval.tsx); the hosted approval page for an app's tool shows Approve, Decline and Cancel only";
+  "the 30-minute remember option requires a clock seam to prove expiry at 30 minutes without waiting on wall-clock time; proven by clock-driven surface tests in apps/local/server/test/remembered-approvals.test.ts and apps/hosted/server/test/hosted/remembered-approvals.test.ts and the UI invariant in packages/ui/test/browser-approval.test.ts";
 const fault = (what: string) =>
   `needs a way for a journey to make ${what} fail; the lab has no fault seam for the hosted products, and the product shows this only when that request fails`;
 const billingHttps =

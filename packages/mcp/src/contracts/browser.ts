@@ -39,11 +39,56 @@ export const BrowserApprovalTerminalReason = Schema.Literals([
 ]);
 export type BrowserApprovalTerminalReason = typeof BrowserApprovalTerminalReason.Type;
 
+export const REMEMBERED_APPROVAL_TTL_MS = 30 * 60_000;
+
+export const BrowserApprovalRemember = Schema.Struct({
+  ttlMs: Schema.Literal(REMEMBERED_APPROVAL_TTL_MS),
+  app: Schema.String,
+  tool: Schema.String,
+  connection: Schema.optionalKey(Schema.String),
+  accounts: Schema.Array(Schema.String),
+});
+export type BrowserApprovalRemember = typeof BrowserApprovalRemember.Type;
+
+export const RememberedApprovalId = Schema.String.check(
+  Schema.isPattern(/^rgnt_[A-Za-z0-9_-]{8,128}$/u),
+).pipe(Schema.brand("RememberedApprovalId"));
+export type RememberedApprovalId = typeof RememberedApprovalId.Type;
+
+export const RememberedApprovalSummary = Schema.Struct({
+  id: RememberedApprovalId,
+  appId: Schema.String,
+  appName: Schema.String,
+  toolName: Schema.String,
+  connectionId: Schema.NullOr(Schema.String),
+  connectionName: Schema.NullOr(Schema.String),
+  accounts: Schema.Array(Schema.String),
+  createdAt: Schema.Number,
+  expiresAt: Schema.Number,
+  lastUsedAt: Schema.NullOr(Schema.Number),
+  useCount: Schema.Int,
+});
+export type RememberedApprovalSummary = typeof RememberedApprovalSummary.Type;
+
+export const RememberedApprovalNotFound = UserFacingError.define({
+  tag: "RememberedApprovalNotFound",
+  status: 404,
+  title: "Remembered approval not found",
+  description: "This remembered approval does not exist, has expired, or was already revoked.",
+  recovery: {
+    action: "Refresh the approvals list to see active remembered approvals.",
+    instructions:
+      "The requested remembered approval is not active for this person and organization. Do not retry revoking the same ID.",
+  },
+});
+export type RememberedApprovalNotFound = typeof RememberedApprovalNotFound.Type;
+
 export const BrowserApprovalView = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("pending"),
     request: PendingInteraction,
     appName: Schema.optionalKey(Schema.String),
+    remember: Schema.optionalKey(BrowserApprovalRemember),
   }),
   Schema.Struct({
     status: Schema.Literal("answered"),
@@ -61,7 +106,10 @@ export const BrowserApprovalAcknowledgement = Schema.Struct({
   status: Schema.Literals(["answered", "unavailable"]),
 });
 export type BrowserApprovalAcknowledgement = typeof BrowserApprovalAcknowledgement.Type;
-export const BrowserApprovalAnswer = Schema.Struct({ response: ElicitationResponse });
+export const BrowserApprovalAnswer = Schema.Struct({
+  response: ElicitationResponse,
+  remember: Schema.optionalKey(Schema.Boolean),
+});
 export const BrowserToolRun = Schema.Union([
   Schema.Struct({
     status: Schema.Literal("completed"),
@@ -132,16 +180,27 @@ export interface BrowserDelivery {
   readonly url: (address: BrowserApprovalAddress) => Effect.Effect<string>;
   readonly pollMs?: number;
 }
+export interface BrowserApprovalAnswerOptions<E = never> {
+  readonly onAccepted?: (
+    request: PendingInteraction,
+    response: typeof ElicitationResponse.Type,
+  ) => Effect.Effect<void, E>;
+}
 export interface BrowserApprovals {
   readonly get: (
     product: string,
     address: BrowserApprovalAddress,
   ) => Effect.Effect<BrowserApprovalView>;
-  readonly answer: (
+  readonly answer: <E = never>(
     product: string,
     address: BrowserApprovalAddress,
     response: typeof ElicitationResponse.Type,
 
     approver?: ApprovedBy,
-  ) => Effect.Effect<BrowserApprovalAcknowledgement, ElicitationResponseInvalid>;
+    options?: BrowserApprovalAnswerOptions<E>,
+  ) => Effect.Effect<BrowserApprovalAcknowledgement, ElicitationResponseInvalid | E>;
+  readonly isRememberForbidden?: (
+    product: string,
+    address: BrowserApprovalAddress,
+  ) => Effect.Effect<boolean>;
 }

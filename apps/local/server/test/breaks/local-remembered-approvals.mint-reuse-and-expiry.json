@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping the expires_at check when matching remembered approvals lets expired grants continue auto-approving calls after 30 minutes."
+}

@@ -1,6 +1,10 @@
 import { Context, Effect, Layer, Option, Schema } from "effect";
 import { endLinksAfterDeparture } from "@executor-js/apps-host/portable";
-import { HostedBackground } from "@executor-js/hosted-server";
+import {
+  HostedBackground,
+  revokeHostedRememberedApprovalsForMember,
+} from "@executor-js/hosted-server";
+import { GroupDatabase } from "@executor-js/hosted-server/groups";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
 
 export type MemberDeparted = (organization: string, member: string) => Effect.Effect<void, unknown>;
@@ -49,6 +53,14 @@ export const withMemberDeparture = <E, R, ROut, LE, RIn>(
     const member = departedMember(path, answered);
     if (Option.isNone(member)) return HttpServerResponse.fromWeb(web);
     yield* Effect.gen(function* () {
+      const sql = yield* Effect.flatten(GroupDatabase).pipe(Effect.orElseSucceed(() => undefined));
+      if (sql !== undefined)
+        yield* revokeHostedRememberedApprovalsForMember(
+          sql,
+          member.value.organizationId,
+          member.value.userId,
+          "member_departed",
+        );
       const departure = yield* CloudMemberDeparted;
       if (departure === undefined) return;
       const departed = yield* departure;

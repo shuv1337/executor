@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting toolName from the 12-field binding hash allows a remembered approval for one tool to auto-approve a different tool."
+}

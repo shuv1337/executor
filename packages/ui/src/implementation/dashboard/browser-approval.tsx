@@ -4,6 +4,11 @@ import {
   unreadableApprovalReply,
   type ApprovalResultStatus,
 } from "./browser-approval-terminal.ts";
+import {
+  buildBrowserApprovalDecision,
+  legacyPersistScopes,
+  RememberApprovalCheckbox,
+} from "./browser-approval-remember.ts";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import {
   BrowserApprovalFailed,
@@ -13,6 +18,7 @@ import {
 } from "../../contracts/browser-approval.ts";
 import {
   ToolRunApprovalRefused,
+  type BrowserApprovalRemember,
   type PendingInteraction,
   type ElicitationResponse,
 } from "@executor-js/mcp/browser";
@@ -122,6 +128,7 @@ export function BrowserApprovalCard({
           key={view.value.request.requestId}
           request={view.value.request}
           appName={view.value.appName}
+          remember={view.value.remember}
           atoms={atoms}
           completion={completion}
         />
@@ -139,16 +146,24 @@ export function BrowserApprovalCard({
 function ApprovalForm({
   request,
   appName,
+  remember,
   atoms,
   completion,
 }: {
   readonly completion?: ReactNode;
   readonly request: PendingInteraction;
   readonly appName: string | undefined;
+  readonly remember: BrowserApprovalRemember | undefined;
   readonly atoms: ReviewAtoms;
 }) {
   const [values, setValues] = useState(() => defaults(request));
   const [persist, setPersist] = useState("");
+  const [rememberSelection, setRememberSelection] = useState<{
+    readonly requestId: string;
+    readonly checked: boolean;
+  }>({ requestId: request.requestId, checked: false });
+  const rememberChecked =
+    rememberSelection.requestId === request.requestId && rememberSelection.checked;
   const [saved, setSaved] = useState<Outcome>();
   const [error, setError] = useState<string>();
   const submit = useSettled(useAtomSet(atoms.answer, { mode: "promiseExit" }));
@@ -157,10 +172,7 @@ function ApprovalForm({
     PendingInteraction,
     { status: "input-required" }
   >["elicitation"]["requestedSchema"] = request.elicitation.requestedSchema;
-  const offered = request.elicitation._meta?.persist;
-  const scopes = Array.isArray(offered)
-    ? offered.filter((value): value is string => typeof value === "string")
-    : [];
+  const scopes = legacyPersistScopes(request);
   const decide = async (action: ElicitationResponse["action"]) => {
     setError(undefined);
     const content = new Map<string, string | number | boolean | readonly string[]>();
@@ -185,15 +197,16 @@ function ApprovalForm({
           } else content.set(name, value);
         }
       }
-    const response: ElicitationResponse =
-      action === "accept"
-        ? {
-            action,
-            content: Object.fromEntries(content),
-            ...(persist === "" ? {} : { _meta: { persist } }),
-          }
-        : { action };
-    const result = await submit(response);
+    const result = await submit(
+      buildBrowserApprovalDecision({
+        request,
+        action,
+        content: Object.fromEntries(content),
+        persist,
+        remember,
+        rememberChecked,
+      }),
+    );
     if (Exit.isSuccess(result)) setSaved(result.value.status);
     else if (replyUnreadable(result.cause)) setSaved("reply-unreadable");
     else setError(failureMessage(result.cause));
@@ -251,6 +264,13 @@ function ApprovalForm({
             </div>
           </details>
         )}
+      <RememberApprovalCheckbox
+        request={request}
+        remember={remember}
+        checked={rememberChecked}
+        disabled={sending}
+        onChange={(checked) => setRememberSelection({ requestId: request.requestId, checked })}
+      />
       {scopes.length > 0 && (
         <label className="block space-y-2 text-sm font-medium">
           <span>Remember this approval</span>

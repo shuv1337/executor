@@ -176,6 +176,12 @@ GET /api/organizations/:organization/apps/:app/tools/:tool  query version?: stri
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 Success
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json: closed object | closed object | closed object
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.appName?: string
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.accounts: Array<string>
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.app: string
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.connection?: string
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.tool: string
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?.ttlMs: 1800000
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.remember?: closed object
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request: closed object | closed object
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.approvalUrl?: string
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|1.elicitation._meta?: object | null
@@ -315,8 +321,12 @@ GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 a
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.request|2: closed object
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1.status: "pending"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|1: closed object
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|2.expiresAt?: number | "Infinity" | "-Infinity" | "NaN"
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|2.reason?: "approved" | "declined" | "canceled" | "expired" | "answered" | "ended"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|2.status: "answered"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|2: closed object
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|3.expiresAt?: number | "Infinity" | "-Infinity" | "NaN"
+GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|3.reason?: "approved" | "declined" | "canceled" | "expired" | "answered" | "ended"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|3.status: "unavailable"
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|3: closed object
 GET /api/organizations/:organization/apps/:app/tools/approvals/:requestId  api middleware executor/RequestRejection
@@ -487,6 +497,7 @@ POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  200 application/json|2: closed object
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  api middleware executor/RequestRejection
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  api middleware hosted/RequireOrganization
+POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  body application/json.remember?: boolean
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  body application/json.response: closed object | closed object
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  body application/json.response|1._meta?: object | null
 POST /api/organizations/:organization/apps/:app/tools/approvals/:requestId  body application/json.response|1.action: "accept"

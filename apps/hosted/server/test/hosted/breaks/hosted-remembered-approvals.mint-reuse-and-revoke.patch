@@ -1,0 +1,19 @@
+diff --git a/apps/hosted/server/src/implementation/remembered-approvals.ts b/apps/hosted/server/src/implementation/remembered-approvals.ts
+--- a/apps/hosted/server/src/implementation/remembered-approvals.ts
++++ b/apps/hosted/server/src/implementation/remembered-approvals.ts
+@@ -340,7 +340,6 @@ export const matchHostedRememberedApproval = (
+         where binding_hash = ${resolved.bindingHash}
+           and organization_id = ${resolved.organizationId}
+           and user_id = ${access.userId}
+-          and revoked_at is null
+           and expires_at > ${nowIso}::timestamptz
+         order by created_at desc, id desc
+         limit 1
+@@ -349,7 +348,6 @@ export const matchHostedRememberedApproval = (
+       set last_used_at = ${nowIso}::timestamptz,
+           use_count = use_count + 1
+       where id in (select id from candidate)
+-        and revoked_at is null
+         and expires_at > ${nowIso}::timestamptz
+       returning id`;
+     const matched = rows[0]?.id;

@@ -1,0 +1,19 @@
+diff --git a/apps/local/server/src/implementation/remembered-approvals.ts b/apps/local/server/src/implementation/remembered-approvals.ts
+--- a/apps/local/server/src/implementation/remembered-approvals.ts
++++ b/apps/local/server/src/implementation/remembered-approvals.ts
+@@ -166,7 +166,6 @@ export const resolveLocalRememberedBinding = (
+       options.addressMode !== undefined ||
+       options.forbidRemember === true ||
+       pending.status !== "approval-required" ||
+-      pending.human === true ||
+       !permitsBrowserApproval(access.grant)
+     ) {
+       return undefined;
+@@ -267,7 +266,6 @@ export const resolveLocalRememberedBinding = (
+       );
+       if (
+         v1Stored === undefined ||
+-        v1Stored.human === true ||
+         v1Stored.invocation.app !== appId ||
+         v1Stored.invocation.version !== deploymentId ||
+         v1Stored.invocation.tool !== toolName

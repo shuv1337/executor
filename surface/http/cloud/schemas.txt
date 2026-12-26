@@ -1226,6 +1226,13 @@ RegistryErrorEncoded.message: string
 RegistryErrorEncoded.reason: "not-found" | "forbidden" | "conflict" | "changed" | "invalid-source" | "invalid-manifest" | "storage" | "network" | "status" | "invalid-response" | "limit" | "unsupported"
 RegistryErrorEncoded.status?: integer (minimum -9007199254740991, maximum 9007199254740991) | null
 RegistryErrorEncoded: closed object
+RememberedApprovalNotFoundEncoded description: This remembered approval does not exist, has expired, or was already revoked. Refresh the approvals list to see active remembered approvals.
+RememberedApprovalNotFoundEncoded._tag: "RememberedApprovalNotFound"
+RememberedApprovalNotFoundEncoded.message: string
+RememberedApprovalNotFoundEncoded.recovery.action: string
+RememberedApprovalNotFoundEncoded.recovery.instructions: string
+RememberedApprovalNotFoundEncoded.recovery: closed object
+RememberedApprovalNotFoundEncoded: closed object
 RequestInvalidEncoded._tag: "RequestInvalid"
 RequestInvalidEncoded.issues?: Array<closed object>
 RequestInvalidEncoded.issues?[].expected: string

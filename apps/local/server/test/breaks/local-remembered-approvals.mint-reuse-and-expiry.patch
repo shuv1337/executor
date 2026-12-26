@@ -1,0 +1,19 @@
+diff --git a/apps/local/server/src/implementation/remembered-approvals.ts b/apps/local/server/src/implementation/remembered-approvals.ts
+--- a/apps/local/server/src/implementation/remembered-approvals.ts
++++ b/apps/local/server/src/implementation/remembered-approvals.ts
+@@ -347,7 +347,6 @@ export const matchLocalRememberedApproval = (
+         from local_remembered_approvals
+         where binding_hash = ${resolved.bindingHash}
+           and revoked_at is null
+-          and expires_at > ${nowIso}::timestamptz
+         order by created_at desc, id desc
+         limit 1
+       )
+@@ -356,7 +355,6 @@ export const matchLocalRememberedApproval = (
+           use_count = use_count + 1
+       where id in (select id from candidate)
+         and revoked_at is null
+-        and expires_at > ${nowIso}::timestamptz
+       returning id`;
+     const matched = rows[0]?.id;
+     if (typeof matched !== "string" || !Schema.is(RememberedApprovalId)(matched)) return undefined;

@@ -60,6 +60,7 @@ import {
 import { AccountLinkedToApp, ExecutorKeyRefused } from "../contracts/accounts.ts";
 import { visibleAccountRefusal } from "./webhooks.ts";
 import { RequirementMismatch } from "../contracts/app-accounts.ts";
+import { revokeHostedRememberedApprovalsForAccount } from "./remembered-approvals.ts";
 
 const linkedApps = (owner: OwnerId, account: AccountId) =>
   Effect.gen(function* () {
@@ -174,13 +175,17 @@ export const removeAccount = ({
     const [first, ...rest] = yield* appLinkApps(yield* policyDatabase, account);
     if (first !== undefined)
       return yield* new AccountLinkedToApp({ account, apps: [first, ...rest] });
-    return yield* executor.accounts
+    const removed = yield* executor.accounts
       .remove({ owner, account })
       .pipe(
         Effect.catchTag("AccountWebhooksActive", (refusal) =>
           Effect.flatMap(visibleAccountRefusal(executor, refusal), Effect.fail),
         ),
       );
+    const sql = yield* policyDatabase.pipe(Effect.orElseSucceed(() => undefined));
+    if (sql !== undefined)
+      yield* revokeHostedRememberedApprovalsForAccount(sql, account, "account_removed");
+    return removed;
   });
 export const disconnectAccount = Effect.flatMap(AccountGrants.delete, removeAccount);
 export const updateAccount = (metadata: {

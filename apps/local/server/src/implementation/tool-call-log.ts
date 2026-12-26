@@ -34,6 +34,7 @@ import {
   type ToolCallRange,
   type ToolCallRow,
 } from "@executor-js/sdk/tool-call-log";
+import { CurrentRememberedApproval } from "@executor-js/mcp";
 import { Cause, Clock, Effect, Option, Schema } from "effect";
 import { HttpApiBuilder } from "effect/http-api";
 import { SqlClient, type Statement } from "effect/sql";
@@ -145,6 +146,7 @@ const updateResumed = (
 ) =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
+    const rememberedGrantId = yield* CurrentRememberedApproval;
     const answered = ending.status !== "expired";
     const ran = ending.status === "succeeded" || ending.status === "failed";
     const rows = yield* sql`update local_tool_calls set
@@ -152,6 +154,7 @@ const updateResumed = (
         status_code = ${ending.statusCode ?? null}::integer,
         decided_at = ${answered ? timestamp(startedAt) : null}::timestamptz,
         duration_ms = coalesce(duration_ms, 0) + ${ran ? Math.max(0, now - startedAt) : 0}::integer
+        , remembered_grant_id = ${rememberedGrantId ?? null}::text
       where approval_id = ${requestId}
         and (status = 'awaiting-approval'
           or (status = 'expired' and ${ending.status}::text <> 'expired'))

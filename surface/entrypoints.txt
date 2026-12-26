@@ -85,6 +85,8 @@ http cloud DELETE /api/organizations/:organization/apps/:app/schedules/:name/cop
 http cloud DELETE /api/organizations/:organization/apps/:app/webhooks/:subscription  automation.webhooks
 http cloud DELETE /api/organizations/:organization/groups/:group  organizations.groups
 http cloud DELETE /api/organizations/:organization/oauth-clients/:client  accounts.oauth-clients
+http cloud DELETE /api/organizations/:organization/remembered-approvals  approvals.agent-approvals
+http cloud DELETE /api/organizations/:organization/remembered-approvals/:grantId  approvals.agent-approvals
 http cloud DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  automation.webhook-setup
 http cloud DELETE /api/user  profile.delete-account
 http cloud GET /  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
@@ -181,6 +183,7 @@ http cloud GET /api/organizations/:organization/mcp-connections  connections.man
 http cloud GET /api/organizations/:organization/mcp-connections/:connection/keys  connections.manage-connections
 http cloud GET /api/organizations/:organization/oauth-clients  accounts.oauth-clients
 http cloud GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  accounts.connect-oauth
+http cloud GET /api/organizations/:organization/remembered-approvals  approvals.agent-approvals
 http cloud GET /api/organizations/:organization/removal  organizations.delete-organization
 http cloud GET /api/organizations/:organization/resources  apps.app-access
 http cloud GET /api/organizations/:organization/scheduled-runs  approvals.scheduled-run-approvals
@@ -315,6 +318,8 @@ http local DELETE /dashboard/api/apps/:app  apps.delete-app
 http local DELETE /dashboard/api/apps/:app/accounts/app/:requirement/:account  accounts.app-accounts
 http local DELETE /dashboard/api/apps/:app/accounts/user/:requirement/:account  accounts.app-accounts
 http local DELETE /dashboard/api/apps/:app/schedules/:name/copies/:copy  automation.schedules
+http local DELETE /dashboard/api/remembered-approvals  approvals.agent-approvals
+http local DELETE /dashboard/api/remembered-approvals/:grantId  approvals.agent-approvals
 http local DELETE /v1/accounts/:account  accounts.manage-account
 http local DELETE /v1/apps/:app  apps.delete-app
 http local DELETE /v1/apps/:app/schedules/:name/copies/:copy  automation.schedules
@@ -405,6 +410,7 @@ http local GET /dashboard/api/mcp/approvals/:requestId  approvals.agent-approval
 http local GET /dashboard/api/mcp/connections  connections.manage-connections
 http local GET /dashboard/api/overview  accounts.browse-accounts, apps.browse-apps
 http local GET /dashboard/api/owner-migration  local.owner-migration
+http local GET /dashboard/api/remembered-approvals  approvals.agent-approvals
 http local GET /dashboard/api/scheduled-runs  approvals.scheduled-run-approvals
 http local GET /dashboard/api/scheduled-runs/:run/approval  approvals.scheduled-run-approvals
 http local GET /dashboard/api/tool-calls  activity.tool-calls
@@ -585,6 +591,8 @@ http self-host DELETE /api/organizations/:organization/apps/:app/schedules/:name
 http self-host DELETE /api/organizations/:organization/apps/:app/webhooks/:subscription  automation.webhooks
 http self-host DELETE /api/organizations/:organization/groups/:group  organizations.groups
 http self-host DELETE /api/organizations/:organization/oauth-clients/:client  accounts.oauth-clients
+http self-host DELETE /api/organizations/:organization/remembered-approvals  approvals.agent-approvals
+http self-host DELETE /api/organizations/:organization/remembered-approvals/:grantId  approvals.agent-approvals
 http self-host DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  automation.webhook-setup
 http self-host GET *  not a feature, document: The server renders the dashboard page here; the feature map names the page by its web route.
 http self-host GET /.well-known/*  not a feature, internal: An app's own host refuses Executor's paths so an app page cannot reach the product's API.
@@ -669,6 +677,7 @@ http self-host GET /api/organizations/:organization/mcp-connections  connections
 http self-host GET /api/organizations/:organization/mcp-connections/:connection/keys  connections.manage-connections
 http self-host GET /api/organizations/:organization/oauth-clients  accounts.oauth-clients
 http self-host GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  accounts.connect-oauth
+http self-host GET /api/organizations/:organization/remembered-approvals  approvals.agent-approvals
 http self-host GET /api/organizations/:organization/resources  apps.app-access
 http self-host GET /api/organizations/:organization/scheduled-runs  approvals.scheduled-run-approvals
 http self-host GET /api/organizations/:organization/scheduled-runs/:run/approval  approvals.scheduled-run-approvals

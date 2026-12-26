@@ -1,7 +1,13 @@
 import { Link } from "@tanstack/react-router";
 import { ApprovalsPage as SharedApprovalsPage } from "@executor-js/ui/dashboard/approvals";
 import { BrowserApprovalCard } from "@executor-js/ui/dashboard/browser-approval";
-import { pendingApprovalsAtom, scheduledReviewAtoms } from "../../contracts/schedules.ts";
+import {
+  pendingApprovalsAtom,
+  rememberedApprovalsAtom,
+  revokeAllRememberedApprovalsAtom,
+  revokeRememberedApprovalAtom,
+  scheduledReviewAtoms,
+} from "../../contracts/schedules.ts";
 import { Failure } from "../components/common.tsx";
 
 export function ApprovalsPage() {
@@ -9,6 +15,11 @@ export function ApprovalsPage() {
     <SharedApprovalsPage
       query={pendingApprovalsAtom}
       Failure={Failure}
+      remembered={{
+        query: rememberedApprovalsAtom,
+        revoke: revokeRememberedApprovalAtom,
+        revokeAll: revokeAllRememberedApprovalsAtom,
+      }}
       review={(item) => (
         <Link to="/approvals/$runId" params={{ runId: item.run.id }}>
           Review

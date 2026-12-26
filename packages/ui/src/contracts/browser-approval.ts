@@ -25,15 +25,23 @@ export class BrowserApprovalFailed extends Schema.TaggedError<BrowserApprovalFai
   },
 ) {}
 export type BrowserApprovalFailure = BrowserApprovalFailed | ToolRunApprovalRefused;
-const send = (endpoint: string, answer: ElicitationResponse | undefined) =>
+export interface BrowserApprovalDecision {
+  readonly response: ElicitationResponse;
+  readonly remember?: boolean | undefined;
+}
+const send = (endpoint: string, decision: BrowserApprovalDecision | undefined) =>
   Effect.scoped(
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
       const request =
-        answer === undefined
+        decision === undefined
           ? HttpClientRequest.get(endpoint)
           : yield* HttpClientRequest.post(endpoint).pipe(
-              HttpClientRequest.bodyJson({ response: answer }),
+              HttpClientRequest.bodyJson(
+                decision.remember === true
+                  ? { response: decision.response, remember: true }
+                  : { response: decision.response },
+              ),
             );
       const response = yield* client.execute(request);
       const body = yield* response.json.pipe(Effect.option);
@@ -50,12 +58,12 @@ const request = <A, E = never>(
   endpoint: string,
   schema: Schema.Decoder<A>,
   options: {
-    readonly answer?: ElicitationResponse;
+    readonly decision?: BrowserApprovalDecision;
     readonly refused?: Schema.Decoder<E>;
   } = {},
 ) =>
   Effect.gen(function* () {
-    const { status, body } = yield* send(endpoint, options.answer);
+    const { status, body } = yield* send(endpoint, options.decision);
     if (status === 403 && options.refused !== undefined) {
       const refused = Schema.decodeUnknownOption(options.refused)(body);
       if (Option.isSome(refused)) return yield* Effect.fail(refused.value);
@@ -77,7 +85,7 @@ const request = <A, E = never>(
       Effect.mapError(
         () =>
           new BrowserApprovalFailed({
-            reason: options.answer === undefined ? "network" : "reply-unreadable",
+            reason: options.decision === undefined ? "network" : "reply-unreadable",
           }),
       ),
     );
@@ -96,8 +104,8 @@ export const browserApproval = (
     }),
     settles,
   ),
-  answer: runtime.fn((response: ElicitationResponse, get) =>
-    request(endpoint, BrowserApprovalAcknowledgement, { answer: response }).pipe(
+  answer: runtime.fn((decision: BrowserApprovalDecision, get) =>
+    request(endpoint, BrowserApprovalAcknowledgement, { decision }).pipe(
       Effect.tap(() => Effect.sync(() => onAnswer?.(get))),
     ),
   ),
@@ -113,9 +121,9 @@ export const toolRunApproval = (runtime: Atom.AtomRuntime<never>, endpoint: stri
       }),
       settles,
     ),
-  answer: runtime.fn((response: ElicitationResponse) =>
+  answer: runtime.fn((decision: BrowserApprovalDecision) =>
     request(endpoint, BrowserToolRunAnswerReceived, {
-      answer: response,
+      decision: { response: decision.response },
       refused: ToolRunApprovalRefused,
     }),
   ),
@@ -127,7 +135,7 @@ export type BrowserApprovalAtoms = ReturnType<typeof browserApproval>;
 export interface ReviewAtoms {
   readonly view: Atom.Atom<AsyncResult.AsyncResult<BrowserApprovalView, BrowserApprovalFailure>>;
   readonly answer: Atom.AtomResultFn<
-    ElicitationResponse,
+    BrowserApprovalDecision,
     { readonly status: BrowserApprovalAcknowledgement["status"] },
     BrowserApprovalFailure
   >;

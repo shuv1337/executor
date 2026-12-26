@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Hiding the 30-minute remember checkbox when view.remember is present removes the explicit opt-in control on eligible approval-required forms."
+}

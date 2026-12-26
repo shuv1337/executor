@@ -1,4 +1,4 @@
-# HTTP routes Executor Cloud's API Worker mounts for the dashboard origin, which also answers any host no role claims: 231 routes.
+# HTTP routes Executor Cloud's API Worker mounts for the dashboard origin, which also answers any host no role claims: 234 routes.
 # Read from the source of apps/hosted/cloud/src/main.ts with the TypeScript checker, following each route layer
 # into the modules that define it; lists of pages computed at load time are read by importing their module.
 # Typed endpoints of ExecutorCloudApi are described in the API group files of http/cloud. The Worker cannot be
@@ -23,6 +23,8 @@ DELETE /api/organizations/:organization/apps/:app/schedules/:name/copies/:copy  
 DELETE /api/organizations/:organization/apps/:app/webhooks/:subscription  endpoint webhooks.remove (ExecutorCloudApi)
 DELETE /api/organizations/:organization/groups/:group  endpoint groups.remove (ExecutorCloudApi)
 DELETE /api/organizations/:organization/oauth-clients/:client  endpoint oauthClients.remove (ExecutorCloudApi)
+DELETE /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.revokeAll (ExecutorCloudApi)
+DELETE /api/organizations/:organization/remembered-approvals/:grantId  endpoint rememberedApprovals.revoke (ExecutorCloudApi)
 DELETE /api/organizations/:organization/webhook-setup/:app/:subscription  endpoint webhookSetup.remove (ExecutorCloudApi)
 DELETE /api/user  endpoint userRemoval.remove (ExecutorCloudApi)
 GET /  raw router handler
@@ -113,6 +115,7 @@ GET /api/organizations/:organization/mcp-connections  endpoint mcpConnections.li
 GET /api/organizations/:organization/mcp-connections/:connection/keys  endpoint mcpConnections.listKeys (ExecutorCloudApi)
 GET /api/organizations/:organization/oauth-clients  endpoint oauthClients.list (ExecutorCloudApi)
 GET /api/organizations/:organization/providers/:provider/oauth/:method/setup  endpoint accounts.oauthSetup (ExecutorCloudApi)
+GET /api/organizations/:organization/remembered-approvals  endpoint rememberedApprovals.list (ExecutorCloudApi)
 GET /api/organizations/:organization/removal  endpoint organizationRemoval.preview (ExecutorCloudApi)
 GET /api/organizations/:organization/resources  endpoint resourceAccess.directory (ExecutorCloudApi)
 GET /api/organizations/:organization/scheduled-runs  endpoint schedules.runs (ExecutorCloudApi)

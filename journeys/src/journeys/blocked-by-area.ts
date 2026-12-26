@@ -3,7 +3,7 @@ import type { BehaviorId, Blocked, JourneySurface } from "../contracts/journey.t
 const expiry =
   "a connection link expires on the Local process's wall clock, which no journey controls; needs a clock seam for the Local process, or a lab option to start Local with a short link lifetime";
 const unremembered =
-  "map and product disagree: the approval page offers Remember this approval only when the request carries _meta.persist, and no Executor approval sets it, so an agent's call to an app's tool can be approved only once (packages/ui/src/implementation/dashboard/browser-approval.tsx; the page shows Approve, Decline and Cancel only)";
+  "the 30-minute remember option requires a clock seam to prove expiry at 30 minutes without waiting on wall-clock time; proven by clock-driven surface tests in apps/local/server/test/remembered-approvals.test.ts and apps/hosted/server/test/hosted/remembered-approvals.test.ts and the UI invariant in packages/ui/test/browser-approval.test.ts";
 const builtInApp =
   "every Local installs the managed Executor app and its Local Executor account, which cannot be removed; needs a lab option to start Local without the built-in app";
 const unavailableLabel =
@@ -23,7 +23,7 @@ const at = (
 ): ReadonlyArray<Blocked> => behaviors.map((behavior) => ({ behavior, surface, seam }));
 
 const cliUnremembered =
-  "map and product disagree, the same question already recorded for the web surfaces and MCP: a call the CLI makes with approvals in the browser opens the same approval page, which offers Approve, Decline and Cancel and no Remember this approval (cli-sign-in.browser-approve-cloud reads the page's choices), because the page offers it only when the request carries _meta.persist and no Executor approval sets it (packages/ui/src/implementation/dashboard/browser-approval.tsx)";
+  "the 30-minute remember option is browser MCP approval only (never CLI resume) and requires a clock seam to prove 30-minute expiry; proven by clock-driven surface tests in apps/local/server/test/remembered-approvals.test.ts and apps/hosted/server/test/hosted/remembered-approvals.test.ts";
 const lateLinkStatus =
   "product defect: after linking another account to an app's requirement, the account it replaced can keep the check status it had while linked (Working, with a time) on a settled page; a reload never shows it. The row takes that account's status from the live overview (apps/local/web/src/contracts/api.ts, overviewAtom; accounts={overview.accounts} on the Accounts tab), and the link refreshes only the link lists and choices (apps/local/web/src/contracts/app-accounts.ts, linkChanged). The server marks the overview stale when the link is written, but computes and pushes the new snapshot only after the link has answered (packages/reactivity/src/implementation/store.ts, subscribe), so until that push arrives the page shows the old snapshot, and nothing on the page counts the push as pending. In the gate's journey admission under the adopted cell, 27 of 60 runs read it: idle 2, 3 and 3 of 10 at 1, 4 and 9 workers, CPU-starved 6, 5 and 8 of 10";
 

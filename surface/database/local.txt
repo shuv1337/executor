@@ -635,6 +635,63 @@ executor public.local_app_account_links  index local_app_account_links_account: 
 executor public.local_app_account_links  index local_app_account_links_app: CREATE UNIQUE INDEX local_app_account_links_app ON public.local_app_account_links USING btree (app, requirement, account) WHERE (subject IS NULL)
 executor public.local_app_account_links  index local_app_account_links_user: CREATE UNIQUE INDEX local_app_account_links_user ON public.local_app_account_links USING btree (app, subject, requirement, account) WHERE (subject IS NOT NULL)
 executor public.local_app_account_links  table
+executor public.local_remembered_approval_accounts  column account_id: text not null
+executor public.local_remembered_approval_accounts  column account_label: text not null
+executor public.local_remembered_approval_accounts  column remembered_grant_id: text not null
+executor public.local_remembered_approval_accounts  constraint local_remembered_approval_accounts_account_id_not_null: NOT NULL account_id
+executor public.local_remembered_approval_accounts  constraint local_remembered_approval_accounts_account_label_not_null: NOT NULL account_label
+executor public.local_remembered_approval_accounts  constraint local_remembered_approval_accounts_pkey: PRIMARY KEY (remembered_grant_id, account_id)
+executor public.local_remembered_approval_accounts  constraint local_remembered_approval_accounts_remembered_grant_id_fkey: FOREIGN KEY (remembered_grant_id) REFERENCES local_remembered_approvals(id) ON DELETE CASCADE
+executor public.local_remembered_approval_accounts  constraint local_remembered_approval_accounts_remembered_grant_id_not_null: NOT NULL remembered_grant_id
+executor public.local_remembered_approval_accounts  index local_remembered_approval_accounts_account: CREATE INDEX local_remembered_approval_accounts_account ON public.local_remembered_approval_accounts USING btree (account_id)
+executor public.local_remembered_approval_accounts  index local_remembered_approval_accounts_pkey: CREATE UNIQUE INDEX local_remembered_approval_accounts_pkey ON public.local_remembered_approval_accounts USING btree (remembered_grant_id, account_id)
+executor public.local_remembered_approval_accounts  table
+executor public.local_remembered_approvals  column account_fingerprint: text not null
+executor public.local_remembered_approvals  column app_format: text not null
+executor public.local_remembered_approvals  column app_id: text not null
+executor public.local_remembered_approvals  column app_name: text not null
+executor public.local_remembered_approvals  column binding_hash: text not null
+executor public.local_remembered_approvals  column connection_id: text
+executor public.local_remembered_approvals  column connection_name: text
+executor public.local_remembered_approvals  column connection_revision: text not null
+executor public.local_remembered_approvals  column created_at: timestamp with time zone not null
+executor public.local_remembered_approvals  column deployment_id: text not null
+executor public.local_remembered_approvals  column expires_at: timestamp with time zone not null
+executor public.local_remembered_approvals  column grant_id: text not null
+executor public.local_remembered_approvals  column id: text not null
+executor public.local_remembered_approvals  column last_used_at: timestamp with time zone
+executor public.local_remembered_approvals  column owner: text not null
+executor public.local_remembered_approvals  column revoked_at: timestamp with time zone
+executor public.local_remembered_approvals  column revoked_reason: text
+executor public.local_remembered_approvals  column source_approval_id: text not null
+executor public.local_remembered_approvals  column tool_name: text not null
+executor public.local_remembered_approvals  column tool_revision: text
+executor public.local_remembered_approvals  column use_count: integer not null default 0
+executor public.local_remembered_approvals  column user_id: text not null
+executor public.local_remembered_approvals  constraint local_remembered_approvals_account_fingerprint_not_null: NOT NULL account_fingerprint
+executor public.local_remembered_approvals  constraint local_remembered_approvals_app_format_check: CHECK ((app_format = ANY (ARRAY['v1'::text, 'v2'::text])))
+executor public.local_remembered_approvals  constraint local_remembered_approvals_app_format_not_null: NOT NULL app_format
+executor public.local_remembered_approvals  constraint local_remembered_approvals_app_id_not_null: NOT NULL app_id
+executor public.local_remembered_approvals  constraint local_remembered_approvals_app_name_not_null: NOT NULL app_name
+executor public.local_remembered_approvals  constraint local_remembered_approvals_binding_hash_not_null: NOT NULL binding_hash
+executor public.local_remembered_approvals  constraint local_remembered_approvals_connection_revision_not_null: NOT NULL connection_revision
+executor public.local_remembered_approvals  constraint local_remembered_approvals_created_at_not_null: NOT NULL created_at
+executor public.local_remembered_approvals  constraint local_remembered_approvals_deployment_id_not_null: NOT NULL deployment_id
+executor public.local_remembered_approvals  constraint local_remembered_approvals_expires_at_not_null: NOT NULL expires_at
+executor public.local_remembered_approvals  constraint local_remembered_approvals_grant_id_not_null: NOT NULL grant_id
+executor public.local_remembered_approvals  constraint local_remembered_approvals_id_not_null: NOT NULL id
+executor public.local_remembered_approvals  constraint local_remembered_approvals_owner_not_null: NOT NULL owner
+executor public.local_remembered_approvals  constraint local_remembered_approvals_pkey: PRIMARY KEY (id)
+executor public.local_remembered_approvals  constraint local_remembered_approvals_source_approval_id_not_null: NOT NULL source_approval_id
+executor public.local_remembered_approvals  constraint local_remembered_approvals_tool_name_not_null: NOT NULL tool_name
+executor public.local_remembered_approvals  constraint local_remembered_approvals_use_count_not_null: NOT NULL use_count
+executor public.local_remembered_approvals  constraint local_remembered_approvals_user_id_not_null: NOT NULL user_id
+executor public.local_remembered_approvals  index local_remembered_approvals_active: CREATE INDEX local_remembered_approvals_active ON public.local_remembered_approvals USING btree (created_at DESC) WHERE (revoked_at IS NULL)
+executor public.local_remembered_approvals  index local_remembered_approvals_binding_active: CREATE INDEX local_remembered_approvals_binding_active ON public.local_remembered_approvals USING btree (binding_hash, expires_at DESC) WHERE (revoked_at IS NULL)
+executor public.local_remembered_approvals  index local_remembered_approvals_connection_active: CREATE INDEX local_remembered_approvals_connection_active ON public.local_remembered_approvals USING btree (connection_id) WHERE ((revoked_at IS NULL) AND (connection_id IS NOT NULL))
+executor public.local_remembered_approvals  index local_remembered_approvals_grant_active: CREATE INDEX local_remembered_approvals_grant_active ON public.local_remembered_approvals USING btree (grant_id) WHERE (revoked_at IS NULL)
+executor public.local_remembered_approvals  index local_remembered_approvals_pkey: CREATE UNIQUE INDEX local_remembered_approvals_pkey ON public.local_remembered_approvals USING btree (id)
+executor public.local_remembered_approvals  table
 executor public.local_tool_call_accounts  column account_id: text not null
 executor public.local_tool_call_accounts  column account_name: text not null
 executor public.local_tool_call_accounts  column call_id: text not null
@@ -656,6 +713,7 @@ executor public.local_tool_calls  column duration_ms: integer
 executor public.local_tool_calls  column error_type: text
 executor public.local_tool_calls  column id: text not null
 executor public.local_tool_calls  column kind: text
+executor public.local_tool_calls  column remembered_grant_id: text
 executor public.local_tool_calls  column run_id: text
 executor public.local_tool_calls  column source: text not null
 executor public.local_tool_calls  column source_id: text

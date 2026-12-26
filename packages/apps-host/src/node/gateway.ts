@@ -783,7 +783,7 @@ export const appsHostBackend = <E extends Error>(
       }),
     );
   interface Decided {
-    readonly decision: "ask" | "allow" | "human" | null;
+    readonly decision: "ask" | "allow" | "human" | "failed" | null;
     readonly revision: string | undefined;
   }
   const approvalOf = (
@@ -807,7 +807,7 @@ export const appsHostBackend = <E extends Error>(
       );
       const answeredAt = yield* Clock.currentTimeMillis;
       if (answeredAt - askedAt > Duration.toMillis(APPROVAL_WAIT))
-        return { decision: "ask", revision: undefined };
+        return { decision: "failed", revision: undefined };
       const approval = objectOf(result)?.approval;
       const revision = objectOf(result)?.revision;
       return {
@@ -818,7 +818,7 @@ export const appsHostBackend = <E extends Error>(
             ? revision
             : undefined,
       };
-    }).pipe(Effect.orElseSucceed((): Decided => ({ decision: "ask", revision: undefined })));
+    }).pipe(Effect.orElseSucceed((): Decided => ({ decision: "failed", revision: undefined })));
   const notServingFailure = (
     deployment: ActiveDeployment,
     state: { readonly reason: string; readonly message: string },
@@ -1402,7 +1402,7 @@ export const appsHostBackend = <E extends Error>(
         ? (approvedRevision ?? undefined)
         : (asked?.revision ?? tool.revision);
       const ask =
-        human || decided === "ask"
+        human || decided === "ask" || decided === "failed"
           ? true
           : decided === "allow" && mcpCall?.approval !== "executor"
             ? false
@@ -1418,11 +1418,16 @@ export const appsHostBackend = <E extends Error>(
           revision,
           human,
         );
-        if (pending.status === "approval-required" && (human || decided === "ask"))
-          mcpCall?.insist(pending.requestId);
         if (
           pending.status === "approval-required" &&
-          (mcpCall?.approval !== "client" || human || decided === "ask")
+          (human || decided === "ask" || decided === "failed")
+        )
+          mcpCall?.insist(pending.requestId);
+        if (pending.status === "approval-required" && (human || decided === "failed"))
+          mcpCall?.forbidRemember?.(pending.requestId);
+        if (
+          pending.status === "approval-required" &&
+          (mcpCall?.approval !== "client" || human || decided === "ask" || decided === "failed")
         )
           yield* note(deployment, tool.name, identity, "awaiting_approval", pending.requestId, via);
         return pending;

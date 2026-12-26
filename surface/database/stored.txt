@@ -34,7 +34,7 @@ executor_event_subscriptions.encrypted  bytes: decoded as SubscriptionSecrets
 executor_event_subscriptions.selection  json in cloud:cloud, local:executor, self-host:hosted
 executor_event_subscriptions.selection  json: decoded as EventSubscription (the whole row)
 executor_events.accounts  json in cloud:cloud, local:executor, self-host:hosted
-executor_events.accounts  json: decoded as executor_events.accounts inline schema
+executor_events.accounts  json: no decoding schema found on its read path
 executor_events.encrypted  bytea in cloud:cloud, local:executor, self-host:hosted
 executor_events.encrypted  bytes: decoded as EventBody
 executor_installations.accounts  json in cloud:cloud, local:executor, self-host:hosted
@@ -376,8 +376,12 @@ record  DeployedIcons  value{1}.requirements{1}.icons: optionalKey<typeof AppIco
 record  EventArguments  const, type
 record  EventArguments  type: (typeof EventArguments)["Type"]
 record  EventArguments  value: $Record<String, Union<readonly [String, Finite, Boolean]>>
+record  EventAudience  declared in packages/sdk/src/implementation/events.ts
+record  EventAudience  value: Union<readonly [Literal<"anyone">, Struct<{1}>]>
+record  EventAudience  value{1}.member: String
 record  EventBody  const
 record  EventBody  value: Struct<{1}>
+record  EventBody  value{1}.audience: optional<typeof EventAudience>
 record  EventBody  value{1}.data: Codec<Json, Json, never, never>
 record  EventBody  value{1}.filters: $Record<String, Codec<Json, Json, never, never>>
 record  EventBody  value{1}.relayedEventId: optional<String>
@@ -896,7 +900,6 @@ record  WorkflowRunFailure  type: (typeof WorkflowRunFailure)["Type"]
 record  WorkflowRunFailure  value: Struct<typeof WorkflowFailureDetail>
 record  executor_deployments.requirements inline schema  value: Struct<{1}>
 record  executor_deployments.requirements inline schema  value{1}.events: optional<typeof DeclaredEvents>
-record  executor_events.accounts inline schema  value: $Array<brand<String, "acc">>
 record  executor_oauth_attempts.encrypted inline schema  value: Decoder<A, never>
 record  exposure.request  declared in packages/apps/src/contracts/protocols/current.ts
 record  exposure.request  value: optionalKey<typeof Placements>

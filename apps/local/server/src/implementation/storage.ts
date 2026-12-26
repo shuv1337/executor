@@ -3,6 +3,7 @@ import { createDataStepJournal } from "@executor-js/app-management/data-steps";
 import { startupPhase } from "./startup-diagnostics.ts";
 import { localDatabase } from "./local-database.ts";
 import { migrateToolCallLog } from "./tool-call-log.ts";
+import { migrateLocalRememberedApprovals } from "./remembered-approvals.ts";
 import { Context, Effect, FileSystem, Layer, Path } from "effect";
 import { SqlClient } from "effect/sql";
 import * as Migrator from "effect/sql/Migrator";
@@ -60,6 +61,7 @@ const migrateLocalProduct = Effect.gen(function* () {
       "1_data_steps": createDataStepJournal("private_local"),
       "2_app_account_links": appAccountLinks,
       "3_tool_calls": migrateToolCallLog,
+      "4_remembered_approvals": migrateLocalRememberedApprovals,
     }),
   });
 });

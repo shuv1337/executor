@@ -2846,11 +2846,42 @@ export const invariants = {
       "Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies read-only terminal rendering directly without standing up full hosted and local servers for every terminal branch.",
     imports: [
       "../src/implementation/dashboard/browser-approval-terminal.ts",
+      "../src/implementation/dashboard/browser-approval-remember.ts",
       "@executor-js/mcp/browser",
       "@effect/atom-react",
       "effect/reactivity",
       "react",
       "react-dom/server",
+    ],
+  },
+  "browser-approval-renders-explicit-remember-checkbox": {
+    file: "packages/ui/test/browser-approval.test.ts",
+    rule: "RememberApprovalCheckbox and decision builders render an unchecked-by-default 30-minute remember checkbox only when server-attested view.remember is present on a non-human approval-required request, hide it for human, input-required, and unremembered views, send remember:true only on accept when checked, and never expose legacy _meta.persist on approval-required requests.",
+    whyNoSurface:
+      "Server-rendering RememberApprovalCheckbox and verifying legacyPersistScopes and buildBrowserApprovalDecision across eligible, human, input-required, unremembered, and legacy _meta.persist inputs directly verifies the UI opt-in contract across every branch without driving a browser for each combination.",
+    imports: [
+      "../src/implementation/dashboard/browser-approval-terminal.ts",
+      "../src/implementation/dashboard/browser-approval-remember.ts",
+      "@executor-js/mcp/browser",
+      "@effect/atom-react",
+      "effect/reactivity",
+      "react",
+      "react-dom/server",
+    ],
+  },
+  "remembered-approvals-online-migration-and-binding": {
+    file: "apps/local/server/test/remembered-approvals-migration.test.ts",
+    rule: "Hosted 15_remembered_approvals and Local 4_remembered_approvals migrations apply cleanly on fresh databases, retain pre-existing tool call rows, succeed on repeat runs, remain compatible with older writers omitting remembered_grant_id, and compute strict 12-field SHA-256 binding hashes including Apps v2 memberLinks credential generations.",
+    whyNoSurface:
+      "Running add-only SQL migrations before/after legacy inserts and repeating migration steps against an isolated PGlite database cannot be observed through a single-version running HTTP surface.",
+    imports: [
+      "../src/implementation/remembered-approvals.ts",
+      "../src/implementation/tool-call-log.ts",
+      "../../../hosted/server/src/implementation/remembered-approvals.ts",
+      "../../../hosted/server/src/implementation/tool-call-log-migration.ts",
+      "@executor-js/mcp",
+      "@effect/sql-pglite",
+      "effect/sql",
     ],
   },
 } as const satisfies Readonly<Record<string, Invariant>>;
