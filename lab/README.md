@@ -15,7 +15,9 @@ from one run to the next. Tests and journeys import it; they never start a produ
   reach, the test is blocked on a missing product seam: report it.
 - **The normaliser** (`lab/src/implementation/normalise.ts`): ids become `<id:N>` in order of first
   appearance, times become relative to the start or `<time>`, and paths of the run become
-  placeholders. Snapshots and journey recordings are normalised automatically.
+  placeholders. Given the checkout's `apps` version, as a journey gives it, that version becomes
+  `<apps-version>` and every other version stays. Snapshots and journey recordings are normalised
+  automatically.
 - **The egress guard** (`lab/src/implementation/egress.ts`): a test may reach loopback and the
   stand-ins it registered with `egress.standIn(origin, handler)`; anything else fails the test and
   names the address. Under `bun run test`, `test:hosted`, `journeys` and `surface` every process

@@ -1097,6 +1097,13 @@ export const invariants = {
       "Journeys compare recorded pages through the normaliser, so a journey cannot tell a normaliser that leaves a bare clock time in from a page that showed none.",
     imports: ["../src/implementation/normalise.ts"],
   },
+  "normaliser-hides-apps-version": {
+    file: "lab/test/normalise.test.ts",
+    rule: "Given the version in the checkout's packages/apps/package.json, normalising replaces that version with <apps-version> wherever it stands whole, in a version field, in a dependency pin inside a recorded file and in running text, with or without a controlled clock; any other version is left as it is: an app's own version, a dependency's, the upstream or .shuv revision beside it, and a longer version that only begins or ends with it. Given no version it replaces none.",
+    whyNoSurface:
+      "Journeys compare their recordings through the normaliser, and every recording holds the one version its checkout had, so a journey cannot show that another checkout's version records the same text, nor that a different version beside it would still be shown.",
+    imports: ["../src/implementation/normalise.ts"],
+  },
   "catalog-stand-in-speaks-the-product-feed": {
     file: "lab/test/catalog-feed.test.ts",
     rule: "The stand-in catalog feed serves exactly the apps a journey published, as a version 1 feed the product's own CatalogFeed contract decodes, serves each app's source where the feed points with the same package, answers 404 for an app it does not have and 405 to anything but a read, and records every request.",

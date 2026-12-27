@@ -27,5 +27,10 @@ export default {
       title: "with no controlled clock, normalising hides a clock time a page shows without a date",
       invariant: "normaliser-hides-bare-clock-times",
     },
+    "hides-apps-version": {
+      title:
+        "given the checkout's apps version, normalising shows it as <apps-version> where it stands whole, and leaves every other version as it is",
+      invariant: "normaliser-hides-apps-version",
+    },
   },
 } as const satisfies TestFile;

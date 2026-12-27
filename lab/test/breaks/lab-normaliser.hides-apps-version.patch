@@ -1,0 +1,13 @@
+diff --git a/lab/src/implementation/normalise.ts b/lab/src/implementation/normalise.ts
+index de04f3dde..f2250163f 100644
+--- a/lab/src/implementation/normalise.ts
++++ b/lab/src/implementation/normalise.ts
+@@ -29,7 +29,7 @@ const shownRelative = new RegExp(String.raw`^(\s*- time: )${relativePhrase}$`, "
+ 
+ const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+ const wholeVersion = (version: string) =>
+-  new RegExp(String.raw`(?<![\w.+-])${literal(version)}(?![\w+-]|\.[\w-])`, "g");
++  new RegExp(literal(version), "g");
+ export const appsVersionLabel = "<apps-version>";
+ 
+ const durationKey = /(?:^d|D)uration(?:Ms|Seconds)?$/;

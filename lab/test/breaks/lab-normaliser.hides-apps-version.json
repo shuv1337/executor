@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "A normaliser that replaces the apps version wherever its characters appear shows a pin of a later .shuv revision, or of any longer version that begins with it, as <apps-version> too, so a journey whose app pins the wrong apps release still matches its recording."
+}
