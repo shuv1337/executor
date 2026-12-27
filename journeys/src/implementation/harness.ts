@@ -179,6 +179,17 @@ const settings = Effect.gen(function* () {
   Effect.orDie,
 );
 
+const AppsManifest = Schema.Struct({ version: Schema.String });
+
+const appsVersionOf = (product: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const manifest = yield* fs.readFileString(path.join(product, "packages/apps/package.json"));
+    return (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppsManifest))(manifest))
+      .version;
+  }).pipe(Effect.orDie);
+
 export type JourneyServices =
   | Scope.Scope
   | FileSystem.FileSystem
@@ -272,10 +283,11 @@ const run = <J extends Journey>(
     let recordingEnds: Effect.Effect<void> = Effect.void;
     const asserting = config.side === "after";
     let paths: Record<string, string> = { [directory]: "<journey>" };
-    let normaliser = makeNormaliser({ t0: undefined, paths });
+    const appsVersion = yield* appsVersionOf(config.product);
+    let normaliser = makeNormaliser({ t0: undefined, paths, appsVersion });
     const masking = (more: Readonly<Record<string, string>>) => {
       paths = { ...paths, ...more };
-      normaliser = makeNormaliser({ t0: undefined, paths });
+      normaliser = makeNormaliser({ t0: undefined, paths, appsVersion });
     };
 
     const journey = Effect.gen(function* () {

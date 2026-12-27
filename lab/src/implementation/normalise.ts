@@ -27,6 +27,11 @@ const sessionAddress = /(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?= · Last active)/g;
 const relativePhrase = String.raw`(?:now|yesterday|last (?:month|year)|\d+ (?:minute|hour|day|month|year)s? ago)`;
 const shownRelative = new RegExp(String.raw`^(\s*- time: )${relativePhrase}$`, "gm");
 
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+const wholeVersion = (version: string) =>
+  new RegExp(String.raw`(?<![\w.+-])${literal(version)}(?![\w+-]|\.\w)`, "g");
+export const appsVersionLabel = "<apps-version>";
+
 const durationKey = /(?:^d|D)uration(?:Ms|Seconds)?$/;
 const shownDuration = /(?<![\w.])(?:\d+ ms|\d+\.\d s)(?![\w.])/g;
 const timestampKey = /(?:At|_at|Time|_time|timestamp|Timestamp|expires|Expires)$/;
@@ -66,7 +71,14 @@ export const makeNormaliser = (options: {
   readonly t0: number | undefined;
   readonly time?: "relative" | "wall";
   readonly paths?: Readonly<Record<string, string>>;
+  readonly appsVersion?: string;
 }): Normaliser => {
+  const appsVersion =
+    options.appsVersion === undefined || options.appsVersion.length === 0
+      ? undefined
+      : wholeVersion(options.appsVersion);
+  const pinned = (input: string) =>
+    appsVersion === undefined ? input : input.replace(appsVersion, appsVersionLabel);
   const paths = Object.entries(options.paths ?? {}).toSorted(
     ([left], [right]) => right.length - left.length,
   );
@@ -92,8 +104,7 @@ export const makeNormaliser = (options: {
     return `<id:${next}>`;
   };
   const text = (input: string) =>
-    paths
-      .reduce((replaced, [path, label]) => replaced.replaceAll(path, label), input)
+    pinned(paths.reduce((replaced, [path, label]) => replaced.replaceAll(path, label), input))
       .replace(keyValue, (match, prefix: string) =>
         options.t0 === undefined ? `${prefix}<key>` : match,
       )

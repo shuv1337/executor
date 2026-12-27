@@ -84,10 +84,13 @@ below on PRs targeting `v2`:
   fork's self-host and local security scenarios, and `fork-ci/cloud-security-e2e`
   runs the managed Cloud security scenarios in parallel. Rely on those jobs
   instead of a local full suite.
-- A change to the `apps` version or to what an app build declares changes the Local API
-  recordings. Run `bun run journeys:build` first, so they are not recorded against a stale
-  build, then `bun run journeys <files> --journey <ids> --update`, and review every changed
-  line.
+- A journey recording shows the version in `packages/apps/package.json` as `<apps-version>`,
+  so a bump of the `apps` version alone changes no recording; any other version is recorded
+  as it is. A build made before the bump still reports its old version, which fails the
+  recording: run `bun run journeys:build` first.
+- A change to what an app build declares changes the Local API recordings. Run
+  `bun run journeys:build` first, so they are not recorded against a stale build, then
+  `bun run journeys <files> --journey <ids> --update`, and review every changed line.
 
 ## Heavy commands go to boat.dev (upstream only)
 

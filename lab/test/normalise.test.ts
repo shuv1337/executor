@@ -304,4 +304,57 @@ tests(declarations, {
         expect(journey.text(`version 1:30 of 12:45`)).toBe("version 1:30 of 12:45");
       }),
   ),
+  "hides-apps-version": property(
+    {
+      major: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 3 })),
+      minor: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })),
+      patch: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 20 })),
+      beta: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 400 })),
+      revision: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 40 })),
+      controlledClock: Schema.Boolean,
+    },
+    ({ major, minor, patch, beta, revision, controlledClock }) =>
+      Effect.sync(() => {
+        const upstream = `${major}.${minor}.${patch}-beta.${beta}`;
+        const current = revision === 0 ? upstream : `${upstream}.shuv.${revision}`;
+        const clock = controlledClock ? t0 : undefined;
+        const normaliser = makeNormaliser({ t0: clock, appsVersion: current });
+        const manifest = (apps: string) =>
+          `${JSON.stringify({ name: "greeter", dependencies: { apps, react: "19.3.0" } }, null, 2)}\n`;
+
+        expect(normaliser.value({ version: current })).toEqual({ version: "<apps-version>" });
+        expect(normaliser.value({ files: [{ content: manifest(current) }] })).toEqual({
+          files: [{ content: manifest("<apps-version>") }],
+        });
+        expect(normaliser.text(`The host runs apps@${current}.`)).toBe(
+          "The host runs apps@<apps-version>.",
+        );
+        expect(normaliser.text(`${current} ${current}`)).toBe("<apps-version> <apps-version>");
+
+        const others = [
+          "1.0.0",
+          "19.3.0",
+          "2.0.0-next.4",
+          revision === 0 ? `${upstream}.shuv.1` : upstream,
+          `${upstream}.shuv.${revision + 1}`,
+          `${current}0`,
+          `1${current}`,
+          `v${current}`,
+          `${current}.1`,
+          `${current}-rc`,
+          `${current}+build`,
+          `apps-${current}.tgz`,
+        ];
+        for (const other of others) {
+          expect(normaliser.value({ version: other, activeVersion: 1 })).toEqual({
+            version: other,
+            activeVersion: 1,
+          });
+          expect(normaliser.value({ content: manifest(other) })).toEqual({
+            content: manifest(other),
+          });
+        }
+        expect(makeNormaliser({ t0: clock }).text(manifest(current))).toBe(manifest(current));
+      }),
+  ),
 });

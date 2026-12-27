@@ -60,7 +60,8 @@ Register a new declaration file in `journeys/src/journeys/index.ts`, then run `b
 
 - **Checkpoints (browser journeys).** Each checkpoint names one behavior and a caption. At
   `web.checkpoint(id)` the harness waits until the page is settled, reads its accessibility tree,
-  normalises it (ids, times and paths become placeholders) and compares it with
+  normalises it (ids, times, paths and the checkout's `apps` version become placeholders) and
+  compares it with
   `journeys/test/__journeys__/<id>/<checkpoint>.aria.yml`. It also takes a screenshot for the proof
   page, which is never compared. Every behavior a browser journey proves needs a checkpoint, the
   checkpoints must be reached in the declared order, and an `expect` on the returned tree may add
