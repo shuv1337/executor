@@ -252,6 +252,7 @@ export const makeExecutions = (
         readonly caller: string;
         readonly reason: Ended;
         readonly terminal?: BrowserApprovalTerminalReason;
+        readonly authorityChanged?: true;
         readonly expiresAt: number;
         readonly until: number;
       }
@@ -302,6 +303,16 @@ export const makeExecutions = (
       authority: Authority,
       allowSummaries: boolean,
     ): Extract<McpExecutionResult, { status: "unavailable" }> => {
+      const known = ended.get(requestId);
+      if (known !== undefined && known.caller === caller && known.authorityChanged === true) {
+        return {
+          status: "unavailable",
+          requestId,
+          reason: "ended",
+          message: `${authorityChanged} ${resumeUnavailableMessage("ended")}`,
+          pending: [],
+        };
+      }
       const now = clock.currentTimeMillisUnsafe();
       const reason: ResumeUnavailableReason = reasonFor(caller, requestId);
       const pending = open(caller, now, authority, allowSummaries);
@@ -323,7 +334,7 @@ export const makeExecutions = (
     const stopChanged = (run: Run, caller: string, requestId: InteractionId) =>
       Effect.gen(function* () {
         yield* Effect.annotateCurrentSpan("executor.execution.authority_changed", true);
-        yield* release(run);
+        yield* release(run, true);
         return {
           status: "unavailable",
           requestId,
@@ -334,6 +345,9 @@ export const makeExecutions = (
       });
     const unavailableFor = (caller: string, requestId: InteractionId, backend: McpBackend<Error>) =>
       Effect.gen(function* () {
+        const known = ended.get(requestId);
+        if (known !== undefined && known.caller === caller && known.authorityChanged === true)
+          yield* Effect.annotateCurrentSpan("executor.execution.authority_changed", true);
         const authority = yield* authorityOf(backend);
         return unavailable(caller, requestId, authority, yield* allowPendingSummaries);
       });
@@ -359,7 +373,12 @@ export const makeExecutions = (
         );
       });
     const wake = (run: Run) => Queue.offer(run.events, { kind: "wake" });
-    const forget = (pending: Pending, reason: Ended, decision?: BrowserApprovalTerminalReason) => {
+    const forget = (
+      pending: Pending,
+      reason: Ended,
+      decision?: BrowserApprovalTerminalReason,
+      changed = false,
+    ) => {
       const id = pending.request.requestId;
       if (requests.get(id) === pending) {
         ended.delete(id);
@@ -367,6 +386,7 @@ export const makeExecutions = (
           caller: pending.run.caller,
           reason,
           terminal: decision ?? pending.browserDecision ?? reason,
+          ...(changed ? { authorityChanged: true as const } : {}),
           expiresAt: pending.request.expiresAt,
           until: clock.currentTimeMillisUnsafe() + endedRetentionMs,
         });
@@ -380,19 +400,19 @@ export const makeExecutions = (
       pending.run.pending.delete(pending.request.requestId);
       Deferred.doneUnsafe(pending.browserAnswer, Effect.succeed(undefined));
     };
-    const detach = (run: Run) => {
+    const detach = (run: Run, changed = false) => {
       if (run.closed) return false;
       run.closed = true;
       run.scheduling.resume();
-      for (const pending of run.pending.values()) forget(pending, "ended");
+      for (const pending of run.pending.values()) forget(pending, "ended", undefined, changed);
       runs.delete(run);
       return true;
     };
     const stop = (run: Run) =>
       Effect.suspend(() => (detach(run) ? Scope.close(run.scope, Exit.void) : Effect.void));
-    const release = (run: Run) =>
+    const release = (run: Run, changed = false) =>
       Effect.suspend(() => {
-        if (!detach(run)) return Effect.void;
+        if (!detach(run, changed)) return Effect.void;
         closing.add(run);
         return Effect.forkIn(
           Effect.uninterruptible(
@@ -838,6 +858,10 @@ export const makeExecutions = (
           yield* release(pending.run);
           return undefined;
         }
+        if (pending.run.closed || expired(pending.run)) {
+          yield* release(pending.run);
+          return undefined;
+        }
         return pending;
       });
     const api = {
@@ -912,26 +936,28 @@ export const makeExecutions = (
           const isAnswering = (target: Pending) => target.answering === true;
           const pending = yield* current(caller, id);
           if (pending === undefined) return { status: "unavailable" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            yield* stopChanged(pending.run, caller, id);
+            return { status: "unavailable" as const };
+          }
           if ((yield* Deferred.isDone(pending.browserAnswer)) || isAnswering(pending))
             return { status: "answered" };
-          if (
-            options !== undefined &&
-            "authority" in options &&
-            !sameAuthority(pending.run.authority, options.authority)
-          ) {
-            return { status: "unavailable" as const };
-          }
           const response = yield* pending.respond(input);
           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
-          if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
-            return { status: "answered" };
           if (
             options !== undefined &&
             "authority" in options &&
             !sameAuthority(pending.run.authority, options.authority)
           ) {
+            yield* stopChanged(pending.run, caller, id);
             return { status: "unavailable" as const };
           }
+          if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
+            return { status: "answered" };
           pending.answering = true;
           return yield* Effect.gen(function* () {
             if (response.action === "accept" && options?.onAccepted !== undefined) {
@@ -974,13 +1000,23 @@ export const makeExecutions = (
             !sameAuthority(pending.run.authority, yield* authorityOf(backend))
           )
             return undefined;
-          if (pollMs > 0 && !Deferred.isDoneUnsafe(pending.browserAnswer)) yield* onWait;
+          if (pending.run.closed || expired(pending.run)) return undefined;
+          if (Deferred.isDoneUnsafe(pending.browserAnswer))
+            return yield* Deferred.await(pending.browserAnswer);
+          if (pollMs <= 0) return undefined;
+          yield* onWait;
+          if (pending.run.closed || expired(pending.run)) return undefined;
+          if (Deferred.isDoneUnsafe(pending.browserAnswer))
+            return yield* Deferred.await(pending.browserAnswer);
+          const remaining = Math.max(
+            0,
+            Math.min(pollMs, pending.request.expiresAt - (yield* Clock.currentTimeMillis)),
+          );
+          if (remaining === 0) return undefined;
           return yield* Deferred.await(pending.browserAnswer).pipe(
+            Effect.raceFirst(Deferred.await(pending.run.expired).pipe(Effect.as(undefined))),
             Effect.timeoutOrElse({
-              duration: Math.max(
-                0,
-                Math.min(pollMs, pending.request.expiresAt - (yield* Clock.currentTimeMillis)),
-              ),
+              duration: remaining,
               orElse: () => Effect.succeed(undefined),
             }),
           );

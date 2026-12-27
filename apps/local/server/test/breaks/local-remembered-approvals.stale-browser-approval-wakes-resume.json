@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning unavailable from answerInBrowser without calling stopChanged leaves the drifted run parked and fails to wake a waiting browser resume until pollMs expires."
+}

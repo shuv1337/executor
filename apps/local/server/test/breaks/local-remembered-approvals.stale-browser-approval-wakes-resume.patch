@@ -1,0 +1,23 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -941,19 +941,17 @@
+             "authority" in options &&
+             !sameAuthority(pending.run.authority, options.authority)
+           ) {
+-            yield* stopChanged(pending.run, caller, id);
+             return { status: "unavailable" as const };
+           }
+           if ((yield* Deferred.isDone(pending.browserAnswer)) || isAnswering(pending))
+             return { status: "answered" };
+           const response = yield* pending.respond(input);
+           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
+           if (
+             options !== undefined &&
+             "authority" in options &&
+             !sameAuthority(pending.run.authority, options.authority)
+           ) {
+-            yield* stopChanged(pending.run, caller, id);
+             return { status: "unavailable" as const };
+           }
+           if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))

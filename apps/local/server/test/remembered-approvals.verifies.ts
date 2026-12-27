@@ -37,5 +37,17 @@ export default {
         "http local DELETE /dashboard/api/remembered-approvals",
       ],
     },
+    "stale-browser-approval-wakes-resume": {
+      title:
+        "a stale browser approval POST after connection drift returns unavailable, never mints, and wakes a waiting resume immediately with changed while it waited",
+      verifies: [
+        "approvals.agent-approvals/browser-access-changed",
+        "approvals.agent-approvals/pending-access",
+        "approvals.agent-approvals/remember-approval",
+        "http local GET /dashboard/api/mcp/approvals/:requestId",
+        "http local POST /dashboard/api/mcp/approvals/:requestId",
+        "http local GET /dashboard/api/remembered-approvals",
+      ],
+    },
   },
 } as const satisfies TestFile;
