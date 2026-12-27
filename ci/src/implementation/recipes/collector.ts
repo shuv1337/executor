@@ -25,6 +25,7 @@ export const collectorSources = [
   "packages/telemetry/collector/**",
   "!packages/telemetry/collector/target/**",
   "packages/telemetry/scripts/build-collector.ts",
+  "packages/telemetry/scripts/cargo-gate.ts",
   recipeFile,
 ];
 
@@ -35,6 +36,7 @@ const stageCrate = (context: BuildContext, workspace: string) =>
     for (const relative of [
       "packages/telemetry/collector",
       "packages/telemetry/scripts/build-collector.ts",
+      "packages/telemetry/scripts/cargo-gate.ts",
     ]) {
       yield* fs.makeDirectory(path.dirname(path.join(workspace, relative)), { recursive: true });
       yield* fs.copy(path.join(context.root, relative), path.join(workspace, relative));

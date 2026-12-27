@@ -93,7 +93,7 @@ COPY packages/telemetry/collector/Cargo.toml packages/telemetry/collector/Cargo.
 # Its own step, so an outage at crates.io is named as one.
 RUN cargo fetch --locked
 COPY packages/telemetry/collector ./
-COPY packages/telemetry/scripts/build-collector.ts /build/packages/telemetry/scripts/
+COPY packages/telemetry/scripts/build-collector.ts packages/telemetry/scripts/cargo-gate.ts /build/packages/telemetry/scripts/
 WORKDIR /build
 RUN git init --quiet && node packages/telemetry/scripts/build-collector.ts build check
 

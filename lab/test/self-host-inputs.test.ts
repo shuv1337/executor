@@ -27,6 +27,7 @@ const stageFiles = {
     "packages/telemetry/collector/Cargo.toml",
     "packages/telemetry/collector/src/main.rs",
     "packages/telemetry/scripts/build-collector.ts",
+    "packages/telemetry/scripts/cargo-gate.ts",
   ],
   "native-out": ["apps/hosted/self-host/native/go.mod", "apps/hosted/self-host/native/main.go"],
   "system-out": ["apps/hosted/self-host/scripts/package-system.sh"],

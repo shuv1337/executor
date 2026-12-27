@@ -1,6 +1,7 @@
 export const collectorInputs: ReadonlyArray<string> = [
   "packages/telemetry/collector/",
   "packages/telemetry/scripts/build-collector.ts",
+  "packages/telemetry/scripts/cargo-gate.ts",
   ".github/actions/collector/",
   ".github/actions/rustup/",
 ];
