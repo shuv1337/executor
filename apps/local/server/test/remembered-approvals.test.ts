@@ -1,7 +1,7 @@
 import { expect } from "@effect/vitest";
 import { localHost, tests } from "@executor-js/lab";
 import { REMEMBERED_APPROVAL_TTL_MS, RememberedApprovalSummary } from "@executor-js/mcp/browser";
-import { Effect, Schema } from "effect";
+import { Effect, Fiber, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
 import declarations from "./remembered-approvals.verifies.ts";
 
@@ -927,5 +927,152 @@ tests(declarations, {
         code: `return await tools[${JSON.stringify(app.slug)}].publish({ label: "model-mode" })`,
       });
       expect(modelCall).toMatchObject({ status: "approval-required" });
+    }),
+
+  "stale-browser-approval-wakes-resume": () =>
+    Effect.gen(function* () {
+      const { host, admin, browser, app, accA, deploy, signInOAuth, approvalPath, listRemembered } =
+        yield* setupFixture;
+
+      const secondApp = yield* deploy("Wake Second App", secondAppSource);
+      const primaryEntry = {
+        app: app.id,
+        runsAs: [{ kind: "account", id: accA }],
+        tools: { kind: "all" },
+      };
+      const secondEntry = {
+        app: secondApp.id,
+        runsAs: [{ kind: "app" }],
+        tools: { kind: "all" },
+      };
+      yield* json(
+        admin,
+        post("/dashboard/api/mcp/connections", {
+          id: "conn-wake",
+          name: "Conn Wake",
+          apps: [primaryEntry, secondEntry],
+        }),
+        Redirect,
+      );
+
+      const scopedClient = yield* signInOAuth(
+        `${host.baseUrl}/mcp?connection=conn-wake&elicitation_mode=browser`,
+      );
+      const call = yield* makeMcpSession(scopedClient);
+      const park = (label: string) =>
+        call("execute", {
+          code: `return await tools[${JSON.stringify(app.slug)}].publish({ label: ${JSON.stringify(label)} })`,
+        }).pipe(Effect.map(expectPending));
+
+      const AnswerStatus = Schema.Struct({
+        status: Schema.Literals(["answered", "unavailable"]),
+      });
+      const UnavailableView = Schema.Struct({
+        status: Schema.Literal("unavailable"),
+        reason: Schema.optionalKey(Schema.String),
+      });
+
+      const target = yield* park("stale-remember-target");
+      const sibling = yield* park("stale-remember-sibling");
+      const poll = yield* host.clock.fork(call("resume", { requestId: target.requestId }));
+      yield* host.clock.sleeping("25 seconds");
+      const beforeRememberEdit = yield* host.clock.now;
+
+      yield* json(
+        admin,
+        put("/dashboard/api/mcp/connections/conn-wake", {
+          name: "Conn Wake Edited",
+          apps: [primaryEntry],
+        }),
+        Schema.Unknown,
+      );
+
+      const targetPath = approvalPath(target.approvalUrl, target.requestId);
+      const staleView = yield* json(browser, HttpClientRequest.get(targetPath), PendingView);
+      expect(staleView.remember).toBeUndefined();
+
+      const staleRememberAnswer = yield* json(
+        browser,
+        post(targetPath, { response: { action: "accept", content: {} }, remember: true }),
+        AnswerStatus,
+      );
+      expect(staleRememberAnswer).toEqual({ status: "unavailable" });
+      expect(yield* listRemembered()).toEqual([]);
+
+      yield* host.clock.settle;
+      const stillSleeping = (yield* host.clock.pending).some(
+        (sleeper) => sleeper.request !== undefined && sleeper.millis === 25_000,
+      );
+      if (stillSleeping) {
+        yield* host.clock.advance("25 seconds");
+        yield* Fiber.join(poll);
+      }
+      expect(
+        stillSleeping,
+        "stale browser POST must wake waiting resume without waiting for pollMs",
+      ).toBe(false);
+      const stopped = yield* Fiber.join(poll);
+      expect(yield* host.clock.now).toBe(beforeRememberEdit);
+      expect(stopped).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
+      expect(JSON.stringify(stopped)).toContain("changed while it waited");
+      expect(JSON.stringify(stopped)).not.toContain(sibling.requestId);
+
+      const endedView = yield* json(browser, HttpClientRequest.get(targetPath), UnavailableView);
+      expect(endedView).toMatchObject({ status: "unavailable", reason: "ended" });
+
+      const retryAnswer = yield* json(
+        browser,
+        post(targetPath, { response: { action: "accept", content: {} }, remember: true }),
+        AnswerStatus,
+      );
+      expect(retryAnswer).toEqual({ status: "unavailable" });
+      expect(yield* listRemembered()).toEqual([]);
+
+      const again = yield* call("resume", { requestId: target.requestId });
+      expect(again).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
+      expect(JSON.stringify(again)).toContain("changed while it waited");
+      expect(JSON.stringify(again)).not.toContain(sibling.requestId);
+
+      const plainTarget = yield* park("stale-plain-target");
+      const plainPoll = yield* host.clock.fork(
+        call("resume", { requestId: plainTarget.requestId }),
+      );
+      yield* host.clock.sleeping("25 seconds");
+      const beforePlainEdit = yield* host.clock.now;
+
+      yield* json(
+        admin,
+        put("/dashboard/api/mcp/connections/conn-wake", {
+          name: "Conn Wake Edited Again",
+          apps: [primaryEntry, secondEntry],
+        }),
+        Schema.Unknown,
+      );
+
+      const plainPath = approvalPath(plainTarget.approvalUrl, plainTarget.requestId);
+      const stalePlainAnswer = yield* json(
+        browser,
+        post(plainPath, { response: { action: "accept" } }),
+        AnswerStatus,
+      );
+      expect(stalePlainAnswer).toEqual({ status: "unavailable" });
+
+      yield* host.clock.settle;
+      const plainStillSleeping = (yield* host.clock.pending).some(
+        (sleeper) => sleeper.request !== undefined && sleeper.millis === 25_000,
+      );
+      if (plainStillSleeping) {
+        yield* host.clock.advance("25 seconds");
+        yield* Fiber.join(plainPoll);
+      }
+      expect(
+        plainStillSleeping,
+        "non-remembered stale browser POST must wake waiting resume without waiting for pollMs",
+      ).toBe(false);
+      const plainStopped = yield* Fiber.join(plainPoll);
+      expect(yield* host.clock.now).toBe(beforePlainEdit);
+      expect(plainStopped).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
+      expect(JSON.stringify(plainStopped)).toContain("changed while it waited");
+      expect(yield* listRemembered()).toEqual([]);
     }),
 });

@@ -1328,7 +1328,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP tool listings per connecti
           `/api/mcp/approvals/${encodeURIComponent(target.requestId)}${new URL(target.approvalUrl).search}`,
           { response: { action: "accept" } },
         );
-        expect(answer.body).toMatchObject({ status: "answered" });
+        expect(answer.body).toMatchObject({ status: "unavailable" });
         const stopped = (yield* Fiber.join(poll)).structuredContent;
         expect(stopped).toMatchObject({ status: "unavailable", reason: "ended", pending: [] });
         expect(JSON.stringify(stopped)).toContain("changed while it waited");
