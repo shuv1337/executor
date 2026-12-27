@@ -2922,6 +2922,27 @@ export const invariants = {
       "react-dom/server",
     ],
   },
+  "collector-cargo-gate-wraps-when-on-path": {
+    file: "ci/test/cargo-gate.test.ts",
+    rule: "Collector build Cargo wrapping invokes shuvdev-cargo-gate with bounded wait and timeout flags when present on PATH, sets EXECUTOR_CARGO_GATE_ACTIVE=1, and forwards only SHUVDEV_CARGO_* settings from the host environment.",
+    whyNoSurface:
+      "packages/telemetry/scripts/build-collector.ts is local build tooling, not a product surface; its wrapper resolution is a pure function of host environment, PATH lookup, and active lock descriptors.",
+    imports: ["../../packages/telemetry/scripts/cargo-gate.ts"],
+  },
+  "collector-cargo-gate-skips-or-overrides": {
+    file: "ci/test/cargo-gate.test.ts",
+    rule: "Collector build Cargo wrapping leaves Cargo unchanged when shuvdev-cargo-gate is absent from PATH, disabled via EXECUTOR_CARGO_GATE=0, or already active (via EXECUTOR_CARGO_GATE_ACTIVE=1 or inherited gate lock descriptors), and honors an explicit EXECUTOR_CARGO_GATE wrapper override.",
+    whyNoSurface:
+      "packages/telemetry/scripts/build-collector.ts is local build tooling, not a product surface; its wrapper resolution is a pure function of host environment, PATH lookup, and active lock descriptors.",
+    imports: ["../../packages/telemetry/scripts/cargo-gate.ts"],
+  },
+  "sdk-recovers-missing-host-input-problems": {
+    file: "packages/sdk/test/input-invalid-recovery.test.ts",
+    rule: "When a host build returns HostInputInvalid without field-level problems (undefined or empty), recoverHostInputProblems validates the rejected input against the tool's advertised JSON Schema and returns path-qualified problems without echoing supplied values; non-empty problems are preserved without extra lookup, and lookup failures or matching inputs keep the original failure.",
+    whyNoSurface:
+      "Fresh builds deployed in a local host always populate HostInputInvalid.problems inside the isolate, so exercising the legacy-build fallback where HostInputInvalid arrives with empty or missing problems requires driving recoverHostInputProblems directly.",
+    imports: ["../src/implementation/tools.ts", "apps/contracts"],
+  },
 } as const satisfies Readonly<Record<string, Invariant>>;
 
 export type InvariantId = keyof typeof invariants;

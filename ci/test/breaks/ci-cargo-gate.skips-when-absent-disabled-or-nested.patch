@@ -1,0 +1,11 @@
+diff --git a/packages/telemetry/scripts/cargo-gate.ts b/packages/telemetry/scripts/cargo-gate.ts
+--- a/packages/telemetry/scripts/cargo-gate.ts
++++ b/packages/telemetry/scripts/cargo-gate.ts
+@@ -71,6 +71,7 @@
+   platform: NodeJS.Platform,
+   activeLockTargets: () => ReadonlySet<string>,
+ ): boolean => {
++  return false;
+   if (hostEnv[activeEnvKey] === "1") return true;
+   if (platform !== "linux") return false;
+   const locks = gateLockPaths(hostEnv);

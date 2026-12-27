@@ -4,7 +4,10 @@ export { listTools } from "./implementation/mcp.ts";
 export { inProcessAppHostCalls } from "./implementation/in-process-app-host-calls.ts";
 export {
   mcpUpstreamBackend,
+  startMcpCatalogServer,
   startMcpUpstream,
+  type McpCatalogServer,
+  type McpCatalogTool,
   type McpUpstream,
   type McpUpstreamFault,
 } from "./implementation/mcp-upstream.ts";

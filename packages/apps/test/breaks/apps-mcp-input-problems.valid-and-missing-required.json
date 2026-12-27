@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning bare HostInputInvalid without extracted problems drops the missing required field path (input.objective) and causes the HTTP 422 response to lose actionable field paths."
+}

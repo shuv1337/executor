@@ -30,7 +30,11 @@ const steps: ReadonlyArray<Step> = [
     name: "collector:build",
     command: ["bun", "run", "collector:build"],
     packages: [],
-    files: ["packages/telemetry/collector", "packages/telemetry/scripts/build-collector.ts"],
+    files: [
+      "packages/telemetry/collector",
+      "packages/telemetry/scripts/build-collector.ts",
+      "packages/telemetry/scripts/cargo-gate.ts",
+    ],
     after: [],
     outputs: ["packages/telemetry/dist/collector"],
     cached: false,
@@ -96,6 +100,7 @@ const steps: ReadonlyArray<Step> = [
 const notPackageSources = [
   "packages/telemetry/collector",
   "packages/telemetry/scripts/build-collector.ts",
+  "packages/telemetry/scripts/cargo-gate.ts",
 ];
 
 const rootFiles = ["package.json", "bun.lock", "tsconfig.json", "patches", ".gitignore"];

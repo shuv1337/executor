@@ -1,0 +1,12 @@
+diff --git a/packages/apps/src/implementation/schema.ts b/packages/apps/src/implementation/schema.ts
+--- a/packages/apps/src/implementation/schema.ts
++++ b/packages/apps/src/implementation/schema.ts
+@@ -1338,7 +1338,7 @@
+       continue;
+     }
+     const dependent =
+-      keyword === "dependentRequired" || keyword === "dependencies"
++      keyword === "dependentRequired"
+         ? /^Instance has "([^"]*)" but does not have "([^"]*)"\.$/.exec(error.error)
+         : null;
+     if (dependent !== null) {

@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 437
+- behaviors: 438
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2930,6 +2930,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `openapi-untagged-error` fails: A call to an imported OpenAPI operation that answers with an error its document declares without a literal _tag fails with the generic failure, which names the operation, status, media type and length. When the app opts in to that exact status with untaggedErrors, a body that matches the declared schema instead returns the error's code, status and message, followed by the selected fields the schema declares.
 - behavior `openapi-untagged-error` proof: The opted-in failure carries the message and selected declared fields and nothing else of the body, with the calling account's credentials replaced however short. Without the opt-in, with a body that does not match the schema declared for the response's own media type, or with another status, the failure carries none of the body's text.
 - behavior `openapi-untagged-error` only on: `local-api`
+- behavior `mcp-input-invalid-paths` refuses: Calling an MCP tool with input that matches its advertised JSON Schema succeeds and forwards the arguments to the MCP server. Invalid input returns HTTP 422 InputInvalid naming every failing field path and expected shape without echoing supplied values, including missing required fields, nested union items, contains and dependentRequired constraints, unevaluatedProperties, and draft-07 dependencies.
+- behavior `mcp-input-invalid-paths` proof: Valid advertised inputs reach the MCP server and return HTTP 200; invalid inputs fail with HTTP 422 InputInvalid naming each failing path (input.objective, input.formats[0], input.tags, input.formats, input.target, input) without contacting tools/call or echoing any supplied secret values.
+- behavior `mcp-input-invalid-paths` only on: `local-api`
 - behavior `call-after-deploy` works: The first tool call after an app deploy uses the new active build.
 - behavior `call-after-deploy` proof: Two requests to the same gateway, with a deploy between them, each reach their active build once and succeed.
 - behavior `call-after-deploy` only on: `self-host-api`

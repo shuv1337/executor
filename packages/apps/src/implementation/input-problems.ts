@@ -1,7 +1,9 @@
-import { Match, Schema, SchemaAST, SchemaIssue } from "effect";
+import { Cause, Effect, Match, Schema, SchemaAST, SchemaIssue } from "effect";
 import { HostInputInvalid, maxInputProblems } from "../contracts/host.ts";
+import type { JsonObject } from "../contracts/schema.ts";
 import {
   allowedValues,
+  compileJsonSchemaDecoder,
   echoableKey,
   maxAlternativeKeys,
   missingKey,
@@ -289,5 +291,25 @@ export const inputInvalid = (error: unknown, input: unknown): HostInputInvalid =
         512,
       );
     });
-  return new HostInputInvalid({ problems });
+  return problems.length > 0 ? new HostInputInvalid({ problems }) : new HostInputInvalid();
 };
+
+/**
+ * Validate `input` against an advertised JSON Schema and return safe, path-qualified problems
+ * without echoing supplied values. Returns an empty array when the input matches or the schema
+ * cannot be compiled.
+ */
+export const jsonSchemaInputProblems = (
+  document: JsonObject,
+  input: unknown,
+): Effect.Effect<readonly string[]> =>
+  compileJsonSchemaDecoder(document).pipe(
+    Effect.flatMap((decoder) => Schema.decodeUnknownEffect(decoder)(input)),
+    Effect.as<readonly string[]>([]),
+    Effect.catchCause((cause) => {
+      if (Cause.hasInterrupts(cause)) return Effect.interrupt;
+      const error = Cause.squash(cause);
+      if (!Schema.isSchemaError(error)) return Effect.succeed<readonly string[]>([]);
+      return Effect.succeed(inputInvalid(error, input).problems ?? []);
+    }),
+  );

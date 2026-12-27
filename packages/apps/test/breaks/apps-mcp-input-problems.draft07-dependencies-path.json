@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Omitting dependencies from missing-key extraction reports a generic root dependencies constraint error instead of naming the missing input.target field path."
+}

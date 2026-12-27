@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Disabling automatic PATH discovery for shuvdev-cargo-gate leaves Cargo unwrapped even when the gate binary is available."
+}

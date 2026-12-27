@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Ignoring active gate markers and inherited lock descriptors causes nested shuvdev-cargo-gate wrapping."
+}

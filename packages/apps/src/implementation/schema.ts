@@ -655,7 +655,6 @@ const containerKeywords = new Set([
   "prefixItems",
   "additionalItems",
   "unevaluatedItems",
-  "contains",
   "allOf",
   "if",
   "then",
@@ -833,7 +832,7 @@ const jsonObjectShape = (node: unknown): string => {
   const properties = isJsonRecord(node.properties) ? Object.keys(node.properties) : [];
   const required = new Set(Array.isArray(node.required) ? node.required : []);
   const open =
-    node.additionalProperties !== false ||
+    (node.additionalProperties !== false && node.unevaluatedProperties !== false) ||
     (isJsonRecord(node.patternProperties) && Object.keys(node.patternProperties).length > 0);
   return properties.length === 0 && open
     ? "object"
@@ -1032,6 +1031,7 @@ const constraintProblem = (keyword: string, node: unknown): string | undefined =
     return typeof value === "string"
       ? `Expected a string in the ${JSON.stringify(value.slice(0, 64))} format`
       : undefined;
+  if (keyword === "contains") return "Expected an array containing at least one matching item";
   if (keyword === "uniqueItems") return "Expected an array without repeated items";
   if (typeof value !== "number") return undefined;
   switch (keyword) {
@@ -1337,6 +1337,19 @@ const problemsOf = (errors: readonly ValidatorError[], inspection: Inspection): 
       );
       continue;
     }
+    const dependent =
+      keyword === "dependentRequired" || keyword === "dependencies"
+        ? /^Instance has "([^"]*)" but does not have "([^"]*)"\.$/.exec(error.error)
+        : null;
+    if (dependent !== null) {
+      const name = dependent[2] ?? "";
+      const property = outlineOf(node(), inspection).properties.get(name);
+      problem(
+        missingKey(property === undefined ? undefined : describeProperty(property, inspection)),
+        [...path, name],
+      );
+      continue;
+    }
     const expected = keyword === "type" ? /Expected "([^.]*)"\.?$/.exec(error.error) : null;
     if (expected !== null) {
       const types = (expected[1] ?? "")
@@ -1429,6 +1442,8 @@ export const compileJsonSchemaDecoder = (document: JsonObject) =>
       try: () => {
         const draft =
           document.$schema === "http://json-schema.org/draft-07/schema#" ||
+          document.$schema === "http://json-schema.org/draft-07/schema" ||
+          document.$schema === "https://json-schema.org/draft-07/schema#" ||
           document.$schema === "https://json-schema.org/draft-07/schema"
             ? "7"
             : "2020-12";

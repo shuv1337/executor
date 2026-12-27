@@ -6,7 +6,7 @@ import { Effect, Schema } from "effect";
 import { McpError, type McpTools, type McpToolMetadata } from "../contracts/mcp.ts";
 import { JsonObject, type JsonValue, jsonSchemaDecoder } from "../effect.ts";
 import type { McpClient } from "./mcp-client.ts";
-import { nestJsonSchema, preparedJsonSchemaDecoder } from "./schema.ts";
+import { nestJsonSchema, preparedJsonSchemaDecoder, withJsonSchemaDocument } from "./schema.ts";
 
 /** The fields of every `McpToolResult`. */
 const resultFields = {
@@ -89,10 +89,7 @@ const resultSchema = (structuredContent: JsonObject | undefined): JsonObject => 
 };
 
 const compiledSchemaLimit = 512;
-const compiledInputDecoders = new Map<
-  string,
-  Effect.Success<ReturnType<typeof jsonSchemaDecoder>>
->();
+const compiledInputDecoders = new Map<string, Schema.Decoder<JsonObject>>();
 const compiledOutputDecoders = new Map<string, ReturnType<typeof preparedJsonSchemaDecoder>>();
 
 const cachedInputDecoder = (inputSchema: JsonObject) =>
@@ -105,6 +102,9 @@ const cachedInputDecoder = (inputSchema: JsonObject) =>
       return Effect.succeed(hit);
     }
     return jsonSchemaDecoder(inputSchema).pipe(
+      Effect.map((decoder) =>
+        withJsonSchemaDocument(decoder.pipe(Schema.decodeTo(JsonObject)), inputSchema),
+      ),
       Effect.tap((decoder) =>
         Effect.sync(() => {
           compiledInputDecoders.set(key, decoder);

@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveCargoGateCommand } from "./cargo-gate.ts";
 
 class CollectorBuildError extends Error {
   readonly _tag = "CollectorBuildError";
@@ -756,17 +757,21 @@ const copyFromStore = (target: Target, key: string): boolean => {
   return true;
 };
 
+const streamCargo = (args: ReadonlyArray<string>, options: Run): void => {
+  const resolved = resolveCargoGateCommand("cargo", args, options.env ?? toolEnv({}));
+  stream(resolved.command, resolved.args, { ...options, env: resolved.env });
+};
+
 const compile = (target: Target, key: string | undefined) => {
   const targetDir = targetDirectory();
   const executable = path.join(output, executableName(target));
   markUsed(targetDir);
-  stream("cargo", ["fetch", "--locked", "--target", target.triple], {
+  streamCargo(["fetch", "--locked", "--target", target.triple], {
     cwd: crate,
     env: fetchEnv(),
     failure: "Cannot download the crate's dependencies from crates.io",
   });
-  stream(
-    "cargo",
+  streamCargo(
     [
       "build",
       ...(verbose ? ["-vv"] : []),
