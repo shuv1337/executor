@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If an opted-in 403 whose body does not match its declared schema is still searched for a nested error, the refusal carries the code and message of a body the schema never validated."
+}

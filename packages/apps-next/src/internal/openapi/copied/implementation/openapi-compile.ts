@@ -276,12 +276,14 @@ function untaggedErrors(input: unknown): readonly OpenapiUntaggedError[] {
 /**
  * The declaration of an untagged error its app opted into, when the response's schema is an
  * object that declares the message property as text. Of the selected properties, only those the
- * schema declares are kept, so a body can never add one. Any other schema keeps no declaration,
- * and such a response stays the generic failure.
+ * schema declares are kept, so a body can never add one. The declaration keeps the media type
+ * the schema is declared for, so a response of another media type is never read against it. Any
+ * other schema keeps no declaration, and such a response stays the generic failure.
  */
 function untaggedDeclaration(
   document: OpenApiDocument,
   selection: OpenapiUntaggedError,
+  mediaType: string,
   input: Json,
   schemaAt: string,
 ): OpenapiErrorResponse | undefined {
@@ -303,7 +305,7 @@ function untaggedDeclaration(
       Schema.decodeUnknownOption(OpenapiErrorResponse)({
         code: selection.code ?? `http_${selection.status}`,
         status: selection.status,
-        message: { source: "selected", property, fields },
+        message: { source: "selected", mediaType, property, fields },
         schema: document.schema((api) => api(declared.value, schemaAt)),
       }),
     );
@@ -392,25 +394,24 @@ export function errorResponses(
     if (content === undefined) continue;
     const responseAt = declaredAt(document, response, `${at}/responses/${pointerToken(status)}`);
     const tagged = errors.length;
-    const schemas: { readonly schema: Json; readonly at: string }[] = [];
+    const schemas: {
+      readonly mediaType: string;
+      readonly schema: Json;
+      readonly at: string;
+    }[] = [];
     for (const [type, body] of Object.entries(record(content))) {
-      if (
-        !type
-          .split(";")[0]
-          ?.trim()
-          .match(/^application\/(?:[\w.-]+\+)?json$/i)
-      )
-        continue;
+      const mediaType = type.split(";")[0]?.trim().toLowerCase();
+      if (mediaType === undefined || !/^application\/(?:[\w.-]+\+)?json$/.test(mediaType)) continue;
       const schema = record(body).schema;
       if (schema === undefined) continue;
       const schemaAt = mediaSchemaAt(document, responseAt, type, body);
       visit(Number(status), schema, schemaAt);
-      schemas.push({ schema, at: schemaAt });
+      schemas.push({ mediaType, schema, at: schemaAt });
     }
     const selection = untagged.find((entry) => entry.status === Number(status));
     if (selection === undefined || errors.length > tagged) continue;
-    for (const { schema, at: schemaAt } of schemas) {
-      const declaration = untaggedDeclaration(document, selection, schema, schemaAt);
+    for (const { mediaType, schema, at: schemaAt } of schemas) {
+      const declaration = untaggedDeclaration(document, selection, mediaType, schema, schemaAt);
       if (declaration !== undefined) errors.push(declaration);
     }
   }

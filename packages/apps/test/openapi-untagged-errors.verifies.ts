@@ -22,7 +22,17 @@ export default {
     },
     "account-secrets": {
       title:
-        "an opted-in 422 that repeats the calling account's token returns its message and selected field with the token replaced",
+        "an opted-in 422 that repeats the calling account's credentials, one of them five characters long, returns its message and selected field with both replaced",
+      verifies: ["tools.find-and-call/openapi-untagged-error", "http local POST /v1/tools/call"],
+    },
+    "media-type": {
+      title:
+        "an opted-in 422 is read only against the schema declared for its own media type, and stays the generic failure when it does not match that one",
+      verifies: ["tools.find-and-call/openapi-untagged-error", "http local POST /v1/tools/call"],
+    },
+    "refused-detail": {
+      title:
+        "an opted-in 403 whose body does not match its declared schema is refused with none of its text",
       verifies: ["tools.find-and-call/openapi-untagged-error", "http local POST /v1/tools/call"],
     },
     "status-mismatch": {

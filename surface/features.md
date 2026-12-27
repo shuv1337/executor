@@ -2910,7 +2910,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-call` proof: The call is recorded like a call made over MCP.
 - behavior `api-call` only on: `local-api`, `cloud-api`, `self-host-api`
 - behavior `openapi-untagged-error` fails: A call to an imported OpenAPI operation that answers with an error its document declares without a literal _tag fails with the generic failure, which names the operation, status, media type and length. When the app opts in to that exact status with untaggedErrors, a body that matches the declared schema instead returns the error's code, status and message, followed by the selected fields the schema declares.
-- behavior `openapi-untagged-error` proof: The opted-in failure carries the message and selected declared fields and nothing else of the body. Without the opt-in, with a body that does not match the declared schema, or with another status, the failure carries none of the body's text.
+- behavior `openapi-untagged-error` proof: The opted-in failure carries the message and selected declared fields and nothing else of the body, with the calling account's credentials replaced however short. Without the opt-in, with a body that does not match the schema declared for the response's own media type, or with another status, the failure carries none of the body's text.
 - behavior `openapi-untagged-error` only on: `local-api`
 - behavior `call-after-deploy` works: The first tool call after an app deploy uses the new active build.
 - behavior `call-after-deploy` proof: Two requests to the same gateway, with a deploy between them, each reach their active build once and succeed.

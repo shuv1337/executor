@@ -343,10 +343,12 @@ export interface OpenapiSourceOptions extends Omit<
    * `[{ status: 422, fields: ["errors"] }]`. Without it, as before, only errors with a literal
    * `_tag` are read. A listed status is read for an operation only when the definition declares
    * that status with a JSON object schema whose message property is a string, and the status
-   * declares no tagged error. A failure body that matches that schema returns its message, then
-   * each listed property the schema declares, as bounded JSON with the account's secrets
-   * replaced. Every other property, the headers and a body that does not match stay private:
-   * such a failure is the generic one.
+   * declares no tagged error. A response is read only against the schema declared for its own
+   * media type. A failure body that matches that schema returns its message, then each listed
+   * property the schema declares, as bounded JSON with the account's secrets and every credential
+   * its method sends replaced. Every other property, the headers and a body that does not match
+   * stay private: such a failure is the generic one, or for a 403 the refusal without any of the
+   * body.
    */
   readonly untaggedErrors?: readonly OpenapiUntaggedError[];
   readonly patches?: readonly {

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If an opted-in error is read against every schema its status declares, whatever the response's media type, a problem+json body that lacks its own required property matches the application/json schema and returns its text instead of the generic failure."
+}

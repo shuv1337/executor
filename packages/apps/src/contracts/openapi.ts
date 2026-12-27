@@ -35,9 +35,16 @@ export const OpenapiUntaggedError = Schema.Struct({
 });
 export type OpenapiUntaggedError = typeof OpenapiUntaggedError.Type;
 
+/** A response media type without parameters, such as `text/html`. */
+export const OpenapiMediaType = Schema.String.check(
+  Schema.isMaxLength(128),
+  Schema.isPattern(/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/u),
+);
+
 /**
  * Tagged error shapes retain an explicit source for their public message. A `selected` message is
- * an untagged error its app opted into: only the named declared properties are ever read.
+ * an untagged error its app opted into: only the named declared properties are ever read, and
+ * only from a response whose media type is the one its schema was declared for.
  */
 export const OpenapiErrorResponse = Schema.Struct({
   code: ApiErrorResponse.fields.code,
@@ -47,6 +54,8 @@ export const OpenapiErrorResponse = Schema.Struct({
     Schema.Struct({ source: Schema.Literal("schema"), value: ApiErrorResponse.fields.message }),
     Schema.Struct({
       source: Schema.Literal("selected"),
+      /** The lower-case media type, without parameters, the schema is declared for. */
+      mediaType: OpenapiMediaType,
       property: OpenapiErrorProperty,
       fields: Schema.Array(OpenapiErrorProperty).check(
         Schema.isMaxLength(maxOpenapiUntaggedErrorFields),
@@ -177,12 +186,6 @@ export const OpenapiFailedOperation = Schema.Struct({
   path: Schema.String,
 });
 export type OpenapiFailedOperation = typeof OpenapiFailedOperation.Type;
-
-/** A response media type without parameters, such as `text/html`. */
-export const OpenapiMediaType = Schema.String.check(
-  Schema.isMaxLength(128),
-  Schema.isPattern(/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+$/u),
-);
 
 /**
  * Safe failures omit request headers, credentials and upstream body text: the failure message is

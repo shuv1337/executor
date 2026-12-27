@@ -39,11 +39,12 @@ import {
 type DeclaredError = OpenapiErrorResponse & { readonly decoder: Schema.Decoder<Schema.Json> };
 
 const mediaType = Schema.decodeUnknownOption(OpenapiMediaType);
+/** A response's media type in lower case, without its parameters. */
+const responseMediaType = (response: HttpClientResponse.HttpClientResponse) =>
+  response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
 /** A response's media type and declared length. Its text is never read into a failure. */
 const responseShape = (response: HttpClientResponse.HttpClientResponse) => {
-  const contentType = mediaType(
-    response.headers["content-type"]?.split(";")[0]?.trim().toLowerCase(),
-  );
+  const contentType = mediaType(responseMediaType(response));
   const length = response.headers["content-length"];
   const bytes = length === undefined || !/^\d{1,15}$/.test(length) ? undefined : Number(length);
   return {
@@ -77,11 +78,13 @@ function errorBody(response: HttpClientResponse.HttpClientResponse) {
 }
 
 /**
- * The declared error a failure body matches. `secrets` yields the selected account's secret
- * values, read only when an untagged error the app opted into matches.
+ * The declared error a failure body matches. An untagged error the app opted into is read only
+ * when `media`, the response's media type, is the one its schema is declared for. `secrets`
+ * yields the selected account's secret values, read only when such an error matches.
  */
 function responseError(
   status: number,
+  media: string | undefined,
   json: Schema.Json,
   errors: readonly DeclaredError[],
   secrets: () => readonly string[],
@@ -89,6 +92,8 @@ function responseError(
   return Effect.gen(function* () {
     const candidates = errors.filter((error) => error.status === status);
     for (const candidate of candidates) {
+      if (candidate.message.source === "selected" && candidate.message.mediaType !== media)
+        continue;
       const parsed = yield* Schema.decodeUnknownEffect(candidate.decoder)(json).pipe(Effect.option);
       if (Option.isSome(parsed)) {
         if (candidate.message.source === "selected") {
@@ -239,6 +244,24 @@ export function createRequest(config: {
   readonly oauth: readonly string[];
 }) {
   const { methods, oauth } = config;
+  /**
+   * Every value the account's method sends as a credential, however short, with every other
+   * account field long enough to be a secret.
+   */
+  function accountSecrets(account: OpenapiAccount | undefined): readonly string[] {
+    if (account === undefined) return [];
+    const fields = oauth.includes(account.method)
+      ? ["access_token"]
+      : Object.hasOwn(methods, account.method)
+        ? (methods[account.method] ?? []).map((binding) => binding.field)
+        : [];
+    const found = secretValues(account.fields, new Set());
+    for (const field of fields) {
+      const value = Object.hasOwn(account.fields, field) ? account.fields[field] : undefined;
+      if (typeof value === "string" && value !== "") found.add(value);
+    }
+    return [...found];
+  }
   function selectedCredentials(op: OpenapiOperationAccess, account: OpenapiAccount | undefined) {
     if (op.streaming === true) return undefined;
     const authorized: Record<string, unknown> = {};
@@ -418,16 +441,24 @@ export function createRequest(config: {
           const declared =
             json === undefined
               ? undefined
-              : yield* responseError(response.status, json, errors, () => [
-                  ...secretValues(account?.fields, new Set()),
-                ]);
+              : yield* responseError(
+                  response.status,
+                  responseMediaType(response),
+                  json,
+                  errors,
+                  () => accountSecrets(account),
+                );
           if (provider !== undefined && provider.reason !== "rejected")
             return yield* declared === undefined
               ? provider
               : providerErrorDetail(provider, {
                   upstream: statedUpstream(declared.code, declared.message),
                 });
-          const upstream = json === undefined ? undefined : bodyUpstreamError(json);
+          const readsOnlyItsDeclaredSchema = errors.some(
+            (error) => error.status === response.status && error.message.source === "selected",
+          );
+          const upstream =
+            json === undefined || readsOnlyItsDeclaredSchema ? undefined : bodyUpstreamError(json);
           return yield* (
             declared ??
               (provider === undefined || upstream === undefined

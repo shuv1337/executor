@@ -5256,6 +5256,7 @@ apps/openapi  OpenapiErrorResponse  value{1}.message{1}.source: Literal<"body">
 apps/openapi  OpenapiErrorResponse  value{1}.message{2}.source: Literal<"schema">
 apps/openapi  OpenapiErrorResponse  value{1}.message{2}.value: NonEmptyString
 apps/openapi  OpenapiErrorResponse  value{1}.message{3}.fields: $Array<NonEmptyString>
+apps/openapi  OpenapiErrorResponse  value{1}.message{3}.mediaType: String
 apps/openapi  OpenapiErrorResponse  value{1}.message{3}.property: NonEmptyString
 apps/openapi  OpenapiErrorResponse  value{1}.message{3}.source: Literal<"selected">
 apps/openapi  OpenapiErrorResponse  value{1}.schema: $Record<String, Codec<Json, Json, never, never>>

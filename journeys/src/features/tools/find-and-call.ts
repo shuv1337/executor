@@ -269,7 +269,7 @@ export const feature: Feature = {
       observed:
         "A call to an imported OpenAPI operation that answers with an error its document declares without a literal _tag fails with the generic failure, which names the operation, status, media type and length. When the app opts in to that exact status with untaggedErrors, a body that matches the declared schema instead returns the error's code, status and message, followed by the selected fields the schema declares.",
       proof:
-        "The opted-in failure carries the message and selected declared fields and nothing else of the body. Without the opt-in, with a body that does not match the declared schema, or with another status, the failure carries none of the body's text.",
+        "The opted-in failure carries the message and selected declared fields and nothing else of the body, with the calling account's credentials replaced however short. Without the opt-in, with a body that does not match the schema declared for the response's own media type, or with another status, the failure carries none of the body's text.",
       surfaces: ["local-api"],
     },
     {

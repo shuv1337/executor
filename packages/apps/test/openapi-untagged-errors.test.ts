@@ -7,6 +7,8 @@ import declarations from "./openapi-untagged-errors.verifies.ts";
 const undeclaredDetail = "undeclared-upstream-detail";
 const unvalidatedDetail = "unvalidated-upstream-detail";
 const accountToken = "sites-account-token-4f9d2c";
+const shortAccountPin = "k7Q2x";
+const problemMedia = "application/problem+json";
 
 const validationBody = {
   message: "The given data was invalid.",
@@ -15,19 +17,43 @@ const validationBody = {
   trace: [{ file: `/srv/${undeclaredDetail}.php`, line: 42 }],
 };
 
-const bodyRepeatingAccountToken = {
+const bodyRepeatingAccountSecrets = {
   message: `The token ${accountToken} may not create sites.`,
-  errors: { token: [`${accountToken} lacks the sites scope.`] },
+  errors: {
+    token: [`${accountToken} lacks the sites scope.`],
+    pin: [`${shortAccountPin} is not the pin of this site.`],
+  },
+};
+
+const problemWithoutItsId = {
+  message: unvalidatedDetail,
+  errors: { name: [unvalidatedDetail] },
+};
+
+const describedProblem = {
+  message: "The site could not be created.",
+  problemId: "site-quota",
+  errors: { name: [undeclaredDetail] },
+};
+
+const refusalInAnotherShape = {
+  error: { code: "site_forbidden", message: unvalidatedDetail },
 };
 
 const validationFailed = { $ref: "#/components/responses/ValidationFailed" };
+const validationOrProblem = { $ref: "#/components/responses/ValidationOrProblem" };
 const operation = (operationId: string, responses: Record<string, unknown>, signedIn = false) => ({
   get: {
     operationId,
     responses: { "200": { description: "The site." }, ...responses },
-    ...(signedIn ? { security: [{ bearer: [] }] } : {}),
+    ...(signedIn ? { security: [{ bearer: [], sitePin: [] }] } : {}),
   },
 });
+
+const securitySchemes = {
+  bearer: { type: "http", scheme: "bearer" },
+  sitePin: { type: "apiKey", in: "header", name: "x-site-pin" },
+};
 
 const untaggedValidationDocument = (origin: string) => ({
   openapi: "3.0.3",
@@ -41,16 +67,33 @@ const untaggedValidationDocument = (origin: string) => ({
       "422": validationFailed,
     }),
     "/sites/owned": operation("ownedSite", { "422": validationFailed }, true),
+    "/sites/problem": operation("problemSite", { "422": validationOrProblem }),
+    "/sites/described": operation("describedSite", { "422": validationOrProblem }),
+    "/sites/forbidden": operation("forbiddenSite", { "403": validationFailed }),
   },
   components: {
-    securitySchemes: { bearer: { type: "http", scheme: "bearer" } },
+    securitySchemes,
     responses: {
+      ValidationOrProblem: {
+        description: "The input was invalid.",
+        content: {
+          "application/json": { schema: { $ref: "#/components/schemas/Validation" } },
+          "Application/Problem+JSON; charset=utf-8": {
+            schema: { $ref: "#/components/schemas/Problem" },
+          },
+        },
+      },
       ValidationFailed: {
         description: "The input was invalid.",
         content: { "application/json": { schema: { $ref: "#/components/schemas/Validation" } } },
       },
     },
     schemas: {
+      Problem: {
+        type: "object",
+        required: ["message", "problemId"],
+        properties: { message: { type: "string" }, problemId: { type: "string" } },
+      },
       Validation: {
         type: "object",
         required: ["message", "errors"],
@@ -78,7 +121,7 @@ import { liveOpenapiRouter } from "apps/openapi";
 import configuration from "./openapi.json";
 const service = defineProvider({
   name: "Sites",
-  auth: { apiKey: secrets({ label: "API key", fields: object({ token: string() }) }) },
+  auth: { apiKey: secrets({ label: "API key", fields: object({ token: string(), pin: string() }) }) },
 });
 export default defineApp({ app: { accounts: { service } } }, async ({ app, cache, fetch, signal }) => ({
   tools: liveOpenapiRouter({
@@ -115,7 +158,12 @@ const setup = (untaggedErrors?: ReadonlyArray<unknown>, signedIn = false) =>
         errors: unvalidatedDetail,
       }),
       "/sites/refused": fixedAnswer(400, validationBody),
-      "/sites/owned": fixedAnswer(422, bodyRepeatingAccountToken),
+      "/sites/owned": fixedAnswer(422, bodyRepeatingAccountSecrets),
+      "/sites/problem": fixedAnswer(422, problemWithoutItsId, {
+        contentType: `${problemMedia}; charset=utf-8`,
+      }),
+      "/sites/described": fixedAnswer(422, describedProblem, { contentType: problemMedia }),
+      "/sites/forbidden": fixedAnswer(403, refusalInAnotherShape),
     });
     const host = yield* localHost;
     const client = yield* host.http();
@@ -143,9 +191,14 @@ const setup = (untaggedErrors?: ReadonlyArray<unknown>, signedIn = false) =>
             content: JSON.stringify({
               source: { document: untaggedValidationDocument(upstream.url) },
               allowedOrigin: upstream.url,
-              securitySchemes: signedIn ? { bearer: { type: "http", scheme: "bearer" } } : {},
+              securitySchemes: signedIn ? securitySchemes : {},
               methods: signedIn
-                ? { apiKey: [{ scheme: "bearer", field: "token", part: "value", prefix: "" }] }
+                ? {
+                    apiKey: [
+                      { scheme: "bearer", field: "token", part: "value", prefix: "" },
+                      { scheme: "sitePin", field: "pin", part: "value", prefix: "" },
+                    ],
+                  }
                 : {},
               oauth: [],
               ...(untaggedErrors === undefined ? {} : { untaggedErrors }),
@@ -176,24 +229,25 @@ const setup = (untaggedErrors?: ReadonlyArray<unknown>, signedIn = false) =>
           connection: connection.id,
           method: "apiKey",
           label: "Sites",
-          fields: { token: accountToken },
+          fields: { token: accountToken, pin: shortAccountPin },
         }),
       );
       expect(saved.status, saved.text).toBe(200);
     }
+    const call = (tool: string) => send(post("/v1/tools/call", { app: app.id, tool, input: {} }));
     const fail = (tool: string) =>
       Effect.gen(function* () {
-        const answer = yield* send(post("/v1/tools/call", { app: app.id, tool, input: {} }));
+        const answer = yield* call(tool);
         expect(answer.status, answer.text).toBe(502);
         const failure = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Failure))(
           answer.text,
         );
         return { failure, text: answer.text };
       });
-    return { fail, upstream };
+    return { call, fail, upstream };
   });
 
-const genericFailure = (path: string, status: number) => ({
+const genericFailure = (path: string, status: number, media = "application/json") => ({
   _tag: "ToolCallFailed",
   failure: {
     source: "service",
@@ -201,7 +255,7 @@ const genericFailure = (path: string, status: number) => ({
     code: "request",
     message: expect.stringMatching(
       new RegExp(
-        `^GET ${path} responded with HTTP ${status} \\(application/json(?:, \\d+ bytes)?\\), which matches no error with a message in the API's OpenAPI document\\.$`,
+        `^GET ${path} responded with HTTP ${status} \\(${media.replace("+", "\\+")}(?:, \\d+ bytes)?\\), which matches no error with a message in the API's OpenAPI document\\.$`,
       ),
     ),
   },
@@ -254,11 +308,40 @@ tests(declarations, {
           code: "http_422",
           status: 422,
           message:
-            'The token [redacted] may not create sites.\nerrors: {"token":["[redacted] lacks the sites scope."]}',
+            'The token [redacted] may not create sites.\nerrors: {"token":["[redacted] lacks the sites scope."],"pin":["[redacted] is not the pin of this site."]}',
         },
       });
       expect(text).not.toContain(accountToken);
+      expect(text).not.toContain(shortAccountPin);
       expect(yield* upstream.requested).toEqual(["GET /sites/owned"]);
+    }),
+  "media-type": () =>
+    Effect.gen(function* () {
+      const { fail, upstream } = yield* setup([{ status: 422, fields: ["errors"] }]);
+      const mismatched = yield* fail("sites.problemSite");
+      expect(mismatched.failure).toMatchObject(genericFailure("/sites/problem", 422, problemMedia));
+      expect(mismatched.failure).not.toHaveProperty("response");
+      expect(mismatched.text).not.toContain(unvalidatedDetail);
+      const described = yield* fail("sites.describedSite");
+      expect(described.failure).toMatchObject({
+        _tag: "ToolCallFailed",
+        response: { code: "http_422", status: 422, message: describedProblem.message },
+      });
+      expect(described.text).not.toContain(undeclaredDetail);
+      expect(yield* upstream.requested).toEqual(["GET /sites/problem", "GET /sites/described"]);
+    }),
+  "refused-detail": () =>
+    Effect.gen(function* () {
+      const { call, upstream } = yield* setup([{ status: 403, fields: ["errors"] }]);
+      const answer = yield* call("sites.forbiddenSite");
+      const refusal = yield* Schema.decodeUnknownEffect(
+        Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+      )(answer.text);
+      expect(refusal).toMatchObject({ _tag: "AppProviderFailed", reason: "rejected", status: 403 });
+      expect(refusal).not.toHaveProperty("upstream");
+      expect(answer.text).not.toContain(unvalidatedDetail);
+      expect(answer.text).not.toContain(refusalInAnotherShape.error.code);
+      expect(yield* upstream.requested).toEqual(["GET /sites/forbidden"]);
     }),
   "status-mismatch": () =>
     Effect.gen(function* () {
