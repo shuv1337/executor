@@ -35,6 +35,26 @@ const deepSchema = (depth: number): Record<string, unknown> => {
   return node;
 };
 
+const fanoutRefSchema = (levels: number): Record<string, unknown> => {
+  const defs: Record<string, unknown> = {
+    [`d${levels}`]: {
+      type: "object",
+      properties: { leaf: { type: "string" } },
+      required: ["leaf"],
+    },
+  };
+  for (let i = levels - 1; i >= 0; i--) {
+    defs[`d${i}`] = { allOf: [{ $ref: `#/$defs/d${i + 1}` }, { $ref: `#/$defs/d${i + 1}` }] };
+  }
+  return { $defs: defs, $ref: "#/$defs/d0" };
+};
+
+const nestedInput = (depth: number): Schema.Json => {
+  let value: Schema.Json = { leaf: 123 };
+  for (let i = 0; i < depth; i++) value = { next: value };
+  return value;
+};
+
 tests(declarations, {
   "recovers-paths-from-advertised-schema": property(
     {
@@ -134,6 +154,96 @@ tests(declarations, {
 
         const tooDeep = yield* recoverHostInputProblems(bare, {}, Effect.succeed(deepSchema(30)));
         expect(tooDeep).toBe(bare);
+
+        const fanout = yield* recoverHostInputProblems(
+          bare,
+          {},
+          Effect.succeed(fanoutRefSchema(22)),
+        );
+        expect(fanout).toBe(bare);
+
+        const cyclicSchema = {
+          $defs: {
+            node: {
+              type: "object",
+              properties: { next: { $ref: "#/$defs/node" } },
+              required: ["next"],
+            },
+          },
+          $ref: "#/$defs/node",
+        };
+        const cyclic = yield* recoverHostInputProblems(
+          bare,
+          nestedInput(20),
+          Effect.succeed(cyclicSchema),
+        );
+        expect(cyclic).toBe(bare);
+
+        const uniqueItemsSchema = {
+          type: "object",
+          properties: {
+            items: { type: "array", items: { type: "integer" }, uniqueItems: true },
+            objective: { type: "string" },
+          },
+          required: ["objective"],
+        };
+        const strippedUnique = yield* recoverHostInputProblems(
+          bare,
+          { items: Array.from({ length: 500 }, () => 1) },
+          Effect.succeed(uniqueItemsSchema),
+        );
+        expect(strippedUnique.problems).toEqual(["input.objective: Missing key. Expected string"]);
+
+        const largeUnique = yield* recoverHostInputProblems(
+          bare,
+          { items: Array.from({ length: 4_000 }, (_, i) => i) },
+          Effect.succeed(uniqueItemsSchema),
+        );
+        expect(largeUnique).toBe(bare);
+
+        const oversizedInput = yield* recoverHostInputProblems(
+          bare,
+          { url: "x".repeat(70_000) },
+          Effect.succeed(firecrawlScrapeSchema),
+        );
+        expect(oversizedInput).toBe(bare);
+
+        const utf8OversizedSchema = {
+          type: "object",
+          description: "\u{1F600}".repeat(17_000),
+          properties: { url: { type: "string" } },
+          required: ["url"],
+        };
+        const utf8Oversized = yield* recoverHostInputProblems(
+          bare,
+          {},
+          Effect.succeed(utf8OversizedSchema),
+        );
+        expect(utf8Oversized).toBe(bare);
+
+        const fractionalMinLength = yield* recoverHostInputProblems(
+          bare,
+          { url: "" },
+          Effect.succeed({
+            type: "object",
+            properties: { url: { type: "string", minLength: 1.5 } },
+            required: ["url"],
+          }),
+        );
+        expect(fractionalMinLength).toBe(bare);
+
+        const patternClosure = yield* recoverHostInputProblems(
+          bare,
+          { "x-note": "ok" },
+          Effect.succeed({
+            type: "object",
+            properties: { url: { type: "string" } },
+            patternProperties: { "^x-": { type: "string" } },
+            additionalProperties: false,
+            required: ["url"],
+          }),
+        );
+        expect(patternClosure.problems).toEqual(["input.url: Missing key. Expected string"]);
       }),
   ),
 });

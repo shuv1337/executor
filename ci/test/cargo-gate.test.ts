@@ -146,6 +146,7 @@ tests(declarations, {
           const resolvedRelative = resolveCargoGateCommand("cargo", baseArgs, childEnv, {
             cwd: scratch,
             hostEnv: { PATH: process.env.PATH, EXECUTOR_CARGO_GATE: "./fake-gate.sh" },
+            activeLockTargets: () => new Set(),
           });
           expect(resolvedRelative.wrapped).toBe(true);
           expect(resolvedRelative.command).toBe(fakeGate);
