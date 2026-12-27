@@ -11,6 +11,51 @@ import { AccountId, AppId, JsonObject, OwnerId, ProviderId, WebhookId } from "./
 import { AuthMethodInvalid, AuthMethodName, Provider, ProviderNotFound } from "./provider.ts";
 
 /**
+ * How the OAuth client that authorized an account was provisioned.
+ * - `default`: host-provided first-party client (e.g. "Executor for Google").
+ * - `registered`: client registered in Executor or via dynamic client registration.
+ * - `custom`: inline client entered for one connection or a client-credentials grant.
+ * - `cimd`: Client ID Metadata Document client.
+ */
+export const AccountOAuthClientSource = Schema.Literals([
+  "default",
+  "registered",
+  "custom",
+  "cimd",
+]);
+export type AccountOAuthClientSource = typeof AccountOAuthClientSource.Type;
+
+/**
+ * Strictly mask an OAuth `client_id` for non-secret operator diagnostics.
+ * Never returns the raw `client_id` for any length, and never accepts or outputs secrets.
+ */
+export const maskOAuthClientId = (clientId: string): string => {
+  const value = clientId.trim();
+  const masked =
+    value.length >= 12
+      ? `${value.slice(0, 4)}...${value.slice(-4)}`
+      : value.length >= 6
+        ? `***${value.slice(-4)}`
+        : "***";
+  if (masked === value) return value === "***" ? "****" : "***";
+  return masked;
+};
+
+/**
+ * Non-secret OAuth client identity for an OAuth account. Never includes raw client IDs,
+ * client secrets, tokens, or encrypted credential material.
+ */
+export const AccountOAuthClient = Schema.Struct({
+  /** Configured non-secret display name of the OAuth client, when available. */
+  name: Schema.optionalKey(Schema.NonEmptyString),
+  /** Strictly masked OAuth client ID (e.g. `1234...9012` or `***abcd` / `***`). */
+  maskedClientId: Schema.optionalKey(Schema.NonEmptyString),
+  /** How the OAuth client was provisioned for this account's current grant. */
+  clientSource: AccountOAuthClientSource,
+});
+export type AccountOAuthClient = typeof AccountOAuthClient.Type;
+
+/**
  * An independently owned account for one provider method. Several configured
  * apps can use this same ID. Metadata never includes tokens, submitted
  * fields, OAuth client secrets, or refresh material.
@@ -27,6 +72,17 @@ export const Account = Schema.Struct({
   description: Schema.NullOr(Schema.String),
   owner: OwnerId,
   createdAt: Schema.Date,
+  /**
+   * Non-secret OAuth client identity for OAuth accounts, populated on single-account reads
+   * (`accounts.get`). Omitted for non-OAuth accounts.
+   */
+  oauthClient: Schema.optionalKey(AccountOAuthClient),
+  /**
+   * Timestamp of the most recent interactive OAuth authorization (or client-credentials setup)
+   * for this account, populated on single-account reads (`accounts.get`). Preserved across
+   * silent token renewals and omitted for non-OAuth accounts.
+   */
+  lastAuthorizedAt: Schema.optionalKey(Schema.Date),
 });
 
 export type Account = typeof Account.Type;
@@ -384,7 +440,10 @@ export const AccountsGroup = HttpApiGroup.make("accounts")
       query: ownerQuery,
       success: Account,
       error: [StorageError, AccountNotFound],
-    }).annotate(OpenApi.Description, "Read saved account metadata without credentials."),
+    }).annotate(
+      OpenApi.Description,
+      "Read saved account metadata without credentials. OAuth accounts also include non-secret client identity (`oauthClient`) and `lastAuthorizedAt`.",
+    ),
   )
   .add(
     HttpApiEndpoint.get("provider", "/v1/accounts/:account/provider", {

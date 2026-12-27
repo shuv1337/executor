@@ -96,7 +96,12 @@ GET /dashboard/api/accounts/:account  200 application/json.account.health?.info|
 GET /dashboard/api/accounts/:account  200 application/json.account.health?: closed object
 GET /dashboard/api/accounts/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/accounts/:account  200 application/json.account.label: string
+GET /dashboard/api/accounts/:account  200 application/json.account.lastAuthorizedAt?: string
 GET /dashboard/api/accounts/:account  200 application/json.account.method: string (minLength 1)
+GET /dashboard/api/accounts/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/accounts/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/accounts/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/accounts/:account  200 application/json.account.oauthClient?: closed object
 GET /dashboard/api/accounts/:account  200 application/json.account.owner: string (minLength 1)
 GET /dashboard/api/accounts/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/accounts/:account  200 application/json.account.providerName: string
@@ -962,7 +967,12 @@ GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.create
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.description: string | null
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.label: string
+GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.lastAuthorizedAt?: string
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.method: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.oauthClient?: closed object
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.owner: string (minLength 1)
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/accounts/app  200 application/json[].account: closed object
@@ -1012,7 +1022,12 @@ GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.acc
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.description: string | null
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.label: string
+GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.lastAuthorizedAt?: string
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.method: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?: closed object
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.owner: string (minLength 1)
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account: closed object
@@ -1043,7 +1058,12 @@ GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.creat
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.description: string | null
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.label: string
+GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.lastAuthorizedAt?: string
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.method: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.oauthClient?: closed object
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.owner: string (minLength 1)
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/accounts/user  200 application/json[].account: closed object
@@ -1093,7 +1113,12 @@ GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.ac
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.description: string | null
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.label: string
+GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.lastAuthorizedAt?: string
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.method: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?: closed object
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.owner: string (minLength 1)
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account: closed object
@@ -1699,7 +1724,12 @@ GET /dashboard/api/overview  200 application/json.accounts[].health?.info|1: clo
 GET /dashboard/api/overview  200 application/json.accounts[].health?: closed object
 GET /dashboard/api/overview  200 application/json.accounts[].id: string (pattern "^acc_", minLength 3)
 GET /dashboard/api/overview  200 application/json.accounts[].label: string
+GET /dashboard/api/overview  200 application/json.accounts[].lastAuthorizedAt?: string
 GET /dashboard/api/overview  200 application/json.accounts[].method: string (minLength 1)
+GET /dashboard/api/overview  200 application/json.accounts[].oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /dashboard/api/overview  200 application/json.accounts[].oauthClient?.maskedClientId?: string (minLength 1)
+GET /dashboard/api/overview  200 application/json.accounts[].oauthClient?.name?: string (minLength 1)
+GET /dashboard/api/overview  200 application/json.accounts[].oauthClient?: closed object
 GET /dashboard/api/overview  200 application/json.accounts[].owner: string (minLength 1)
 GET /dashboard/api/overview  200 application/json.accounts[].provider: string (pattern "^prv_[\\s\\S]+$")
 GET /dashboard/api/overview  200 application/json.accounts[].providerName: string
@@ -2046,7 +2076,12 @@ PATCH /dashboard/api/accounts/:account  200 application/json.createdAt: string
 PATCH /dashboard/api/accounts/:account  200 application/json.description: string | null
 PATCH /dashboard/api/accounts/:account  200 application/json.id: string (pattern "^acc_", minLength 3)
 PATCH /dashboard/api/accounts/:account  200 application/json.label: string
+PATCH /dashboard/api/accounts/:account  200 application/json.lastAuthorizedAt?: string
 PATCH /dashboard/api/accounts/:account  200 application/json.method: string (minLength 1)
+PATCH /dashboard/api/accounts/:account  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PATCH /dashboard/api/accounts/:account  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+PATCH /dashboard/api/accounts/:account  200 application/json.oauthClient?.name?: string (minLength 1)
+PATCH /dashboard/api/accounts/:account  200 application/json.oauthClient?: closed object
 PATCH /dashboard/api/accounts/:account  200 application/json.owner: string (minLength 1)
 PATCH /dashboard/api/accounts/:account  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 PATCH /dashboard/api/accounts/:account  200 application/json: closed object
@@ -2392,7 +2427,12 @@ POST /dashboard/api/accounts/oauth/complete  200 application/json.createdAt: str
 POST /dashboard/api/accounts/oauth/complete  200 application/json.description: string | null
 POST /dashboard/api/accounts/oauth/complete  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /dashboard/api/accounts/oauth/complete  200 application/json.label: string
+POST /dashboard/api/accounts/oauth/complete  200 application/json.lastAuthorizedAt?: string
 POST /dashboard/api/accounts/oauth/complete  200 application/json.method: string (minLength 1)
+POST /dashboard/api/accounts/oauth/complete  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /dashboard/api/accounts/oauth/complete  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /dashboard/api/accounts/oauth/complete  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /dashboard/api/accounts/oauth/complete  200 application/json.oauthClient?: closed object
 POST /dashboard/api/accounts/oauth/complete  200 application/json.owner: string (minLength 1)
 POST /dashboard/api/accounts/oauth/complete  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /dashboard/api/accounts/oauth/complete  200 application/json: closed object
@@ -2492,7 +2532,12 @@ POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 applica
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.description: string | null
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.label: string
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.lastAuthorizedAt?: string
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.method: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.oauthClient?: closed object
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.owner: string (minLength 1)
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections  200 application/json: closed object
@@ -2530,7 +2575,12 @@ POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 a
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.description: string | null
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.id: string (pattern "^acc_", minLength 3)
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.label: string
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.lastAuthorizedAt?: string
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.method: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.name?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.oauthClient?: closed object
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.owner: string (minLength 1)
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  200 application/json|2.account: closed object
@@ -2570,7 +2620,12 @@ POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 applic
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.description: string | null
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.label: string
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.lastAuthorizedAt?: string
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.method: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.oauthClient?: closed object
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.owner: string (minLength 1)
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections  200 application/json: closed object
@@ -2608,7 +2663,12 @@ POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.description: string | null
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.id: string (pattern "^acc_", minLength 3)
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.label: string
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.lastAuthorizedAt?: string
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.method: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.oauthClient?.name?: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.oauthClient?: closed object
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.owner: string (minLength 1)
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  200 application/json|2.account: closed object
@@ -3350,7 +3410,12 @@ PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.description: string | null
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.label: string
+PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.lastAuthorizedAt?: string
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.method: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?: closed object
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.owner: string (minLength 1)
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 PUT /dashboard/api/apps/:app/accounts/app/:requirement/:account  200 application/json.account: closed object
@@ -3403,7 +3468,12 @@ PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 applicatio
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.description: string | null
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.label: string
+PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.lastAuthorizedAt?: string
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.method: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?: closed object
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.owner: string (minLength 1)
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 PUT /dashboard/api/apps/:app/accounts/user/:requirement/:account  200 application/json.account: closed object

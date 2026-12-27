@@ -86,5 +86,14 @@ export const feature: Feature = {
       proof: "An account connected in the dashboard appears in the list.",
       surfaces: ["local-api", "cloud-api", "self-host-api"],
     },
+    {
+      id: "oauth-client-metadata",
+      outcome: "works",
+      observed:
+        "Reading an OAuth account exposes its non-secret OAuth client identity (configured name and/or strictly masked client ID plus client source) and last authorization time, updates both on re-authorization while preserving last authorization time across silent token renewals, omits them on non-OAuth accounts, and never exposes raw client IDs, client secrets, or tokens.",
+      proof:
+        "GET on an OAuth account returns oauthClient and lastAuthorizedAt without raw client_id, client_secret, or tokens; silent renewal keeps lastAuthorizedAt unchanged; reconnecting with a replacement client updates maskedClientId and lastAuthorizedAt; GET on a secrets account omits both fields.",
+      surfaces: ["local-api"],
+    },
   ],
 };

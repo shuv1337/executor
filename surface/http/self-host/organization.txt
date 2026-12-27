@@ -89,7 +89,12 @@ GET /api/organizations/:organization/inventory  200 application/json.accounts[].
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].health?: closed object
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].label: string
+GET /api/organizations/:organization/inventory  200 application/json.accounts[].lastAuthorizedAt?: string
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].method: string (minLength 1)
+GET /api/organizations/:organization/inventory  200 application/json.accounts[].oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/inventory  200 application/json.accounts[].oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/inventory  200 application/json.accounts[].oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/inventory  200 application/json.accounts[].oauthClient?: closed object
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].owner: string (minLength 1)
 GET /api/organizations/:organization/inventory  200 application/json.accounts[].provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/inventory  200 application/json.accounts[]: closed object

@@ -1,0 +1,21 @@
+diff --git a/packages/sdk/src/implementation/create.ts b/packages/sdk/src/implementation/create.ts
+--- a/packages/sdk/src/implementation/create.ts
++++ b/packages/sdk/src/implementation/create.ts
+@@ -247,16 +247,7 @@ export const createExecutor = (
+       accounts: {
+         ...accountOperations,
+         ...accountHealth,
+-        get: (input) =>
+-          ownedAccountMetadata(db, input).pipe(
+-            Effect.flatMap((account) =>
+-              Effect.map(oauth.accountMetadata(account), (oauthMetadata) => ({
+-                ...account,
+-                ...oauthMetadata,
+-              })),
+-            ),
+-            Effect.withSpan("sdk.accounts.get"),
+-          ),
++        get: (input) => ownedAccountMetadata(db, input).pipe(Effect.withSpan("sdk.accounts.get")),
+         revocation: (input) =>
+           storedAccountMetadata(db, input.account, input.owner).pipe(
+             Effect.flatMap((account) => oauth.revocation(account.id)),

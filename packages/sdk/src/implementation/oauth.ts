@@ -53,7 +53,8 @@ import {
   type BrokeredCredential,
   type BrokeredRenewal,
 } from "../contracts/new-format-accounts.ts";
-import { Account } from "../contracts/account.ts";
+import { Account, type AccountOAuthClient } from "../contracts/account.ts";
+import { deriveAccountOAuthMetadata } from "./oauth-metadata.ts";
 import type { AppLinkCreatorNotAuthorized } from "../contracts/apps.ts";
 import {
   OAuthClientUnavailable,
@@ -1807,6 +1808,7 @@ export const makeOAuth = (
           client: confidential,
           fields,
           response: method.response,
+          authorizedAt: completedAt,
           ...expiry(completedAt, tokens.expires_in),
         });
         const encryptedCredentials = yield* encrypt(account.id, fields);
@@ -2295,6 +2297,7 @@ export const makeOAuth = (
         response: attempt.response,
         fields,
         redirectUri: attempt.redirectUri,
+        authorizedAt: completedAt,
         ...(tokens.refresh_token === undefined ? {} : { refreshToken: tokens.refresh_token }),
         ...expiry(completedAt, tokens.expires_in),
       };
@@ -3526,7 +3529,42 @@ export const makeOAuth = (
       };
     }).pipe(Effect.withSpan("oauth.revocation"));
 
+  const accountMetadata = (
+    account: Pick<Account, "id" | "owner">,
+  ): Effect.Effect<{
+    readonly oauthClient?: AccountOAuthClient;
+    readonly lastAuthorizedAt?: Date;
+  }> =>
+    Effect.gen(function* () {
+      const row = yield* query(() =>
+        db.findFirst("oauthGrants", { where: (b) => b("id", "=", account.id) }),
+      ).pipe(Effect.catch(() => Effect.succeed(null)));
+      if (row === null) return {};
+      const decoded = yield* decrypt(account.id, row.encrypted, OAuthGrant).pipe(Effect.option);
+      if (Option.isNone(decoded)) return {};
+      const grant = decoded.value;
+      const storedRow =
+        !isFirstPartyGrant(grant) &&
+        grant.grant !== "client_credentials" &&
+        grant.oauthClient !== undefined
+          ? yield* query(() =>
+              db.findFirst("storedOAuthClients", {
+                select: ["source"],
+                where: (b) =>
+                  b.and(b("id", "=", grant.oauthClient!), b("owner", "=", account.owner)),
+              }),
+            ).pipe(Effect.catch(() => Effect.succeed(null)))
+          : null;
+      return deriveAccountOAuthMetadata(grant, {
+        firstPartyClients,
+        storedClientSource: storedRow?.source,
+        clientMetadataUrl: options?.clientMetadataUrl,
+        clientName: options?.clientName,
+      });
+    }).pipe(Effect.withSpan("oauth.accountMetadata"));
+
   return {
+    accountMetadata,
     revocation,
     clients,
     connections: { oauthSetup, startOAuth, completeOAuth },

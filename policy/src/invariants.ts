@@ -2884,6 +2884,30 @@ export const invariants = {
       "effect/sql",
     ],
   },
+  "oauth-client-masking-and-derivation": {
+    file: "packages/sdk/test/oauth-account-metadata.test.ts",
+    rule: "maskOAuthClientId never exposes a raw client_id for any input length, and deriveAccountOAuthMetadata exposes only non-secret client name, masked client ID, client source (default/registered/custom/cimd), and lastAuthorizedAt with zero client_secret or token fields.",
+    whyNoSurface:
+      "Exhaustively checking maskOAuthClientId across arbitrary generated strings and verifying first-party default and CIMD client metadata derivation without standing up hosted first-party OAuth credentials requires testing the pure SDK contract and metadata derivation functions directly.",
+    imports: [
+      "../src/contracts/account.ts",
+      "../src/contracts/oauth.ts",
+      "../src/contracts/shared.ts",
+      "../src/implementation/oauth-metadata.ts",
+    ],
+  },
+  "account-oauth-details-ui-renders-non-secret-metadata": {
+    file: "packages/ui/test/account-oauth-details.test.ts",
+    rule: "AccountOAuthDetails renders configured client name, masked client ID, client source label, and last authorized timestamp for OAuth accounts and renders nothing for non-OAuth accounts.",
+    whyNoSurface:
+      "Server-rendering AccountOAuthDetails across every AccountOAuthClientSource variant and non-OAuth accounts verifies the shared Hosted and Local UI presentation directly without driving full hosted and local browser sessions for each client source.",
+    imports: [
+      "../src/implementation/dashboard/account-oauth-details.ts",
+      "@executor-js/sdk",
+      "react",
+      "react-dom/server",
+    ],
+  },
 } as const satisfies Readonly<Record<string, Invariant>>;
 
 export type InvariantId = keyof typeof invariants;

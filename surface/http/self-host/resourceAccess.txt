@@ -37,7 +37,12 @@ GET /api/organizations/:organization/resources  200 application/json.accounts[].
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.description: string | null
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.label: string
+GET /api/organizations/:organization/resources  200 application/json.accounts[].account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.method: string (minLength 1)
+GET /api/organizations/:organization/resources  200 application/json.accounts[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/resources  200 application/json.accounts[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/resources  200 application/json.accounts[].account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/resources  200 application/json.accounts[].account.oauthClient?: closed object
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.owner: string (minLength 1)
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/resources  200 application/json.accounts[].account: closed object
