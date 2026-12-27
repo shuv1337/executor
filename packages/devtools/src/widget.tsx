@@ -4,44 +4,18 @@ import { stopImpersonatingAtom } from "./auth.ts";
 import { LoopbackOrigin } from "@executor-js/utils/url-policy";
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { Button } from "@executor-js/ui/components/button";
-import { Effect, Exit, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { Exit, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Popover } from "radix-ui";
 import { useState, type ReactNode } from "react";
-import { DevtoolsState, DevtoolsSuccess, type OperatorIdentity } from "./contracts.ts";
+import {
+  devtoolsActionAtom as actionAtom,
+  devtoolsStateAtom,
+  type DevtoolsAction as Action,
+} from "./client.ts";
+import type { OperatorIdentity } from "./contracts.ts";
 
-class DevtoolsUnavailable extends Schema.TaggedError<DevtoolsUnavailable>()(
-  "DevtoolsUnavailable",
-  {},
-) {}
-const runtime = Atom.runtime(FetchHttpClient.layer);
-const stateAtom = runtime
-  .atom(
-    Effect.gen(function* () {
-      const client = yield* HttpClient.HttpClient;
-      const response = yield* client.get("/api/devtools");
-      if (response.status === 404) return null;
-      if (response.status !== 200) return yield* new DevtoolsUnavailable();
-      return yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(DevtoolsState)));
-    }).pipe(Effect.mapError(() => new DevtoolsUnavailable())),
-  )
-  .pipe(revalidated);
-
-type Action = { readonly kind: "operator" | "pair" };
-
-const actionAtom = runtime.fn((action: Action) =>
-  Effect.gen(function* () {
-    const client = yield* HttpClient.HttpClient;
-    const response = yield* client.execute(
-      HttpClientRequest.post(`/api/devtools/${action.kind}`).pipe(
-        HttpClientRequest.bodyJsonUnsafe({}),
-      ),
-    );
-    if (response.status !== 200) return yield* new DevtoolsUnavailable();
-    yield* response.json.pipe(Effect.flatMap(Schema.decodeUnknownEffect(DevtoolsSuccess)));
-  }).pipe(Effect.mapError(() => new DevtoolsUnavailable())),
-);
+const stateAtom = revalidated(devtoolsStateAtom);
 
 const hosts = { "self-host": "Self-host", cloud: "Cloud", local: "Local" };
 

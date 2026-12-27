@@ -2846,6 +2846,13 @@ export const invariants = {
       "../src/implementation/in-process.ts",
     ],
   },
+  "devtools-requests-carry-no-trace-context": {
+    file: "packages/devtools/test/untraced-requests.test.ts",
+    rule: "The dev tools widget, which every dashboard page mounts outside the page's telemetry runtime, sends its status read and its operator and pairing actions with no traceparent, tracestate, b3 or x-b3-* header.",
+    whyNoSurface:
+      "No response, page or log shows the headers a browser request left with; the widget's atoms are run against a recording fetch to read them.",
+    imports: ["../src/client.ts", "effect/reactivity"],
+  },
   "browser-approval-renders-terminal-reason-and-expiry": {
     file: "packages/ui/test/browser-approval.test.ts",
     rule: "ApprovalResultView renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions.",

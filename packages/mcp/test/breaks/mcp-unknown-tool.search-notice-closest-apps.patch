@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -760,7 +760,7 @@ const missingAppNotice = (
+   const named = namespace !== "" ? namespace : toolPath ? query : "";
+   const slug = named.split(".")[0] ?? "";
+   if (!Schema.is(AppSlug)(slug) || slugs.has(slug)) return undefined;
+-  const closest = alike(slug, [...slugs], 3);
++  const closest = alike(slug, [], 3);
+   return `No app '${slug}' is available to you. Executor keeps no record of removed apps, so it cannot tell whether this app was removed, renamed or is no longer shared with you. Search without a namespace to find the apps you can use; if you need this one back, ask whoever manages your organization's apps whether it still exists and is shared with you.${closest.length === 0 ? "" : ` Closest app names: ${closest.join(", ")}.`}`;
+ };
+ 

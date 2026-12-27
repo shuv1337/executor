@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -1993,7 +1993,7 @@ const closestTools = (path: string, slug: string, entries: ReadonlyArray<Entry>)
+ };
+ 
+ const closestApps = (slug: string, slugs: ReadonlySet<string>) => {
+-  const closest = alike(slug, [...slugs], 3).map((match) => CodeMode.toolExpression(match));
++  const closest = alike(slug, [], 3).map((match) => CodeMode.toolExpression(match));
+   const listing = `Object.keys(tools) lists every app this execute can call, and tools.search({ query: "<words>" }) finds tools across them.`;
+   return closest.length === 0 ? listing : `Closest app names: ${closest.join(", ")}. ${listing}`;
+ };

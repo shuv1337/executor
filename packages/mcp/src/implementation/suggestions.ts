@@ -19,3 +19,24 @@ export const nearest = (name: string, candidates: ReadonlyArray<string>, limit: 
     .sort((left, right) => left.edits - right.edits || left.index - right.index)
     .slice(0, limit)
     .map(({ candidate }) => candidate);
+
+const folded = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+export const alike = (name: string, candidates: ReadonlyArray<string>, limit: number) => {
+  const wanted = folded(name);
+  return candidates
+    .map((candidate, index) => {
+      const known = folded(candidate);
+      const longer = Math.max(wanted.length, known.length);
+      return {
+        candidate,
+        index,
+        edits: distance(wanted, known),
+        room: longer <= 3 ? 1 : Math.max(2, Math.floor(longer / 3)),
+      };
+    })
+    .filter(({ edits, room }) => edits <= room)
+    .sort((left, right) => left.edits - right.edits || left.index - right.index)
+    .slice(0, limit)
+    .map(({ candidate }) => candidate);
+};

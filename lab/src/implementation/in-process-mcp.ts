@@ -284,7 +284,7 @@ export const routerBackend = (slugs: readonly string[], label: () => string) =>
   });
 
 export const catalogBackend = (
-  apps: ReadonlyArray<{ readonly slug: string; readonly tools: number }>,
+  apps: ReadonlyArray<{ readonly slug: string; readonly tools: number | ReadonlyArray<string> }>,
 ) =>
   Effect.gen(function* () {
     const { AppId, AppSlug, ToolName, ToolSearchListing, VersionId } = yield* Effect.promise(
@@ -292,18 +292,19 @@ export const catalogBackend = (
     );
     const base = yield* approvalBackend;
     const version = VersionId.make("dpl_catalog");
+    const namesOf = (tools: number | ReadonlyArray<string>) =>
+      typeof tools === "number"
+        ? Array.from({ length: tools }, (_, index) => `op_${String(index).padStart(3, "0")}`)
+        : tools;
     const toolsOf = (app: string) =>
-      Array.from(
-        { length: apps.find(({ slug }) => `app_${slug}` === app)?.tools ?? 0 },
-        (_, index) => ({
-          app: AppId.make(app),
-          version,
-          name: ToolName.make(`op_${String(index).padStart(3, "0")}`),
-          description: `Operation ${index}`,
-          inputSchema: { type: "object", properties: {} },
-          readOnly: true,
-        }),
-      );
+      namesOf(apps.find(({ slug }) => `app_${slug}` === app)?.tools ?? 0).map((name, index) => ({
+        app: AppId.make(app),
+        version,
+        name: ToolName.make(name),
+        description: `Operation ${index}`,
+        inputSchema: { type: "object", properties: {} },
+        readOnly: true,
+      }));
     const backend: McpOptions["backend"] = {
       ...base,
       listApps: () =>

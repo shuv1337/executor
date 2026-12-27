@@ -43,7 +43,7 @@ import {
   reportFailure,
   type FailureSite,
 } from "./diagnostics.ts";
-import { nearest } from "./suggestions.ts";
+import { alike, nearest } from "./suggestions.ts";
 import { withOperationSpan } from "./telemetry.ts";
 import type { McpAppAccounts } from "../contracts/targets.ts";
 import {
@@ -760,7 +760,8 @@ const missingAppNotice = (
   const named = namespace !== "" ? namespace : toolPath ? query : "";
   const slug = named.split(".")[0] ?? "";
   if (!Schema.is(AppSlug)(slug) || slugs.has(slug)) return undefined;
-  return `No app '${slug}' is available to you. Executor keeps no record of removed apps, so it cannot tell whether this app was removed, renamed or is no longer shared with you. Search without a namespace to find the apps you can use; if you need this one back, ask whoever manages your organization's apps whether it still exists and is shared with you.`;
+  const closest = alike(slug, [...slugs], 3);
+  return `No app '${slug}' is available to you. Executor keeps no record of removed apps, so it cannot tell whether this app was removed, renamed or is no longer shared with you. Search without a namespace to find the apps you can use; if you need this one back, ask whoever manages your organization's apps whether it still exists and is shared with you.${closest.length === 0 ? "" : ` Closest app names: ${closest.join(", ")}.`}`;
 };
 
 const globalSearchPage = <E extends Error>(
@@ -1864,7 +1865,7 @@ function catalog(
       lost,
       slugs,
       unavailableApps,
-      unknownTool: (error: CodeMode.Diagnostic) => unknownTool(error, loadedFrom, slugs),
+      unknownTool: (error: CodeMode.Diagnostic) => unknownTool(error, loadedFrom, slugs, listed),
       exact: exactEntry,
       unlisted: (path: string) =>
         Effect.gen(function* () {
@@ -1963,6 +1964,7 @@ const unknownTool = (
   error: CodeMode.Diagnostic,
   loadedFrom: ReadonlyMap<string, VersionId>,
   slugs: ReadonlySet<string>,
+  listed: ReadonlyMap<string, ReadonlyArray<Entry>>,
 ) => {
   const path = unknownPath(error);
   if (path === undefined) return undefined;
@@ -1971,11 +1973,29 @@ const unknownTool = (
   for (let length = segments.length; length > 0; length--) {
     const version = loadedFrom.get(segments.slice(0, length).join("."));
     if (version !== undefined)
-      return `This execute loaded '${slug}' from version ${version} when it first reached the app. If the app was deployed after that, call its new tools in a new execute. If the tool was added to the service behind the app, Executor is checking the app for new tools now; they appear within a few minutes, so call it again in a new execute. Otherwise use search to find the app's tools.`;
+      return `This execute loaded '${slug}' from version ${version} when it first reached the app. If the app was deployed after that, call its new tools in a new execute. If the tool was added to the service behind the app, Executor is checking the app for new tools now; they appear within a few minutes, so call it again in a new execute. Otherwise use search to find the app's tools. ${closestTools(path, slug, listed.get(slug) ?? [])}`;
   }
   if (!slugs.has(slug))
-    return `No app '${slug}' existed when this execute started. If it was created or deployed during this execute, call it in a new execute. Otherwise use search to find available tools.`;
+    return `No app '${slug}' existed when this execute started. If it was created or deployed during this execute, call it in a new execute. Otherwise use search to find available tools. ${closestApps(slug, slugs)}`;
   return undefined;
+};
+
+const closestTools = (path: string, slug: string, entries: ReadonlyArray<Entry>) => {
+  const closest = nearest(
+    path,
+    entries.map((entry) => entry.path),
+    3,
+  ).map((match) => CodeMode.toolExpression(match));
+  const listing = `tools.search({ namespace: ${JSON.stringify(slug)} }) lists every tool of '${slug}' with its input type, and tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
+  return closest.length === 0
+    ? listing
+    : `Closest tools in '${slug}': ${closest.join(", ")}. ${listing}`;
+};
+
+const closestApps = (slug: string, slugs: ReadonlySet<string>) => {
+  const closest = alike(slug, [...slugs], 3).map((match) => CodeMode.toolExpression(match));
+  const listing = `Object.keys(tools) lists every app this execute can call, and tools.search({ query: "<words>" }) finds tools across them.`;
+  return closest.length === 0 ? listing : `Closest app names: ${closest.join(", ")}. ${listing}`;
 };
 
 const unavailableTarget = (error: CodeMode.Diagnostic, namespaces: Namespaces) => {

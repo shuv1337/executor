@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the app names to compare against, a namespace search for a mistyped app says only that no such app is available."
+}

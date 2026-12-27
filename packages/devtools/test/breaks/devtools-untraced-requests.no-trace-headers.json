@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "On Effect's default atom runtime the widget's requests are traced by the native tracer, whose spans are sampled, so each leaves with traceparent -01 and b3 -1."
+}
