@@ -4,7 +4,6 @@ import { Api, body, SessionClients } from "../support/api.ts";
 import { appsManifest } from "../support/apps-release.ts";
 import { HostedLive, withHostedCase } from "../support/case.ts";
 import { App } from "../support/contracts.ts";
-import { Evidence } from "../support/evidence.ts";
 import { startDevelopmentServer } from "../support/managed-server.ts";
 import { McpClient } from "../support/mcp-client.ts";
 import { Target } from "../support/platform.ts";
@@ -56,7 +55,6 @@ const heavyQuery = (index: number) => `
 
 const raceFixture = Effect.gen(function* () {
   const target = yield* Target;
-  const evidence = yield* Evidence;
   const collector = yield* throttlingCollector;
 
   const origin = yield* startDevelopmentServer(target, {
@@ -117,13 +115,18 @@ const raceFixture = Effect.gen(function* () {
           Effect.gen(function* () {
             const code = `const page = await tools.search({ query: ${query}, offset: ${offset}, limit: 10 });
                           return { items: page.items };`;
+            const bodiesBeforeSearch = (yield* client.bodies).length;
             const page = yield* Schema.decodeUnknownEffect(Page)(yield* execute(step, code));
 
-            const response = (yield* evidence.requests).findLast(
-              ({ method, path }) => method === "POST" && path === "/mcp",
-            );
-            if (response === undefined) return yield* Effect.die("Search response trace missing");
-            const orders = yield* collector.query(response.traceId).pipe(
+            const orders = yield* client.bodies.pipe(
+              Effect.flatMap((bodies) => {
+                const call = bodies
+                  .slice(bodiesBeforeSearch)
+                  .find(({ method }) => method === "tools/call");
+                return call === undefined
+                  ? Effect.fail(new Error(`${step}: missing search response trace`))
+                  : collector.query(call.traceId);
+              }),
               Effect.flatMap(({ data }) => {
                 const orders = data
                   .map(({ span }) => span)
