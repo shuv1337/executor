@@ -105,14 +105,14 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         const explained = yield* validate("Validate a token the app explains", missingScope);
         expect(explained).toEqual({
           status: "check_failed",
-          message: "403: token [redacted] lacks the accounts scope",
+          message: "The check failed.",
         });
-        expect(yield* verdict("The form shows the app's explanation")).toBe(
-          "Couldn't verify these credentials: 403: token [redacted] lacks the accounts scope\n" +
+        expect(yield* verdict("The form omits the app's error")).toBe(
+          "Couldn't verify these credentials: The check failed.\n" +
             "The app's check may be wrong. You can still add these credentials and ask your agent to fix the check.\n" +
             "Copy fix prompt",
         );
-        yield* browser.checkpoint("App explains why the check failed");
+        yield* browser.checkpoint("The check reports a fixed reason");
         const prompt = yield* browser.use(
           "Copy the prompt that asks an agent to fix the check",
           (page) =>
@@ -128,7 +128,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
           [
             `The account check in my Executor app (app ID: ${app.id}) failed for my Check fixture credentials (sign-in method: API key), and the check itself may be wrong.`,
             "",
-            "The check reported: Couldn't verify these credentials: 403: token [redacted] lacks the accounts scope",
+            "The check reported: Couldn't verify these credentials: The check failed.",
             "",
             "Start with the Executor app's executor skill. Read the app's source, find the health check for the Check fixture provider, and fix it so it accepts working credentials and still rejects bad ones. Deploy the updated app. Don't ask me to paste the credentials into chat.",
           ].join("\n"),
@@ -137,7 +137,7 @@ export default defineApp({ user: { accounts: { service } } }, async () => ({ too
         yield* browser.use("Narrow screen", (page) =>
           page.setViewportSize({ width: 390, height: 844 }),
         );
-        yield* browser.checkpoint("App explanation wraps on mobile");
+        yield* browser.checkpoint("Check failure on mobile");
 
         expect(
           yield* browser.use("Saving stays the user's choice", () =>

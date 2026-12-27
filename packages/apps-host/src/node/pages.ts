@@ -1,7 +1,7 @@
 import { Deferred, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
-import type { AppId, OwnerId } from "@executor-js/sdk/core";
+import { checkDiagnostic, type AppId, type OwnerId } from "@executor-js/sdk/core";
 import type { AccountRef, AppDescription } from "../../../apps-next/src/contract.ts";
 import { activeDescription, type Broker } from "./accounts.ts";
 import type { AccountEvents } from "./account-events.ts";
@@ -351,7 +351,9 @@ export const pagesRoutes = (options: {
                         status: String(row["health"]),
                         kind: row["health_kind"] === null ? null : String(row["health_kind"]),
                         message:
-                          row["health_message"] === null ? null : String(row["health_message"]),
+                          row["health_message"] === null
+                            ? null
+                            : checkDiagnostic(row["health_message"]),
                         info:
                           typeof row["info"] === "string" ? JSON.parse(row["info"]) : row["info"],
                         checkedAt: row["health_checked_at"],

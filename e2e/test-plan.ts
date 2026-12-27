@@ -13990,7 +13990,7 @@ export const scenarios = plan({
     file: "self-host-apps-account-check.spec.ts",
     serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
     title:
-      "on self-host, an account whose provider's check fails is shown with the check's own kind and message, the credential it was handed replaced, and a check that does not finish in 10 s could not verify the account and asks nobody to reconnect",
+      "on self-host, an account whose provider's check fails is shown with the check's kind and a fixed diagnostic, and a check that does not finish in 10 s could not verify the account and asks nobody to reconnect",
     targets: {
       "self-host": scheduled,
       local: na("The local scenario is localAppsAccountCheckFailures."),
@@ -14001,7 +14001,7 @@ export const scenarios = plan({
     file: "local-apps-account-check.spec.ts",
     newFormat: true,
     title:
-      "on local, an account whose provider's check fails is shown with the check's own kind and message, the credential it was handed replaced, and a check that does not finish in 10 s could not verify the account and asks nobody to reconnect",
+      "on local, an account whose provider's check fails is shown with the check's kind and a fixed diagnostic, and a check that does not finish in 10 s could not verify the account and asks nobody to reconnect",
     targets: {
       local: scheduled,
       "self-host": na("The self-host scenario is selfHostAppsAccountCheckFailures."),
@@ -14013,7 +14013,7 @@ export const scenarios = plan({
     file: "self-host-apps-account-check-at-link.spec.ts",
     serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
     title:
-      "on self-host, a new-format app's check runs on a key before it is saved: a key it calls unauthorized is refused in the form with the app's own message, the key replaced, nothing saved and the connection still open, a rate-limited key saves with the warning, and a check that does not finish in 10 s saves as could not verify",
+      "on self-host, a new-format app's check runs on a key before it is saved: a key it calls unauthorized is refused in the form with a fixed diagnostic, nothing saved and the connection still open, a rate-limited key saves with the warning, and a check that does not finish in 10 s saves as could not verify",
     targets: {
       "self-host": scheduled,
       local: na("The local scenario is localAppsAccountCheckAtLink."),
@@ -14025,7 +14025,7 @@ export const scenarios = plan({
     file: "self-host-apps-account-check-oauth.spec.ts",
     serverEnvironment: { EXECUTOR_APPS_PLATFORM: "true" },
     title:
-      "on self-host, a new-format app's check runs on an OAuth sign-in before the account is saved: one the check calls unauthorized is refused with the app's own message, the token replaced, and nothing is saved or linked",
+      "on self-host, a new-format app's check runs on an OAuth sign-in before the account is saved: one the check calls unauthorized is refused with a fixed diagnostic, and nothing is saved or linked",
     targets: {
       "self-host": scheduled,
       local: na("Local's OAuth completion runs the same check before saving; self-host shows it."),
@@ -14036,7 +14036,7 @@ export const scenarios = plan({
     file: "local-apps-account-check-at-link.spec.ts",
     newFormat: true,
     title:
-      "on local, a new-format app's check runs on a key before it is saved: a key it calls unauthorized is refused with the app's own message, the key replaced, nothing saved and the connection still open, a rate-limited key saves with the warning, and a check that does not finish in 10 s saves as could not verify",
+      "on local, a new-format app's check runs on a key before it is saved: a key it calls unauthorized is refused with a fixed diagnostic, nothing saved and the connection still open, a rate-limited key saves with the warning, and a check that does not finish in 10 s saves as could not verify",
     targets: {
       local: scheduled,
       "self-host": na("The self-host scenario is selfHostAppsAccountCheckAtLink."),
@@ -14773,7 +14773,7 @@ export const scenarios = plan({
     file: "local-apps-agent-accounts.spec.ts",
     newFormat: true,
     title:
-      "on local an agent asks for the link for a new-format app's account through today's tool, the person completes it, the agent sees it completed, lists it and unlinks it, running the app's unlink hook, and a saved account the app's check calls unauthorized is refused with the app's message while a good one links",
+      "on local an agent asks for the link for a new-format app's account through today's tool, the person completes it, the agent sees it completed, lists it and unlinks it, running the app's unlink hook, and a saved account the app's check calls unauthorized is refused with a fixed diagnostic while a good one links",
     targets: {
       local: scheduled,
       "self-host": na("Self-host has its own scenarios for the same tools."),
@@ -14847,7 +14847,7 @@ export const scenarios = plan({
     file: "self-host-apps-agent-accounts.spec.ts",
     newFormat: true,
     title:
-      "on self-host an agent links a saved account to a new-format app through today's tool after the app's check on it: a key the check calls unauthorized is refused with the app's message and nothing linked, as the app's own panel refuses it, a busy one links with its warning, and a good one links",
+      "on self-host an agent links a saved account to a new-format app through today's tool after the app's check on it: a key the check calls unauthorized is refused with a fixed diagnostic and nothing linked, as the app's own panel refuses it, a busy one links with its warning, and a good one links",
     targets: {
       "self-host": scheduled,
       local: na("Local Executor has its own scenario for the same tools."),
@@ -14944,7 +14944,7 @@ export const scenarios = plan({
     file: "cloud-apps-agent-accounts.spec.ts",
     newFormat: true,
     title:
-      "on Executor Cloud an agent links a saved account to a new-format app through today's tool after the app's check on it: a key the check calls unauthorized is refused with the app's message and nothing linked, as the app's own panel refuses it, a busy one links with its warning, and a good one links",
+      "on Executor Cloud an agent links a saved account to a new-format app through today's tool after the app's check on it: a key the check calls unauthorized is refused with a fixed diagnostic and nothing linked, as the app's own panel refuses it, a busy one links with its warning, and a good one links",
     targets: {
       cloud: appsPlatformCloud,
       local: na("Local Executor has its own scenario for the same tools."),

@@ -51,6 +51,7 @@ export {
   type FixedAnswer,
   type FixedServer,
 } from "./implementation/fixed-server.ts";
+export { startOneRequestServer, resetAlways } from "./implementation/one-request-server.ts";
 export { openAgent } from "./implementation/agent.ts";
 export { openOAuthAgent } from "./implementation/oauth-agent.ts";
 export { CloudStartFailed, cloudDefaults, cloudStandIns } from "./contracts/cloud.ts";

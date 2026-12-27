@@ -939,7 +939,10 @@ export const makeAppRunner = (host: AppRunnerHost) => {
             : { ...invocation.headers, [outboundGroupHeader]: group };
         const reply = yield* start(name === null ? null : { name, app: invocation.app }, load, {
           body,
-          headers: grouped,
+          headers:
+            invocation.command.operation === "account-check"
+              ? { ...grouped, "x-executor-account-check": "1" }
+              : grouped,
           globalOutbound: host.outbound(invocation.app, invocation.hostApi, worker.connection),
           elicit: capabilities.elicit,
           controls: capabilities.controls,

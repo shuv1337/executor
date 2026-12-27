@@ -55,7 +55,7 @@ export const app = McpServer.toolkit(Tools).pipe(
   },
 ];
 
-export const revokedMessage = "The service says [credential] is revoked.";
+export const revokedMessage = "The service refused the account's credential.";
 export const timedOutMessage = "The check did not finish within 10 s.";
 
 export const CheckAnswer = Schema.Struct({
@@ -138,7 +138,7 @@ export const app = McpServer.toolkit(Tools).pipe(
   },
 ];
 
-export const limitedMessage = "Try again in a minute.";
+export const limitedMessage = "The service limited the request rate.";
 
 export const CheckRefusal = Schema.Struct({
   _tag: Schema.Literal("AccountCheckRefused"),

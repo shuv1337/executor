@@ -77,11 +77,11 @@ layer(HostedLive, { excludeTestServices: true })("Self-host account check at OAu
           expect(completed.status, JSON.stringify(completed.body)).toBe(422);
           expect(
             yield* body(Refusal, completed),
-            "a sign-in the app's check calls unauthorized is refused before the account is saved, with the app's own message, the token replaced",
+            "a sign-in the app's check calls unauthorized is refused before the account is saved, with a fixed diagnostic, the token replaced",
           ).toEqual({
             _tag: "AccountCheckRefused",
             kind: "unauthorized",
-            message: "The service says [credential] is revoked.",
+            message: "The service refused the account's credential.",
           });
           const read = yield* body(
             AccountsPage,

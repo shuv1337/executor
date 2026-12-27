@@ -59,7 +59,7 @@ export const AccountAppHealth = Schema.Struct({
       status: AccountCheckStatus,
       checkedAt: Schema.Date,
       current: Schema.Boolean,
-      /** Why the check failed, as the app or host explained it. Absent when it gave no reason. */
+      /** Fixed diagnostic for a failed check. Never includes free-form app or provider text. */
       message: Schema.optionalKey(Schema.String),
     }),
   ),
@@ -122,10 +122,7 @@ export const accountProblems = (
 export const CredentialCheck = Schema.Struct({
   status: AccountCheckStatus,
   info: Schema.NullOr(AccountInfo),
-  /**
-   * The message of an error the app's check threw, bounded and with the checked credentials
-   * replaced. Present only when a failing check threw one.
-   */
+  /** Fixed diagnostic for a failed check. Never includes free-form app or provider text. */
   message: Schema.optionalKey(Schema.String),
 });
 export type CredentialCheck = typeof CredentialCheck.Type;

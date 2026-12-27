@@ -17,6 +17,7 @@ import {
   type AccountCheckWarning,
   AccountConnectionRefused,
   CurrentCaller,
+  checkDiagnostic,
   StorageError,
   identifyProvider,
   type AccountId,
@@ -215,11 +216,12 @@ export const checkOnce = (
       } satisfies AccountCheckWarning;
     const profile = answered.value.value;
     if (profile.status !== "failed") return undefined;
-    const { fields, method } = bound.credential;
-    const values = secretValues(fields, bound.confinement.provider.auth[method]?.plain);
-    const message = displayText(withoutCredentials(profile.message, values), 500);
+    const message = checkDiagnostic(profile.message, profile.kind);
     if (profile.kind !== "unauthorized" && profile.kind !== "forbidden")
-      return { kind: profile.kind, message } satisfies AccountCheckWarning;
+      return {
+        kind: CHECK_KINDS.has(profile.kind) ? profile.kind : "unverified",
+        message,
+      } satisfies AccountCheckWarning;
     return yield* new AccountCheckRefused({
       app: input.app as AppId,
       requirement: input.requirement,
@@ -1052,7 +1054,7 @@ export const makeBroker = (options: {
           ? null
           : values === undefined
             ? "The check failed."
-            : displayText(withoutCredentials(profile.message, values), 500);
+            : checkDiagnostic(profile.message, profile.kind);
       const health = profile.status === "ok" ? "ok" : "failed";
       const kind =
         profile.status !== "failed"

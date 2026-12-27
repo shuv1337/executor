@@ -291,7 +291,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host agent account tools"
 
         const refused = yield* failing("Link the saved bad key", link(bad));
         expect(refused.response).toEqual({ code: "AccountCheckRefused", status: 422 });
-        expect(refused.message, "the answer carries the app's own message").toContain(
+        expect(refused.message, "the answer carries a fixed diagnostic").toContain(
           "The service refused",
         );
         expect(refused.message, "with the credential's value replaced").not.toContain(badKey);

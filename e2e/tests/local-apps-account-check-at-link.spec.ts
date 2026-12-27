@@ -92,7 +92,7 @@ layer(TestLive, { excludeTestServices: true })("Local account checks at link", (
           expect(refused.status, JSON.stringify(refused.body)).toBe(422);
           expect(
             yield* body(CheckRefusal, refused),
-            "a key the app's check calls revoked is refused before anything is saved, with the app's own message",
+            "a key the app's check calls revoked is refused before anything is saved, with a fixed diagnostic",
           ).toEqual({ _tag: "AccountCheckRefused", kind: "unauthorized", message: revokedMessage });
           expect(yield* links, "nothing is linked after the refusal").toEqual([]);
           expect(
@@ -172,7 +172,7 @@ layer(TestLive, { excludeTestServices: true })("Local account checks at link", (
                 .waitFor({ timeout: 30_000 })
                 .then(() => true),
             ),
-            "local's connect page shows the app's own message for a refused key",
+            "local's connect page shows a fixed diagnostic for a refused key",
           ).toBe(true);
           expect(
             yield* browser

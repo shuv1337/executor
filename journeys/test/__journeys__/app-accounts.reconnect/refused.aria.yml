@@ -72,6 +72,7 @@
             - radio "Vault as admin" [checked]
             - text: Vault as admin Credentials not working
             - time: <time>
+            - text: The service answered HTTP 401.
             - button "Manage Vault as admin"
       - button "Connect new account"
   - status

@@ -45,4 +45,4 @@ export const checkedKeyFiles = {
   )}\n`,
 };
 
-export const revokedMessage = "The service says [credential] is revoked.";
+export const revokedMessage = "The service refused the account's credential.";

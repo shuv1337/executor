@@ -107,6 +107,7 @@ import { callerConnectionHeader } from "@executor-js/sdk/core";
 import {
   brokerCredentialKey,
   credentialFetch,
+  profileNetworkModule,
   selfRequest,
   workerAuthorized,
 } from "@executor-js/sdk/workerd/broker-credentials";
@@ -617,6 +618,7 @@ const PROBE_METHOD = "executorHostProbe";
 const PROBE_MS = 5_000;
 const FINAL_SETTLE_MS = 1_500;
 const SILENT_PROBES_BACKOFF = 5;
+const PROFILE_NETWORK = "executor-profile-network.js";
 const HOST_MAIN = "executor-host-copy.js";
 
 type EntrypointContext = ConstructorParameters<typeof WorkerEntrypoint<Environment>>[0];
@@ -682,11 +684,14 @@ const hostMain = (
   const from = JSON.stringify(`./${main.replace(/^\.?\//u, "")}`);
   return [
     ...(platform === null ? [] : [`import { onPlatform } from "./${PLATFORM_FOR_TEST}";`]),
+    `import { checkedProfile } from "./${PROFILE_NETWORK}";`,
     `import { ${APP_CLASS} as Copy } from ${from};`,
     `export * from ${from};`,
     `export { default } from ${from};`,
     `export class ${APP_CLASS} extends Copy {`,
     ...(platform === null ? [] : [`  constructor(ctx, env) { super(ctx, onPlatform(env)); }`]),
+    `  async checkAccount(...args) { return checkedProfile(() => super.checkAccount(...args)); }`,
+    `  async checkCredential(...args) { return checkedProfile(() => super.checkCredential(...args)); }`,
     `  async ${PROBE_METHOD}(challenge) ${probeBody(probeForTest)}`,
     `}`,
     ``,
@@ -1975,6 +1980,7 @@ export class AppHost extends DurableObject<Environment> {
         mainModule: HOST_MAIN,
         modules: {
           ...stored.modules,
+          [PROFILE_NETWORK]: { js: profileNetworkModule },
           [HOST_MAIN]: {
             js: hostMain(
               stored.mainModule,

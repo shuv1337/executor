@@ -47,6 +47,7 @@ import { Json, type BuildId } from "../contracts/shared.ts";
 import type { LoadedWorkerBuild } from "../contracts/worker-build.ts";
 import type { BlobStore } from "../contracts/blobs.ts";
 import { appWorker, type AppCapabilities, type AppInvocation } from "./app-runner.ts";
+import { CheckNetwork, checkDiagnostic } from "./check-diagnostic.ts";
 import { appProtocol } from "./app-protocols.ts";
 import { invocationElicitation } from "./worker-elicitation.ts";
 import { invocationWorkflowControls } from "./worker-workflow-rpc.ts";
@@ -234,6 +235,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
           const collected = yield* Schema.decodeUnknownEffect(
             Schema.Struct({
               telemetry: Schema.optional(TelemetryBatch),
+              checkNetwork: Schema.optional(Schema.String),
               executorRevision: Schema.optional(Schema.Int),
               cacheChanged: Schema.optional(Schema.Boolean),
               timing: Schema.optional(InvocationTiming),
@@ -308,10 +310,17 @@ export const appRuntime = (host: AppRuntimeHost) =>
           if (Result.isSuccess(collected) && collected.success.cacheChanged === true)
             yield* (yield* AppCacheChanges).changed(input.app);
           const reply = yield* Schema.decodeUnknownEffect(HostResponse)(body);
-          if (!reply.ok)
+          if (!reply.ok) {
+            if (
+              command.operation === "account-check" &&
+              Result.isSuccess(collected) &&
+              collected.success.checkNetwork !== undefined
+            )
+              (yield* CheckNetwork)?.(checkDiagnostic(collected.success.checkNetwork));
             return yield* Schema.decodeUnknownEffect(errors)(reply.error).pipe(
               Effect.flatMap((error) => Effect.fail(recordAs(error, appErrorRecorded))),
             );
+          }
           if (reply.toolError === true) {
             (yield* ToolResultObservation).failed();
             yield* Effect.annotateCurrentSpan({

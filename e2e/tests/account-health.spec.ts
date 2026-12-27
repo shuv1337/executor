@@ -190,7 +190,11 @@ layer(HostedLive, { excludeTestServices: true })("Account health", (it) => {
         expect(reportedAt).not.toBeNull();
 
         for (const [answer, status, message] of [
-          [{ kind: "status", status: 401 }, "credentials_rejected", undefined],
+          [
+            { kind: "status", status: 401 },
+            "credentials_rejected",
+            "The service answered HTTP 401.",
+          ],
           [
             {
               kind: "status",
@@ -198,10 +202,14 @@ layer(HostedLive, { excludeTestServices: true })("Account health", (it) => {
               headers: { "www-authenticate": 'Bearer error="insufficient_scope"' },
             },
             "forbidden",
-            undefined,
+            "The service answered HTTP 403.",
           ],
           [{ kind: "status", status: 403 }, "check_failed", "The service answered HTTP 403."],
-          [{ kind: "status", status: 503 }, "upstream_unavailable", undefined],
+          [
+            { kind: "status", status: 503 },
+            "upstream_unavailable",
+            "The service answered HTTP 503.",
+          ],
           [{ kind: "hang" }, "check_failed", "The check did not finish within 15 seconds."],
         ] as const) {
           yield* upstream.answer(answer);

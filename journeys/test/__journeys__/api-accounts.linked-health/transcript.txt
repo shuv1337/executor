@@ -217,7 +217,7 @@
           "status": "credentials_rejected",
           "checkedAt": "<time>",
           "current": true,
-          "message": "The service says [credential] is revoked."
+          "message": "The service refused the account's credential."
         }
       }
     ]
@@ -238,7 +238,7 @@
           "status": "credentials_rejected",
           "checkedAt": "<time>",
           "current": true,
-          "message": "The service says [credential] is revoked."
+          "message": "The service refused the account's credential."
         }
       }
     ]
@@ -260,7 +260,7 @@
             "status": "credentials_rejected",
             "checkedAt": "<time>",
             "current": true,
-            "message": "The service says [credential] is revoked."
+            "message": "The service refused the account's credential."
           }
         }
       ]

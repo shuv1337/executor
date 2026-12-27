@@ -281,13 +281,13 @@ layer(HostedLive, { excludeTestServices: true })("Connect form layout", (it) => 
                   .innerText(),
               ),
           ),
-        ).toBe("Couldn't verify these credentials: 403: the token lacks the accounts scope");
+        ).toBe("Couldn't verify these credentials: The check failed.");
         const after = yield* browser.use("What the form's live regions say after the check", () =>
           liveRegions(connect),
         );
         expect(after.map(({ live }) => live)).toEqual(["polite"]);
         expect(after[0]?.text).toMatch(
-          /^Couldn't verify these credentials: 403: the token lacks the accounts scope The app's check may be wrong\./,
+          /^Couldn't verify these credentials: The check failed\. The app's check may be wrong\./,
         );
         expect(after[0]?.text).not.toContain("Validating");
         expect(
