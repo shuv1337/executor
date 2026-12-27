@@ -1,12 +1,10 @@
 diff --git a/packages/apps/src/implementation/input-problems.ts b/packages/apps/src/implementation/input-problems.ts
 --- a/packages/apps/src/implementation/input-problems.ts
 +++ b/packages/apps/src/implementation/input-problems.ts
-@@ -291,7 +291,7 @@
+@@ -289,5 +289,5 @@
          512,
        );
      });
 -  return problems.length > 0 ? new HostInputInvalid({ problems }) : new HostInputInvalid();
-+  return problems.length > 0 ? new HostInputInvalid() : new HostInputInvalid();
++  return problems.length > 0 ? new HostInputInvalid({ problems: ["Invalid input"] }) : new HostInputInvalid();
  };
- 
- /**

@@ -153,7 +153,6 @@ export const adaptMcpTool = (client: McpClient, tool: McpToolMetadata) =>
       run: (context, input) =>
         Effect.gen(function* () {
           const arguments_ = yield* Schema.decodeUnknownEffect(decoder)(input).pipe(
-            Effect.flatMap(Schema.decodeUnknownEffect(JsonObject)),
             Effect.mapError(() => new McpError({ phase: "call", reason: "invalid_input" })),
           );
           yield* output.compile.pipe(

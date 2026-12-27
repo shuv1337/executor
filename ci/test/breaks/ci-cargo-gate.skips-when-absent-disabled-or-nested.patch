@@ -1,7 +1,7 @@
 diff --git a/packages/telemetry/scripts/cargo-gate.ts b/packages/telemetry/scripts/cargo-gate.ts
 --- a/packages/telemetry/scripts/cargo-gate.ts
 +++ b/packages/telemetry/scripts/cargo-gate.ts
-@@ -71,6 +71,7 @@
+@@ -78,6 +78,7 @@
    platform: NodeJS.Platform,
    activeLockTargets: () => ReadonlySet<string>,
  ): boolean => {

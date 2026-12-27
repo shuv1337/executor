@@ -38,7 +38,7 @@ import {
   type Caller,
   scopedSlots,
 } from "apps/contracts";
-import { jsonSchemaInputProblems } from "apps/effect";
+import { recoverInputSchemaProblems } from "./input-schema-problems.ts";
 import {
   AccountRequired,
   AppLinkCreatorNotAuthorized,
@@ -680,11 +680,7 @@ export const recoverHostInputProblems = (
     );
     const schema = Schema.decodeUnknownOption(JsonObject)(raw);
     if (Option.isNone(schema)) return failure;
-    const problems = yield* jsonSchemaInputProblems(schema.value, input).pipe(
-      Effect.catchCause((cause) =>
-        Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed([] as readonly string[]),
-      ),
-    );
+    const problems = recoverInputSchemaProblems(schema.value, input);
     return problems.length > 0 ? new HostInputInvalid({ problems }) : failure;
   });
 

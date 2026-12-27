@@ -1,12 +1,12 @@
 diff --git a/packages/telemetry/scripts/cargo-gate.ts b/packages/telemetry/scripts/cargo-gate.ts
 --- a/packages/telemetry/scripts/cargo-gate.ts
 +++ b/packages/telemetry/scripts/cargo-gate.ts
-@@ -121,7 +121,7 @@
+@@ -140,7 +140,7 @@
      return { command, args, env, wrapped: false };
  
    let wrapper: string | undefined;
 -  if (isDefaultAuto(configured)) {
 +  if (false && isDefaultAuto(configured)) {
      if (platform === "win32") return { command, args, env, wrapped: false };
-     wrapper = findOnPath(defaultGateBinary, hostEnv.PATH);
-   } else if (configured !== undefined) {
+     const found = findOnPath(defaultGateBinary, hostEnv.PATH);
+     wrapper =

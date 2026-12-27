@@ -827,13 +827,37 @@ const schemaAt = (
 };
 
 /** A JSON Schema object node by its keys, or plain `object` when it neither names nor limits them. */
-const jsonObjectShape = (node: unknown): string => {
+const jsonObjectShape = (node: unknown, inspection?: Inspection): string => {
   if (!isJsonRecord(node)) return "object";
-  const properties = isJsonRecord(node.properties) ? Object.keys(node.properties) : [];
-  const required = new Set(Array.isArray(node.required) ? node.required : []);
+  const outline = inspection === undefined ? undefined : outlineOf(node, inspection);
+  const properties =
+    outline !== undefined
+      ? [
+          ...outline.properties.keys(),
+          ...[...outline.required].filter((name) => !outline.properties.has(name)),
+        ]
+      : isJsonRecord(node.properties)
+        ? Object.keys(node.properties)
+        : [];
+  const required =
+    outline !== undefined
+      ? outline.required
+      : new Set(Array.isArray(node.required) ? node.required : []);
   const open =
-    (node.additionalProperties !== false && node.unevaluatedProperties !== false) ||
-    (isJsonRecord(node.patternProperties) && Object.keys(node.patternProperties).length > 0);
+    outline !== undefined
+      ? !outline.closed
+      : (node.additionalProperties !== false && node.unevaluatedProperties !== false) ||
+        (isJsonRecord(node.patternProperties) && Object.keys(node.patternProperties).length > 0);
+  const composedClosed =
+    !open &&
+    properties.length === 0 &&
+    (node.unevaluatedProperties === false ||
+      Object.hasOwn(node, "allOf") ||
+      Object.hasOwn(node, "anyOf") ||
+      Object.hasOwn(node, "oneOf") ||
+      Object.hasOwn(node, "$ref") ||
+      Object.hasOwn(node, "if"));
+  if (composedClosed) return "object";
   return properties.length === 0 && open
     ? "object"
     : objectShape(
@@ -1321,7 +1345,7 @@ const problemsOf = (errors: readonly ValidatorError[], inspection: Inspection): 
       if (key === undefined || !closed.has(parent)) problem("No value is allowed here");
       else
         problem(
-          `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${jsonObjectShape(closed.get(parent))}`,
+          `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${jsonObjectShape(closed.get(parent), inspection)}`,
           path.slice(0, -1),
         );
       continue;
@@ -1354,7 +1378,7 @@ const problemsOf = (errors: readonly ValidatorError[], inspection: Inspection): 
     if (expected !== null) {
       const types = (expected[1] ?? "")
         .split('", "')
-        .map((type) => (type === "object" ? jsonObjectShape(node()) : type));
+        .map((type) => (type === "object" ? jsonObjectShape(node(), inspection) : type));
       problem(`Expected ${types.join(" or ")}`);
       continue;
     }

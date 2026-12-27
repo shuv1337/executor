@@ -6,7 +6,6 @@ export {
   decoderOf,
   wrap,
 } from "./implementation/schema.ts";
-export { inputInvalid, jsonSchemaInputProblems } from "./implementation/input-problems.ts";
 export type { PromiseMethods } from "./implementation/authoring.ts";
 export { ToolAnnotations } from "./contracts/tools.ts";
 export { ApprovalDecision, type Approval, type ApprovalContext } from "./contracts/approval.ts";

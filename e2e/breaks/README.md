@@ -29,11 +29,13 @@ The runner passes through `GOPATH`, `GOMODCACHE`, `GOCACHE`, `XDG_CACHE_HOME`,
 - Local and self-host scenarios need Playwright Chromium and current
   [E2E preparation outputs](../README.md) in this checkout.
   Prepare the outputs separately with `bun run e2e:prepare`. Its
-  `collector:build` step automatically wraps `cargo fetch` and `cargo build`
-  with `shuvdev-cargo-gate` when present on `PATH` (set `EXECUTOR_CARGO_GATE=0`
-  to disable, or `EXECUTOR_CARGO_GATE=<wrapper>` to override). To prebuild the
-  collector outside `e2e:prepare`, pair
-  `shuvdev-cargo-gate --wait 1800 --timeout 900 -- bun run collector:build`
+  `collector:build` step automatically wraps `cargo build` with
+  `shuvdev-cargo-gate` when present on `PATH` (leaving `cargo fetch` outside the
+  gate; set `EXECUTOR_CARGO_GATE=0` to disable, or
+  `EXECUTOR_CARGO_GATE=<wrapper>` to override). To prebuild the collector
+  outside `e2e:prepare` under an outer gate without nesting across `bun run`,
+  pair
+  `shuvdev-cargo-gate --wait 1800 --timeout 900 -- env EXECUTOR_CARGO_GATE=0 bun run collector:build`
   with `bun run e2e:prepare --skip collector:build`. The
   runner stages the selected dashboard, SDK build, local registry fixtures,
   vendor files and telemetry artifacts, and rebuilds the workerd host bundle

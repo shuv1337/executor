@@ -60,6 +60,22 @@ const scrapeTools: ReadonlyArray<McpCatalogTool> = [
       dependencies: { mode: ["target"] },
     },
   },
+  {
+    name: "composed_closed_scrape",
+    description: "Scrape one URL using allOf with unevaluatedProperties: false.",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      $schema: "https://json-schema.org/draft/2020-12/schema",
+      type: "object",
+      allOf: [
+        {
+          properties: { url: { type: "string" } },
+          required: ["url"],
+        },
+      ],
+      unevaluatedProperties: false,
+    },
+  },
 ];
 
 const InputInvalidResponse = Schema.fromJsonString(
@@ -174,6 +190,19 @@ tests(declarations, {
         'input: Unexpected key "extraKey". Expected object {url, formats?, tags?, parseOptions?, objective}',
       ]);
       expect(closed.text).not.toContain("secret-extra-value");
+
+      const composedClosed = yield* call("composed_closed_scrape", {
+        url: "https://example.com/public",
+        extraKey: "secret-composed-extra",
+      });
+      expect(composedClosed.status, composedClosed.text).toBe(422);
+      const parsedComposed = yield* Schema.decodeUnknownEffect(InputInvalidResponse)(
+        composedClosed.text,
+      );
+      expect(parsedComposed.problems).toEqual([
+        'input: Unexpected key "extraKey". Expected object {url}',
+      ]);
+      expect(composedClosed.text).not.toContain("secret-composed-extra");
 
       const unionMissing = yield* call("firecrawl_scrape", {
         url: "https://example.com/public",

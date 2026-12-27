@@ -18,6 +18,7 @@ export interface CargoGateCommand {
 export interface CargoGateOptions {
   readonly hostEnv?: NodeJS.ProcessEnv;
   readonly platform?: NodeJS.Platform;
+  readonly cwd?: string;
   readonly findOnPath?: (binary: string, pathVar: string | undefined) => string | undefined;
   readonly activeLockTargets?: () => ReadonlySet<string>;
 }
@@ -33,17 +34,23 @@ const isExecutableFile = (candidate: string): boolean => {
   }
 };
 
+const hasPathSeparator = (value: string): boolean =>
+  value.includes("/") || value.includes(path.sep);
+
 export const findExecutableOnPath = (
   binary: string,
   pathVar: string | undefined = process.env.PATH,
+  cwd: string = process.cwd(),
 ): string | undefined => {
   if (binary === "") return undefined;
-  if (binary.includes("/") || binary.includes(path.sep))
-    return isExecutableFile(binary) ? binary : undefined;
+  if (hasPathSeparator(binary)) {
+    const resolved = path.resolve(cwd, binary);
+    return isExecutableFile(resolved) ? resolved : undefined;
+  }
   if (pathVar === undefined || pathVar === "") return undefined;
   for (const directory of pathVar.split(path.delimiter)) {
     if (directory === "") continue;
-    const candidate = path.join(directory, binary);
+    const candidate = path.resolve(cwd, directory, binary);
     if (isExecutableFile(candidate)) return candidate;
   }
   return undefined;
@@ -82,6 +89,8 @@ const alreadyInsideGate = (
 
 const gateForwardedEnv = (hostEnv: NodeJS.ProcessEnv): Record<string, string> => {
   const forwarded: Record<string, string> = { [activeEnvKey]: "1" };
+  if (hostEnv.XDG_RUNTIME_DIR !== undefined && hostEnv.XDG_RUNTIME_DIR !== "")
+    forwarded.XDG_RUNTIME_DIR = hostEnv.XDG_RUNTIME_DIR;
   for (const [name, value] of Object.entries(hostEnv)) {
     if (value !== undefined && name.startsWith("SHUVDEV_CARGO_")) forwarded[name] = value;
   }
@@ -99,7 +108,14 @@ const isDisabled = (value: string | undefined): boolean => {
 const isDefaultAuto = (value: string | undefined): boolean => {
   if (value === undefined) return true;
   const normalized = value.trim().toLowerCase();
-  return normalized === "" || normalized === "1" || normalized === "true" || normalized === "auto";
+  return (
+    normalized === "" ||
+    normalized === "1" ||
+    normalized === "true" ||
+    normalized === "auto" ||
+    normalized === "yes" ||
+    normalized === "on"
+  );
 };
 
 const isShuvdevGateBinary = (wrapper: string): boolean =>
@@ -113,7 +129,10 @@ export const resolveCargoGateCommand = (
 ): CargoGateCommand => {
   const hostEnv = options.hostEnv ?? process.env;
   const platform = options.platform ?? process.platform;
-  const findOnPath = options.findOnPath ?? findExecutableOnPath;
+  const cwd = options.cwd ?? process.cwd();
+  const findOnPath =
+    options.findOnPath ??
+    ((binary: string, pathVar: string | undefined) => findExecutableOnPath(binary, pathVar, cwd));
   const activeLockTargets = options.activeLockTargets ?? readLinuxLockTargets;
   const configured = hostEnv[gateEnvKey];
 
@@ -123,10 +142,14 @@ export const resolveCargoGateCommand = (
   let wrapper: string | undefined;
   if (isDefaultAuto(configured)) {
     if (platform === "win32") return { command, args, env, wrapped: false };
-    wrapper = findOnPath(defaultGateBinary, hostEnv.PATH);
+    const found = findOnPath(defaultGateBinary, hostEnv.PATH);
+    wrapper =
+      found === undefined ? undefined : hasPathSeparator(found) ? path.resolve(cwd, found) : found;
   } else if (configured !== undefined) {
     const trimmed = configured.trim();
-    wrapper = findOnPath(trimmed, hostEnv.PATH) ?? trimmed;
+    const found = findOnPath(trimmed, hostEnv.PATH);
+    const chosen = found ?? trimmed;
+    wrapper = hasPathSeparator(chosen) ? path.resolve(cwd, chosen) : chosen;
   }
 
   if (wrapper === undefined) return { command, args, env, wrapped: false };

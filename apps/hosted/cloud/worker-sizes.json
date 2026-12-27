@@ -5,9 +5,9 @@
     "why": "Add explicit 30-minute per-tool remembered browser approval endpoints, eager revocation hooks, and 15_remembered_approvals migration."
   },
   "api-apps": {
-    "bytes": 5866822,
-    "staticBytes": 4324683,
-    "why": "Preserve the fork’s publication and scoped-connection contracts in the Apps v2 API worker."
+    "bytes": 5922407,
+    "staticBytes": 4379565,
+    "why": "Recover bounded, sanitized JSON Schema field paths when a host build returns bare HostInputInvalid."
   },
   "app-cards": {
     "bytes": 713080,
