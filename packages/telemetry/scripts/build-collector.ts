@@ -4,13 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveCargoGateCommand } from "./cargo-gate.ts";
 
 class CollectorBuildError extends Error {
   readonly _tag = "CollectorBuildError";
+  readonly exitCode: number;
+  constructor(message: string, exitCode = 1) {
+    super(message);
+    this.exitCode = exitCode;
+  }
 }
 
-const fail = (message: string): never => {
-  throw new CollectorBuildError(message);
+const fail = (message: string, exitCode = 1): never => {
+  throw new CollectorBuildError(message, exitCode);
 };
 
 type Os = "linux" | "darwin" | "win32";
@@ -219,6 +225,7 @@ const stream = (command: string, args: ReadonlyArray<string>, options: Run): voi
   if (result.status !== 0)
     return fail(
       `${options.failure}: ${command} ${args.join(" ")} exited ${result.status ?? result.signal}`,
+      result.status !== null && result.status > 0 ? result.status : 1,
     );
 };
 
@@ -756,6 +763,11 @@ const copyFromStore = (target: Target, key: string): boolean => {
   return true;
 };
 
+const streamCargo = (args: ReadonlyArray<string>, options: Run): void => {
+  const resolved = resolveCargoGateCommand("cargo", args, options.env ?? toolEnv({}));
+  stream(resolved.command, resolved.args, { ...options, env: resolved.env });
+};
+
 const compile = (target: Target, key: string | undefined) => {
   const targetDir = targetDirectory();
   const executable = path.join(output, executableName(target));
@@ -765,8 +777,7 @@ const compile = (target: Target, key: string | undefined) => {
     env: fetchEnv(),
     failure: "Cannot download the crate's dependencies from crates.io",
   });
-  stream(
-    "cargo",
+  streamCargo(
     [
       "build",
       ...(verbose ? ["-vv"] : []),
@@ -1679,7 +1690,7 @@ const main = async () => {
 main().catch((error: unknown) => {
   if (error instanceof CollectorBuildError) {
     console.error(error.message);
-    process.exit(1);
+    process.exit(error.exitCode);
   }
   throw error;
 });

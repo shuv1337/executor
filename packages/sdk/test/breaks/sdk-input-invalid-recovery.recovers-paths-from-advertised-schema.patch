@@ -1,0 +1,11 @@
+diff --git a/packages/sdk/src/implementation/tools.ts b/packages/sdk/src/implementation/tools.ts
+--- a/packages/sdk/src/implementation/tools.ts
++++ b/packages/sdk/src/implementation/tools.ts
+@@ -672,6 +672,7 @@
+   lookupSchema: Effect.Effect<unknown>,
+ ): Effect.Effect<HostInputInvalid> =>
+   Effect.gen(function* () {
++    return failure;
+     if (failure.problems !== undefined && failure.problems.length > 0) return failure;
+     const raw = yield* lookupSchema.pipe(
+       Effect.catchCause((cause) =>

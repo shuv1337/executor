@@ -119,6 +119,90 @@ export const startMcpUpstream = (fault: McpUpstreamFault) =>
     return upstream;
   });
 
+export interface McpCatalogTool {
+  readonly name: string;
+  readonly description?: string;
+  readonly inputSchema: Record<string, unknown>;
+  readonly annotations?: { readonly readOnlyHint?: boolean };
+}
+
+export interface McpCatalogServer {
+  readonly url: string;
+  readonly calls: () => ReadonlyArray<{ readonly name: string; readonly arguments: unknown }>;
+}
+
+const CallMessage = Schema.fromJsonString(
+  Schema.Struct({
+    id: Schema.optional(Schema.Json),
+    method: Schema.String,
+    params: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
+  }),
+);
+
+export const startMcpCatalogServer = (tools: ReadonlyArray<McpCatalogTool>) =>
+  Effect.gen(function* () {
+    const recorded: Array<{ readonly name: string; readonly arguments: unknown }> = [];
+    const server = yield* Effect.acquireRelease(
+      Effect.callback<Server>((resume) => {
+        const listening = createServer((request, response) => {
+          if (request.method === "DELETE") {
+            response.writeHead(200).end();
+            return;
+          }
+          if (request.method !== "POST") {
+            response.writeHead(405).end();
+            return;
+          }
+          void bodyOf(request).then((text) => {
+            const message = Schema.decodeUnknownOption(CallMessage)(text);
+            if (message._tag === "None") {
+              response.writeHead(400).end();
+              return;
+            }
+            const { id, method, params } = message.value;
+            const answer = (result: unknown) =>
+              response
+                .writeHead(200, { "content-type": "application/json", "mcp-session-id": "lab" })
+                .end(JSON.stringify({ jsonrpc: "2.0", id: id ?? null, result }));
+            if (method === "initialize") {
+              return answer({
+                protocolVersion: "2025-06-18",
+                capabilities: { tools: {} },
+                serverInfo: { name: "lab-mcp-catalog", version: "1" },
+              });
+            }
+            if (method.startsWith("notifications/")) return response.writeHead(202).end();
+            if (method === "tools/list") return answer({ tools });
+            if (method === "tools/call") {
+              const name = typeof params?.name === "string" ? params.name : "";
+              const args = params?.arguments;
+              recorded.push({ name, arguments: args });
+              return answer({
+                content: [
+                  { type: "text", text: JSON.stringify({ ok: true, name, arguments: args }) },
+                ],
+              });
+            }
+            return response.writeHead(400).end();
+          });
+        });
+        listening.keepAliveTimeout = 0;
+        listening.listen(0, "127.0.0.1", () => resume(Effect.succeed(listening)));
+      }),
+      (listening) =>
+        Effect.callback<void>((resume) => {
+          listening.closeAllConnections();
+          listening.close(() => resume(Effect.void));
+        }),
+    );
+    const address = server.address();
+    const port = typeof address === "object" && address !== null ? address.port : 0;
+    return {
+      url: `http://127.0.0.1:${port}/mcp`,
+      calls: () => [...recorded],
+    } satisfies McpCatalogServer;
+  });
+
 export const mcpUpstreamBackend = (options: {
   readonly url: string;
   readonly kind: "query" | "mutation";

@@ -309,6 +309,15 @@ export const feature: Feature = {
       surfaces: ["local-api"],
     },
     {
+      id: "mcp-input-invalid-paths",
+      outcome: "refuses",
+      observed:
+        "Calling an MCP tool with input that matches its advertised JSON Schema succeeds and forwards the arguments to the MCP server. Invalid input returns HTTP 422 InputInvalid naming failing field paths and expected shapes without echoing supplied values, including missing required fields, nested union items, contains and dependentRequired constraints, unevaluatedProperties, and draft-07 dependencies.",
+      proof:
+        "Valid advertised inputs reach the MCP server and return HTTP 200; invalid inputs fail with HTTP 422 InputInvalid naming each failing path (input.objective, input.formats[0], input.tags, input.formats, input.target, input) without contacting tools/call or echoing any supplied secret values.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "call-after-deploy",
       outcome: "works",
       observed: "The first tool call after an app deploy uses the new active build.",

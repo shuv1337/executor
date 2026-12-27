@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning the original bare HostInputInvalid without validating against the advertised JSON Schema leaves problems undefined instead of recovering field paths."
+}

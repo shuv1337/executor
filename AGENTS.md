@@ -78,6 +78,14 @@ below on PRs targeting `v2`:
   Before `bun run e2e:prepare` or any E2E command, put the Node major in
   [`.node-version`](.node-version) first on `PATH`. On shuvdev, for example,
   `export PATH="$HOME/.vite-plus/js_runtime/node/24.20.0/bin:$PATH"`.
+  `bun run collector:build` (called by `bun run e2e:prepare`) automatically wraps
+  `cargo build` with `shuvdev-cargo-gate` when it is on `PATH` (leaving
+  `cargo fetch` outside the gate; disable with `EXECUTOR_CARGO_GATE=0`, or
+  override with `EXECUTOR_CARGO_GATE=<wrapper>`; see
+  `packages/telemetry/scripts/cargo-gate.ts`). To prebuild the collector
+  separately under an outer gate without nesting across `bun run`, run
+  `shuvdev-cargo-gate --wait 1800 --timeout 900 -- env EXECUTOR_CARGO_GATE=0 bun run collector:build`
+  followed by `bun run e2e:prepare --skip collector:build`.
 - Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
   suites, `fork-ci/native` runs the Go tests, `fork-ci/local-journeys` runs every
   journey on the `local-api` surface, `fork-ci/security-e2e` runs the

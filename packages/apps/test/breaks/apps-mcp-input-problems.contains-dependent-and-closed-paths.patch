@@ -1,0 +1,11 @@
+diff --git a/packages/apps/src/implementation/schema.ts b/packages/apps/src/implementation/schema.ts
+--- a/packages/apps/src/implementation/schema.ts
++++ b/packages/apps/src/implementation/schema.ts
+@@ -655,6 +655,7 @@
+   "prefixItems",
+   "additionalItems",
+   "unevaluatedItems",
++  "contains",
+   "allOf",
+   "if",
+   "then",

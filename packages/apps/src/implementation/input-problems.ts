@@ -289,5 +289,5 @@ export const inputInvalid = (error: unknown, input: unknown): HostInputInvalid =
         512,
       );
     });
-  return new HostInputInvalid({ problems });
+  return problems.length > 0 ? new HostInputInvalid({ problems }) : new HostInputInvalid();
 };

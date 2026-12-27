@@ -28,6 +28,7 @@ import {
 import { recordedCause } from "@executor-js/telemetry/recorded-failure";
 import {
   type WorkflowHostControls,
+  HostInputInvalid,
   HostToolApprovalRequired,
   ToolResultObservation,
   type HostAccount,
@@ -37,6 +38,7 @@ import {
   type Caller,
   scopedSlots,
 } from "apps/contracts";
+import { recoverInputSchemaProblems } from "./input-schema-problems.ts";
 import {
   AccountRequired,
   AppLinkCreatorNotAuthorized,
@@ -663,6 +665,24 @@ const isContextChange = Schema.is(
 type CallError = Effect.Error<ReturnType<Runtime["call"] | Runtime["query"] | Runtime["mutate"]>>;
 
 type Renewal = "renewed" | RenewalFailure;
+
+export const recoverHostInputProblems = (
+  failure: HostInputInvalid,
+  input: Json,
+  lookupSchema: Effect.Effect<unknown>,
+): Effect.Effect<HostInputInvalid> =>
+  Effect.gen(function* () {
+    if (failure.problems !== undefined && failure.problems.length > 0) return failure;
+    const raw = yield* lookupSchema.pipe(
+      Effect.catchCause((cause) =>
+        Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(undefined),
+      ),
+    );
+    const schema = Schema.decodeUnknownOption(JsonObject)(raw);
+    if (Option.isNone(schema)) return failure;
+    const problems = recoverInputSchemaProblems(schema.value, input);
+    return problems.length > 0 ? new HostInputInvalid({ problems }) : failure;
+  });
 
 const runtimeFailure = (
   identity: { app: AppId; version: VersionId; tool: ToolName },
@@ -1418,6 +1438,34 @@ export const makeTools = (
           ),
         )
       : Effect.succeed(Effect.succeed(false));
+  const recoverInputProblems = (
+    state: InvocationSnapshot,
+    context: InvocationContext,
+    toolName: ToolName,
+    args: Json,
+    failure: HostInputInvalid,
+  ): Effect.Effect<HostInputInvalid> =>
+    recoverHostInputProblems(
+      failure,
+      args,
+      Effect.gen(function* () {
+        const kept = yield* listings.kept(state).pipe(
+          Effect.flatMap((read) => read),
+          Effect.map((listing) => listing?.items.find((item) => item.name === toolName)),
+          Effect.catchCause((cause) =>
+            Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(undefined),
+          ),
+        );
+        const tool =
+          kept ??
+          (yield* describe(state, context, toolName).pipe(
+            Effect.catchCause((cause) =>
+              Cause.hasInterrupts(cause) ? Effect.interrupt : Effect.succeed(undefined),
+            ),
+          ));
+        return tool?.inputSchema;
+      }),
+    );
   const callListingOf = (state: InvocationSnapshot) => (context: InvocationContext) =>
     runtime.inspect(inspection(state, context)).pipe(
       Effect.catch((error) =>
@@ -1860,8 +1908,13 @@ export const makeTools = (
               },
             );
           }
-          yield* observeFailure(failureSource(result.failure));
-          return yield* Effect.fail(toolCallFailure(identity, state, renewal)(result.failure));
+          const failure =
+            Schema.is(HostInputInvalid)(result.failure) &&
+            (result.failure.problems === undefined || result.failure.problems.length === 0)
+              ? yield* recoverInputProblems(state, context, parsed.tool, args, result.failure)
+              : result.failure;
+          yield* observeFailure(failureSource(failure));
+          return yield* Effect.fail(toolCallFailure(identity, state, renewal)(failure));
         }).pipe(
           Effect.catch((failure) =>
             failure._tag === "OAuthReconnectRequired" ||

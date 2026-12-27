@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping contains as a container keyword drops the input.tags problem from the HTTP 422 InputInvalid response."
+}
