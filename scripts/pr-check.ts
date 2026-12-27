@@ -71,8 +71,54 @@ const PullRequest = Schema.fromJsonString(
     title: Schema.String,
     body: Schema.String,
     baseRefName: Schema.String,
+    state: Schema.String,
+    headRefOid: Schema.String,
   }),
 );
+
+const ForkRuns = Schema.fromJsonString(Schema.Array(Schema.Struct({ headSha: Schema.String })));
+
+const forkCiWarning = (head: string | undefined, runs: typeof ForkRuns.Type | undefined) => {
+  if (runs === undefined)
+    return "Unable to query fork-ci. Check the fork's Actions page before merging.";
+  if (runs.some((run) => head === undefined || run.headSha === head)) return undefined;
+  const missing =
+    head === undefined
+      ? "No fork-ci runs on shuv1337/executor in the last 7 days."
+      : `fork-ci checks have not started for PR head ${head}.`;
+  return `WARNING: ${missing} Only local targeted checks and breaks provide verification. Check https://github.com/shuv1337/executor/actions and re-enable Actions on the fork if needed.`;
+};
+
+const checkForkCi = (head: string | undefined) =>
+  Effect.gen(function* () {
+    const filter =
+      head === undefined
+        ? [
+            "--created",
+            `>=${new Date((yield* Clock.currentTimeMillis) - 7 * 86_400_000).toISOString()}`,
+          ]
+        : ["--commit", head];
+    const runs = yield* read("gh", [
+      "run",
+      "list",
+      "--repo",
+      "shuv1337/executor",
+      "--workflow",
+      "fork-ci.yml",
+      "--all",
+      "--limit",
+      "1",
+      "--json",
+      "headSha",
+      ...filter,
+    ]).pipe(
+      Effect.timeout(10_000),
+      Effect.flatMap(Schema.decodeUnknownEffect(ForkRuns)),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const warning = forkCiWarning(head, runs);
+    if (warning !== undefined) yield* Console.warn(warning);
+  });
 
 const Stack = Schema.fromJsonString(
   Schema.Struct({
@@ -161,7 +207,16 @@ const program = Effect.gen(function* () {
   const viewed =
     branch === "HEAD"
       ? undefined
-      : yield* run("gh", ["pr", "view", "--json", "number,title,body,baseRefName"]);
+      : yield* run("gh", [
+          "pr",
+          "view",
+          "--json",
+          "number,title,body,baseRefName,state,headRefOid",
+        ]).pipe(
+          Effect.mapError((error) =>
+            offline(`read ${branch}'s pull request with gh`, error.message),
+          ),
+        );
   if (
     viewed !== undefined &&
     viewed.exitCode !== 0 &&
@@ -353,6 +408,7 @@ const program = Effect.gen(function* () {
       .map((gate) => `- ${gate}`)
       .join("\n")}`,
   );
+  if (fork) yield* checkForkCi(pullRequest?.state === "OPEN" ? pullRequest.headRefOid : undefined);
   if (failed.length > 0) {
     yield* Console.log(`\n${failed.length} of ${outcomes.length} checks failed.`);
     process.exitCode = 1;
