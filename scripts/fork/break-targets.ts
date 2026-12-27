@@ -26,11 +26,11 @@ const health = (title: string, assertion: string | number) =>
 const hook = (assertion: string | number) =>
   health("link and deploy hooks bind identity and refusals to their own run", assertion);
 const unlink = (generation: "matching" | "replaced") =>
-  health(`an unlink hook stores a safe error with a ${generation} credential generation`, 672);
+  health(`an unlink hook stores a safe error with a ${generation} credential generation`, 675);
 const profile = (run: "missing" | "stale") =>
   health(
     `a manual check with a ${run} run discards provider text and leaves the replacement usable`,
-    453,
+    456,
   );
 const selfHost = (scenario: keyof typeof scenarios, assertion: string | number): Target => ({
   kind: "self-host",
@@ -67,26 +67,26 @@ export const targets: Readonly<Record<string, Target>> = {
   "hook-deployment": hook("a retired deployment cannot clear a new refusal"),
   "hook-error-bound": health(
     "failed link and deploy hooks redact complete credentials before bounding the stored error",
-    565,
+    568,
   ),
   "hook-error-rotation": unlink("replaced"),
   "hook-error-unavailable": health(
     "failed hooks discard their text if the held credential is unavailable or replaced",
-    600,
+    603,
   ),
   "hook-error-unknown": health(
     "failed hooks without a verified generation discard the message without reading credentials",
-    640,
+    643,
   ),
   "hook-error-unlink-generation": unlink("matching"),
   "hook-error-unlink": health(
     "unlink errors redact credentials before adding the withheld explanation",
-    699,
+    702,
   ),
   "hook-refusal": hook("a blocked hook preserves the provider's refusal"),
   "hook-run": hook("the link hook is current"),
-  "identity-credentials": hook(780),
-  "identity-deployment": hook(819),
+  "identity-credentials": hook(783),
+  "identity-deployment": hook(822),
   "profile-rotation": profile("stale"),
   "profile-unknown": profile("missing"),
 
@@ -106,9 +106,7 @@ export const targets: Readonly<Record<string, Target>> = {
   selfHostPlainIdentity: account(
     "a link hook hides the short secret and keeps the declared plain identity",
   ),
-  selfHostPlainPreflight: account(
-    "both link preflights preserve the plain tenant and redact the short key",
-  ),
+  selfHostPlainPreflight: account("both link preflights omit the tenant and key"),
   patCliOrganization: selfHost(
     "patCliOrganization",
     "the CLI reaches the organization --organization names",
