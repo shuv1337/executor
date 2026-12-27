@@ -16,7 +16,21 @@ import {
   type ApprovedBy,
 } from "apps/contracts";
 import { ApiError } from "@executor-js/utils/api-error";
-import { type ErrorPresentation, UserFacingError } from "@executor-js/utils/user-facing-error";
+import {
+  type Delivery,
+  type ErrorPresentation,
+  neverSent,
+  UserFacingError,
+} from "@executor-js/utils/user-facing-error";
+/**
+ * Whether a failed call was transmitted toward its tool. `not_sent`: the host knows the failure
+ * came before the tool call was dispatched, so nothing needs checking before a retry.
+ * `unknown_outcome`: the call may have been dispatched and no answer shows what it did, so
+ * authoritative state is checked before a write is repeated. Absent when neither is known, such
+ * as when the tool or the service it calls answered with the error. An error carries it as
+ * `delivery` in its JSON form; it is derived from the error's own fields, never read from the wire.
+ */
+export { Delivery } from "@executor-js/utils/user-facing-error";
 import { isNewFormatFailure, newFormatFailure } from "./new-format-failure.ts";
 import { callPresentation, type CausePresentation, MayHaveWritten } from "./call-presentation.ts";
 /** Tool discovery and calls, using the accounts each operation names. */
@@ -806,6 +820,35 @@ export const McpFailure = Schema.Struct({
 });
 export type McpFailure = typeof McpFailure.Type;
 
+/**
+ * What an MCP failure's phase shows about the `tools/call` request, as the app reports it.
+ * Session setup, transport setup, listing and schema compilation all precede the request, so it
+ * was not sent. A request that timed out, was answered unreadably, or ended without an answer or
+ * with a gateway's status may have run. A JSON-RPC error or another refusal is the server's own
+ * answer, which states its outcome. The app reports these fields, so a caller that knows its
+ * operation may have written never reads `not_sent` from them (see `callDelivery`).
+ */
+const mcpDelivery = ({ phase, reason, status, upstream }: McpFailure): Delivery | undefined => {
+  if (phase === "connect" || phase === "discover" || phase === "schema") return "not_sent";
+  if (phase === "transport")
+    return reason === "invalid_response" || status !== undefined ? "unknown_outcome" : "not_sent";
+  if (reason === "invalid_input") return "not_sent";
+  if (reason === "timeout" || reason === "invalid_response") return "unknown_outcome";
+  if (reason === "unauthorized" || upstream !== undefined) return undefined;
+  return status === undefined || status === 408 || status >= 500 ? "unknown_outcome" : undefined;
+};
+
+/**
+ * A failed call's delivery state from the host's own facts first. A call that may have written was
+ * handed to the app's code, which may have made its change before anything the failure reports,
+ * so its outcome is unknown whatever phase the app names: only the host's own record that nothing
+ * was sent (`notSent`) says otherwise. A call that only reads takes the state its cause shows.
+ */
+const callDelivery = (
+  { mayHaveWritten }: { readonly mayHaveWritten?: true | undefined },
+  cause: Delivery | undefined,
+): Delivery | undefined => (mayHaveWritten === true ? "unknown_outcome" : cause);
+
 /** An MCP failure's fields, without keys for absent ones. */
 const mcpFailure = ({ phase, reason, status, upstream, session }: McpError): McpFailure => ({
   phase,
@@ -1279,6 +1322,12 @@ export const AppEvaluationFailed = UserFacingError.define({
               ? recordedRuntime(runtime)
               : "the app's definition could not be evaluated"
     }`,
+  /**
+   * No tool ran: the definition failed to load first. An MCP failure names how far its own
+   * request got; any other cause stopped the evaluation before a tool was dispatched.
+   */
+  delivery: (fields) =>
+    callDelivery(fields, fields.mcp === undefined ? "not_sent" : mcpDelivery(fields.mcp)),
   presentation: callPresentation(({ skills, mcp, failure, runtime }) =>
     mcp !== undefined
       ? mcpFailurePresentation(mcp)
@@ -1342,6 +1391,8 @@ export const ToolListingTimedOut = UserFacingError.define({
     running
       ? `Listing the app's tools has run for ${elapsedMs}ms, longer than this request waits`
       : `Listing the app's tools timed out after ${elapsedMs}ms`,
+  /** A listing dispatches no tool call. */
+  delivery: neverSent,
   presentation: ({ elapsedMs, running }) => ({
     title: "App tools did not load in time",
     description: running
@@ -1917,6 +1968,8 @@ export const ToolCallVersionChanged = UserFacingError.define({
   tag: "ToolCallVersionChanged",
   status: 409,
   fields: { app: AppId, version: VersionId, tool: ToolName },
+  /** The host refused the call before handing it to the app. */
+  delivery: neverSent,
   title: "The app changed version before the call ran",
   description:
     "The app changed version after Executor checked this call, so the call did not run; the version now serving may treat it differently.",
@@ -1982,6 +2035,32 @@ export const ToolCallFailed = UserFacingError.define({
               : response !== undefined
                 ? "The tool failed after starting"
                 : "The tool failed without further detail",
+  /**
+   * `not_sent` only from the host's own record: its connection to the app runtime never formed,
+   * or the platform ended the call before it reached the app. Otherwise the cause decides, unless
+   * the call may have written (`callDelivery`). An error the app's code or API stated is its
+   * answer, so it has no delivery state; a failure with no detail does not show what ran.
+   */
+  delivery: (fields) => {
+    const { stopped, notSent, mcp, rpcLimitMatched, response, failure } = fields;
+    if (stopped !== undefined)
+      return stopped.tag === "NotStarted" || stopped.tag === "VersionChanged"
+        ? "not_sent"
+        : "unknown_outcome";
+    if (notSent === true) return "not_sent";
+    return callDelivery(
+      fields,
+      mcp !== undefined
+        ? mcpDelivery(mcp)
+        : rpcLimitMatched === true ||
+            (response === undefined &&
+              (failure === undefined ||
+                (failure.source === "service" &&
+                  (failure.code === "request" || failure.code === "timeout"))))
+          ? "unknown_outcome"
+          : undefined,
+    );
+  },
   presentation: callPresentation(
     ({ reason, response, failure, mcp, rpcLimitMatched, notSent, stopped }) => {
       if (stopped !== undefined)

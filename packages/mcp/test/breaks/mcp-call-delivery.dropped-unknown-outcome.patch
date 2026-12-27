@@ -1,0 +1,13 @@
+diff --git a/packages/sdk/src/contracts/tools.ts b/packages/sdk/src/contracts/tools.ts
+index 7ceb248a0..b60535576 100644
+--- a/packages/sdk/src/contracts/tools.ts
++++ b/packages/sdk/src/contracts/tools.ts
+@@ -835,7 +835,7 @@ const mcpDelivery = ({ phase, reason, status, upstream }: McpFailure): Delivery
+   if (reason === "invalid_input") return "not_sent";
+   if (reason === "timeout" || reason === "invalid_response") return "unknown_outcome";
+   if (reason === "unauthorized" || upstream !== undefined) return undefined;
+-  return status === undefined || status === 408 || status >= 500 ? "unknown_outcome" : undefined;
++  return status !== undefined && (status === 408 || status >= 500) ? "unknown_outcome" : undefined;
+ };
+ 
+ /**

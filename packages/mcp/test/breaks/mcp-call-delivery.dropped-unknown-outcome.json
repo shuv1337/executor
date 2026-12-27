@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reading a tools/call request that ended without any answer as no statement about delivery drops unknown_outcome from a read the server received."
+}

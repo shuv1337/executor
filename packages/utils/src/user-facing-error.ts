@@ -1,4 +1,4 @@
-import { Schema, SchemaGetter, type Cause } from "effect";
+import { Option, Schema, SchemaGetter, type Cause } from "effect";
 import "effect/http-api";
 import { MessageField } from "./api-error.ts";
 import { RecordedMessage } from "./recorded-message.ts";
@@ -16,9 +16,14 @@ export interface ErrorPresentation {
   readonly report?: string;
 }
 
+export const Delivery = Schema.Literals(["not_sent", "unknown_outcome"]);
+export type Delivery = typeof Delivery.Type;
+export const neverSent = (): Delivery => "not_sent";
+
 type PresentationProperties = Required<Omit<ErrorPresentation, "detail" | "report">> & {
   readonly detail: ErrorPresentation["detail"];
   readonly report: ErrorPresentation["report"];
+  readonly delivery: Delivery | undefined;
   readonly code: string;
   readonly fixPrompt: string;
 };
@@ -38,6 +43,7 @@ type Definition<Tag extends string, Fields extends Schema.Struct.Fields> = Heade
     readonly [Key in keyof PresentationProperties | "_tag" | "message"]?: never;
   };
   readonly recorded?: (fields: Schema.Struct.Type<Fields>) => string;
+  readonly delivery?: (fields: Schema.Struct.Type<Fields>) => Delivery | undefined;
 } & (
     | ErrorPresentation
     | {
@@ -49,6 +55,12 @@ const RecoveryField = Recovery.pipe(
   Schema.decodeTo(Schema.optionalKey(Recovery), {
     decode: SchemaGetter.omit(),
     encode: SchemaGetter.passthrough(),
+  }),
+);
+const DeliveryField = Schema.optionalKey(Delivery).pipe(
+  Schema.decodeTo(Schema.optional(Delivery), {
+    decode: SchemaGetter.omit(),
+    encode: SchemaGetter.transformOptional(Option.filter((value) => value !== undefined)),
   }),
 );
 type DerivedFields = {
@@ -81,6 +93,7 @@ function withFields<const Tag extends string, const Fields extends Schema.Struct
       ...fields,
       message: MessageField,
       recovery: RecoveryField,
+      ...(definition.delivery === undefined ? {} : { delivery: DeliveryField }),
     }).annotate(documentation),
     {
       httpApiStatus: definition.status,
@@ -128,6 +141,11 @@ function withFields<const Tag extends string, const Fields extends Schema.Struct
     report: {
       get(this: Self) {
         return presentation(this).report;
+      },
+    },
+    delivery: {
+      get(this: Self) {
+        return definition.delivery?.(this);
       },
     },
     fixPrompt: {

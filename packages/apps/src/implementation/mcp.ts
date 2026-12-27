@@ -582,14 +582,16 @@ function withClient<A, E>(
           transport instanceof StreamableHTTPClientTransport
             ? uniqueRequestIds(transport, sent?.id)
             : transport;
+        const budgetMs = mode === "discover" ? connection.discoveryTimeoutMs : timeoutMs;
+        const connectMs = Math.min(connection.connectTimeoutMs ?? budgetMs, budgetMs);
         // oxlint-disable-next-line executor/authored-code-through-adapter -- MCP SDK
         const connect = Effect.tryPromise({
-          try: (signal) => client.connect(wire, { signal, timeout: timeoutMs }),
+          try: (signal) => client.connect(wire, { signal, timeout: connectMs }),
           catch: (error) => failure("connect", error),
         }).pipe(
           Effect.raceFirst(Deferred.await(rejected)),
           Effect.catch(explained("connect", answered)),
-          Effect.timeout(timeoutMs),
+          Effect.timeout(connectMs),
         );
         yield* reused !== undefined
           ? connect
@@ -935,7 +937,9 @@ function withClient<A, E>(
 
   return run.pipe(
     (operation) =>
-      mode === "discover" ? operation.pipe(Effect.timeout(connection.timeoutMs)) : operation,
+      mode === "discover"
+        ? operation.pipe(Effect.timeout(connection.discoveryTimeoutMs))
+        : operation,
     Effect.catchTag("TimeoutError", () =>
       Effect.fail(new McpError({ phase: "transport", reason: "timeout" })),
     ),
@@ -952,10 +956,13 @@ export const mcpClientEffect = (input: McpToolsOptions, changed?: Effect.Effect<
     const url = new URL(options.url);
     if (url.username || url.password || url.hash)
       return yield* new McpError({ phase: "connect", reason: "invalid_input" });
+    const timeoutMs = options.timeoutMs ?? defaultMcpClientLimits.timeoutMs;
     const connection: McpConnection = {
       url,
       headers: Redacted.make({ ...options.headers }),
-      timeoutMs: options.timeoutMs ?? defaultMcpClientLimits.timeoutMs,
+      timeoutMs,
+      connectTimeoutMs: options.connectTimeoutMs,
+      discoveryTimeoutMs: options.discoveryTimeoutMs ?? timeoutMs,
     };
     const forAccount = <A, E>(
       effect: Effect.Effect<A, E | McpError | ProviderError | NetworkRefused>,
@@ -968,7 +975,7 @@ export const mcpClientEffect = (input: McpToolsOptions, changed?: Effect.Effect<
     const shared = mcpClient(
       (mode, use) =>
         forAccount(withClient(connection, mode, use, changed, sessionStore, options.accountId)),
-      connection.timeoutMs,
+      { discoveryMs: connection.discoveryTimeoutMs, callMs: connection.timeoutMs },
       failure,
     );
     const call: McpClient["call"] = (name, input, context) =>

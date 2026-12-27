@@ -3,6 +3,12 @@ export type { LocalInstance, LocalOptions } from "./contracts/local.ts";
 export { listTools } from "./implementation/mcp.ts";
 export { inProcessAppHostCalls } from "./implementation/in-process-app-host-calls.ts";
 export {
+  mcpUpstreamBackend,
+  startMcpUpstream,
+  type McpUpstream,
+  type McpUpstreamFault,
+} from "./implementation/mcp-upstream.ts";
+export {
   approvalBackend,
   inProcessMcp,
   missingToolBackend,

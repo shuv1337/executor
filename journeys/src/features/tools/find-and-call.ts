@@ -224,6 +224,33 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
+      id: "call-delivery-state",
+      outcome: "fails",
+      observed:
+        "A failed tool call says in a delivery field whether the request was sent. not_sent means Executor knows nothing reached the tool: its app could not be listed, or a read stopped before the MCP server's session started. unknown_outcome means the request may have reached the service and no answer came back, so a write is checked before it is retried. A failure the tool or service answered with carries no delivery.",
+      proof:
+        "An MCP server that refuses connections fails a listing and a read as not_sent and receives no tools/call. One that drops the connection after receiving tools/call fails the call as unknown_outcome. A write that reports the same refused session stays unknown_outcome, because only the app says how far it got. The CLI prints the delivery the host stated and keeps it in its JSON.",
+      surfaces: ["mcp", "cli"],
+    },
+    {
+      id: "discovery-timeout-stage",
+      outcome: "fails",
+      observed:
+        "When an app's tools are not listed within an execution's discovery wait, AppDiscoveryTimedOut names the listing that was being read (accounts, search or full), the stage it had reached (queued for a discovery slot, reading, waiting on another evaluation, evaluating the app, or writing the search index), whether a saved copy was found, and that no tool call was sent.",
+      proof:
+        "A full listing held in its read and a search listing held evaluating a cold app each time out with their own listing and stage, a cache miss where one was reported, and delivery not_sent.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "mcp-negotiation-budget",
+      outcome: "fails",
+      observed:
+        "An app's mcpRouter can bound how long its MCP server has to start a session (connectTimeoutMs) and to list its tools (discoveryTimeoutMs) separately from how long a tool may run (timeoutMs). Both default to timeoutMs.",
+      proof:
+        "A server that accepts the session's first request and never answers it fails the app's listing at connectTimeoutMs, long before timeoutMs, as not_sent.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "access-token-organization",
       outcome: "works",
       observed:

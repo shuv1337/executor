@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Giving a session its operation's whole budget ignores connectTimeoutMs, so the execution's discovery wait ends first and reports AppDiscoveryTimedOut."
+}

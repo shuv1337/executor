@@ -29,18 +29,30 @@ export const defaultMcpClientLimits = McpClientLimits.make({
 /** Platform timer ceiling, not an execution allowance; our active-time clock owns the call deadline. */
 export const mcpSdkTimerCeilingMs = 2_147_483_647;
 
-/** Server and headers for this selected account. Headers are a credential snapshot. */
+const TimeoutMs = Schema.Number.check(
+  Schema.isInt(),
+  Schema.isBetween({ minimum: 1, maximum: defaultMcpClientLimits.maxTimeoutMs }),
+);
+
+/**
+ * Server and headers for this selected account. Headers are a credential snapshot.
+ *
+ * `timeoutMs` is how long a tool call may run. Two further budgets bound the work that comes before
+ * a tool call, so a server that is slow to answer can be given up on sooner than a tool is:
+ * `connectTimeoutMs` bounds opening a session (the connection and MCP initialization), for
+ * listing and for the session a call opens; `discoveryTimeoutMs` bounds listing as a whole, the
+ * session and every page of tools. Each defaults to `timeoutMs`, and a session never gets longer
+ * than the operation it opens for. Neither request is `tools/call`, so a failure within either
+ * budget is reported before any tool was called.
+ */
 export const McpToolsOptions = Schema.Struct({
   url: HttpUrl,
   accountId: Schema.optional(AccountId),
   headers: Schema.optional(Schema.Record(Schema.String, Schema.String)),
   signal: Schema.optional(Schema.instanceOf(AbortSignal)),
-  timeoutMs: Schema.optional(
-    Schema.Number.check(
-      Schema.isInt(),
-      Schema.isBetween({ minimum: 1, maximum: defaultMcpClientLimits.maxTimeoutMs }),
-    ),
-  ),
+  timeoutMs: Schema.optional(TimeoutMs),
+  connectTimeoutMs: Schema.optional(TimeoutMs),
+  discoveryTimeoutMs: Schema.optional(TimeoutMs),
 });
 export type McpToolsOptions = typeof McpToolsOptions.Type;
 
@@ -78,7 +90,12 @@ export const mcpHealthReserveMs = 2 * defaultMcpClientLimits.cleanupTimeoutMs + 
 export interface McpConnection {
   readonly url: URL;
   readonly headers: Redacted.Redacted<Readonly<Record<string, string>>>;
+  /** How long a tool call may run. */
   readonly timeoutMs: number;
+  /** How long opening a session may take; absent, a session gets its operation's whole budget. */
+  readonly connectTimeoutMs: number | undefined;
+  /** How long listing may take, session included. */
+  readonly discoveryTimeoutMs: number;
 }
 
 export { ToolAnnotations as McpToolAnnotations } from "./tools.ts";

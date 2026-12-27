@@ -74,10 +74,13 @@ export interface WithMcpClient {
     use: (client: Client) => Effect.Effect<A, E>,
   ): Effect.Effect<A, E | McpError | ProviderError | NetworkRefused>;
 }
-/** Shared client operations never cache catalogs or account credentials. */
+/**
+ * Shared client operations never cache catalogs or account credentials. Listing requests wait
+ * `discoveryMs` each; a tool call runs for `callMs`.
+ */
 export function mcpClient(
   withClient: WithMcpClient,
-  timeoutMs: number,
+  { discoveryMs, callMs }: { readonly discoveryMs: number; readonly callMs: number },
   failure: (phase: McpError["phase"], error: unknown) => McpError | ProviderError | NetworkRefused,
 ) {
   /**
@@ -96,7 +99,7 @@ export function mcpClient(
             client.request(
               { method: "tools/list", params: cursor === undefined ? {} : { cursor } },
               ListToolsResultSchema,
-              { signal, timeout: timeoutMs },
+              { signal, timeout: discoveryMs },
             ),
           catch: (error) => failure("discover", error),
         }).pipe(
@@ -154,7 +157,7 @@ export function mcpClient(
       try: (signal) =>
         client.request({ method: "tools/list", params: {} }, ListToolsResultSchema, {
           signal,
-          timeout: timeoutMs,
+          timeout: discoveryMs,
         }),
       catch: (error) => failure("discover", error),
     }).pipe(
@@ -168,7 +171,7 @@ export function mcpClient(
 
   /** Call once with one account, retaining content and MCP tool-error results. */
   const call = (name: string, input: JsonObject, context: McpToolContext) =>
-    withClient("call", (client) => mcpCall(client, name, input, context, timeoutMs, failure)).pipe(
+    withClient("call", (client) => mcpCall(client, name, input, context, callMs, failure)).pipe(
       owned("upstream", "provider.mcp.call", { attributes: { "mcp.tool.name": name } }),
     );
 

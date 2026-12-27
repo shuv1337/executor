@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 431
+- behaviors: 434
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2894,6 +2894,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call-host-error-detail` fails: The CLI distinguishes a missing sign-in from HTTP 401 on a direct REST tool call made with a credential. For unrecognised host errors such as HTTP 502 it reports the status and a short, cleaned excerpt when safe.
 - behavior `call-host-error-detail` proof: A refused credential yields HTTP 401 and guidance on possible expiry or a grant mismatch without quoting the response or retrying. Other excerpts are bounded and free of terminal escapes and control characters. If a sent credential is still recoverable or the encoding is ambiguous, only the status is shown.
 - behavior `call-host-error-detail` only on: `cli`
+- behavior `call-delivery-state` fails: A failed tool call says in a delivery field whether the request was sent. not_sent means Executor knows nothing reached the tool: its app could not be listed, or a read stopped before the MCP server's session started. unknown_outcome means the request may have reached the service and no answer came back, so a write is checked before it is retried. A failure the tool or service answered with carries no delivery.
+- behavior `call-delivery-state` proof: An MCP server that refuses connections fails a listing and a read as not_sent and receives no tools/call. One that drops the connection after receiving tools/call fails the call as unknown_outcome. A write that reports the same refused session stays unknown_outcome, because only the app says how far it got. The CLI prints the delivery the host stated and keeps it in its JSON.
+- behavior `call-delivery-state` only on: `mcp`, `cli`
+- behavior `discovery-timeout-stage` fails: When an app's tools are not listed within an execution's discovery wait, AppDiscoveryTimedOut names the listing that was being read (accounts, search or full), the stage it had reached (queued for a discovery slot, reading, waiting on another evaluation, evaluating the app, or writing the search index), whether a saved copy was found, and that no tool call was sent.
+- behavior `discovery-timeout-stage` proof: A full listing held in its read and a search listing held evaluating a cold app each time out with their own listing and stage, a cache miss where one was reported, and delivery not_sent.
+- behavior `discovery-timeout-stage` only on: `mcp`
+- behavior `mcp-negotiation-budget` fails: An app's mcpRouter can bound how long its MCP server has to start a session (connectTimeoutMs) and to list its tools (discoveryTimeoutMs) separately from how long a tool may run (timeoutMs). Both default to timeoutMs.
+- behavior `mcp-negotiation-budget` proof: A server that accepts the session's first request and never answers it fails the app's listing at connectTimeoutMs, long before timeoutMs, as not_sent.
+- behavior `mcp-negotiation-budget` only on: `mcp`
 - behavior `access-token-organization` works: A person with a full-account access token names an organization with --organization, and executor whoami, search, describe, call, execute, resume, skills and mcp work in that organization.
 - behavior `access-token-organization` proof: whoami reports the organization named by ID or slug, search, describe and skills answer from it instead of refusing, executor mcp lists its tools, and an organization-pinned token still works without the flag.
 - behavior `access-token-organization` only on: `cli`

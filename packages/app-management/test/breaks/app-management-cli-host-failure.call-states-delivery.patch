@@ -1,0 +1,13 @@
+diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
+index f56d33862..5edff7943 100644
+--- a/packages/app-management/src/cli.ts
++++ b/packages/app-management/src/cli.ts
+@@ -709,7 +709,7 @@ const errorDetails = (wire: Record<string, Schema.Json>) => {
+ const statedDelivery = (details: Record<string, Schema.Json> | undefined) =>
+   Option.match(Schema.decodeUnknownOption(Delivery)(details?.["delivery"]), {
+     onNone: () => ({}),
+-    onSome: (delivery) => ({ delivery }),
++    onSome: () => ({}),
+   });
+ const deliveryNotes: Record<Delivery, string> = {
+   not_sent: "no tool call was sent, so there is nothing to check before a retry",

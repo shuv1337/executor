@@ -19,6 +19,7 @@ import {
   type ToolListOptions,
   type ToolRouter,
 } from "../contracts/tools.ts";
+import { ListingStages, type ListingStage } from "../contracts/runtime.ts";
 import type { AppAccounts } from "../contracts/apps.ts";
 import { OAuthReconnectRequired } from "../contracts/oauth.ts";
 import type { OwnerId, VersionId } from "../contracts/shared.ts";
@@ -40,6 +41,8 @@ export interface ToolListing {
 }
 
 export type ListingFailure = AppEvaluationFailed | AppProviderFailed | ToolListingTimedOut;
+
+const reached = (stage: ListingStage) => Effect.map(ListingStages, (observe) => observe?.(stage));
 type ResolveError = Effect.Error<ReturnType<typeof resolve>>;
 
 interface Served {
@@ -177,6 +180,7 @@ export const makeListings = (options: {
       if (policy.maxStaleMillis <= 0) return { listing: yield* evaluated, at: now };
       if (connectionWithoutRevision(state)) {
         yield* Effect.annotateCurrentSpan("executor.declarations.cache", "live");
+        yield* reached("evaluate");
         return { listing: yield* evaluated, at: now };
       }
       const id = yield* options.declarations.key("tools.list", state);
@@ -353,6 +357,7 @@ export const makeListings = (options: {
             "executor.declarations.source": source,
             "executor.declarations.age_ms": now - at,
           });
+          yield* reached("cache-hit");
           if (stale && refreshes) yield* refresh;
           return { listing: listed.listing, at };
         });
@@ -434,9 +439,13 @@ export const makeListings = (options: {
       const ended = shared(before);
       if (running === undefined && ended !== undefined) {
         yield* Effect.annotateCurrentSpan("executor.declarations.cache", "joined");
+        yield* reached("cache-miss");
+        yield* reached("lease");
         return yield* join(ended);
       }
       if (running !== undefined) {
+        yield* reached("cache-miss");
+        yield* reached("lease");
         const elapsed = now - running.started;
         const bound = read.reportRunningAfterMillis;
         if (
@@ -454,6 +463,8 @@ export const makeListings = (options: {
       const load = pendingLoad(now);
       cache.begin(id, load);
       yield* Effect.annotateCurrentSpan("executor.declarations.cache", "miss");
+      yield* reached("cache-miss");
+      yield* reached("evaluate");
       const detached =
         background === undefined
           ? false
@@ -646,8 +657,10 @@ export const makeListings = (options: {
         const gated: Evaluate = (context) =>
           Effect.gen(function* () {
             const queued = yield* Clock.currentTimeMillis;
+            yield* reached("lease");
             return yield* searchFillGate.withPermits(1)(
               Effect.gen(function* () {
+                yield* reached("evaluate");
                 yield* Effect.annotateCurrentSpan({
                   "executor.search.fill.wait_ms": (yield* Clock.currentTimeMillis) - queued,
                   "executor.search.fill.limit": searchFillLimit,
@@ -682,6 +695,7 @@ export const makeListings = (options: {
               "executor.search.rows": aged ? "aged" : "kept",
               "executor.search.rows.age_ms": now - kept.at,
             });
+            yield* reached("cache-hit");
             if (aged && (renewed === undefined || now - renewed.at >= renewalRetryMillis))
               yield* renew(
                 state,
@@ -746,6 +760,7 @@ export const makeListings = (options: {
           return yield* new ToolSearchUnavailable({ app: state.app.id, reason: "unsaved" });
         }
         const found = yield* readAt(state, gated, { ...read, retain: false }, running);
+        yield* reached("index");
         yield* search
           .write(state, listing, found.listing, found.at)
           .pipe(

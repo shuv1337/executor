@@ -1,0 +1,13 @@
+diff --git a/packages/apps/src/implementation/mcp.ts b/packages/apps/src/implementation/mcp.ts
+index 82d16895d..5ca79ec85 100644
+--- a/packages/apps/src/implementation/mcp.ts
++++ b/packages/apps/src/implementation/mcp.ts
+@@ -583,7 +583,7 @@ function withClient<A, E>(
+             ? uniqueRequestIds(transport, sent?.id)
+             : transport;
+         const budgetMs = mode === "discover" ? connection.discoveryTimeoutMs : timeoutMs;
+-        const connectMs = Math.min(connection.connectTimeoutMs ?? budgetMs, budgetMs);
++        const connectMs = budgetMs;
+         // oxlint-disable-next-line executor/authored-code-through-adapter -- MCP SDK
+         const connect = Effect.tryPromise({
+           try: (signal) => client.connect(wire, { signal, timeout: connectMs }),

@@ -11,8 +11,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
-| `cli`           | 86        | 59             | 16      | 11      |
-| `mcp`           | 61        | 23             | 11      | 27      |
+| `cli`           | 87        | 59             | 16      | 12      |
+| `mcp`           | 64        | 23             | 11      | 30      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -821,6 +821,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/access-token-organization` (works): none
 - `tools.find-and-call/access-token-organization-required` (refuses): none
 - `tools.find-and-call/call` (works): journey `find-and-call.call-cli`
+- `tools.find-and-call/call-delivery-state` (fails): none
 - `tools.find-and-call/call-host-error-detail` (fails): none
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-cli`
 - `tools.find-and-call/call-version-changed` (refuses): none
@@ -870,15 +871,18 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.executor-app/manage-from-agent` (works): journey `executor-app.manage`
 - `tools.executor-app/send-feedback` (works): blocked: feedback is accepted only with product analytics on, which sends to the network; needs a stand-in analytics endpoint
 - `tools.find-and-call/call` (works): journey `find-and-call.call-mcp`
+- `tools.find-and-call/call-delivery-state` (fails): none
 - `tools.find-and-call/call-needs-approval` (works): journey `find-and-call.approval-mcp`
 - `tools.find-and-call/call-version-changed` (refuses): none
 - `tools.find-and-call/connection-cache-scope` (works): blocked: The Lab cannot hold a particular workerd isolate across a policy edit. The fork's Local and self-host MCP connection scenarios compare warm worker state and app cache values with live whoami results.
 - `tools.find-and-call/describe` (works): journey `find-and-call.describe-mcp`
 - `tools.find-and-call/describe-unknown-path` (refuses): journey `find-and-call.describe-mcp`
+- `tools.find-and-call/discovery-timeout-stage` (fails): none
 - `tools.find-and-call/late-account-refusal` (works): blocked: The Lab does not run new-format apps; the fork's self-host account health scenario holds the refusal write while replacing the credential.
 - `tools.find-and-call/local-connection-listing` (works): none
 - `tools.find-and-call/local-connection-revision-unavailable` (fails): blocked: Local OAuth computes the revision before returning a scoped grant. The lab cannot supply a scoped grant without a revision to verifiedLocalAccess or make crypto.subtle.digest fail inside connectionRevision. It needs control of those two results to check the HTTP 503 responses to a scoped MCP request.
 - `tools.find-and-call/local-router-grant-edit` (refuses): none
+- `tools.find-and-call/mcp-negotiation-budget` (fails): none
 - `tools.find-and-call/namespace-search-lists` (works): none
 - `tools.find-and-call/resumed-workflow-pins` (works): blocked: The Lab clock does not reach new-format workflow sleeps inside workerd; the fork's self-host workflow account pins scenario exercises the live host.
 - `tools.find-and-call/router-access-changed` (refuses): none

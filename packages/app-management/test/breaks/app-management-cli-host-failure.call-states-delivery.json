@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Dropping the delivery state a host error states leaves the CLI's JSON and stderr without it."
+}

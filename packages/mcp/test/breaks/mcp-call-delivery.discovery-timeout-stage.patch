@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+index e0f806658..ee5ea1951 100644
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -1111,7 +1111,6 @@ function catalog(
+             running.set(app, (running.get(app) ?? 0) + 1);
+             wait.stage = "reading";
+             return yield* work.pipe(
+-              Effect.provideService(ListingStages, observed(wait)),
+               Effect.tap(() => settled),
+               Effect.raceFirst(
+                 Deferred.await(stopOf(app)).pipe(

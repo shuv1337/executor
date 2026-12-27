@@ -5046,6 +5046,8 @@ apps/mcp  McpToolsOptions  const, type
 apps/mcp  McpToolsOptions  type: (typeof McpToolsOptions)["Type"]
 apps/mcp  McpToolsOptions  value: Struct<{1}>
 apps/mcp  McpToolsOptions  value{1}.accountId: optional<brand<String, "acc">>
+apps/mcp  McpToolsOptions  value{1}.connectTimeoutMs: optional<Number>
+apps/mcp  McpToolsOptions  value{1}.discoveryTimeoutMs: optional<Number>
 apps/mcp  McpToolsOptions  value{1}.headers: optional<$Record<String, String>>
 apps/mcp  McpToolsOptions  value{1}.signal: optional<instanceOf<AbortSignal, AbortSignal>>
 apps/mcp  McpToolsOptions  value{1}.timeoutMs: optional<Number>

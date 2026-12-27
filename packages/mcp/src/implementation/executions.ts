@@ -1,6 +1,7 @@
 import type { CodeMode } from "@opencode-ai/codemode";
 import {
   ElicitationFailed,
+  ListingStages,
   RecordApprovalKind,
   toolCallSpan,
   ToolInputs,
@@ -585,6 +586,7 @@ export const makeExecutions = (
       ) =>
         Effect.gen(function* () {
           const parent = yield* Effect.currentSpan.pipe(Effect.option);
+          const stages = yield* ListingStages;
           const queued = yield* Clock.currentTimeMillis;
           const response = yield* Deferred.make<A, Error>();
           const cancelled = yield* Deferred.make<void>();
@@ -596,6 +598,7 @@ export const makeExecutions = (
               );
               return yield* work(backend, operation);
             }).pipe(
+              Effect.provideService(ListingStages, stages),
               Effect.withSpan("mcp.backend.dispatch", { parent: Option.getOrUndefined(parent) }),
               Effect.flatMap((value) => deliver(value, response)),
               Effect.catch((error) => Deferred.fail(response, error)),

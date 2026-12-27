@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reading an app's listing without the execution's stage observer leaves every timeout at reading, with no cache result."
+}

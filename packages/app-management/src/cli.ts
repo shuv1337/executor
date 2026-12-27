@@ -51,7 +51,7 @@ import {
 import { GitPushRefused } from "@executor-js/app-source/git-errors";
 import { formatBytes, formatCount, ignoredSource } from "./implementation/format.ts";
 import type { LocalFile } from "./implementation/cli-source.ts";
-import { UserFacingError } from "@executor-js/utils/user-facing-error";
+import { Delivery, UserFacingError } from "@executor-js/utils/user-facing-error";
 import {
   AppClientError,
   CallApprovalPending,
@@ -686,6 +686,7 @@ export const AppCommandFailure = Schema.Struct({
   code: Schema.String,
   status: Schema.optional(Schema.Int),
   message: Schema.String,
+  delivery: Schema.optional(Delivery),
   recovery: Schema.optional(HostRecovery),
   details: Schema.optional(Schema.Record(Schema.String, Schema.Json)),
   update: Schema.optional(Schema.String),
@@ -705,6 +706,16 @@ const errorDetails = (wire: Record<string, Schema.Json>) => {
   const details = Object.entries(wire).filter(([key]) => !presentation.has(key));
   return details.length === 0 ? {} : { details: Object.fromEntries(details) };
 };
+const statedDelivery = (details: Record<string, Schema.Json> | undefined) =>
+  Option.match(Schema.decodeUnknownOption(Delivery)(details?.["delivery"]), {
+    onNone: () => ({}),
+    onSome: (delivery) => ({ delivery }),
+  });
+const deliveryNotes: Record<Delivery, string> = {
+  not_sent: "no tool call was sent, so there is nothing to check before a retry",
+  unknown_outcome:
+    "the call may have reached the tool; check its current state before repeating a write",
+};
 const scopedSignIn =
   "If executor login was approved for a scoped connection or for selected apps, that sign-in cannot read, create, change or deploy apps: run executor login again and choose All apps.";
 const hostRequestFailure = (error: HostRequestFailed): AppCommandFailure => {
@@ -718,6 +729,7 @@ const hostRequestFailure = (error: HostRequestFailed): AppCommandFailure => {
         error.status === 403 && error.answer.code === "OrganizationForbidden"
           ? `${error.answer.message} ${scopedSignIn}`
           : error.answer.message,
+      ...statedDelivery(error.answer.details),
       ...(error.answer.recovery === undefined ? {} : { recovery: error.answer.recovery }),
       ...(error.answer.details === undefined ? {} : { details: error.answer.details }),
     };
@@ -809,6 +821,7 @@ const describeLoaded = (
       code: error.code,
       ...(error.status === undefined ? {} : { status: error.status }),
       message: error.message,
+      ...statedDelivery(error.details),
       ...(error.recovery === undefined ? {} : { recovery: error.recovery }),
       ...(error.details === undefined ? {} : { details: error.details }),
     };
@@ -982,6 +995,9 @@ export const renderAppFailure = (failure: AppCommandFailure): string =>
   [
     `Error: ${failure.message}`,
     `Code: ${failure.code}${failure.status === undefined ? "" : ` (HTTP ${failure.status})`}`,
+    ...(failure.delivery === undefined
+      ? []
+      : [`Delivery: ${failure.delivery} (${deliveryNotes[failure.delivery]})`]),
     ...(failure.recovery === undefined
       ? []
       : [`Next step: ${failure.recovery.action}`, `For agents: ${failure.recovery.instructions}`]),

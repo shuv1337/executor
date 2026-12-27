@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Letting the phase an app reports override the host's own record that the call may have written reports a write as not_sent."
+}

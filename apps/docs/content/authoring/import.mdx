@@ -101,6 +101,7 @@ Check that `executor search` lists `read_wiki_structure` and that the call retur
 - **OpenAPI document and response bounds:** public `source: { url }` OpenAPI definitions are limited to 40,000,000 bytes (40 MB). OpenAPI tool success bodies are read up to 16 MiB with a 30-second body-read timeout. SSE operations are skipped by the tool importer; write a subscription to consume an event stream.
 - **Binary payloads in OpenAPI:** binary request bodies and multipart binary fields take base64 strings; binary responses return `{ base64, contentType }`.
 - **MCP token scoping:** follow the upstream server's token requirements.
+- **MCP timeouts:** `mcpRouter`'s `timeoutMs` (30 seconds by default, at most 300 seconds) bounds one tool call. `connectTimeoutMs` bounds opening a session with the server and `discoveryTimeoutMs` bounds listing its tools; both default to `timeoutMs`. Set them lower to give up on an unreachable server sooner than on a slow tool. Neither covers a tool call, so a listing or a read that fails within them is reported with `delivery: "not_sent"`. A failed write always reports `unknown_outcome`, because Executor cannot confirm what the app did before it failed.
 - **Cache entry size:** each cached catalog entry is bounded to 2,000,000 bytes (2 MB). Always pass `cache: ctx.cache` so listing tools reuses metadata without re-introspecting on every call.
 
 ## Related

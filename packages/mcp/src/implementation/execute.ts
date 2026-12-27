@@ -7,6 +7,8 @@ import {
   RecordApprovalKind,
   routerFailure,
   approvalRequired,
+  ListingStages,
+  type ListingStage,
   ToolListingTimedOut,
   ToolNotFound,
   ToolSearchStale,
@@ -63,6 +65,8 @@ import {
   type CallOutcome,
   type ExecuteResult,
   AppDiscoveryTimedOut,
+  type DiscoveryListing,
+  type DiscoveryStage,
   defaultMcpRuntimeLimits,
   defaultSearchLimits,
   DescribeInput,
@@ -1063,26 +1067,55 @@ function catalog(
         stopped.set(app, now);
         yield* Deferred.succeed(stopOf(app), now);
       });
-    const timedOut = (app: AppId, at: number) =>
-      new AppDiscoveryTimedOut({ app, elapsedMs: at - (started.get(app) ?? at) });
+    interface DiscoveryWait {
+      readonly listing: DiscoveryListing;
+      stage: DiscoveryStage;
+      cache?: "hit" | "miss";
+      queuedMs?: number;
+    }
+    const listingOf = (name: string): DiscoveryListing =>
+      name === "mcp.discovery.accounts"
+        ? "accounts"
+        : name === "mcp.discovery.search"
+          ? "search"
+          : "full";
+    const observed = (wait: DiscoveryWait) => (stage: ListingStage) => {
+      if (stage === "cache-hit" || stage === "cache-miss") {
+        wait.cache = stage === "cache-hit" ? "hit" : "miss";
+        wait.stage = "reading";
+      } else wait.stage = stage;
+    };
+    const timedOut = (app: AppId, at: number, wait: DiscoveryWait) =>
+      new AppDiscoveryTimedOut({
+        app,
+        elapsedMs: at - (started.get(app) ?? at),
+        listing: wait.listing,
+        stage: wait.stage,
+        ...(wait.cache === undefined ? {} : { cache: wait.cache }),
+        ...(wait.queuedMs === undefined ? {} : { queuedMs: wait.queuedMs }),
+      });
     const unloaded = (error: Error) =>
       Schema.is(AppDiscoveryTimedOut)(error) ? Effect.void : recordFailure(progress, error);
     const discover = <A, E, R>(name: string, app: AppId, work: Effect.Effect<A, E, R>) =>
       Effect.gen(function* () {
         const queued = yield* Clock.currentTimeMillis;
+        const wait: DiscoveryWait = { listing: listingOf(name), stage: "queued" };
         return yield* slots.withPermits(1)(
           Effect.gen(function* () {
             const now = yield* Clock.currentTimeMillis;
             yield* Effect.annotateCurrentSpan("executor.discovery.wait_ms", now - queued);
+            wait.queuedMs = now - queued;
             const at = stopped.get(app);
-            if (at !== undefined) return yield* Effect.fail(timedOut(app, at));
+            if (at !== undefined) return yield* Effect.fail(timedOut(app, at, wait));
             if (!started.has(app)) started.set(app, now);
             running.set(app, (running.get(app) ?? 0) + 1);
+            wait.stage = "reading";
             return yield* work.pipe(
+              Effect.provideService(ListingStages, observed(wait)),
               Effect.tap(() => settled),
               Effect.raceFirst(
                 Deferred.await(stopOf(app)).pipe(
-                  Effect.flatMap((at) => Effect.fail(timedOut(app, at))),
+                  Effect.flatMap((at) => Effect.fail(timedOut(app, at, wait))),
                 ),
               ),
               Effect.ensuring(Effect.sync(() => running.set(app, (running.get(app) ?? 1) - 1))),
