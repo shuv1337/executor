@@ -1,0 +1,13 @@
+diff --git a/packages/mcp/src/implementation/diagnostics.ts b/packages/mcp/src/implementation/diagnostics.ts
+index 282158e80..d29e81de2 100644
+--- a/packages/mcp/src/implementation/diagnostics.ts
++++ b/packages/mcp/src/implementation/diagnostics.ts
+@@ -65,7 +65,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
+           ? 504
+           : SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast),
+     message: bounded(presented.description, maxApiErrorMessageLength),
+-    ...stated(error),
++    ...(declared === undefined ? stated(error) : {}),
+     ...(withholdRecovery
+       ? { retryable: false }
+       : {

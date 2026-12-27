@@ -1662,10 +1662,12 @@
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  declared in packages/utils/src/user-facing-error.ts, not exported
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type: {1}
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1: Header@packages/utils/src/user-facing-error.ts<Tag> & {1} & ErrorPresentation
+@executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.delivery?: (fields: View<Fields, "Type", TypeOptionalKeys<Fields>, TypeMutableKeys<Fields>>) => "not_sent" | "unknown_outcome" | undefined | undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields: Fields & {1}
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}._tag?: undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.agentFixable?: undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.code?: undefined
+@executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.delivery?: undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.description?: undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.detail?: undefined
 @executor-js/sdk  Definition@packages/utils/src/user-facing-error.ts  type{1}|1{1}.fields{1}.fixPrompt?: undefined
@@ -1687,6 +1689,9 @@
 @executor-js/sdk  DeliverWebhook  value{1}.app: brand<String, "app">
 @executor-js/sdk  DeliverWebhook  value{1}.request: typeof WebhookRequestData
 @executor-js/sdk  DeliverWebhook  value{1}.subscription: brand<String, "whk">
+@executor-js/sdk  Delivery  const, type
+@executor-js/sdk  Delivery  type: (typeof Delivery)["Type"]
+@executor-js/sdk  Delivery  value: Literals<readonly ["not_sent", "unknown_outcome"]>
 @executor-js/sdk  Dependents  declared in packages/sdk/src/contracts/account.ts, not exported
 @executor-js/sdk  Dependents  value: optionalKey<Struct<{1}>>
 @executor-js/sdk  Dependents  value{1}.hidden: Int
@@ -4769,6 +4774,11 @@
 @executor-js/sdk  ListWorkflowRuns  value{1}.key: optional<NonEmptyString>
 @executor-js/sdk  ListWorkflowRuns  value{1}.limit: optional<NumberFromString>
 @executor-js/sdk  ListWorkflowRuns  value{1}.workflow: optional<NonEmptyString>
+@executor-js/sdk  ListingStage  const, type
+@executor-js/sdk  ListingStage  type: (typeof ListingStage)["Type"]
+@executor-js/sdk  ListingStage  value: Literals<readonly ["cache-hit", "cache-miss", "lease", "evaluate", "index"]>
+@executor-js/sdk  ListingStages  const
+@executor-js/sdk  ListingStages  value: Reference<(stage: "cache-hit" | "cache-miss" | "evaluate" | "index" | "lease") => void | undefined>
 @executor-js/sdk  MainSelectResult  declared in packages/fumadb-effect/src/contracts/query.ts, not exported
 @executor-js/sdk  MainSelectResult  type: MainSelectResult<S, T>
 @executor-js/sdk  MainSelectResult type parameters: <S extends SelectClause<T>, T extends AnyTable>
@@ -5700,6 +5710,7 @@
 @executor-js/sdk  PresentationProperties  declared in packages/utils/src/user-facing-error.ts, not exported
 @executor-js/sdk  PresentationProperties  type: Required<Omit<ErrorPresentation, "detail" | "report">> & {1}
 @executor-js/sdk  PresentationProperties  type{1}.code: string
+@executor-js/sdk  PresentationProperties  type{1}.delivery: "not_sent" | "unknown_outcome" | undefined
 @executor-js/sdk  PresentationProperties  type{1}.detail: undefined | {1}
 @executor-js/sdk  PresentationProperties  type{1}.detail{1}.label: string
 @executor-js/sdk  PresentationProperties  type{1}.detail{1}.value: string

@@ -22,6 +22,11 @@ export default {
       title: "an approved call refused at dispatch reports that its context changed",
       verifies: ["tools.find-and-call/call-version-changed"],
     },
+    "later-step-may-have-written": {
+      title:
+        "a write that asked a question and is then refused at its next step, by a version change or a host reset, fails as unknown_outcome instead of a safe retry",
+      verifies: ["tools.find-and-call/call-version-changed"],
+    },
     "mcp-conflict-is-retryable": {
       title: "the MCP call diagnostic tells the caller that a fresh call is safe",
       verifies: ["tools.find-and-call/call-version-changed"],

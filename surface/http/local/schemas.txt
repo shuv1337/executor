@@ -167,6 +167,7 @@ AppDeletionBlockedEncoded: closed object
 AppEvaluationFailedEncoded._tag: "AppEvaluationFailed"
 AppEvaluationFailedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 AppEvaluationFailedEncoded.app: string (pattern "^app_[\\s\\S]+$")
+AppEvaluationFailedEncoded.delivery?: "not_sent" | "unknown_outcome"
 AppEvaluationFailedEncoded.failure?: closed object | null
 AppEvaluationFailedEncoded.failure?|1.code?: string (maxLength 128) | null
 AppEvaluationFailedEncoded.failure?|1.errorName: string (maxLength 128)
@@ -264,6 +265,7 @@ AppProviderFailedEncoded.account?|1: closed object
 AppProviderFailedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 AppProviderFailedEncoded.app: string (pattern "^app_[\\s\\S]+$")
 AppProviderFailedEncoded.credentialsRenewed?: true | null
+AppProviderFailedEncoded.delivery?: "not_sent" | "unknown_outcome"
 AppProviderFailedEncoded.mayHaveWritten?: true | null
 AppProviderFailedEncoded.message: string
 AppProviderFailedEncoded.phase?: "connect" | "discover" | "call" | null
@@ -1120,6 +1122,7 @@ ToolBlockedEncoded: closed object
 ToolCallFailedEncoded._tag: "ToolCallFailed"
 ToolCallFailedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 ToolCallFailedEncoded.app: string (pattern "^app_[\\s\\S]+$")
+ToolCallFailedEncoded.delivery?: "not_sent" | "unknown_outcome"
 ToolCallFailedEncoded.failure?: closed object | null
 ToolCallFailedEncoded.failure?|1.code?: string (maxLength 128) | null
 ToolCallFailedEncoded.failure?|1.errorName: string (maxLength 128)
@@ -1166,6 +1169,7 @@ ToolCallVersionChangedEncoded description: The app changed version after Executo
 ToolCallVersionChangedEncoded._tag: "ToolCallVersionChanged"
 ToolCallVersionChangedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 ToolCallVersionChangedEncoded.app: string (pattern "^app_[\\s\\S]+$")
+ToolCallVersionChangedEncoded.delivery?: "not_sent" | "unknown_outcome"
 ToolCallVersionChangedEncoded.message: string
 ToolCallVersionChangedEncoded.recovery.action: string
 ToolCallVersionChangedEncoded.recovery.instructions: string
@@ -1202,6 +1206,7 @@ ToolKindMismatchEncoded: closed object
 ToolListingTimedOutEncoded._tag: "ToolListingTimedOut"
 ToolListingTimedOutEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 ToolListingTimedOutEncoded.app: string (pattern "^app_[\\s\\S]+$")
+ToolListingTimedOutEncoded.delivery?: "not_sent" | "unknown_outcome"
 ToolListingTimedOutEncoded.elapsedMs: number | "Infinity" | "-Infinity" | "NaN"
 ToolListingTimedOutEncoded.message: string
 ToolListingTimedOutEncoded.recovery.action: string

@@ -868,4 +868,69 @@ tests(declarations, {
         expect(rejected.rawStdout + rejected.stderr).not.toContain(invalidHost);
       }
     }),
+  "call-states-delivery": () =>
+    Effect.gen(function* () {
+      const Stated = Schema.fromJsonString(
+        Schema.Struct({
+          error: Schema.Struct({ code: Schema.String, delivery: Schema.optional(Schema.String) }),
+        }),
+      );
+      const failed = {
+        _tag: "ToolCallFailed",
+        app: "app_lab",
+        version: "dpl_lab",
+        tool: "lab_tool",
+        reason: "The tool call failed",
+        message: "The tool call failed",
+        recovery: { action: "Check the error.", instructions: "Inspect the failure." },
+      };
+      const run = (body: object, args: ReadonlyArray<string>) =>
+        Effect.gen(function* () {
+          const host = yield* startFixedServer({}, { otherwise: fixedAnswer(502, body) });
+          const cli = yield* openTestCli({ host: host.url, apiKey: Redacted.make(apiKey) });
+          const result = yield* cli.run(args);
+          expect(result.exitCode).toBe(1);
+          const { error } = yield* Schema.decodeUnknownEffect(Stated)(result.rawStdout);
+          return { error, stderr: result.stderr };
+        });
+      const notSentLine =
+        "Delivery: not_sent (no tool call was sent, so there is nothing to check before a retry)";
+      const unknownLine =
+        "Delivery: unknown_outcome (the call may have reached the tool; check its current state before repeating a write)";
+
+      for (const args of [appsCall, toolsCall]) {
+        const notSent = yield* run({ ...failed, notSent: true, delivery: "not_sent" }, args);
+        expect(notSent.error).toEqual({ code: "ToolCallFailed", delivery: "not_sent" });
+        expect(notSent.stderr).toContain(notSentLine);
+
+        const unknown = yield* run(
+          { ...failed, mayHaveWritten: true, delivery: "unknown_outcome" },
+          args,
+        );
+        expect(unknown.error).toEqual({ code: "ToolCallFailed", delivery: "unknown_outcome" });
+        expect(unknown.stderr).toContain(unknownLine);
+
+        const answered = yield* run(
+          {
+            ...failed,
+            reason: "The app threw Error: rate limit exceeded",
+            failure: { source: "app", errorName: "Error", message: "rate limit exceeded" },
+          },
+          args,
+        );
+        expect(answered.error).toEqual({ code: "ToolCallFailed" });
+        expect(answered.stderr).not.toContain("Delivery:");
+      }
+
+      const unknownValue = yield* run(
+        {
+          ...failed,
+          failure: { source: "app", errorName: "Error", message: "rate limit exceeded" },
+          delivery: "delivered",
+        },
+        toolsCall,
+      );
+      expect(unknownValue.error).toEqual({ code: "ToolCallFailed" });
+      expect(unknownValue.stderr).not.toContain("Delivery:");
+    }),
 });

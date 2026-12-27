@@ -224,6 +224,33 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
+      id: "call-delivery-state",
+      outcome: "fails",
+      observed:
+        "A failed tool call says in a delivery field whether the request was sent. not_sent means Executor knows nothing reached the tool: its app could not be listed, or a read stopped before the MCP server's session started. unknown_outcome means the request may have reached the service and no answer came back, or a failed write may already have changed data, so a write is checked before it is retried. A server error (HTTP 5xx) on the tool's own request is unknown_outcome too, because a gateway may have passed the request on. Any other failure the tool or service answered a read with carries no delivery.",
+      proof:
+        "An MCP server that refuses connections fails a listing and a read as not_sent and receives no tools/call. One that drops the connection after receiving tools/call fails the call as unknown_outcome. A write that reports the same refused session stays unknown_outcome, because only the app says how far it got. An HTTP 502 answer to tools/call fails a read and a write as unknown_outcome, and one to opening the session fails a read as not_sent. A write that fails with an error its API declared states unknown_outcome on MCP as in its JSON. The CLI prints the delivery the host stated and keeps it in its JSON.",
+      surfaces: ["mcp", "cli"],
+    },
+    {
+      id: "discovery-timeout-stage",
+      outcome: "fails",
+      observed:
+        "When an app's tools are not listed within an execution's discovery wait, AppDiscoveryTimedOut names the listing that was being read (accounts, search or full), the stage it had reached (queued for a discovery slot, reading, waiting on another evaluation, evaluating the app, or writing the search index), whether a saved copy was found, and that no tool call was sent.",
+      proof:
+        "A full listing held in its read and a search listing held evaluating a cold app each time out with their own listing and stage, a cache miss where one was reported, and delivery not_sent.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "mcp-negotiation-budget",
+      outcome: "fails",
+      observed:
+        "An app's mcpRouter can bound how long its MCP server has to start a session (connectTimeoutMs) and to list its tools (discoveryTimeoutMs) separately from how long a tool may run (timeoutMs). Both default to timeoutMs, so a longer listing budget alone does not lengthen the wait for a session.",
+      proof:
+        "A server that accepts the session's first request and never answers it fails the app's listing exactly at connectTimeoutMs, long before timeoutMs, as not_sent, and at timeoutMs when only discoveryTimeoutMs is longer.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "access-token-organization",
       outcome: "works",
       observed:
@@ -284,9 +311,9 @@ export const feature: Feature = {
       id: "call-version-changed",
       outcome: "refuses",
       observed:
-        "If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed.",
+        "If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed. A write that already ran a step and asked a question is not offered that retry: when its next step is refused by a version change or a host reset, it fails as ToolCallFailed with delivery unknown_outcome.",
       proof:
-        "Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it.",
+        "Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it. A resumed write whose step after its question is refused reports that it may have written, and is not sent as a first call again.",
       surfaces: ["self-host-api", "mcp", "cli"],
     },
   ],

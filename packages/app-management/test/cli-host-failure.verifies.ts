@@ -138,6 +138,15 @@ export default {
         "cli executor call",
       ],
     },
+    "call-states-delivery": {
+      title:
+        "executor apps call and executor call print the delivery state a failed tool call's host error states, in JSON and on stderr, and print none for an error the app answered with or a value they do not know",
+      verifies: [
+        "tools.find-and-call/call-delivery-state",
+        "cli executor apps call",
+        "cli executor call",
+      ],
+    },
     "not-signed-in-preserves-explicit-host": {
       title:
         "CLI NotSignedIn recovery instructions preserve a validated --host while rejecting invalid hosts without echoing secrets or raw input",

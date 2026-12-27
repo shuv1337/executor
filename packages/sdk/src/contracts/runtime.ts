@@ -167,6 +167,32 @@ export const CallFailureSources = Context.Reference<
 >("executor/CallFailureSources", { defaultValue: () => undefined });
 
 /**
+ * Where a tool listing read is spending its time. `cache-hit`: a kept listing or kept search rows
+ * answered it. `cache-miss`: none could. `lease`: the read waits on an evaluation of the same
+ * listing that another request started, or on its turn to fill the search rows. `evaluate`: the
+ * app's definition is being evaluated for this read. `index`: the listing is read and its rows are
+ * being saved for search.
+ */
+export const ListingStage = Schema.Literals([
+  "cache-hit",
+  "cache-miss",
+  "lease",
+  "evaluate",
+  "index",
+]);
+export type ListingStage = typeof ListingStage.Type;
+
+/**
+ * Receives each stage a tool listing read reaches, in the reader's own fiber, so a caller that
+ * stops waiting for the read can say where it was. Diagnostics only: a listing evaluated in the
+ * background reports nothing after the reader joined it.
+ */
+export const ListingStages = Context.Reference<((stage: ListingStage) => void) | undefined>(
+  "executor/ListingStages",
+  { defaultValue: () => undefined },
+);
+
+/**
  * Told when the host hands an invocation to the app's runner. From then on the app's code may have
  * run, its factory included, and may have made external changes, whatever the invocation later
  * reports: every failure it reports passes through code the app controls. Only the host calls it,

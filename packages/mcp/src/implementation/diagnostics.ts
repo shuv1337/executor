@@ -27,6 +27,24 @@ const encodeResponse = Schema.encodeSync(Schema.fromJsonString(McpErrorResponse)
 const bounded = (text: string, maximum: number) =>
   text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
 
+const stated = (error: Error) => {
+  const delivery = UserFacingError.is(error) ? error.delivery : undefined;
+  return {
+    ...(delivery === undefined ? {} : { delivery }),
+    ...(Schema.is(AppDiscoveryTimedOut)(error) &&
+    error.listing !== undefined &&
+    error.stage !== undefined
+      ? {
+          discovery: {
+            listing: error.listing,
+            stage: error.stage,
+            ...(error.cache === undefined ? {} : { cache: error.cache }),
+            ...(error.queuedMs === undefined ? {} : { queuedMs: error.queuedMs }),
+          },
+        }
+      : {}),
+  };
+};
 const presentation = (error: Error): Option.Option<McpErrorResponse> => {
   const schema = error.constructor;
   if (!Schema.isSchema(schema)) return Option.none();
@@ -47,6 +65,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
           ? 504
           : SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast),
     message: bounded(presented.description, maxApiErrorMessageLength),
+    ...stated(error),
     ...(withholdRecovery
       ? { retryable: false }
       : {
@@ -86,6 +105,7 @@ const located = (error: Error, site: FailureSite): Option.Option<McpErrorRespons
   presentation(error).pipe(
     Option.map((response) => ({
       ...response,
+      ...(site.operation === "discover" ? { delivery: "not_sent" as const } : {}),
       phase: phaseOf(error, site.operation),
       ...(site.reference === undefined ? {} : { reference: site.reference }),
     })),

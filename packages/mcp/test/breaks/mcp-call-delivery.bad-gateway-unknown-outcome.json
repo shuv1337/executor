@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Reading a server error on the tool's own request as the service's answer drops unknown_outcome from a read a gateway may have forwarded."
+}

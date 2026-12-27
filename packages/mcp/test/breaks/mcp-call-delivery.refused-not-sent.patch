@@ -1,0 +1,14 @@
+diff --git a/packages/sdk/src/contracts/tools.ts b/packages/sdk/src/contracts/tools.ts
+index 7ceb248a0..704f38c51 100644
+--- a/packages/sdk/src/contracts/tools.ts
++++ b/packages/sdk/src/contracts/tools.ts
+@@ -830,8 +830,7 @@ export type McpFailure = typeof McpFailure.Type;
+  */
+ const mcpDelivery = ({ phase, reason, status, upstream }: McpFailure): Delivery | undefined => {
+   if (phase === "connect" || phase === "discover" || phase === "schema") return "not_sent";
+-  if (phase === "transport")
+-    return reason === "invalid_response" || status !== undefined ? "unknown_outcome" : "not_sent";
++  if (phase === "transport") return "unknown_outcome";
+   if (reason === "invalid_input") return "not_sent";
+   if (reason === "timeout" || reason === "invalid_response") return "unknown_outcome";
+   if (reason === "unauthorized" || upstream !== undefined) return undefined;

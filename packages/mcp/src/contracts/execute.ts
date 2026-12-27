@@ -4,7 +4,7 @@ import { HttpServerRequest } from "effect/http";
 import { McpSchema, McpServer, Tool as McpTool } from "effect/ai";
 import { executionResultContent } from "./media.ts";
 import { ApiErrorResponse, ElicitationResponse } from "apps/contracts";
-import { UserFacingError } from "@executor-js/utils/user-facing-error";
+import { Delivery, neverSent, UserFacingError } from "@executor-js/utils/user-facing-error";
 import {
   AdvertisedInteractionId,
   InteractionId,
@@ -50,20 +50,73 @@ export const AppAccountRequired = UserFacingError.define({
   },
 });
 
+export const DiscoveryListing = Schema.Literals(["accounts", "search", "full"]);
+export type DiscoveryListing = typeof DiscoveryListing.Type;
+export const DiscoveryStage = Schema.Literals(["queued", "reading", "lease", "evaluate", "index"]);
+export type DiscoveryStage = typeof DiscoveryStage.Type;
+
+export const DiscoveryProgress = Schema.Struct({
+  listing: DiscoveryListing,
+  stage: DiscoveryStage,
+  cache: Schema.optionalKey(Schema.Literals(["hit", "miss"])),
+  queuedMs: Schema.optionalKey(Schema.Int),
+});
+export type DiscoveryProgress = typeof DiscoveryProgress.Type;
+
+const discoveryListings: Record<DiscoveryListing, string> = {
+  accounts: "the app's linked accounts",
+  search: "the app's search summary",
+  full: "the app's full tool listing",
+};
+const discoveryWait = ({
+  listing,
+  stage,
+  cache,
+}: {
+  readonly listing?: DiscoveryListing | undefined;
+  readonly stage?: DiscoveryStage | undefined;
+  readonly cache?: "hit" | "miss" | undefined;
+}) => {
+  if (listing === undefined || stage === undefined) return "";
+  const read = discoveryListings[listing];
+  const kept = cache === undefined ? "" : ` after a cache ${cache}`;
+  switch (stage) {
+    case "queued":
+      return ` It stopped while ${read} waited for one of this execution's discovery slots, before the read began.`;
+    case "reading":
+      return ` It stopped while ${read} was being read${kept}.`;
+    case "lease":
+      return ` It stopped${kept} while ${read} waited on a listing another request had already started.`;
+    case "evaluate":
+      return ` It stopped${kept} while the app's definition was being evaluated for ${read}.`;
+    case "index":
+      return ` It stopped${kept} while ${read} was being saved for search.`;
+  }
+};
+
 export const AppDiscoveryTimedOut = UserFacingError.define({
   tag: "AppDiscoveryTimedOut",
   status: 504,
-  fields: { app: Schema.String, elapsedMs: Schema.Number },
-  recorded: ({ elapsedMs }) => `Listing the app's tools timed out after ${elapsedMs}ms`,
-  presentation: ({ elapsedMs }) => ({
+  fields: {
+    app: Schema.String,
+    elapsedMs: Schema.Number,
+    listing: Schema.optional(DiscoveryListing),
+    stage: Schema.optional(DiscoveryStage),
+    cache: Schema.optional(Schema.Literals(["hit", "miss"])),
+    queuedMs: Schema.optional(Schema.Int),
+  },
+  recorded: ({ elapsedMs, listing, stage, cache }) =>
+    `Listing the app's tools timed out after ${elapsedMs}ms${listing === undefined ? "" : ` (${listing} listing${stage === undefined ? "" : `, ${stage}`}${cache === undefined ? "" : `, cache ${cache}`})`}`,
+  delivery: neverSent,
+  presentation: ({ elapsedMs, ...wait }) => ({
     title: "App tools did not load in time",
-    description: `Listing this app's tools timed out after ${elapsedMs}ms in this execution, so its tools are unavailable here. A listing that was still running continues in the background, so a slow app usually loads in a later execution. Other apps are not affected.`,
+    description: `Listing this app's tools timed out after ${elapsedMs}ms in this execution, so its tools are unavailable here.${discoveryWait(wait)} No tool call was sent. A listing that was still running continues in the background, so a slow app usually loads in a later execution. Other apps are not affected.`,
     retryable: true,
     recovery: {
       action:
         "Run execute again shortly. If the app keeps timing out, check that its upstream server responds.",
       instructions:
-        "This app's tools were still loading when this execution stopped waiting for them. Retry in a new execute after a few seconds instead of treating the app as broken. If it is still unavailable after several attempts, tell the user its server may be offline or overloaded. Other apps remain usable.",
+        "This app's tools were still loading when this execution stopped waiting for them. Nothing was sent to the app's tools, so no call needs to be checked or undone. Retry in a new execute after a few seconds instead of treating the app as broken. If it is still unavailable after several attempts, tell the user its server may be offline or overloaded. Other apps remain usable.",
     },
   }),
 });
@@ -229,6 +282,8 @@ export const FailureReference = Schema.String.check(Schema.isPattern(/^[0-9a-f]{
 export const McpErrorResponse = Schema.Struct({
   ...ApiErrorResponse.fields,
   retryable: Schema.Boolean,
+  delivery: Schema.optionalKey(Delivery),
+  discovery: Schema.optionalKey(DiscoveryProgress),
   phase: Schema.optionalKey(McpFailurePhase),
   reference: Schema.optionalKey(FailureReference),
 });

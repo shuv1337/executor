@@ -336,6 +336,28 @@ export const stoppedCall = (
   };
 };
 
+export const stoppedLaterStep = (
+  tag: "NotStarted" | "VersionChanged",
+): Pick<
+  ConstructorParameters<typeof ToolCallFailed>[0],
+  "reason" | "mayHaveWritten" | "stopped"
+> => {
+  const message =
+    tag === "VersionChanged"
+      ? "The app changed version after this call asked its question, so the step that carries the answer was not sent. An earlier step of the call had already reached the app."
+      : "The app host was reset before the step that carries the answer to this call's question reached the app's code. An earlier step of the call had already reached the app.";
+  return {
+    reason: message,
+    stopped: {
+      tag,
+      message,
+      action: "The call may have partly run.",
+      retryable: false,
+    },
+    mayHaveWritten: true,
+  };
+};
+
 export const askFirst = (tool: McpTool) => !tool.readOnly;
 
 const scalar = (value: unknown): value is string | number | boolean | null =>
@@ -1497,10 +1519,18 @@ export const appsHostBackend = <E extends Error>(
               );
             }
             const stop = platformStopIn(reply.failure);
+            const laterStep = !tool.readOnly && (resuming !== undefined || round > 0);
             if (stop?.tag === "VersionChanged") {
               yield* invalidateRequestDeployment(input.app);
               return yield* newFormatFailure(
-                new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
+                laterStep
+                  ? new ToolCallFailed({
+                      app: input.app,
+                      version,
+                      tool: input.tool,
+                      ...stoppedLaterStep(stop.tag),
+                    })
+                  : new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
               );
             }
             if (stop?.tag === "NotStarted" && !sentAgainNotStarted) {
@@ -1510,7 +1540,11 @@ export const appsHostBackend = <E extends Error>(
               continue;
             }
             const ended =
-              stop === undefined ? undefined : stoppedCall(stop, tool.readOnly, sentVia === via);
+              stop === undefined
+                ? undefined
+                : laterStep && stop.tag === "NotStarted"
+                  ? stoppedLaterStep(stop.tag)
+                  : stoppedCall(stop, tool.readOnly, sentVia === via);
             if (ended === "resend") {
               sentVia = `resent:${via}`;
               callKey = crypto.randomUUID();

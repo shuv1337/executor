@@ -1,0 +1,13 @@
+diff --git a/packages/sdk/src/contracts/tools.ts b/packages/sdk/src/contracts/tools.ts
+index 7ceb248a0..891e1ebc5 100644
+--- a/packages/sdk/src/contracts/tools.ts
++++ b/packages/sdk/src/contracts/tools.ts
+@@ -847,7 +847,7 @@ const mcpDelivery = ({ phase, reason, status, upstream }: McpFailure): Delivery
+ const callDelivery = (
+   { mayHaveWritten }: { readonly mayHaveWritten?: true | undefined },
+   cause: Delivery | undefined,
+-): Delivery | undefined => (mayHaveWritten === true ? "unknown_outcome" : cause);
++): Delivery | undefined => (mayHaveWritten === true && cause === undefined ? "unknown_outcome" : cause);
+ 
+ /** An MCP failure's fields, without keys for absent ones. */
+ const mcpFailure = ({ phase, reason, status, upstream, session }: McpError): McpFailure => ({

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a connection the MCP server never accepted as possibly dispatched reports a read that never reached tools/call as unknown_outcome."
+}

@@ -60,6 +60,8 @@ export const mcpCatalog = (options: McpCatalogOptions, kinds: OperationKinds) =>
       headers: options.headers,
       signal: options.signal,
       timeoutMs: options.timeoutMs,
+      connectTimeoutMs: options.connectTimeoutMs,
+      discoveryTimeoutMs: options.discoveryTimeoutMs,
     }).pipe(Effect.mapError(invalid));
     const cache = yield* catalogScope(options, options.headers, invalid);
     const id = yield* cacheKey({ url: parsed.url });

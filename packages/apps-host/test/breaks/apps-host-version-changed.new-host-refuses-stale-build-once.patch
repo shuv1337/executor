@@ -1,14 +1,22 @@
 diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+index b028c27d0..23e8bf5a2 100644
 --- a/packages/apps-host/src/node/gateway.ts
 +++ b/packages/apps-host/src/node/gateway.ts
-@@ -1492,12 +1492,6 @@
-               );
+@@ -1520,19 +1520,6 @@ export const appsHostBackend = <E extends Error>(
              }
              const stop = platformStopIn(reply.failure);
+             const laterStep = !tool.readOnly && (resuming !== undefined || round > 0);
 -            if (stop?.tag === "VersionChanged") {
 -              yield* invalidateRequestDeployment(input.app);
 -              return yield* newFormatFailure(
--                new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
+-                laterStep
+-                  ? new ToolCallFailed({
+-                      app: input.app,
+-                      version,
+-                      tool: input.tool,
+-                      ...stoppedLaterStep(stop.tag),
+-                    })
+-                  : new ToolCallVersionChanged({ app: input.app, version, tool: input.tool }),
 -              );
 -            }
              if (stop?.tag === "NotStarted" && !sentAgainNotStarted) {

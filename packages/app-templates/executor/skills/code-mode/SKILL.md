@@ -89,7 +89,11 @@ an account and has none linked for you is listed only once a search or
   waits about 10 seconds, then stops once listings make no progress for 5
   seconds. A listing that was still running continues in the background, so
   retry in a new `execute` after a few seconds. If the app keeps timing out,
-  tell the user its server may be down or overloaded.
+  tell the user its server may be down or overloaded. Its JSON reason has
+  `discovery`: the `listing` being read (`accounts`, `search` or `full`), the
+  `stage` it stopped at (`queued`, `reading`, `lease`, `evaluate` or `index`)
+  and, when known, whether a saved copy was found (`cache`). No tool call was
+  made.
 - Other reasons are JSON with `code`, `message` and often `recovery`. Follow
   `recovery.instructions`.
 
@@ -197,6 +201,13 @@ help and is considered safe. It does not guarantee success. Correcting input,
 configuration or access may allow a new attempt even when `retryable` is false.
 Never rerun an entire `execute` program merely to retry one failed tool.
 `toolCalls` lists every call in order with its `outcome`.
+
+A `response` or an unavailable app's reason may carry `delivery`. `not_sent`:
+Executor knows no tool call was sent, so nothing needs checking before a retry.
+`unknown_outcome`: the call may have reached the tool and no answer came back,
+or a write failed after it may have changed data, so read current state before
+repeating a write. Without `delivery`, the tool or its service answered a read
+with the error, and the error says what happened.
 
 `Promise.all` rejects on the first failure. If the program does not catch it,
 the program ends, and calls still running are `interrupted`; calls marked

@@ -7,6 +7,7 @@ export interface ListingRouterOptions {
   readonly slugs: ReadonlyArray<string>;
   readonly rowsAt: number | undefined;
   readonly evaluate: (app: string) => Effect.Effect<"partial" | undefined>;
+  readonly fullListings?: true;
 }
 
 interface Rows {
@@ -106,6 +107,14 @@ export const listingRouterBackend = (options: ListingRouterOptions) =>
         executor.tools
           .searchable({ app: input.app, accounts: { app: {}, user: {} } }, listOptions)
           .pipe(Effect.provide(services)),
+      ...(options.fullListings === true
+        ? {
+            listTools: (input, listOptions) =>
+              executor.tools
+                .list({ app: input.app, accounts: { app: {}, user: {} } }, listOptions)
+                .pipe(Effect.provide(services)),
+          }
+        : {}),
     };
     const settle: Effect.Effect<void> = Effect.gen(function* () {
       for (let index = 0; index < started.length; index++) {

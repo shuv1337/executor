@@ -6,7 +6,7 @@ export const executorSkillDigests: Readonly<Record<string, string>> = {
   "app-authoring/accounts.md": "7e06e78d4c8d1918a0c5bf5c224930a0eaefb60cad6833675c5feafffea4f230",
   "app-authoring/deploy.md": "5fb3388b662cba0d520966577a27f51a208dcbffb2b5faff4f71add70a54190a",
   "app-authoring/events.md": "421c322f147a6da7a0bdc5513367e25b96667cf34f74b71918c84fdbe91727d1",
-  "app-authoring/integrations.md": "1788ddee892c69a9d895a2d8c7bec63f1d41963ed5b00ed3e6f0b5c4a671d867",
+  "app-authoring/integrations.md": "d9c080ac74cf1c1439e620b10b8355ae5cc82a2dc7f9e47d05755591cc32f0a2",
   "app-authoring/starter.md": "382bd769d7b10e9c09eaa2367755f23153a31a484aaca9c449ab4aac7d61e224",
   "app-authoring/storage.md": "d2c2288c8a6dafa0a88f09e7e91409d9afc08158205ea6d25064d0dee67a33df",
   "app-authoring/tools.md": "769e384ff6ef4c9a7c796da0ba96e8ca289faac746b3c069df5ace5ef8df63f7",
@@ -15,7 +15,7 @@ export const executorSkillDigests: Readonly<Record<string, string>> = {
   "app-authoring/upgrades/0.0.1-beta.90.md": "38c727888b2773efa1d83795e8704f7c38ad9ec27c62fcdd89b5177ec5e338c3",
   "app-authoring/webhooks.md": "8b6e4fa3fbc1641bfa741bc449d8ff1b1db7c7923c2ddec0a134be7a2f7de5d8",
   "app-authoring/workflows.md": "1496edbdb85e138715efa138c63068a11674e6188179f6ee0a92b81e6d9d63e2",
-  "code-mode/SKILL.md": "fef61bb45dd4a059d96731bf5177739f579ff8baf868ff6091848516b00f0f85",
+  "code-mode/SKILL.md": "9dcffacd8e00fc33bc92cdfec12f710e716e81829770952f9779464b25c571c2",
   "executor/SKILL.md": "faa5c5d647873aee2af939130d919fc68daa89be9448f4f9484836041cee0023",
   "executor/feedback.md": "e7a448e274103a1c643e4fd0731c0582b48584983fe6cc8a5d9a9d0ee36c19a8"
 };
