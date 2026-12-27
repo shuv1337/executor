@@ -69,6 +69,10 @@ const repository = Effect.gen(function* () {
     "packages/telemetry/scripts/build-collector.ts",
     path.join(repo, "packages/telemetry/scripts/build-collector.ts"),
   );
+  yield* fs.copyFile(
+    "packages/telemetry/scripts/cargo-gate.ts",
+    path.join(repo, "packages/telemetry/scripts/cargo-gate.ts"),
+  );
   yield* processes.exitCode(ChildProcess.make("git", ["init", "--quiet"], { cwd: repo }));
   const bin = path.join(root, "bin");
   yield* fs.makeDirectory(bin);
