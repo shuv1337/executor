@@ -1,6 +1,6 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Clock, Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Clock, Console, DateTime, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { checkSteps } from "../ci/src/contracts/checks.ts";
 import { forkWorkflows, trunkFor } from "../e2e/preflight.ts";
@@ -71,8 +71,8 @@ const PullRequest = Schema.fromJsonString(
     title: Schema.String,
     body: Schema.String,
     baseRefName: Schema.String,
-    state: Schema.String,
-    headRefOid: Schema.String,
+    state: Schema.optional(Schema.String),
+    headRefOid: Schema.optional(Schema.String),
   }),
 );
 
@@ -89,15 +89,19 @@ const forkCiWarning = (head: string | undefined, runs: typeof ForkRuns.Type | un
   return `WARNING: ${missing} Only local targeted checks and breaks provide verification. Check https://github.com/shuv1337/executor/actions and re-enable Actions on the fork if needed.`;
 };
 
-const checkForkCi = (head: string | undefined) =>
+export const recentForkCiFilter = (now: DateTime.Utc) => [
+  "--created",
+  `>=${DateTime.formatIso(DateTime.subtract(now, { days: 7 }))}`,
+];
+
+const checkForkCi = (pullRequest: typeof PullRequest.Type | undefined) =>
   Effect.gen(function* () {
+    const head =
+      pullRequest?.state === "OPEN" && pullRequest.baseRefName === "v2"
+        ? pullRequest.headRefOid
+        : undefined;
     const filter =
-      head === undefined
-        ? [
-            "--created",
-            `>=${new Date((yield* Clock.currentTimeMillis) - 7 * 86_400_000).toISOString()}`,
-          ]
-        : ["--commit", head];
+      head === undefined ? recentForkCiFilter(yield* DateTime.now) : ["--commit", head];
     const runs = yield* read("gh", [
       "run",
       "list",
@@ -204,6 +208,8 @@ const program = Effect.gen(function* () {
     return yield* new PrCheckFailed({ message: usage });
 
   const branch = yield* read("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const fork = yield* forkWorkflows;
+  const fields = "number,title,body,baseRefName";
   const viewed =
     branch === "HEAD"
       ? undefined
@@ -211,7 +217,7 @@ const program = Effect.gen(function* () {
           "pr",
           "view",
           "--json",
-          "number,title,body,baseRefName,state,headRefOid",
+          fork ? `${fields},state,headRefOid` : fields,
         ]).pipe(
           Effect.mapError((error) =>
             offline(`read ${branch}'s pull request with gh`, error.message),
@@ -234,7 +240,6 @@ const program = Effect.gen(function* () {
   const base = explicitBase ?? pullRequest?.baseRefName;
   const trunk = yield* trunkFor(base);
   const baseBranch = base ?? trunk;
-  const fork = yield* forkWorkflows;
   yield* read("git", [
     "fetch",
     "--quiet",
@@ -408,7 +413,7 @@ const program = Effect.gen(function* () {
       .map((gate) => `- ${gate}`)
       .join("\n")}`,
   );
-  if (fork) yield* checkForkCi(pullRequest?.state === "OPEN" ? pullRequest.headRefOid : undefined);
+  if (fork) yield* checkForkCi(pullRequest);
   if (failed.length > 0) {
     yield* Console.log(`\n${failed.length} of ${outcomes.length} checks failed.`);
     process.exitCode = 1;
