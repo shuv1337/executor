@@ -3700,6 +3700,7 @@ layer(NodeServices.layer)("CI E2E selection", (it) => {
           "apps/hosted/self-host/native/main.go",
           "apps/hosted/self-host/native/go.mod",
           "apps/hosted/self-host/entrypoint.sh",
+          "packages/telemetry/scripts/cargo-gate.ts",
           "e2e/packaged-engine.ts",
           "e2e/support/docker-workflows.ts",
           ...packagedEngineSpecs,
@@ -3826,6 +3827,7 @@ layer(NodeServices.layer)("CI E2E selection", (it) => {
           "packages/telemetry/collector/": "packages/telemetry/collector/src/main.rs",
           "packages/telemetry/scripts/build-collector.ts":
             "packages/telemetry/scripts/build-collector.ts",
+          "packages/telemetry/scripts/cargo-gate.ts": "packages/telemetry/scripts/cargo-gate.ts",
           ".github/actions/collector/": ".github/actions/collector/action.yml",
           ".github/actions/rustup/": ".github/actions/rustup/action.yml",
         };

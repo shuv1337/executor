@@ -68,6 +68,7 @@ export const machineInputKeys = (root = repository) => ({
   collector: `collector-v4-${runner}-${digestOf(root, [
     "packages/telemetry/collector",
     "packages/telemetry/scripts/build-collector.ts",
+    "packages/telemetry/scripts/cargo-gate.ts",
   ])}`,
   ffmpeg: `ffmpeg-debs-v1-${runner}-${installedPackages()}`,
   images_prefix: `self-host-inputs-v2-${runner}-`,

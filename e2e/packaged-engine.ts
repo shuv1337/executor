@@ -17,6 +17,7 @@ export const packagedEngineInputs = [
   "apps/hosted/self-host/entrypoint.sh",
   "packages/telemetry/collector/**",
   "packages/telemetry/scripts/build-collector.ts",
+  "packages/telemetry/scripts/cargo-gate.ts",
   "e2e/packaged-engine.ts",
 ] as const;
 

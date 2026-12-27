@@ -148,6 +148,7 @@ const build = (
             CARGO_HOME: path.join(input.root, "home/.cargo"),
             RUSTUP_HOME: path.join(input.root, "home/.rustup"),
             EXECUTOR_COLLECTOR_CACHE: input.cache,
+            EXECUTOR_CARGO_GATE: "0",
             FAKE_STATE: input.state,
             FAKE_SYSROOT: input.sysroot,
             FAKE_METADATA: input.metadata,

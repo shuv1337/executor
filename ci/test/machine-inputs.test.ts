@@ -18,6 +18,7 @@ const files = {
   "packages/telemetry/collector/rust-toolchain.toml": "toolchain",
   "packages/telemetry/collector/src/main.rs": "collector",
   "packages/telemetry/scripts/build-collector.ts": "collector",
+  "packages/telemetry/scripts/cargo-gate.ts": "collector",
   "apps/hosted/self-host/workerd.json": "workerd",
   "apps/hosted/self-host/native/main.go": "images",
   "apps/hosted/self-host/scripts/package-system.sh": "images",
