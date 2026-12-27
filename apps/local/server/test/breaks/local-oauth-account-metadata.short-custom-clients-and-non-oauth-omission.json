@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning short OAuth client IDs unmasked exposes the raw client_id in accounts.get."
+}

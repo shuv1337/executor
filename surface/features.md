@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 429
+- behaviors: 430
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -176,6 +176,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-list` works: Listing accounts through the API returns the saved accounts with their providers, without any credential values.
 - behavior `api-list` proof: An account connected in the dashboard appears in the list.
 - behavior `api-list` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `oauth-client-metadata` works: Reading an OAuth account exposes its non-secret OAuth client identity (configured name and/or strictly masked client ID plus client source) and last authorization time, updates both on re-authorization while preserving last authorization time across silent token renewals, omits them on non-OAuth accounts, and never exposes raw client IDs, client secrets, or tokens.
+- behavior `oauth-client-metadata` proof: GET on an OAuth account returns oauthClient and lastAuthorizedAt without raw client_id, client_secret, or tokens; silent renewal keeps lastAuthorizedAt unchanged; reconnecting with a replacement client updates maskedClientId and lastAuthorizedAt; GET on a secrets account omits both fields.
+- behavior `oauth-client-metadata` only on: `local-api`
 
 ## accounts.connect-account
 

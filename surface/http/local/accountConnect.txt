@@ -271,7 +271,12 @@ POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.create
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.description: string | null
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.label: string
+POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.lastAuthorizedAt?: string
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.method: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.oauthClient?: closed object
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.owner: string (minLength 1)
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/cancel  200 application/json.reconnectAccount|1: closed object
@@ -288,7 +293,12 @@ POST /account-connect/api/cancel  200 application/json.state|3.account.createdAt
 POST /account-connect/api/cancel  200 application/json.state|3.account.description: string | null
 POST /account-connect/api/cancel  200 application/json.state|3.account.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/cancel  200 application/json.state|3.account.label: string
+POST /account-connect/api/cancel  200 application/json.state|3.account.lastAuthorizedAt?: string
 POST /account-connect/api/cancel  200 application/json.state|3.account.method: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.state|3.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/cancel  200 application/json.state|3.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.state|3.account.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/cancel  200 application/json.state|3.account.oauthClient?: closed object
 POST /account-connect/api/cancel  200 application/json.state|3.account.owner: string (minLength 1)
 POST /account-connect/api/cancel  200 application/json.state|3.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/cancel  200 application/json.state|3.account: closed object
@@ -320,7 +330,12 @@ POST /account-connect/api/oauth/complete  200 application/json.createdAt: string
 POST /account-connect/api/oauth/complete  200 application/json.description: string | null
 POST /account-connect/api/oauth/complete  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/oauth/complete  200 application/json.label: string
+POST /account-connect/api/oauth/complete  200 application/json.lastAuthorizedAt?: string
 POST /account-connect/api/oauth/complete  200 application/json.method: string (minLength 1)
+POST /account-connect/api/oauth/complete  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/oauth/complete  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/oauth/complete  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/oauth/complete  200 application/json.oauthClient?: closed object
 POST /account-connect/api/oauth/complete  200 application/json.owner: string (minLength 1)
 POST /account-connect/api/oauth/complete  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/oauth/complete  200 application/json: closed object
@@ -428,7 +443,12 @@ POST /account-connect/api/oauth/start  200 application/json|2.account.createdAt:
 POST /account-connect/api/oauth/start  200 application/json|2.account.description: string | null
 POST /account-connect/api/oauth/start  200 application/json|2.account.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/oauth/start  200 application/json|2.account.label: string
+POST /account-connect/api/oauth/start  200 application/json|2.account.lastAuthorizedAt?: string
 POST /account-connect/api/oauth/start  200 application/json|2.account.method: string (minLength 1)
+POST /account-connect/api/oauth/start  200 application/json|2.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/oauth/start  200 application/json|2.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/oauth/start  200 application/json|2.account.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/oauth/start  200 application/json|2.account.oauthClient?: closed object
 POST /account-connect/api/oauth/start  200 application/json|2.account.owner: string (minLength 1)
 POST /account-connect/api/oauth/start  200 application/json|2.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/oauth/start  200 application/json|2.account: closed object
@@ -687,7 +707,12 @@ POST /account-connect/api/read  200 application/json.reconnectAccount|1.createdA
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.description: string | null
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.label: string
+POST /account-connect/api/read  200 application/json.reconnectAccount|1.lastAuthorizedAt?: string
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.method: string (minLength 1)
+POST /account-connect/api/read  200 application/json.reconnectAccount|1.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/read  200 application/json.reconnectAccount|1.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/read  200 application/json.reconnectAccount|1.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/read  200 application/json.reconnectAccount|1.oauthClient?: closed object
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.owner: string (minLength 1)
 POST /account-connect/api/read  200 application/json.reconnectAccount|1.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/read  200 application/json.reconnectAccount|1: closed object
@@ -704,7 +729,12 @@ POST /account-connect/api/read  200 application/json.state|3.account.createdAt: 
 POST /account-connect/api/read  200 application/json.state|3.account.description: string | null
 POST /account-connect/api/read  200 application/json.state|3.account.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/read  200 application/json.state|3.account.label: string
+POST /account-connect/api/read  200 application/json.state|3.account.lastAuthorizedAt?: string
 POST /account-connect/api/read  200 application/json.state|3.account.method: string (minLength 1)
+POST /account-connect/api/read  200 application/json.state|3.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/read  200 application/json.state|3.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/read  200 application/json.state|3.account.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/read  200 application/json.state|3.account.oauthClient?: closed object
 POST /account-connect/api/read  200 application/json.state|3.account.owner: string (minLength 1)
 POST /account-connect/api/read  200 application/json.state|3.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/read  200 application/json.state|3.account: closed object
@@ -757,7 +787,12 @@ POST /account-connect/api/submit  200 application/json.createdAt: string
 POST /account-connect/api/submit  200 application/json.description: string | null
 POST /account-connect/api/submit  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /account-connect/api/submit  200 application/json.label: string
+POST /account-connect/api/submit  200 application/json.lastAuthorizedAt?: string
 POST /account-connect/api/submit  200 application/json.method: string (minLength 1)
+POST /account-connect/api/submit  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /account-connect/api/submit  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /account-connect/api/submit  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /account-connect/api/submit  200 application/json.oauthClient?: closed object
 POST /account-connect/api/submit  200 application/json.owner: string (minLength 1)
 POST /account-connect/api/submit  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /account-connect/api/submit  200 application/json: closed object

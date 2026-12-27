@@ -126,10 +126,12 @@ export function acknowledgeAccount(
   credentialsChanged = false,
 ) {
   acknowledgeResourceAccount(get, organization, saved.id, saved);
-  acknowledge(get, accountAtom({ organization, account: saved.id }), (data) => ({
-    ...data,
-    account: saved,
-  }));
+  if (credentialsChanged) invalidate(get, accountAtom({ organization, account: saved.id }));
+  else
+    acknowledge(get, accountAtom({ organization, account: saved.id }), (data) => ({
+      ...data,
+      account: { ...data.account, ...saved },
+    }));
   acknowledge(get, inventoryAtom(organization), (data) => ({
     ...data,
     accounts: upsert(data.accounts, saved),

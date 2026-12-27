@@ -1664,6 +1664,11 @@ const grantFields = {
   tokenRequestFormat: Schema.optional(OAuthTokenRequestFormat),
   response: JsonObject,
   expiresAt: Schema.optional(Schema.Number),
+  /**
+   * Epoch milliseconds of the most recent interactive OAuth authorization (or client-credentials
+   * setup). Preserved across silent token renewals; absent on grants saved before it was recorded.
+   */
+  authorizedAt: Schema.optional(Schema.Number),
   fields: JsonObject,
   /**
    * When a renewal last started because an app reported the token rejected, whether or not it
@@ -1728,6 +1733,7 @@ export const OAuthGrant = Schema.Union([
     firstParty: FirstPartyOAuthClientId,
     response: JsonObject,
     expiresAt: Schema.optional(Schema.Number),
+    authorizedAt: Schema.optional(Schema.Number),
     fields: JsonObject,
     rejectionRenewalAt: Schema.optional(Schema.Number),
     refreshToken: Schema.optional(Schema.NonEmptyString),

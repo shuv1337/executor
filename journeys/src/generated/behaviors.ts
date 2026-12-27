@@ -12,6 +12,7 @@ export const behaviorIds = [
   "accounts.browse-accounts/api-list",
   "accounts.browse-accounts/empty",
   "accounts.browse-accounts/list",
+  "accounts.browse-accounts/oauth-client-metadata",
   "accounts.browse-accounts/only-your-accounts",
   "accounts.browse-accounts/search",
   "accounts.connect-account/api-connection-link",

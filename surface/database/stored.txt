@@ -169,7 +169,9 @@ record  Account  value{1}.createdAt: Date
 record  Account  value{1}.description: NullOr<String>
 record  Account  value{1}.id: brand<String, "acc">
 record  Account  value{1}.label: String
+record  Account  value{1}.lastAuthorizedAt: optionalKey<Date>
 record  Account  value{1}.method: NonEmptyString
+record  Account  value{1}.oauthClient: optionalKey<typeof AccountOAuthClient>
 record  Account  value{1}.owner: brand<NonEmptyString, "OwnerId">
 record  Account  value{1}.provider: brand<String, "prv">
 record  AccountCheckWarning  declared in packages/sdk/src/contracts/account-connection.ts
@@ -177,6 +179,12 @@ record  AccountCheckWarning  type: (typeof AccountCheckWarning)["Type"]
 record  AccountCheckWarning  value: Struct<{1}>
 record  AccountCheckWarning  value{1}.kind: Literals<readonly ["rate_limited", "unavailable", "rejected", "unverified"]>
 record  AccountCheckWarning  value{1}.message: String
+record  AccountOAuthClient  declared in packages/sdk/src/contracts/account.ts
+record  AccountOAuthClient  type: (typeof AccountOAuthClient)["Type"]
+record  AccountOAuthClient  value: Struct<{1}>
+record  AccountOAuthClient  value{1}.clientSource: Literals<readonly ["default", "registered", "custom", "cimd"]>
+record  AccountOAuthClient  value{1}.maskedClientId: optionalKey<NonEmptyString>
+record  AccountOAuthClient  value{1}.name: optionalKey<NonEmptyString>
 record  AccountRequirement  declared in packages/sdk/src/contracts/apps.ts
 record  AccountRequirement  type: (typeof AccountRequirement)["Type"]
 record  AccountRequirement  value: Struct<{1}>
@@ -510,6 +518,7 @@ record  OAuthFirstPartyAttempt  value{1}.verifier: optionalKey<NonEmptyString>
 record  OAuthGrant  const, type
 record  OAuthGrant  type: (typeof OAuthGrant)["Type"]
 record  OAuthGrant  value: Union<readonly [Struct<{1}>, Struct<{2}>, Struct<{3}>]>
+record  OAuthGrant  value{1}.authorizedAt: optional<Number>
 record  OAuthGrant  value{1}.client: typeof OAuthRegistration
 record  OAuthGrant  value{1}.connectionClient: optionalKey<typeof OAuthConnectionClient>
 record  OAuthGrant  value{1}.expiresAt: optional<Number>
@@ -526,6 +535,7 @@ record  OAuthGrant  value{1}.scopes: optionalKey<$Array<String>>
 record  OAuthGrant  value{1}.server: typeof OAuthServer
 record  OAuthGrant  value{1}.tokenRequestFormat: optional<Literals<readonly ["form", "json"]>>
 record  OAuthGrant  value{1}.tokenResponse: optional<typeof OAuthTokenResponse>
+record  OAuthGrant  value{2}.authorizedAt: optional<Number>
 record  OAuthGrant  value{2}.client: typeof OAuthConfidentialRegistration
 record  OAuthGrant  value{2}.expiresAt: optional<Number>
 record  OAuthGrant  value{2}.fields: $Record<String, Codec<Json, Json, never, never>>
@@ -538,6 +548,7 @@ record  OAuthGrant  value{2}.scopeSeparator: optional<NonEmptyString>
 record  OAuthGrant  value{2}.scopes: $Array<String>
 record  OAuthGrant  value{2}.server: typeof OAuthTokenServer
 record  OAuthGrant  value{2}.tokenRequestFormat: optional<Literals<readonly ["form", "json"]>>
+record  OAuthGrant  value{3}.authorizedAt: optional<Number>
 record  OAuthGrant  value{3}.expiresAt: optional<Number>
 record  OAuthGrant  value{3}.fields: $Record<String, Codec<Json, Json, never, never>>
 record  OAuthGrant  value{3}.firstParty: brand<String, "FirstPartyOAuthClientId">
@@ -702,7 +713,9 @@ record  StoredAccount  value{1}.description: NullOr<String>
 record  StoredAccount  value{1}.encryptedCredentials: RedactedFromValue<Uint8Array>
 record  StoredAccount  value{1}.id: brand<String, "acc">
 record  StoredAccount  value{1}.label: String
+record  StoredAccount  value{1}.lastAuthorizedAt: optionalKey<Date>
 record  StoredAccount  value{1}.method: NonEmptyString
+record  StoredAccount  value{1}.oauthClient: optionalKey<typeof AccountOAuthClient>
 record  StoredAccount  value{1}.owner: brand<NonEmptyString, "OwnerId">
 record  StoredAccount  value{1}.provider: brand<String, "prv">
 record  StoredApp  const, type

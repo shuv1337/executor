@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Skipping OAuth metadata enrichment in accounts.get drops oauthClient and lastAuthorizedAt from OAuth account responses."
+}

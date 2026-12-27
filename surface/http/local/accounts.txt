@@ -49,7 +49,12 @@ GET /v1/accounts  200 application/json[].createdAt: string
 GET /v1/accounts  200 application/json[].description: string | null
 GET /v1/accounts  200 application/json[].id: string (pattern "^acc_", minLength 3)
 GET /v1/accounts  200 application/json[].label: string
+GET /v1/accounts  200 application/json[].lastAuthorizedAt?: string
 GET /v1/accounts  200 application/json[].method: string (minLength 1)
+GET /v1/accounts  200 application/json[].oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /v1/accounts  200 application/json[].oauthClient?.maskedClientId?: string (minLength 1)
+GET /v1/accounts  200 application/json[].oauthClient?.name?: string (minLength 1)
+GET /v1/accounts  200 application/json[].oauthClient?: closed object
 GET /v1/accounts  200 application/json[].owner: string (minLength 1)
 GET /v1/accounts  200 application/json[].provider: string (pattern "^prv_[\\s\\S]+$")
 GET /v1/accounts  200 application/json[]: closed object
@@ -65,12 +70,17 @@ GET /v1/accounts/:account  200 application/json.createdAt: string
 GET /v1/accounts/:account  200 application/json.description: string | null
 GET /v1/accounts/:account  200 application/json.id: string (pattern "^acc_", minLength 3)
 GET /v1/accounts/:account  200 application/json.label: string
+GET /v1/accounts/:account  200 application/json.lastAuthorizedAt?: string
 GET /v1/accounts/:account  200 application/json.method: string (minLength 1)
+GET /v1/accounts/:account  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /v1/accounts/:account  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+GET /v1/accounts/:account  200 application/json.oauthClient?.name?: string (minLength 1)
+GET /v1/accounts/:account  200 application/json.oauthClient?: closed object
 GET /v1/accounts/:account  200 application/json.owner: string (minLength 1)
 GET /v1/accounts/:account  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /v1/accounts/:account  200 application/json: closed object
 GET /v1/accounts/:account  api middleware executor/RequestRejection
-GET /v1/accounts/:account  description: Read saved account metadata without credentials.
+GET /v1/accounts/:account  description: Read saved account metadata without credentials. OAuth accounts also include non-secret client identity (`oauthClient`) and `lastAuthorizedAt`.
 GET /v1/accounts/:account  endpoint accounts.get
 GET /v1/accounts/:account  error 400: RequestInvalid
 GET /v1/accounts/:account  error 404: AccountNotFound
@@ -602,7 +612,12 @@ PATCH /v1/accounts/:account  200 application/json.createdAt: string
 PATCH /v1/accounts/:account  200 application/json.description: string | null
 PATCH /v1/accounts/:account  200 application/json.id: string (pattern "^acc_", minLength 3)
 PATCH /v1/accounts/:account  200 application/json.label: string
+PATCH /v1/accounts/:account  200 application/json.lastAuthorizedAt?: string
 PATCH /v1/accounts/:account  200 application/json.method: string (minLength 1)
+PATCH /v1/accounts/:account  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PATCH /v1/accounts/:account  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+PATCH /v1/accounts/:account  200 application/json.oauthClient?.name?: string (minLength 1)
+PATCH /v1/accounts/:account  200 application/json.oauthClient?: closed object
 PATCH /v1/accounts/:account  200 application/json.owner: string (minLength 1)
 PATCH /v1/accounts/:account  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 PATCH /v1/accounts/:account  200 application/json: closed object

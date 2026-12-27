@@ -7,6 +7,7 @@ import type { AccountDetail, FailureProps } from "../../contracts/dashboard.ts";
 import { Avatar, AvatarFallback, AvatarImage } from "../components/avatar.tsx";
 import { Button } from "../components/button.tsx";
 import { LocalTime, shortMoment } from "../components/local-time.tsx";
+import { AccountOAuthDetails } from "./account-oauth-details.ts";
 import { formatMoment, useDisplayFormat } from "../hooks/display-format.ts";
 
 type AccountInfo = NonNullable<AccountHealth["info"]>;
@@ -149,6 +150,7 @@ export function AccountHealthPanel<E>({
           <AccountIdentity info={health.info} />
         </p>
       )}
+      <AccountOAuthDetails account={data.account} />
       {apps.length === 0 ? (
         <p className="text-[13px] text-muted-foreground">
           No apps use this account, so nothing checks it.

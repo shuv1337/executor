@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 36        | 20             | 8       | 8       |
+| `local-api`     | 37        | 20             | 8       | 9       |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -581,6 +581,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 
 - `accounts.app-accounts/api-credential-check` (works): blocked: map and product disagree: the map says the API reports, per requirement, whether the linked account works and reports a requirement with no linked account as missing; Local's API offers only POST /v1/apps/:app/credential-checks, which its own documentation says checks credentials passed in the request before they are saved and records nothing, and no Local API endpoint reports a requirement's linked account
 - `accounts.browse-accounts/api-list` (works): journey `api-accounts.list-local`
+- `accounts.browse-accounts/oauth-client-metadata` (works): none
 - `accounts.connect-account/api-connection-link` (works): journey `api-accounts.link-local`
 - `accounts.connect-oauth/api-oauth-start` (works): journey `api-connect.oauth-local`
 - `accounts.connect-oauth/retire-rejected-dcr-client` (works): none

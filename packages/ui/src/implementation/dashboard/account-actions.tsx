@@ -19,6 +19,7 @@ import {
   accountDescriptionValue,
   type AccountMetadataUpdate,
 } from "./account-description.tsx";
+import { AccountOAuthDetails } from "./account-oauth-details.ts";
 import { ProviderIcon } from "./common.tsx";
 import { useDashboard } from "./context.tsx";
 
@@ -101,7 +102,7 @@ export function EditAccountForm<E>({
   onDone,
   cancel,
 }: {
-  readonly account: Pick<Account, "label" | "description">;
+  readonly account: Pick<Account, "label" | "description" | "oauthClient" | "lastAuthorizedAt">;
   readonly update: (changes: AccountMetadataUpdate) => Promise<Exit.Exit<unknown, E>>;
   readonly Failure: ComponentType<FailureProps<NoInfer<E>>>;
   readonly disabledReason?: string | undefined;
@@ -157,6 +158,7 @@ export function EditAccountForm<E>({
         disabled={pending}
         disabledReason={disabledReason}
       />
+      <AccountOAuthDetails account={account} />
       {error && <Failure cause={error} />}
       <div className="flex items-center gap-5 text-[13px] [&_a]:text-muted-foreground">
         <Button type="submit" loading={pending} disabledReason={disabledReason}>

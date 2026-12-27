@@ -22,7 +22,12 @@ GET /api/organizations/:organization/accounts/:account  200 application/json.acc
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.description: string | null
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.label: string
+GET /api/organizations/:organization/accounts/:account  200 application/json.account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.method: string (minLength 1)
+GET /api/organizations/:organization/accounts/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/accounts/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/accounts/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/accounts/:account  200 application/json.account.oauthClient?: closed object
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.owner: string (minLength 1)
 GET /api/organizations/:organization/accounts/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/accounts/:account  200 application/json.account: closed object
@@ -790,7 +795,12 @@ GET /api/organizations/:organization/connections/:connection  200 application/js
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.description: string | null
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.label: string
+GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.lastAuthorizedAt?: string
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.method: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.oauthClient?: closed object
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.owner: string (minLength 1)
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/connections/:connection  200 application/json.reconnectAccount|1: closed object
@@ -808,7 +818,12 @@ GET /api/organizations/:organization/connections/:connection  200 application/js
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.description: string | null
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.label: string
+GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.method: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.oauthClient?: closed object
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.owner: string (minLength 1)
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/connections/:connection  200 application/json.state|3.account: closed object
@@ -922,7 +937,12 @@ PATCH /api/organizations/:organization/accounts/:account  200 application/json.c
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.description: string | null
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.id: string (pattern "^acc_", minLength 3)
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.label: string
+PATCH /api/organizations/:organization/accounts/:account  200 application/json.lastAuthorizedAt?: string
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.method: string (minLength 1)
+PATCH /api/organizations/:organization/accounts/:account  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PATCH /api/organizations/:organization/accounts/:account  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+PATCH /api/organizations/:organization/accounts/:account  200 application/json.oauthClient?.name?: string (minLength 1)
+PATCH /api/organizations/:organization/accounts/:account  200 application/json.oauthClient?: closed object
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.owner: string (minLength 1)
 PATCH /api/organizations/:organization/accounts/:account  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 PATCH /api/organizations/:organization/accounts/:account  200 application/json: closed object
@@ -1011,7 +1031,12 @@ POST /api/organizations/:organization/connections/:connection/oauth/complete  20
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.description: string | null
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.label: string
+POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.lastAuthorizedAt?: string
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.method: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.oauthClient?: closed object
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.owner: string (minLength 1)
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/connections/:connection/oauth/complete  200 application/json: closed object
@@ -1042,7 +1067,12 @@ POST /api/organizations/:organization/connections/:connection/oauth/start  200 a
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.description: string | null
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.label: string
+POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.lastAuthorizedAt?: string
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.method: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.oauthClient?: closed object
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.owner: string (minLength 1)
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/connections/:connection/oauth/start  200 application/json|2.account: closed object
@@ -1078,7 +1108,12 @@ POST /api/organizations/:organization/connections/:connection/submit  200 applic
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.description: string | null
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.label: string
+POST /api/organizations/:organization/connections/:connection/submit  200 application/json.lastAuthorizedAt?: string
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.method: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/submit  200 application/json.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/connections/:connection/submit  200 application/json.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/submit  200 application/json.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/connections/:connection/submit  200 application/json.oauthClient?: closed object
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.owner: string (minLength 1)
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/connections/:connection/submit  200 application/json: closed object

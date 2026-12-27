@@ -65,7 +65,12 @@ GET /api/organizations/:organization/apps/:app/accounts/app  200 application/jso
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.description: string | null
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.label: string
+GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.method: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.oauthClient?: closed object
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.owner: string (minLength 1)
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/apps/:app/accounts/app  200 application/json[].account: closed object
@@ -123,7 +128,12 @@ GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 ap
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.description: string | null
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.label: string
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.method: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.oauthClient?: closed object
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.owner: string (minLength 1)
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/apps/:app/accounts/app/:requirement  200 application/json.accounts[].account: closed object
@@ -155,7 +165,12 @@ GET /api/organizations/:organization/apps/:app/accounts/user  200 application/js
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.description: string | null
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.label: string
+GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.method: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.oauthClient?: closed object
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.owner: string (minLength 1)
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/apps/:app/accounts/user  200 application/json[].account: closed object
@@ -213,7 +228,12 @@ GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 a
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.description: string | null
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.id: string (pattern "^acc_", minLength 3)
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.label: string
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.lastAuthorizedAt?: string
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.method: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.maskedClientId?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?.name?: string (minLength 1)
+GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.oauthClient?: closed object
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.owner: string (minLength 1)
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account.provider: string (pattern "^prv_[\\s\\S]+$")
 GET /api/organizations/:organization/apps/:app/accounts/user/:requirement  200 application/json.accounts[].account: closed object
@@ -469,7 +489,12 @@ POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connec
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.description: string | null
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.label: string
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.lastAuthorizedAt?: string
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.method: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?: closed object
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.owner: string (minLength 1)
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.reconnectAccount|1: closed object
@@ -487,7 +512,12 @@ POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connec
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.description: string | null
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.label: string
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.lastAuthorizedAt?: string
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.method: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.oauthClient?: closed object
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.owner: string (minLength 1)
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/apps/:app/accounts/app/:requirement/connections  200 application/json.state|3.account: closed object
@@ -752,7 +782,12 @@ POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/conne
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.description: string | null
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.label: string
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.lastAuthorizedAt?: string
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.method: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.oauthClient?: closed object
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.owner: string (minLength 1)
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.reconnectAccount|1: closed object
@@ -770,7 +805,12 @@ POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/conne
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.description: string | null
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.id: string (pattern "^acc_", minLength 3)
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.label: string
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.lastAuthorizedAt?: string
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.method: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.oauthClient?.maskedClientId?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.oauthClient?.name?: string (minLength 1)
+POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.oauthClient?: closed object
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.owner: string (minLength 1)
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account.provider: string (pattern "^prv_[\\s\\S]+$")
 POST /api/organizations/:organization/apps/:app/accounts/user/:requirement/connections  200 application/json.state|3.account: closed object
@@ -810,7 +850,12 @@ PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:accoun
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.description: string | null
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.label: string
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.lastAuthorizedAt?: string
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.method: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.oauthClient?: closed object
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.owner: string (minLength 1)
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 PUT /api/organizations/:organization/apps/:app/accounts/app/:requirement/:account  200 application/json.account: closed object
@@ -869,7 +914,12 @@ PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:accou
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.description: string | null
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.id: string (pattern "^acc_", minLength 3)
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.label: string
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.lastAuthorizedAt?: string
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.method: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.clientSource: "default" | "registered" | "custom" | "cimd"
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.maskedClientId?: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?.name?: string (minLength 1)
+PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.oauthClient?: closed object
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.owner: string (minLength 1)
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account.provider: string (pattern "^prv_[\\s\\S]+$")
 PUT /api/organizations/:organization/apps/:app/accounts/user/:requirement/:account  200 application/json.account: closed object

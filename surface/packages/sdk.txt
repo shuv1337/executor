@@ -8,7 +8,9 @@
 @executor-js/sdk  Account  value{1}.description: NullOr<String>
 @executor-js/sdk  Account  value{1}.id: brand<String, "acc">
 @executor-js/sdk  Account  value{1}.label: String
+@executor-js/sdk  Account  value{1}.lastAuthorizedAt: optionalKey<Date>
 @executor-js/sdk  Account  value{1}.method: NonEmptyString
+@executor-js/sdk  Account  value{1}.oauthClient: optionalKey<typeof AccountOAuthClient>
 @executor-js/sdk  Account  value{1}.owner: brand<NonEmptyString, "OwnerId">
 @executor-js/sdk  Account  value{1}.provider: brand<String, "prv">
 @executor-js/sdk  AccountAppHealth  const, type
@@ -215,6 +217,15 @@
 @executor-js/sdk  AccountNotLinkedToApp  static{1}.app: string & Brand<"app">
 @executor-js/sdk  AccountNotLinkedToApp.account: string & Brand<"acc">
 @executor-js/sdk  AccountNotLinkedToApp.app: string & Brand<"app">
+@executor-js/sdk  AccountOAuthClient  const, type
+@executor-js/sdk  AccountOAuthClient  type: (typeof AccountOAuthClient)["Type"]
+@executor-js/sdk  AccountOAuthClient  value: Struct<{1}>
+@executor-js/sdk  AccountOAuthClient  value{1}.clientSource: Literals<readonly ["default", "registered", "custom", "cimd"]>
+@executor-js/sdk  AccountOAuthClient  value{1}.maskedClientId: optionalKey<NonEmptyString>
+@executor-js/sdk  AccountOAuthClient  value{1}.name: optionalKey<NonEmptyString>
+@executor-js/sdk  AccountOAuthClientSource  const, type
+@executor-js/sdk  AccountOAuthClientSource  type: (typeof AccountOAuthClientSource)["Type"]
+@executor-js/sdk  AccountOAuthClientSource  value: Literals<readonly ["default", "registered", "custom", "cimd"]>
 @executor-js/sdk  AccountRequired  const, type
 @executor-js/sdk  AccountRequired  type: (typeof AccountRequired)["Type"]
 @executor-js/sdk  AccountRequired  value: Class<AccountRequired, ErrorFields@packages/utils/src/user-facing-error.ts<"AccountRequired", {1}>, UserFacingError>
@@ -5290,6 +5301,7 @@
 @executor-js/sdk  OAuthFirstPartyAttempt  value{1}.state: NonEmptyString
 @executor-js/sdk  OAuthFirstPartyAttempt  value{1}.verifier: optionalKey<NonEmptyString>
 @executor-js/sdk  OAuthFirstPartyGrant  type
+@executor-js/sdk  OAuthFirstPartyGrant.authorizedAt?: number | undefined
 @executor-js/sdk  OAuthFirstPartyGrant.expiresAt?: number | undefined
 @executor-js/sdk  OAuthFirstPartyGrant.fields: JsonObject
 @executor-js/sdk  OAuthFirstPartyGrant.firstParty: string & Brand<"FirstPartyOAuthClientId">
@@ -5303,6 +5315,7 @@
 @executor-js/sdk  OAuthGrant  const, type
 @executor-js/sdk  OAuthGrant  type: (typeof OAuthGrant)["Type"]
 @executor-js/sdk  OAuthGrant  value: Union<readonly [Struct<{1}>, Struct<{2}>, Struct<{3}>]>
+@executor-js/sdk  OAuthGrant  value{1}.authorizedAt: optional<Number>
 @executor-js/sdk  OAuthGrant  value{1}.client: typeof OAuthRegistration
 @executor-js/sdk  OAuthGrant  value{1}.connectionClient: optionalKey<typeof OAuthConnectionClient>
 @executor-js/sdk  OAuthGrant  value{1}.expiresAt: optional<Number>
@@ -5319,6 +5332,7 @@
 @executor-js/sdk  OAuthGrant  value{1}.server: typeof OAuthServer
 @executor-js/sdk  OAuthGrant  value{1}.tokenRequestFormat: optional<Literals<readonly ["form", "json"]>>
 @executor-js/sdk  OAuthGrant  value{1}.tokenResponse: optional<typeof OAuthTokenResponse>
+@executor-js/sdk  OAuthGrant  value{2}.authorizedAt: optional<Number>
 @executor-js/sdk  OAuthGrant  value{2}.client: typeof OAuthConfidentialRegistration
 @executor-js/sdk  OAuthGrant  value{2}.expiresAt: optional<Number>
 @executor-js/sdk  OAuthGrant  value{2}.fields: $Record<String, Codec<Json, Json, never, never>>
@@ -5331,6 +5345,7 @@
 @executor-js/sdk  OAuthGrant  value{2}.scopes: $Array<String>
 @executor-js/sdk  OAuthGrant  value{2}.server: typeof OAuthTokenServer
 @executor-js/sdk  OAuthGrant  value{2}.tokenRequestFormat: optional<Literals<readonly ["form", "json"]>>
+@executor-js/sdk  OAuthGrant  value{3}.authorizedAt: optional<Number>
 @executor-js/sdk  OAuthGrant  value{3}.expiresAt: optional<Number>
 @executor-js/sdk  OAuthGrant  value{3}.fields: $Record<String, Codec<Json, Json, never, never>>
 @executor-js/sdk  OAuthGrant  value{3}.firstParty: brand<String, "FirstPartyOAuthClientId">
@@ -7503,7 +7518,9 @@
 @executor-js/sdk  StoredAccount  value{1}.encryptedCredentials: RedactedFromValue<Uint8Array>
 @executor-js/sdk  StoredAccount  value{1}.id: brand<String, "acc">
 @executor-js/sdk  StoredAccount  value{1}.label: String
+@executor-js/sdk  StoredAccount  value{1}.lastAuthorizedAt: optionalKey<Date>
 @executor-js/sdk  StoredAccount  value{1}.method: NonEmptyString
+@executor-js/sdk  StoredAccount  value{1}.oauthClient: optionalKey<typeof AccountOAuthClient>
 @executor-js/sdk  StoredAccount  value{1}.owner: brand<NonEmptyString, "OwnerId">
 @executor-js/sdk  StoredAccount  value{1}.provider: brand<String, "prv">
 @executor-js/sdk  StoredApp  const, type
@@ -9023,6 +9040,8 @@
 @executor-js/sdk  makeExecutorStorage  const
 @executor-js/sdk  makeExecutorStorage  signature: (options: {1}) => Effect<ExecutorDatabase, never, SqlClient>
 @executor-js/sdk  makeExecutorStorage{1}.provider: "cockroachdb" | "mssql" | "mysql" | "postgresql" | "sqlite"
+@executor-js/sdk  maskOAuthClientId  const
+@executor-js/sdk  maskOAuthClientId  signature: (clientId: string) => string
 @executor-js/sdk  maxBuildMessageLength  const
 @executor-js/sdk  maxBuildMessageLength  value: 4096
 @executor-js/sdk  maxOAuthServiceErrorLength  const
