@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 434
+- behaviors: 437
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2783,6 +2783,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `pauses-for-approval` proof: After resume, the same program continues from that call instead of starting again.
 - behavior `program-error` fails: A program that throws returns the error; calls that already completed are not rolled back.
 - behavior `program-error` proof: The completed calls' effects remain at the service.
+- behavior `unknown-tool-closest` refuses: A program that calls a tool an app does not have fails as UnknownTool, naming the app's closest tools and the search call that lists the app's tools a page at a time. An app with more than 500 tools, or a name longer than 256 characters, gets the search call and no closest tools.
+- behavior `unknown-tool-closest` proof: No tool is called, each tool named can be called as written, and following the search named to its last page lists every tool of the app.
+- behavior `unknown-tool-closest` only on: `mcp`
+- behavior `unknown-app-closest` refuses: A program that reaches an app that does not exist fails as UnknownTool, naming the apps whose names are close to it and how to list the apps it can call.
+- behavior `unknown-app-closest` proof: No tool is called, each app named is one the program can reach, and an app name unlike any other, a name with no letters or digits, or a caller with more than 500 apps names none.
+- behavior `unknown-app-closest` only on: `mcp`
 - behavior `limits` refuses: A program that runs too long or makes too many tool calls is stopped with a message saying which limit it hit.
 - behavior `limits` proof: No further tool calls from that program are recorded.
 
@@ -2843,6 +2849,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `namespace-search-lists` works: Search with a namespace and no query lists that app's tools, through the search tool and through tools.search and search() inside execute, and next stays in the namespace. An app named tools is its own namespace.
 - behavior `namespace-search-lists` proof: Following next reaches every tool of the app exactly once and none of another app, and an app named tools lists only its own tools through its router and search.
 - behavior `namespace-search-lists` only on: `mcp`
+- behavior `search-unknown-app-closest` refuses: Search with a namespace that names no app returns no tools and a notice naming the apps whose names are close to it, through the search tool and through tools.search inside execute. A namespace that cannot be an app name, such as one with a capital letter or an underscore, gets the notice when an app name is close to it.
+- behavior `search-unknown-app-closest` proof: The notice names the app one typing mistake away, Gmail and git_hub name gmail and git-hub, and a namespace unlike any app name names none.
+- behavior `search-unknown-app-closest` only on: `mcp`
 - behavior `router-listing-no-wait` works: An MCP agent's app routers never wait for Executor to evaluate an app. A router whose app has no saved operations yet, or whose last evaluation was partial, lists its accounts and says its operations are listed on demand until a background evaluation saves them. Direct (all-tools) listings and search still wait.
 - behavior `router-listing-no-wait` proof: A listing returns while app evaluations are held, starts at most two of them, and a later listing shows the apps they filled. Partial or failing apps are left for 10 minutes so healthy apps fill first, concurrent listings never evaluate one app twice, a deploy hides earlier operations, and aged operations are still shown while at most two renew.
 - behavior `router-listing-no-wait` only on: `mcp`

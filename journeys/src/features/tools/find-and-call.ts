@@ -78,6 +78,15 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "search-unknown-app-closest",
+      outcome: "refuses",
+      observed:
+        "Search with a namespace that names no app returns no tools and a notice naming the apps whose names are close to it, through the search tool and through tools.search inside execute. A namespace that cannot be an app name, such as one with a capital letter or an underscore, gets the notice when an app name is close to it.",
+      proof:
+        "The notice names the app one typing mistake away, Gmail and git_hub name gmail and git-hub, and a namespace unlike any app name names none.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-listing-no-wait",
       outcome: "works",
       observed:

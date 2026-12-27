@@ -1,0 +1,16 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -1985,11 +1985,7 @@ const unknownTool = (
+ };
+ 
+ const closestTools = (path: string, slug: string, entries: ReadonlyArray<Entry>) => {
+-  const closest = nearestOfFew(
+-    path,
+-    entries.map((entry) => entry.path),
+-    3,
+-  ).map((match) => CodeMode.toolExpression(match));
++  const closest = nearestOfFew(path, [], 3).map((match) => CodeMode.toolExpression(match));
+   const listing = `tools.search({ namespace: ${JSON.stringify(slug)} }) lists the tools of '${slug}' with their input types a page at a time: call tools.search(next) with each result's next until next is null. tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
+   return closest.length === 0
+     ? listing

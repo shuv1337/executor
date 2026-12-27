@@ -75,6 +75,24 @@ export const feature: Feature = {
       proof: "The completed calls' effects remain at the service.",
     },
     {
+      id: "unknown-tool-closest",
+      outcome: "refuses",
+      observed:
+        "A program that calls a tool an app does not have fails as UnknownTool, naming the app's closest tools and the search call that lists the app's tools a page at a time. An app with more than 500 tools, or a name longer than 256 characters, gets the search call and no closest tools.",
+      proof:
+        "No tool is called, each tool named can be called as written, and following the search named to its last page lists every tool of the app.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "unknown-app-closest",
+      outcome: "refuses",
+      observed:
+        "A program that reaches an app that does not exist fails as UnknownTool, naming the apps whose names are close to it and how to list the apps it can call.",
+      proof:
+        "No tool is called, each app named is one the program can reach, and an app name unlike any other, a name with no letters or digits, or a caller with more than 500 apps names none.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "limits",
       outcome: "refuses",
       observed:

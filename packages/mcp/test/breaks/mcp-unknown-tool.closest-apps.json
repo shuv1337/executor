@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the app names to compare against, a mistyped app name is only told that no such app existed, not which app it could have meant."
+}

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Without the app's listed tools to compare against, a mistyped tool name gets the search call but none of the app's tools it could have meant."
+}

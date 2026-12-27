@@ -171,8 +171,16 @@ return await ${tools}.status({});`,
         ]);
         expect(sameProgram.execution.error?.kind).toBe("UnknownTool");
         expect(sameProgram.execution.error?.suggestions).toEqual([
-          `This execute loaded '${app.slug}' from version ${recovered} when it first reached the app. If the app was deployed after that, call its new tools in a new execute. If the tool was added to the service behind the app, Executor is checking the app for new tools now; they appear within a few minutes, so call it again in a new execute. Otherwise use search to find the app's tools.`,
+          expect.stringContaining(
+            `This execute loaded '${app.slug}' from version ${recovered} when it first reached the app. If the app was deployed after that, call its new tools in a new execute. If the tool was added to the service behind the app, Executor is checking the app for new tools now; they appear within a few minutes, so call it again in a new execute. Otherwise use search to find the app's tools. Closest tools in '${app.slug}': `,
+          ),
         ]);
+        for (const taught of [
+          `${tools}.ping`,
+          `${tools}.diagnose`,
+          `tools.search({ namespace: ${slug} }) lists the tools of '${app.slug}' with their input types a page at a time: call tools.search(next) with each result's next until next is null.`,
+        ])
+          expect(sameProgram.execution.error?.suggestions?.[0]).toContain(taught);
         const nextProgram = yield* execute(
           "Call the new tool in the next execute",
           `return await ${tools}.status({});`,
@@ -195,7 +203,7 @@ return await tools[${JSON.stringify(createdSlug)}].ping({});`,
         created.push(createdApp.id);
         expect(creating.execution.error?.kind).toBe("UnknownTool");
         expect(creating.execution.error?.suggestions).toEqual([
-          `No app '${createdSlug}' existed when this execute started. If it was created or deployed during this execute, call it in a new execute. Otherwise use search to find available tools.`,
+          `No app '${createdSlug}' existed when this execute started. If it was created or deployed during this execute, call it in a new execute. Otherwise use search to find available tools. Object.keys(tools) lists every app this execute can call, and tools.search({ query: "<words>" }) finds tools across them.`,
         ]);
 
         const fresh = yield* deploy(`Fresh ${randomUUID().slice(0, 8)}`, source("ping"));

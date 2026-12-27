@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 63        | 5    | 44           | 5         | 9       |
 | `publishing`    | 17        | 0    | 8            | 1         | 8       |
 | `accounts`      | 47        | 0    | 30           | 4         | 13      |
-| `tools`         | 57        | 1    | 25           | 23        | 8       |
+| `tools`         | 60        | 1    | 25           | 26        | 8       |
 | `skills`        | 11        | 1    | 9            | 0         | 1       |
 | `automation`    | 36        | 0    | 22           | 10        | 4       |
 | `approvals`     | 17        | 0    | 11           | 3         | 3       |
 | `connections`   | 25        | 1    | 15           | 4         | 5       |
 | `activity`      | 8         | 0    | 7            | 0         | 1       |
 | `desktop`       | 33        | 0    | 0            | 0         | 33      |
-| all             | 434       | 10   | 239          | 54        | 131     |
+| all             | 437       | 10   | 239          | 57        | 131     |
 
 ## Entrypoints
 
@@ -333,6 +333,7 @@ The only tests that reach code without a public surface. Each states a rule over
 - `event-follow-late-commit-overlap` in `packages/sdk/test/event-follow.test.ts`: Each live poll re-reads a 10-second overlap window and deduplicates by row ID while advancing the emitted cursor only to max(startOrResumePoint, now - 10_000), so rows whose createdAt precedes earlier polls but commit within 10 seconds are delivered exactly once. No surface shows it: A late-committed row whose createdAt predates an earlier poll cannot be arranged reliably through a public HTTP or MCP surface; inserting a backdated row into the store under a controlled Effect Clock proves the 10-second overlap and deduplication rule deterministically.
 - `event-follow-idle-standing-revocation` in `packages/sdk/test/event-follow.test.ts`: events.follow checks subscriber standing on startup and on every live poll tick, so revoking an idle grant terminates the stream with EventAccessRevoked even when no events arrive. No surface shows it: events/stream shows the revocation on Local; that standing is read on every tick, however the host answers it, shows only on the store itself.
 - `batch-browser-preserves-unsampled-traceparent` in `packages/dashboard-start/test/batch-traceparent.test.ts`: Dashboard batch-host isolates per-read traceparent headers and strips stale b3, tracestate, and x-b3-* propagation headers from the batch envelope while preserving -00/-01 flags end to end. No surface shows it: No HTTP response body exposes internal request trace headers; verifying serialized BatchRead payloads, stripped B3/tracestate headers on the synthesized host request, and in-process fetch headers requires inspecting the dashboard-start transport boundary directly.
+- `devtools-requests-carry-no-trace-context` in `packages/devtools/test/untraced-requests.test.ts`: The dev tools widget, which every dashboard page mounts outside the page's telemetry runtime, sends its status read and its operator and pairing actions with no traceparent, tracestate, b3 or x-b3-* header. No surface shows it: No response, page or log shows the headers a browser request left with; the widget's atoms are run against a recording fetch to read them.
 - `browser-approval-renders-terminal-reason-and-expiry` in `packages/ui/test/browser-approval.test.ts`: ApprovalResultView renders read-only terminal states with their terminal reason and expiresAt timestamp without interactive approval actions. No surface shows it: Server-rendering ApprovalResultView across every BrowserApprovalTerminalReason and optional expiresAt combination verifies read-only terminal rendering directly without standing up full hosted and local servers for every terminal branch.
 - `browser-approval-renders-explicit-remember-checkbox` in `packages/ui/test/browser-approval.test.ts`: RememberApprovalCheckbox and decision builders render an unchecked-by-default 30-minute remember checkbox only when server-attested view.remember is present on a non-human approval-required request, hide it for human, input-required, and unremembered views, send remember:true only on accept when checked, and never expose legacy _meta.persist on approval-required requests. No surface shows it: Server-rendering RememberApprovalCheckbox and verifying legacyPersistScopes and buildBrowserApprovalDecision across eligible, human, input-required, unremembered, and legacy _meta.persist inputs directly verifies the UI opt-in contract across every branch without driving a browser for each combination.
 - `remembered-approvals-online-migration-and-binding` in `apps/local/server/test/remembered-approvals-migration.test.ts`: Hosted 15_remembered_approvals and Local 4_remembered_approvals migrations apply cleanly on fresh databases, retain pre-existing tool call rows, succeed on repeat runs, remain compatible with older writers omitting remembered_grant_id, and compute strict 12-field SHA-256 binding hashes including Apps v2 memberLinks credential generations. No surface shows it: Running add-only SQL migrations before/after legacy inserts and repeating migration steps against an isolated PGlite database cannot be observed through a single-version running HTTP surface.
@@ -720,6 +721,8 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.execute/role-change-write` (works; mcp): neither
 - `tools.execute/pauses-for-approval` (works; cli, mcp): journey `execute.pause-cli (cli)`, `execute.pause-mcp (mcp)`
 - `tools.execute/program-error` (fails; cli, mcp): journey `execute.error-cli (cli)`, `execute.error-mcp (mcp)`
+- `tools.execute/unknown-tool-closest` (refuses; mcp): test `mcp-unknown-tool.closest-tools`
+- `tools.execute/unknown-app-closest` (refuses; mcp): test `mcp-unknown-tool.closest-apps`
 - `tools.execute/limits` (refuses; cli, mcp): journey `execute.limits-cli (cli)`, `execute.limits-mcp (mcp)`
 - `tools.executor-app/manage-from-agent` (works; mcp): journey `executor-app.manage (mcp)`
 - `tools.executor-app/connection-link` (works; mcp): journey `executor-app.connection-link-mcp (mcp)`
@@ -730,6 +733,7 @@ The green result stands on 8 known defects. A test answers each one's smallest c
 - `tools.find-and-call/router-inventory` (works; mcp): test `mcp-router-inventory.shared-reads`
 - `tools.find-and-call/router-listing-pages` (works; mcp): test `mcp-router-listing.router-pages`
 - `tools.find-and-call/namespace-search-lists` (works; mcp): test `mcp-router-listing.namespace-search-pages`, `mcp-router-listing.tools-app-namespace`
+- `tools.find-and-call/search-unknown-app-closest` (refuses; mcp): test `mcp-unknown-tool.search-notice-closest-apps`
 - `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`

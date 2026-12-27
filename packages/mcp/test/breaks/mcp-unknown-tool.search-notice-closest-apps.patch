@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/execute.ts b/packages/mcp/src/implementation/execute.ts
+--- a/packages/mcp/src/implementation/execute.ts
++++ b/packages/mcp/src/implementation/execute.ts
+@@ -760,7 +760,7 @@ const missingAppNotice = (
+   const named = namespace !== "" ? namespace : toolPath ? query : "";
+   const slug = named.split(".")[0] ?? "";
+   if (slugs.has(slug)) return undefined;
+-  const closest = alike(slug, [...slugs], 3);
++  const closest = alike(slug, [], 3);
+   if (!Schema.is(AppSlug)(slug))
+     return empty && namespace !== "" && /^[\w$-]+$/.test(slug) && closest.length > 0
+       ? `No app '${slug}' is available to you. Closest app names: ${closest.join(", ")}.`

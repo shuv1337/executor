@@ -1,0 +1,17 @@
+diff --git a/packages/devtools/src/client.ts b/packages/devtools/src/client.ts
+--- a/packages/devtools/src/client.ts
++++ b/packages/devtools/src/client.ts
+@@ -8,12 +8,7 @@ class DevtoolsUnavailable extends Schema.TaggedError<DevtoolsUnavailable>()(
+   {},
+ ) {}
+ 
+-const runtime = Atom.runtime(
+-  Layer.merge(
+-    FetchHttpClient.layer,
+-    Layer.succeed(HttpClient.TracerDisabledWhen, () => true),
+-  ),
+-);
++const runtime = Atom.runtime(FetchHttpClient.layer);
+ 
+ export const devtoolsStateAtom = runtime.atom(
+   Effect.gen(function* () {
