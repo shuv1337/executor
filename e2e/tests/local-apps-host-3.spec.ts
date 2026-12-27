@@ -1400,7 +1400,7 @@ export const app = HttpRouter.add("GET", "/api/ping", Effect.succeed(HttpServerR
     ),
   );
 
-  it.effect(scenarios.localAppsUnrevisedListing.title, (context) =>
+  it.effect(scenarios.localAppsConnectionRevisionListing.title, (context) =>
     withCase(
       context,
       Effect.gen(function* () {
@@ -1460,23 +1460,37 @@ export const app = tools.pipe(Layer.provide(McpServer.layerHttpRequestScoped({
           method: "key",
           fields: { api_key: "test-work" },
         });
-        const selected = yield* api.request(operator, "POST", "/dashboard/api/mcp/connections", {
-          id: crypto.randomUUID(),
-          name: "Live listing",
-          apps: [
-            { app: app.id, runsAs: [{ kind: "account", id: account.id }], tools: { kind: "all" } },
-          ],
-        });
-        expect(selected.status, JSON.stringify(selected.body)).toBe(200);
-        const connection = yield* body(ConnectionView, selected);
-        const consent = yield* consentTo(operator, connection.url);
-        yield* revokeClientGrants(operator, () => [consent.clientId]);
-        expect(consent.status).toBe(200);
-        const scoped = yield* mcp.connect(yield* consent.tokens, "local-live-catalog", {
-          connection: connection.id,
-        });
+        const connections = "/dashboard/api/mcp/connections";
+        const apps = [
+          { app: app.id, runsAs: [{ kind: "account", id: account.id }], tools: { kind: "all" } },
+        ];
+        const clients: string[] = [];
+        yield* revokeClientGrants(operator, () => clients);
+        const connect = (name: string) =>
+          Effect.gen(function* () {
+            const selected = yield* api.request(operator, "POST", connections, {
+              id: crypto.randomUUID(),
+              name,
+              apps,
+            });
+            expect(selected.status, JSON.stringify(selected.body)).toBe(200);
+            const connection = yield* body(ConnectionView, selected);
+            yield* Effect.addFinalizer(() =>
+              api
+                .request(operator, "POST", `${connections}/${connection.id}/revoke`)
+                .pipe(Effect.orDie),
+            );
+            const consent = yield* consentTo(operator, connection.url);
+            clients.push(consent.clientId);
+            expect(consent.status).toBe(200);
+            const client = yield* mcp.connect(yield* consent.tokens, name, {
+              connection: connection.id,
+            });
+            return { connection, client };
+          });
+        const { connection, client: pending } = yield* connect("local-cold-catalog");
         const full = yield* mcp.connect(target.apiKey, "local-ordinary-catalog");
-        const cold = yield* scoped.use(
+        const cold = yield* pending.use(
           "Call the person-only tool before discovery",
           (client, signal) =>
             client.callTool(
@@ -1508,10 +1522,11 @@ export const app = tools.pipe(Layer.provide(McpServer.layerHttpRequestScoped({
             return found.items[0]!.description;
           });
         expect(yield* description(full)).toBe("Ordinary listing");
+        const { connection: editable, client: scoped } = yield* connect("local-live-catalog");
         const first = yield* description(scoped);
         const next = yield* description(scoped);
         for (const answer of [first, next]) expect(answer).toMatch(/^Member listing \d+$/u);
-        expect(next).not.toEqual(first);
+        expect(next).toEqual(first);
         expect(yield* description(full)).toBe("Ordinary listing");
         const search = (client: typeof full) =>
           approving(client, "Search for the current tool", "search", {
@@ -1522,6 +1537,23 @@ export const app = tools.pipe(Layer.provide(McpServer.layerHttpRequestScoped({
         expect((yield* search(scoped)).structuredContent).toMatchObject({
           items: [{ path, description: expect.stringMatching(/^Member listing \d+/u) }],
         });
+
+        const pendingListing = yield* description(pending);
+        expect(pendingListing).toMatch(/^Member listing \d+$/u);
+        expect((yield* search(pending)).structuredContent).toMatchObject({
+          items: [{ path, description: pendingListing }],
+        });
+
+        const edited = yield* api.request(operator, "PUT", `${connections}/${editable.id}`, {
+          name: "Edited listing",
+          apps,
+        });
+        expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+        const afterEdit = yield* description(scoped);
+        expect(afterEdit).toMatch(/^Member listing \d+$/u);
+        expect(afterEdit).not.toEqual(first);
+        expect(yield* description(full)).toBe("Ordinary listing");
+        expect(yield* description(pending)).toEqual(pendingListing);
 
         const { requestId, approvalUrl } = yield* Schema.decodeUnknownEffect(
           Schema.Struct({ requestId: Schema.String, approvalUrl: Schema.String }),

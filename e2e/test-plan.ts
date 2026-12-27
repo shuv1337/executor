@@ -17205,15 +17205,15 @@ export const scenarios = plan({
       cloud: na("cloudAppsSkillCatalog is the Cloud twin."),
     },
   },
-  localAppsUnrevisedListing: {
+  localAppsConnectionRevisionListing: {
     file: "local-apps-host-3.spec.ts",
     newFormat: true,
     title:
-      "A Local OAuth connection without a revision requires a person for a cold static tool and searches the current member listing live",
+      "A Local OAuth connection requires a person for a cold static tool and caches the member listing per connection revision",
     targets: {
       local: scheduled,
-      "self-host": na("Hosted connections supply a revision."),
-      cloud: na("Hosted connections supply a revision."),
+      "self-host": na("Hosted discovery uses the hosted connection listing scenarios."),
+      cloud: na("Hosted discovery uses the hosted connection listing scenarios."),
     },
   },
   localAppsHostMemberListOwn: {
