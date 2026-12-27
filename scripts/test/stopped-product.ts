@@ -99,8 +99,9 @@ function fixture(root: string) {
 }
 
 function checkDeclarations() {
-  assert.equal(expected[hosted].length, 13);
-  assert.deepEqual(expected[hosted].at(-1), [13, "oauth_token_indexes"]);
+  assert.equal(expected[hosted].length, 14);
+  assert.deepEqual(expected[hosted].at(-1), [15, "remembered_approvals"]);
+  assert(!expected[hosted].some(([id]) => id === 14));
   assert.equal(expected[apps].length, 29);
   assert.deepEqual(expected[apps].at(-1), [30, "account_identity"]);
   assert(!expected[apps].some(([id]) => id === 3));
