@@ -5,6 +5,7 @@ const maxRecoverySchemaBytes = 64 * 1024;
 const maxRecoveryInputBytes = 64 * 1024;
 const maxRecoverySchemaDepth = 24;
 const maxRecoveryInputDepth = 24;
+const maxRecoveryInputNodes = 4_096;
 const maxRecoverySchemaNodes = 2_048;
 const maxRecoverySchemaRefs = 128;
 const maxEvalSteps = 4_096;
@@ -75,9 +76,13 @@ interface Problem {
   readonly issue: string;
 }
 
-interface SanitizeBudget {
+interface SanitizeState {
   nodes: number;
   refs: number;
+  strippedPatternProperties: boolean;
+  readonly refPointers: Set<string>;
+  readonly sanitizedObjects: WeakSet<object>;
+  readonly sanitizedBooleans: Set<string>;
 }
 
 interface RuntimeBudget {
@@ -85,10 +90,24 @@ interface RuntimeBudget {
   outlineSteps: number;
 }
 
-const consumeEvalStep = (budget: RuntimeBudget): void => {
-  budget.evalSteps -= 1;
+interface EvalContext {
+  readonly root: Readonly<Record<string, unknown>>;
+  readonly sanitizedObjects: WeakSet<object>;
+  readonly sanitizedBooleans: ReadonlySet<string>;
+  readonly strippedPatternProperties: boolean;
+}
+
+interface PreflightState {
+  bytes: number;
+  nodes: number;
+}
+
+const consumeEvalSteps = (budget: RuntimeBudget, steps: number): void => {
+  budget.evalSteps -= steps;
   if (budget.evalSteps < 0) throw budgetExceeded;
 };
+
+const consumeEvalStep = (budget: RuntimeBudget): void => consumeEvalSteps(budget, 1);
 
 const consumeOutlineStep = (budget: RuntimeBudget): void => {
   budget.outlineSteps -= 1;
@@ -122,6 +141,106 @@ const jsonType = (value: unknown): string =>
         ? "object"
         : typeof value;
 
+const pointerKey = (segments: ReadonlyArray<string>): string => JSON.stringify(segments);
+
+const pointerSegments = (pointer: string): string[] =>
+  pointer === "#" || pointer === ""
+    ? []
+    : pointer
+        .replace(/^#?\//, "")
+        .split("/")
+        .map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"));
+
+const addStringUtf8Bytes = (text: string, state: PreflightState): boolean => {
+  state.bytes += 2;
+  if (state.bytes > maxRecoveryInputBytes) return false;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code < 0x80) {
+      state.bytes += 1;
+    } else if (code < 0x800) {
+      state.bytes += 2;
+    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
+      const next = text.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        state.bytes += 4;
+        i += 1;
+      } else {
+        state.bytes += 3;
+      }
+    } else {
+      state.bytes += 3;
+    }
+    if (state.bytes > maxRecoveryInputBytes) return false;
+  }
+  return true;
+};
+
+const preflightInput = (value: unknown, depth: number, state: PreflightState): boolean => {
+  if (depth > maxRecoveryInputDepth) return false;
+  state.nodes += 1;
+  if (state.nodes > maxRecoveryInputNodes) return false;
+  if (value === null) {
+    state.bytes += 4;
+    return state.bytes <= maxRecoveryInputBytes;
+  }
+  if (typeof value === "boolean") {
+    state.bytes += value ? 4 : 5;
+    return state.bytes <= maxRecoveryInputBytes;
+  }
+  if (typeof value === "number") {
+    state.bytes += Number.isFinite(value) ? String(value).length : 4;
+    return state.bytes <= maxRecoveryInputBytes;
+  }
+  if (typeof value === "string") {
+    return addStringUtf8Bytes(value, state);
+  }
+  if (Array.isArray(value)) {
+    state.bytes += 2;
+    if (state.bytes > maxRecoveryInputBytes) return false;
+    for (let i = 0; i < value.length; i++) {
+      if (i > 0) {
+        state.bytes += 1;
+        if (state.bytes > maxRecoveryInputBytes) return false;
+      }
+      if (!preflightInput(value[i], depth + 1, state)) return false;
+    }
+    return true;
+  }
+  if (isRecord(value)) {
+    state.bytes += 2;
+    if (state.bytes > maxRecoveryInputBytes) return false;
+    const keys = Object.keys(value);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!;
+      if (i > 0) {
+        state.bytes += 1;
+        if (state.bytes > maxRecoveryInputBytes) return false;
+      }
+      if (!addStringUtf8Bytes(key, state)) return false;
+      state.bytes += 1;
+      if (state.bytes > maxRecoveryInputBytes) return false;
+      if (!preflightInput(value[key], depth + 1, state)) return false;
+    }
+    return true;
+  }
+  return false;
+};
+
+const codePointLength = (value: string, budget: RuntimeBudget): number => {
+  consumeEvalSteps(budget, 1 + Math.floor(value.length / 256));
+  let total = 0;
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code >= 0xd800 && code <= 0xdbff && i + 1 < value.length) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) i += 1;
+    }
+    total += 1;
+  }
+  return total;
+};
+
 const deepEqual = (a: unknown, b: unknown, budget: RuntimeBudget): boolean => {
   consumeEvalStep(budget);
   if (Object.is(a, b)) return true;
@@ -145,37 +264,19 @@ const deepEqual = (a: unknown, b: unknown, budget: RuntimeBudget): boolean => {
   return false;
 };
 
-const checkInputDepth = (value: unknown, depth: number, budget: RuntimeBudget): boolean => {
-  if (depth > maxRecoveryInputDepth) return false;
-  consumeEvalStep(budget);
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (!checkInputDepth(item, depth + 1, budget)) return false;
-    }
-    return true;
-  }
-  if (isRecord(value)) {
-    for (const item of Object.values(value)) {
-      if (!checkInputDepth(item, depth + 1, budget)) return false;
-    }
-  }
-  return true;
+const setOwn = (target: Record<string, unknown>, key: string, value: unknown): void => {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: true,
+    writable: true,
+    configurable: true,
+  });
 };
 
-const pointerSegments = (pointer: string): string[] =>
-  pointer === "#" || pointer === ""
-    ? []
-    : pointer
-        .replace(/^#?\//, "")
-        .split("/")
-        .map((part) => decodeURIComponent(part).replace(/~1/g, "/").replace(/~0/g, "~"));
-
-const resolvePointer = (
-  root: Readonly<Record<string, unknown>>,
-  ref: string,
-): SchemaNode | undefined => {
-  let current: unknown = root;
-  for (const part of pointerSegments(ref)) {
+const resolveSanitizedRef = (ctx: EvalContext, ref: string): SchemaNode | undefined => {
+  const segments = pointerSegments(ref);
+  let current: unknown = ctx.root;
+  for (const part of segments) {
     if (Array.isArray(current)) {
       if (!/^\d+$/.test(part)) return undefined;
       current = current[Number(part)];
@@ -185,76 +286,88 @@ const resolvePointer = (
       return undefined;
     }
   }
-  return typeof current === "boolean" || isRecord(current) ? current : undefined;
+  if (typeof current === "boolean") {
+    return ctx.sanitizedBooleans.has(pointerKey(segments)) ? current : undefined;
+  }
+  if (isRecord(current) && ctx.sanitizedObjects.has(current)) return current;
+  return undefined;
 };
 
 const sanitizeNode = (
   value: unknown,
   depth: number,
-  budget: SanitizeBudget,
-  refs: Set<string>,
+  segments: ReadonlyArray<string>,
+  state: SanitizeState,
 ): SchemaNode | undefined => {
   if (depth > maxRecoverySchemaDepth) return undefined;
-  budget.nodes += 1;
-  if (budget.nodes > maxRecoverySchemaNodes) return undefined;
-  if (typeof value === "boolean") return value;
+  state.nodes += 1;
+  if (state.nodes > maxRecoverySchemaNodes) return undefined;
+  if (typeof value === "boolean") {
+    state.sanitizedBooleans.add(pointerKey(segments));
+    return value;
+  }
   if (!isRecord(value)) return undefined;
 
   const hasPatternProperties = Object.hasOwn(value, "patternProperties");
+  if (hasPatternProperties) state.strippedPatternProperties = true;
+
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) {
+    if (key === "__proto__") continue;
     if (rejectedKeywords.has(key)) return undefined;
     if (strippedKeywords.has(key)) continue;
     if (hasPatternProperties && patternClosureKeywords.has(key)) continue;
 
     if (key === "$ref") {
       if (typeof item !== "string" || !item.startsWith("#")) return undefined;
-      budget.refs += 1;
-      if (budget.refs > maxRecoverySchemaRefs) return undefined;
-      refs.add(item);
-      out[key] = item;
+      state.refs += 1;
+      if (state.refs > maxRecoverySchemaRefs) return undefined;
+      state.refPointers.add(item);
+      setOwn(out, key, item);
       continue;
     }
     if (key === "required") {
       if (!isStringArray(item)) return undefined;
-      out[key] = [...item];
+      setOwn(out, key, [...item]);
       continue;
     }
     if (key === "dependentRequired") {
       if (!isRecord(item)) return undefined;
       const mapped: Record<string, ReadonlyArray<string>> = {};
       for (const [prop, deps] of Object.entries(item)) {
+        if (prop === "__proto__") continue;
         if (!isStringArray(deps)) return undefined;
-        mapped[prop] = [...deps];
+        setOwn(mapped, prop, [...deps]);
       }
-      out[key] = mapped;
+      setOwn(out, key, mapped);
       continue;
     }
     if (key === "dependencies") {
       if (!isRecord(item)) return undefined;
       const mapped: Record<string, unknown> = {};
       for (const [prop, dep] of Object.entries(item)) {
+        if (prop === "__proto__") continue;
         if (isStringArray(dep)) {
-          mapped[prop] = [...dep];
+          setOwn(mapped, prop, [...dep]);
         } else {
-          const nested = sanitizeNode(dep, depth + 1, budget, refs);
+          const nested = sanitizeNode(dep, depth + 1, [...segments, key, prop], state);
           if (nested === undefined) return undefined;
-          mapped[prop] = nested;
+          setOwn(mapped, prop, nested);
         }
       }
-      out[key] = mapped;
+      setOwn(out, key, mapped);
       continue;
     }
     if (key === "type") {
       if (typeof item === "string") {
         if (!validJsonTypes.has(item)) return undefined;
-        out[key] = item;
+        setOwn(out, key, item);
       } else if (
         isStringArray(item) &&
         item.length > 0 &&
         item.every((t) => validJsonTypes.has(t))
       ) {
-        out[key] = [...item];
+        setOwn(out, key, [...item]);
       } else {
         return undefined;
       }
@@ -262,60 +375,62 @@ const sanitizeNode = (
     }
     if (key === "enum") {
       if (!Array.isArray(item)) return undefined;
-      out[key] = item;
+      setOwn(out, key, item);
       continue;
     }
     if (nonNegativeIntKeywords.has(key)) {
       if (typeof item !== "number" || !Number.isInteger(item) || item < 0) return undefined;
-      out[key] = item;
+      setOwn(out, key, item);
       continue;
     }
     if (key === "multipleOf") {
       if (typeof item !== "number" || !Number.isFinite(item) || item <= 0) return undefined;
-      out[key] = item;
+      setOwn(out, key, item);
       continue;
     }
     if (finiteNumberKeywords.has(key)) {
       if (typeof item !== "number" || !Number.isFinite(item)) return undefined;
-      out[key] = item;
+      setOwn(out, key, item);
       continue;
     }
     if (schemaMaps.has(key)) {
       if (!isRecord(item)) return undefined;
       const mapped: Record<string, SchemaNode> = {};
       for (const [name, child] of Object.entries(item)) {
-        const nested = sanitizeNode(child, depth + 1, budget, refs);
+        if (name === "__proto__") continue;
+        const nested = sanitizeNode(child, depth + 1, [...segments, key, name], state);
         if (nested === undefined) return undefined;
-        mapped[name] = nested;
+        setOwn(mapped, name, nested);
       }
-      out[key] = mapped;
+      setOwn(out, key, mapped);
       continue;
     }
     if (schemaArrays.has(key) || (key === "items" && Array.isArray(item))) {
       if (!Array.isArray(item)) return undefined;
       const mapped: SchemaNode[] = [];
-      for (const child of item) {
-        const nested = sanitizeNode(child, depth + 1, budget, refs);
+      for (let i = 0; i < item.length; i++) {
+        const nested = sanitizeNode(item[i], depth + 1, [...segments, key, String(i)], state);
         if (nested === undefined) return undefined;
         mapped.push(nested);
       }
-      out[key] = mapped;
+      setOwn(out, key, mapped);
       continue;
     }
     if (schemaNodes.has(key)) {
-      const nested = sanitizeNode(item, depth + 1, budget, refs);
+      const nested = sanitizeNode(item, depth + 1, [...segments, key], state);
       if (nested === undefined) return undefined;
-      out[key] = nested;
+      setOwn(out, key, nested);
       continue;
     }
-    out[key] = item;
+    setOwn(out, key, item);
   }
+  state.sanitizedObjects.add(out);
   return out;
 };
 
 const hasCyclicRef = (
   node: SchemaNode,
-  root: Readonly<Record<string, unknown>>,
+  ctx: EvalContext,
   active: Set<object>,
   cleared: Set<object>,
   budget: RuntimeBudget,
@@ -326,25 +441,25 @@ const hasCyclicRef = (
   if (cleared.has(node)) return false;
   active.add(node);
   if (typeof node.$ref === "string") {
-    const target = resolvePointer(root, node.$ref);
-    if (target === undefined || hasCyclicRef(target, root, active, cleared, budget)) return true;
+    const target = resolveSanitizedRef(ctx, node.$ref);
+    if (target === undefined || hasCyclicRef(target, ctx, active, cleared, budget)) return true;
   }
   for (const [key, item] of Object.entries(node)) {
     if (key === "$defs" || key === "definitions") continue;
     if (Array.isArray(item) && (schemaArrays.has(key) || key === "items")) {
       for (const child of item) {
-        if (hasCyclicRef(child as SchemaNode, root, active, cleared, budget)) return true;
+        if (hasCyclicRef(child as SchemaNode, ctx, active, cleared, budget)) return true;
       }
     } else if (isRecord(item) && (schemaMaps.has(key) || key === "dependencies")) {
       for (const child of Object.values(item)) {
         if (
           !Array.isArray(child) &&
-          hasCyclicRef(child as SchemaNode, root, active, cleared, budget)
+          hasCyclicRef(child as SchemaNode, ctx, active, cleared, budget)
         )
           return true;
       }
     } else if (schemaNodes.has(key)) {
-      if (hasCyclicRef(item as SchemaNode, root, active, cleared, budget)) return true;
+      if (hasCyclicRef(item as SchemaNode, ctx, active, cleared, budget)) return true;
     }
   }
   active.delete(node);
@@ -415,7 +530,7 @@ const emptyOutline: Outline = {
 
 const outlineOf = (
   node: SchemaNode | undefined,
-  root: Readonly<Record<string, unknown>>,
+  ctx: EvalContext,
   budget: RuntimeBudget,
   seen: ReadonlySet<unknown> = new Set(),
 ): Outline => {
@@ -441,12 +556,12 @@ const outlineOf = (
         : undefined,
   };
   const extras: Array<SchemaNode | undefined> = [
-    typeof node.$ref === "string" ? resolvePointer(root, node.$ref) : undefined,
+    typeof node.$ref === "string" ? resolveSanitizedRef(ctx, node.$ref) : undefined,
     ...(Array.isArray(node.allOf) ? (node.allOf as SchemaNode[]) : []),
   ];
   return extras.reduce<Outline>((acc, member) => {
     if (member === undefined) return acc;
-    const next = outlineOf(member, root, budget, within);
+    const next = outlineOf(member, ctx, budget, within);
     return {
       types: acc.types ?? next.types,
       properties: new Map([...acc.properties, ...next.properties]),
@@ -478,22 +593,22 @@ const outlineText = (outline: Outline, limit: number): string => {
 
 const describeProperty = (
   node: SchemaNode | undefined,
-  root: Readonly<Record<string, unknown>>,
+  ctx: EvalContext,
   budget: RuntimeBudget,
 ): string | undefined => {
   const target =
     node !== undefined && typeof node !== "boolean" && typeof node.$ref === "string"
-      ? (resolvePointer(root, node.$ref) ?? node)
+      ? (resolveSanitizedRef(ctx, node.$ref) ?? node)
       : node;
   if (target !== undefined && typeof target !== "boolean" && Object.hasOwn(target, "oneOf"))
     return undefined;
-  const outline = outlineOf(node, root, budget);
+  const outline = outlineOf(node, ctx, budget);
   if (outline.values !== undefined || outline.types !== undefined)
     return outlineText(outline, maxShapeKeys);
   if (target !== undefined && typeof target !== "boolean" && Array.isArray(target.anyOf)) {
     const outlines = (target.anyOf as SchemaNode[])
       .filter((member) => member !== false)
-      .map((member) => outlineOf(member, root, budget));
+      .map((member) => outlineOf(member, ctx, budget));
     if (
       outlines.length > 0 &&
       outlines.every((o) => o.values !== undefined || o.types !== undefined)
@@ -531,10 +646,10 @@ const count = (amount: number, noun: string): string =>
 
 const closedShape = (
   node: Readonly<Record<string, unknown>>,
-  root: Readonly<Record<string, unknown>>,
+  ctx: EvalContext,
   budget: RuntimeBudget,
 ): string => {
-  const outline = outlineOf(node, root, budget);
+  const outline = outlineOf(node, ctx, budget);
   const names = [
     ...outline.properties.keys(),
     ...[...outline.required].filter((name) => !outline.properties.has(name)),
@@ -573,7 +688,7 @@ const checkNode = (
   node: SchemaNode,
   value: unknown,
   path: ReadonlyArray<string | number>,
-  root: Readonly<Record<string, unknown>>,
+  ctx: EvalContext,
   depth: number,
   evaluatedProps: Set<string>,
   problems: Problem[],
@@ -591,9 +706,9 @@ const checkNode = (
 
   if (typeof node.$ref === "string") {
     consumeEvalStep(budget);
-    const target = resolvePointer(root, node.$ref);
+    const target = resolveSanitizedRef(ctx, node.$ref);
     if (target === undefined) throw budgetExceeded;
-    checkNode(target, value, path, root, depth + 1, evaluatedProps, problems, limit, budget);
+    checkNode(target, value, path, ctx, depth + 1, evaluatedProps, problems, limit, budget);
     if (problems.length >= limit) return;
   }
 
@@ -602,7 +717,7 @@ const checkNode = (
       typeof node.type === "string" ? [node.type] : (node.type as ReadonlyArray<string>);
     if (!types.some((expected) => matchesType(expected, value))) {
       const expectedText = types
-        .map((type) => (type === "object" ? closedShape(node, root, budget) : type))
+        .map((type) => (type === "object" ? closedShape(node, ctx, budget) : type))
         .join(" or ");
       pushProblem(problems, { path, issue: `Expected ${expectedText}` }, limit);
       return;
@@ -620,7 +735,7 @@ const checkNode = (
 
   if (typeof value === "string") {
     if (typeof node.minLength === "number" || typeof node.maxLength === "number") {
-      const length = [...value].length;
+      const length = codePointLength(value, budget);
       if (typeof node.minLength === "number" && length < node.minLength) {
         if (
           pushProblem(
@@ -726,7 +841,7 @@ const checkNode = (
           node.prefixItems[i] as SchemaNode,
           value[i],
           [...path, i],
-          root,
+          ctx,
           depth + 1,
           new Set(),
           problems,
@@ -743,7 +858,7 @@ const checkNode = (
           node.items[i] as SchemaNode,
           value[i],
           [...path, i],
-          root,
+          ctx,
           depth + 1,
           new Set(),
           problems,
@@ -766,7 +881,7 @@ const checkNode = (
           restItemSchema,
           value[i],
           [...path, i],
-          root,
+          ctx,
           depth + 1,
           new Set(),
           problems,
@@ -785,7 +900,7 @@ const checkNode = (
           node.contains as SchemaNode,
           item,
           path,
-          root,
+          ctx,
           depth + 1,
           new Set(),
           itemProblems,
@@ -835,7 +950,7 @@ const checkNode = (
         return;
     }
     let cachedOutline: Outline | undefined;
-    const nodeOutline = () => (cachedOutline ??= outlineOf(node, root, budget));
+    const nodeOutline = () => (cachedOutline ??= outlineOf(node, ctx, budget));
     if (isStringArray(node.required)) {
       for (const name of node.required) {
         consumeEvalStep(budget);
@@ -847,7 +962,7 @@ const checkNode = (
               {
                 path: [...path, name],
                 issue: missingKeyMessage(
-                  property === undefined ? undefined : describeProperty(property, root, budget),
+                  property === undefined ? undefined : describeProperty(property, ctx, budget),
                 ),
               },
               limit,
@@ -871,7 +986,7 @@ const checkNode = (
                 {
                   path: [...path, name],
                   issue: missingKeyMessage(
-                    property === undefined ? undefined : describeProperty(property, root, budget),
+                    property === undefined ? undefined : describeProperty(property, ctx, budget),
                   ),
                 },
                 limit,
@@ -880,6 +995,24 @@ const checkNode = (
               return;
           }
         }
+      }
+    }
+    if (isRecord(node.dependentSchemas)) {
+      for (const [prop, dep] of Object.entries(node.dependentSchemas)) {
+        consumeEvalStep(budget);
+        if (!Object.hasOwn(value, prop)) continue;
+        checkNode(
+          dep as SchemaNode,
+          value,
+          path,
+          ctx,
+          depth + 1,
+          evaluatedProps,
+          problems,
+          limit,
+          budget,
+        );
+        if (problems.length >= limit) return;
       }
     }
     if (isRecord(node.dependencies)) {
@@ -897,7 +1030,7 @@ const checkNode = (
                   {
                     path: [...path, name],
                     issue: missingKeyMessage(
-                      property === undefined ? undefined : describeProperty(property, root, budget),
+                      property === undefined ? undefined : describeProperty(property, ctx, budget),
                     ),
                   },
                   limit,
@@ -911,7 +1044,7 @@ const checkNode = (
             dep as SchemaNode,
             value,
             path,
-            root,
+            ctx,
             depth + 1,
             evaluatedProps,
             problems,
@@ -925,14 +1058,14 @@ const checkNode = (
     const declared = isRecord(node.properties) ? node.properties : undefined;
     if (declared !== undefined) {
       for (const [name, child] of Object.entries(declared)) {
-        if (!Object.hasOwn(value, name)) continue;
         consumeEvalStep(budget);
+        if (!Object.hasOwn(value, name)) continue;
         evaluatedProps.add(name);
         checkNode(
           child as SchemaNode,
           value[name],
           [...path, name],
-          root,
+          ctx,
           depth + 1,
           new Set(),
           problems,
@@ -953,7 +1086,7 @@ const checkNode = (
               problems,
               {
                 path,
-                issue: `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${closedShape(node, root, budget)}`,
+                issue: `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${closedShape(node, ctx, budget)}`,
               },
               limit,
             )
@@ -964,7 +1097,7 @@ const checkNode = (
             node.additionalProperties as SchemaNode,
             value[key],
             [...path, key],
-            root,
+            ctx,
             depth + 1,
             new Set(),
             problems,
@@ -980,7 +1113,7 @@ const checkNode = (
   if (Array.isArray(node.allOf)) {
     for (const member of node.allOf as SchemaNode[]) {
       consumeEvalStep(budget);
-      checkNode(member, value, path, root, depth + 1, evaluatedProps, problems, limit, budget);
+      checkNode(member, value, path, ctx, depth + 1, evaluatedProps, problems, limit, budget);
       if (problems.length >= limit) return;
     }
   }
@@ -1000,7 +1133,7 @@ const checkNode = (
         schema,
         value,
         path,
-        root,
+        ctx,
         depth + 1,
         branchProps,
         branchProblems,
@@ -1011,7 +1144,7 @@ const checkNode = (
         index,
         branchProps,
         problems: branchProblems,
-        outline: outlineOf(schema, root, budget),
+        outline: outlineOf(schema, ctx, budget),
       };
     });
     const matched = outcomes.filter((outcome) => outcome.problems.length === 0);
@@ -1080,7 +1213,7 @@ const checkNode = (
       node.if as SchemaNode,
       value,
       path,
-      root,
+      ctx,
       depth + 1,
       condProps,
       condProblems,
@@ -1094,7 +1227,7 @@ const checkNode = (
           node.then as SchemaNode,
           value,
           path,
-          root,
+          ctx,
           depth + 1,
           evaluatedProps,
           problems,
@@ -1108,7 +1241,7 @@ const checkNode = (
         node.else as SchemaNode,
         value,
         path,
-        root,
+        ctx,
         depth + 1,
         evaluatedProps,
         problems,
@@ -1126,7 +1259,7 @@ const checkNode = (
       node.not as SchemaNode,
       value,
       path,
-      root,
+      ctx,
       depth + 1,
       new Set(),
       notProblems,
@@ -1138,35 +1271,47 @@ const checkNode = (
     }
   }
 
-  if (isRecord(value) && node.unevaluatedProperties !== undefined && problems.length === 0) {
-    for (const key of Object.keys(value)) {
-      if (evaluatedProps.has(key)) continue;
-      consumeEvalStep(budget);
-      if (node.unevaluatedProperties === false) {
-        if (
-          pushProblem(
-            problems,
-            {
-              path,
-              issue: `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${closedShape(node, root, budget)}`,
-            },
-            limit,
+  if (
+    isRecord(value) &&
+    node.unevaluatedProperties !== undefined &&
+    !ctx.strippedPatternProperties
+  ) {
+    if (node.unevaluatedProperties === true) {
+      for (const key of Object.keys(value)) {
+        consumeEvalStep(budget);
+        evaluatedProps.add(key);
+      }
+    } else if (problems.length === 0) {
+      for (const key of Object.keys(value)) {
+        if (evaluatedProps.has(key)) continue;
+        consumeEvalStep(budget);
+        evaluatedProps.add(key);
+        if (node.unevaluatedProperties === false) {
+          if (
+            pushProblem(
+              problems,
+              {
+                path,
+                issue: `Unexpected key${echoableKey(key) ? ` "${key}"` : ""}. Expected ${closedShape(node, ctx, budget)}`,
+              },
+              limit,
+            )
           )
-        )
-          return;
-      } else {
-        checkNode(
-          node.unevaluatedProperties as SchemaNode,
-          value[key],
-          [...path, key],
-          root,
-          depth + 1,
-          new Set(),
-          problems,
-          limit,
-          budget,
-        );
-        if (problems.length >= limit) return;
+            return;
+        } else {
+          checkNode(
+            node.unevaluatedProperties as SchemaNode,
+            value[key],
+            [...path, key],
+            ctx,
+            depth + 1,
+            new Set(),
+            problems,
+            limit,
+            budget,
+          );
+          if (problems.length >= limit) return;
+        }
       }
     }
   }
@@ -1177,25 +1322,35 @@ export const recoverInputSchemaProblems = (
   input: Json,
 ): ReadonlyArray<string> => {
   try {
+    if (!preflightInput(input, 0, { bytes: 0, nodes: 0 })) return [];
     const serializedSchema = JSON.stringify(document);
     if (utf8ByteLength(serializedSchema) > maxRecoverySchemaBytes) return [];
-    const serializedInput = JSON.stringify(input);
-    if (serializedInput === undefined || utf8ByteLength(serializedInput) > maxRecoveryInputBytes)
-      return [];
-    const refs = new Set<string>();
-    const sanitized = sanitizeNode(document, 0, { nodes: 0, refs: 0 }, refs);
+    const sanitizeState: SanitizeState = {
+      nodes: 0,
+      refs: 0,
+      strippedPatternProperties: false,
+      refPointers: new Set(),
+      sanitizedObjects: new WeakSet(),
+      sanitizedBooleans: new Set(),
+    };
+    const sanitized = sanitizeNode(document, 0, [], sanitizeState);
     if (sanitized === undefined || typeof sanitized === "boolean") return [];
-    for (const ref of refs) {
-      if (resolvePointer(sanitized, ref) === undefined) return [];
+    const ctx: EvalContext = {
+      root: sanitized,
+      sanitizedObjects: sanitizeState.sanitizedObjects,
+      sanitizedBooleans: sanitizeState.sanitizedBooleans,
+      strippedPatternProperties: sanitizeState.strippedPatternProperties,
+    };
+    for (const ref of sanitizeState.refPointers) {
+      if (resolveSanitizedRef(ctx, ref) === undefined) return [];
     }
     const budget: RuntimeBudget = {
       evalSteps: maxEvalSteps,
       outlineSteps: maxOutlineSteps,
     };
-    if (!checkInputDepth(input, 0, budget)) return [];
-    if (hasCyclicRef(sanitized, sanitized, new Set(), new Set(), budget)) return [];
+    if (hasCyclicRef(sanitized, ctx, new Set(), new Set(), budget)) return [];
     const problems: Problem[] = [];
-    checkNode(sanitized, input, [], sanitized, 0, new Set(), problems, maxInputProblems, budget);
+    checkNode(sanitized, input, [], ctx, 0, new Set(), problems, maxInputProblems, budget);
     return problems.map(({ path, issue }) =>
       `${renderedPath(path)}: ${issue}`.slice(0, maxProblemChars),
     );

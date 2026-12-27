@@ -244,6 +244,101 @@ tests(declarations, {
           }),
         );
         expect(patternClosure.problems).toEqual(["input.url: Missing key. Expected string"]);
+
+        const unsanitizedRefMalformed = yield* recoverHostInputProblems(
+          bare,
+          { url: "" },
+          Effect.succeed({
+            components: {
+              schemas: {
+                In: { type: "object", properties: { url: { type: "string", minLength: 1.5 } } },
+              },
+            },
+            $ref: "#/components/schemas/In",
+          }),
+        );
+        expect(unsanitizedRefMalformed).toBe(bare);
+
+        const unsanitizedRefPattern = yield* recoverHostInputProblems(
+          bare,
+          { "x-note": "ok" },
+          Effect.succeed({
+            components: {
+              schemas: {
+                In: {
+                  type: "object",
+                  properties: { url: { type: "string" } },
+                  patternProperties: { "^x-": { type: "string" } },
+                  additionalProperties: false,
+                  required: ["url"],
+                },
+              },
+            },
+            $ref: "#/components/schemas/In",
+          }),
+        );
+        expect(unsanitizedRefPattern).toBe(bare);
+
+        const dependentSchemasDef = {
+          type: "object",
+          properties: { a: { type: "number" } },
+          dependentSchemas: {
+            a: {
+              properties: { b: { type: "number" } },
+              required: ["b"],
+            },
+          },
+          unevaluatedProperties: false,
+        };
+        const dependentMissing = yield* recoverHostInputProblems(
+          bare,
+          { a: 1 },
+          Effect.succeed(dependentSchemasDef),
+        );
+        expect(dependentMissing.problems).toEqual(["input.b: Missing key. Expected number"]);
+
+        const dependentSatisfied = yield* recoverHostInputProblems(
+          bare,
+          { a: 1, b: 2 },
+          Effect.succeed(dependentSchemasDef),
+        );
+        expect(dependentSatisfied).toBe(bare);
+
+        const crossNodePatternSchema = {
+          type: "object",
+          properties: { url: { type: "string" } },
+          required: ["url"],
+          allOf: [{ patternProperties: { "^x-": { type: "string" } } }],
+          unevaluatedProperties: false,
+        };
+        const crossNodePatternClosure = yield* recoverHostInputProblems(
+          bare,
+          { "x-trace": "abc" },
+          Effect.succeed(crossNodePatternSchema),
+        );
+        expect(crossNodePatternClosure.problems).toEqual([
+          "input.url: Missing key. Expected string",
+        ]);
+        const crossNodePatternAllowed = yield* recoverHostInputProblems(
+          bare,
+          { url: "https://example.com", "x-trace": "abc" },
+          Effect.succeed(crossNodePatternSchema),
+        );
+        expect(crossNodePatternAllowed).toBe(bare);
+
+        const subschemaUnevaluatedOpenSchema = {
+          type: "object",
+          properties: { url: { type: "string" } },
+          required: ["url"],
+          allOf: [{ unevaluatedProperties: true }],
+          unevaluatedProperties: false,
+        };
+        const subschemaUnevaluatedOpen = yield* recoverHostInputProblems(
+          bare,
+          { url: "https://example.com", extra: 1 },
+          Effect.succeed(subschemaUnevaluatedOpenSchema),
+        );
+        expect(subschemaUnevaluatedOpen).toBe(bare);
       }),
   ),
 });
