@@ -341,6 +341,7 @@ tests(declarations, {
           `1${current}`,
           `v${current}`,
           `${current}.1`,
+          `${current}.-rc`,
           `${current}-rc`,
           `${current}+build`,
           `apps-${current}.tgz`,

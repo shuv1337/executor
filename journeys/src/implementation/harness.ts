@@ -179,16 +179,28 @@ const settings = Effect.gen(function* () {
   Effect.orDie,
 );
 
-const AppsManifest = Schema.Struct({ version: Schema.String });
+const semver =
+  /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/u;
+const AppsManifest = Schema.Struct({ version: Schema.String.check(Schema.isPattern(semver)) });
+
+const appsManifest = "packages/apps/package.json";
 
 const appsVersionOf = (product: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const manifest = yield* fs.readFileString(path.join(product, "packages/apps/package.json"));
+    const manifest = yield* fs.readFileString(path.join(product, appsManifest));
     return (yield* Schema.decodeUnknownEffect(Schema.fromJsonString(AppsManifest))(manifest))
       .version;
-  }).pipe(Effect.orDie);
+  }).pipe(
+    Effect.mapError(
+      (cause) =>
+        new Error(
+          `A recording shows the apps version of the product as <apps-version>, and ${appsManifest} in ${product} does not give one: ${cause.message}`,
+        ),
+    ),
+    Effect.orDie,
+  );
 
 export type JourneyServices =
   | Scope.Scope
@@ -283,14 +295,22 @@ const run = <J extends Journey>(
     let recordingEnds: Effect.Effect<void> = Effect.void;
     const asserting = config.side === "after";
     let paths: Record<string, string> = { [directory]: "<journey>" };
-    const appsVersion = yield* appsVersionOf(config.product);
-    let normaliser = makeNormaliser({ t0: undefined, paths, appsVersion });
+    let appsVersion: string | undefined;
+    const normalising = () =>
+      makeNormaliser({
+        t0: undefined,
+        paths,
+        ...(appsVersion === undefined ? {} : { appsVersion }),
+      });
+    let normaliser = normalising();
     const masking = (more: Readonly<Record<string, string>>) => {
       paths = { ...paths, ...more };
-      normaliser = makeNormaliser({ t0: undefined, paths, appsVersion });
+      normaliser = normalising();
     };
 
     const journey = Effect.gen(function* () {
+      appsVersion = yield* appsVersionOf(config.product);
+      normaliser = normalising();
       const standIns: Array<Effect.Effect<ReadonlyArray<StandInExchange>>> = [];
       const catalog = declaration.catalog === "stand-in" ? yield* startCatalogFeed : undefined;
       if (catalog !== undefined) standIns.push(catalog.exchanges);

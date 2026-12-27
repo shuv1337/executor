@@ -29,7 +29,7 @@ const shownRelative = new RegExp(String.raw`^(\s*- time: )${relativePhrase}$`, "
 
 const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 const wholeVersion = (version: string) =>
-  new RegExp(String.raw`(?<![\w.+-])${literal(version)}(?![\w+-]|\.\w)`, "g");
+  new RegExp(String.raw`(?<![\w.+-])${literal(version)}(?![\w+-]|\.[\w-])`, "g");
 export const appsVersionLabel = "<apps-version>";
 
 const durationKey = /(?:^d|D)uration(?:Ms|Seconds)?$/;
