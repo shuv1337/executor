@@ -858,6 +858,10 @@ export const makeExecutions = (
           yield* release(pending.run);
           return undefined;
         }
+        if (pending.run.closed || expired(pending.run)) {
+          yield* release(pending.run);
+          return undefined;
+        }
         return pending;
       });
     const api = {
@@ -932,20 +936,18 @@ export const makeExecutions = (
           const isAnswering = (target: Pending) => target.answering === true;
           const pending = yield* current(caller, id);
           if (pending === undefined) return { status: "unavailable" };
+          if (
+            options !== undefined &&
+            "authority" in options &&
+            !sameAuthority(pending.run.authority, options.authority)
+          ) {
+            yield* stopChanged(pending.run, caller, id);
+            return { status: "unavailable" as const };
+          }
           if ((yield* Deferred.isDone(pending.browserAnswer)) || isAnswering(pending))
             return { status: "answered" };
-          if (
-            options !== undefined &&
-            "authority" in options &&
-            !sameAuthority(pending.run.authority, options.authority)
-          ) {
-            yield* stopChanged(pending.run, caller, id);
-            return { status: "unavailable" as const };
-          }
           const response = yield* pending.respond(input);
           if ((yield* current(caller, id)) !== pending) return { status: "unavailable" };
-          if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
-            return { status: "answered" };
           if (
             options !== undefined &&
             "authority" in options &&
@@ -954,6 +956,8 @@ export const makeExecutions = (
             yield* stopChanged(pending.run, caller, id);
             return { status: "unavailable" as const };
           }
+          if (Deferred.isDoneUnsafe(pending.browserAnswer) || isAnswering(pending))
+            return { status: "answered" };
           pending.answering = true;
           return yield* Effect.gen(function* () {
             if (response.action === "accept" && options?.onAccepted !== undefined) {
@@ -990,19 +994,20 @@ export const makeExecutions = (
       ) =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
-          if (pending === undefined || expired(pending.run)) return undefined;
+          if (pending === undefined) return undefined;
           if (
             backend !== undefined &&
             !sameAuthority(pending.run.authority, yield* authorityOf(backend))
           )
             return undefined;
+          if (pending.run.closed || expired(pending.run)) return undefined;
           if (Deferred.isDoneUnsafe(pending.browserAnswer))
             return yield* Deferred.await(pending.browserAnswer);
           if (pollMs <= 0) return undefined;
           yield* onWait;
+          if (pending.run.closed || expired(pending.run)) return undefined;
           if (Deferred.isDoneUnsafe(pending.browserAnswer))
             return yield* Deferred.await(pending.browserAnswer);
-          if (expired(pending.run) || pending.run.closed) return undefined;
           const remaining = Math.max(
             0,
             Math.min(pollMs, pending.request.expiresAt - (yield* Clock.currentTimeMillis)),
