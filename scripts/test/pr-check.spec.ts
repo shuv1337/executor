@@ -1,9 +1,17 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, it } from "@effect/vitest";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 import { parseRequested } from "../../e2e/ci-block.ts";
 import {
   checkNamed,
@@ -14,7 +22,7 @@ import {
 import { broadChanges } from "../../e2e/narrowing.ts";
 import { resolveTrunk } from "../../e2e/preflight.ts";
 import { scenarios } from "../../e2e/test-plan.ts";
-import { appsCommands } from "../pr-check.ts";
+import { appsCommands, recentForkCiFilter } from "../pr-check.ts";
 
 const block = (text: string) => ["```e2e", text, "```"].join("\n");
 const root = resolve(import.meta.dirname, "../..");
@@ -49,8 +57,12 @@ const fixture = (onTestFinished: (cleanup: () => void) => void) => {
     "gh",
     `#!/bin/sh
 case "$*" in
-  "pr view "*) [ -f "$HOME/pr" ] && exec cat "$HOME/pr"
+  "pr view "*) echo "$*" > "$HOME/pr-query"
+    [ -f "$HOME/pr" ] && exec cat "$HOME/pr"
     echo "no pull requests found" >&2; exit 1 ;;
+  "run list "*)
+    echo "$*" > "$HOME/run-query"
+    exec cat "$HOME/runs" ;;
   "stack view --json") exit 2 ;;
   *) exit 3 ;;
 esac
@@ -226,22 +238,76 @@ it.effect("the standalone apps checks follow CI", () =>
 );
 
 it("checks the draft against v2 with unrelated main and only fork-ci.yml", ({ onTestFinished }) => {
-  const { write, commit, run } = fixture(onTestFinished);
+  const { cwd, write, commit, run } = fixture(onTestFinished);
   commit("README.md", "Document the change");
   write("body", block("none"));
+  write("runs", "[]");
   const log = run("scripts/pr-check.ts", ["--only", "description", "--description", "body"], 0);
   expect(log).toContain("against v2");
   expect(log).toContain("Upstream jobs are unavailable");
+  expect(readFileSync(join(cwd, "run-query"), "utf8")).toContain("--created >=");
+  expect(log).toContain("WARNING: No fork-ci runs on shuv1337/executor in the last 7 days.");
 });
 
-it("suggests a valid tooling block when fork CI runs the named suite separately", ({
-  onTestFinished,
-}) => {
+it("requests the last seven days of fork-ci runs across a month boundary", () => {
+  expect(recentForkCiFilter(DateTime.makeUnsafe("2026-03-03T15:30:00Z"))).toEqual([
+    "--created",
+    ">=2026-02-24T15:30:00.000Z",
+  ]);
+});
+
+for (const [scenario, pr] of [
+  ["before opening a PR", undefined],
+  ["for a merged PR", { state: "MERGED", baseRefName: "v2" }],
+  ["for a stacked PR", { state: "OPEN", baseRefName: "feature-base" }],
+] as const)
+  it(`accepts recent fork-ci activity ${scenario}`, ({ onTestFinished }) => {
+    const { cwd, write, commit, git, run } = fixture(onTestFinished);
+    symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+    git("branch", "feature-base");
+    write("runs", JSON.stringify([{ headSha: git("rev-parse", "HEAD") }]));
+    commit("README.md", "Document the change");
+    write("body", block("none"));
+    if (pr !== undefined)
+      write(
+        "pr",
+        JSON.stringify({
+          number: 3,
+          title: "Docs",
+          body: block("none"),
+          headRefOid: git("rev-parse", "HEAD"),
+          ...pr,
+        }),
+      );
+    const log = run("scripts/pr-check.ts", ["--only", "release-notes", "--description", "body"], 0);
+    const query = readFileSync(join(cwd, "run-query"), "utf8");
+    expect(query).toContain("--created >=");
+    expect(query).not.toContain("--commit");
+    expect(log).not.toMatch(/WARNING|Unable to query/);
+  });
+
+it("does not query fork-ci with upstream workflows", ({ onTestFinished }) => {
   const { cwd, write, commit, run } = fixture(onTestFinished);
+  write(".github/workflows/checks.yml", "name: checks\n");
+  commit("README.md", "Document the change");
+  write(
+    "pr",
+    JSON.stringify({ number: 7, title: "A change", body: block("none"), baseRefName: "v2" }),
+  );
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  const log = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  expect(readFileSync(join(cwd, "pr-query"), "utf8").trim()).toBe(
+    "pr view --json number,title,body,baseRefName",
+  );
+  expect(existsSync(join(cwd, "run-query"))).toBe(false);
+  expect(log).not.toMatch(/WARNING|Unable to query/);
+});
+
+const toolingDescription = ({ cwd, write, commit, run }: ReturnType<typeof fixture>) => {
   mkdirSync(join(cwd, "scripts/releases"), { recursive: true });
   commit("scripts/releases/apps-package.ts", "Update the package check");
   commit("e2e/tests/apps-published.spec.ts", "Cover the package check");
-  const check = (body: string, status: number) => {
+  return (body: string, status: number) => {
     write("body", body);
     return run(
       "scripts/pr-check.ts",
@@ -249,12 +315,22 @@ it("suggests a valid tooling block when fork CI runs the named suite separately"
       status,
     );
   };
+};
+
+it("suggests a valid tooling block when fork CI runs the named suite separately", ({
+  onTestFinished,
+}) => {
+  const check = toolingDescription(fixture(onTestFinished));
   const log = check(block("e2e/tests/apps-published.spec.ts"), 1);
   expect(log).toContain("apps-published.spec.ts runs with e2e/apps-published.config.ts in fork-ci");
   expect(log).not.toContain("write none");
   const suggested = log.match(/^```e2e\nall: [^\n]+\n```$/m)?.[0];
   expect(suggested, log).toBeDefined();
   expect(check(suggested!, 0)).toContain("pass  description");
+});
+
+it("rejects none for tooling even when fork CI runs the suite separately", ({ onTestFinished }) => {
+  const check = toolingDescription(fixture(onTestFinished));
   expect(check(block("none"), 1)).toContain("only for documentation");
 });
 
@@ -290,11 +366,53 @@ it("checks release notes only above the stacked PR base", ({ onTestFinished }) =
     JSON.stringify({
       number: 2,
       title: "Top",
+      state: "OPEN",
+      headRefOid: git("rev-parse", "HEAD"),
       baseRefName: "lower",
       body: block("groups.spec.ts"),
     }),
   );
-  expect(run("scripts/pr-check.ts", ["--only", "release-notes"], 0)).toContain(
-    "pass  release-notes",
+  const log = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  expect(log).toContain("pass  release-notes");
+  expect(log).toContain("Unable to query fork-ci");
+  expect(log).not.toContain("checks have not started");
+});
+
+it("warns only for missing fork-ci runs on the published PR head", ({ onTestFinished }) => {
+  const { cwd, write, commit, git, run } = fixture(onTestFinished);
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  commit("README.md", "Published change");
+  const head = git("rev-parse", "HEAD");
+  write(
+    "pr",
+    JSON.stringify({
+      number: 3,
+      title: "Docs",
+      baseRefName: "v2",
+      state: "OPEN",
+      headRefOid: head,
+      body: block("none"),
+    }),
   );
+  commit("README.md", "Unpushed change");
+  const check = (runs: string) => {
+    write("runs", runs);
+    return run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  };
+
+  const missing = check("[]");
+  expect(readFileSync(join(cwd, "pr-query"), "utf8")).toContain(",state,headRefOid");
+  const query = readFileSync(join(cwd, "run-query"), "utf8");
+  expect(query).toContain("--repo shuv1337/executor --workflow fork-ci.yml");
+  expect(query).toContain(`--commit ${head}`);
+  expect(missing).toContain(`WARNING: fork-ci checks have not started for PR head ${head}`);
+  expect(missing).toContain("local targeted checks and breaks");
+  expect(missing).toContain("re-enable Actions");
+  expect(check(JSON.stringify([{ headSha: git("rev-parse", "HEAD") }]))).toContain(
+    `WARNING: fork-ci checks have not started for PR head ${head}`,
+  );
+  expect(check(JSON.stringify([{ headSha: head }]))).not.toMatch(/WARNING|Unable to query/);
+  const invalid = check("invalid JSON");
+  expect(invalid).toContain("Unable to query fork-ci");
+  expect(invalid).not.toContain("checks have not started");
 });

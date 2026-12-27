@@ -1,6 +1,6 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Clock, Console, Effect, FileSystem, Path, Schema, Stream } from "effect";
+import { Clock, Console, DateTime, Effect, FileSystem, Path, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { checkSteps } from "../ci/src/contracts/checks.ts";
 import { forkWorkflows, trunkFor } from "../e2e/preflight.ts";
@@ -71,8 +71,58 @@ const PullRequest = Schema.fromJsonString(
     title: Schema.String,
     body: Schema.String,
     baseRefName: Schema.String,
+    state: Schema.optional(Schema.String),
+    headRefOid: Schema.optional(Schema.String),
   }),
 );
+
+const ForkRuns = Schema.fromJsonString(Schema.Array(Schema.Struct({ headSha: Schema.String })));
+
+const forkCiWarning = (head: string | undefined, runs: typeof ForkRuns.Type | undefined) => {
+  if (runs === undefined)
+    return "Unable to query fork-ci. Check the fork's Actions page before merging.";
+  if (runs.some((run) => head === undefined || run.headSha === head)) return undefined;
+  const missing =
+    head === undefined
+      ? "No fork-ci runs on shuv1337/executor in the last 7 days."
+      : `fork-ci checks have not started for PR head ${head}.`;
+  return `WARNING: ${missing} Only local targeted checks and breaks provide verification. Check https://github.com/shuv1337/executor/actions and re-enable Actions on the fork if needed.`;
+};
+
+export const recentForkCiFilter = (now: DateTime.Utc) => [
+  "--created",
+  `>=${DateTime.formatIso(DateTime.subtract(now, { days: 7 }))}`,
+];
+
+const checkForkCi = (pullRequest: typeof PullRequest.Type | undefined) =>
+  Effect.gen(function* () {
+    const head =
+      pullRequest?.state === "OPEN" && pullRequest.baseRefName === "v2"
+        ? pullRequest.headRefOid
+        : undefined;
+    const filter =
+      head === undefined ? recentForkCiFilter(yield* DateTime.now) : ["--commit", head];
+    const runs = yield* read("gh", [
+      "run",
+      "list",
+      "--repo",
+      "shuv1337/executor",
+      "--workflow",
+      "fork-ci.yml",
+      "--all",
+      "--limit",
+      "1",
+      "--json",
+      "headSha",
+      ...filter,
+    ]).pipe(
+      Effect.timeout(10_000),
+      Effect.flatMap(Schema.decodeUnknownEffect(ForkRuns)),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const warning = forkCiWarning(head, runs);
+    if (warning !== undefined) yield* Console.warn(warning);
+  });
 
 const Stack = Schema.fromJsonString(
   Schema.Struct({
@@ -158,10 +208,21 @@ const program = Effect.gen(function* () {
     return yield* new PrCheckFailed({ message: usage });
 
   const branch = yield* read("git", ["rev-parse", "--abbrev-ref", "HEAD"]);
+  const fork = yield* forkWorkflows;
+  const fields = "number,title,body,baseRefName";
   const viewed =
     branch === "HEAD"
       ? undefined
-      : yield* run("gh", ["pr", "view", "--json", "number,title,body,baseRefName"]);
+      : yield* run("gh", [
+          "pr",
+          "view",
+          "--json",
+          fork ? `${fields},state,headRefOid` : fields,
+        ]).pipe(
+          Effect.mapError((error) =>
+            offline(`read ${branch}'s pull request with gh`, error.message),
+          ),
+        );
   if (
     viewed !== undefined &&
     viewed.exitCode !== 0 &&
@@ -179,7 +240,6 @@ const program = Effect.gen(function* () {
   const base = explicitBase ?? pullRequest?.baseRefName;
   const trunk = yield* trunkFor(base);
   const baseBranch = base ?? trunk;
-  const fork = yield* forkWorkflows;
   yield* read("git", [
     "fetch",
     "--quiet",
@@ -353,6 +413,7 @@ const program = Effect.gen(function* () {
       .map((gate) => `- ${gate}`)
       .join("\n")}`,
   );
+  if (fork) yield* checkForkCi(pullRequest);
   if (failed.length > 0) {
     yield* Console.log(`\n${failed.length} of ${outcomes.length} checks failed.`);
     process.exitCode = 1;
