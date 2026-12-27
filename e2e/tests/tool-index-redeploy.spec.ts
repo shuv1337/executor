@@ -178,7 +178,7 @@ return await ${tools}.status({});`,
         for (const taught of [
           `${tools}.ping`,
           `${tools}.diagnose`,
-          `tools.search({ namespace: ${slug} }) lists every tool of '${app.slug}'`,
+          `tools.search({ namespace: ${slug} }) lists the tools of '${app.slug}' with their input types a page at a time: call tools.search(next) with each result's next until next is null.`,
         ])
           expect(sameProgram.execution.error?.suggestions?.[0]).toContain(taught);
         const nextProgram = yield* execute(

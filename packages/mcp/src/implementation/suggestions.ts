@@ -13,30 +13,45 @@ const distance = (left: string, right: string) => {
   return previous[right.length]!;
 };
 
+const closest = (
+  candidates: ReadonlyArray<string>,
+  limit: number,
+  editsTo: (candidate: string) => number | undefined,
+) => {
+  const kept: Array<{ readonly candidate: string; readonly edits: number }> = [];
+  for (const candidate of candidates) {
+    const edits = editsTo(candidate);
+    if (edits === undefined) continue;
+    let at = kept.length;
+    while (at > 0 && kept[at - 1]!.edits > edits) at--;
+    if (at >= limit) continue;
+    kept.splice(at, 0, { candidate, edits });
+    if (kept.length > limit) kept.pop();
+  }
+  return kept.map(({ candidate }) => candidate);
+};
+
 export const nearest = (name: string, candidates: ReadonlyArray<string>, limit: number) =>
-  candidates
-    .map((candidate, index) => ({ candidate, index, edits: distance(name, candidate) }))
-    .sort((left, right) => left.edits - right.edits || left.index - right.index)
-    .slice(0, limit)
-    .map(({ candidate }) => candidate);
+  closest(candidates, limit, (candidate) => distance(name, candidate));
+
+const mostCandidates = 500;
+const longestName = 256;
+
+const compared = (name: string, candidates: ReadonlyArray<string>) =>
+  name.length <= longestName && candidates.length <= mostCandidates;
+
+export const nearestOfFew = (name: string, candidates: ReadonlyArray<string>, limit: number) =>
+  compared(name, candidates) ? nearest(name, candidates, limit) : [];
 
 const folded = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export const alike = (name: string, candidates: ReadonlyArray<string>, limit: number) => {
   const wanted = folded(name);
-  return candidates
-    .map((candidate, index) => {
-      const known = folded(candidate);
-      const longer = Math.max(wanted.length, known.length);
-      return {
-        candidate,
-        index,
-        edits: distance(wanted, known),
-        room: longer <= 3 ? 1 : Math.max(2, Math.floor(longer / 3)),
-      };
-    })
-    .filter(({ edits, room }) => edits <= room)
-    .sort((left, right) => left.edits - right.edits || left.index - right.index)
-    .slice(0, limit)
-    .map(({ candidate }) => candidate);
+  if (wanted === "" || !compared(name, candidates)) return [];
+  return closest(candidates, limit, (candidate) => {
+    const known = folded(candidate);
+    const longer = Math.max(wanted.length, known.length);
+    const edits = distance(wanted, known);
+    return edits <= (longer <= 3 ? 1 : Math.max(2, Math.floor(longer / 3))) ? edits : undefined;
+  });
 };

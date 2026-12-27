@@ -43,7 +43,7 @@ import {
   reportFailure,
   type FailureSite,
 } from "./diagnostics.ts";
-import { alike, nearest } from "./suggestions.ts";
+import { alike, nearest, nearestOfFew } from "./suggestions.ts";
 import { withOperationSpan } from "./telemetry.ts";
 import type { McpAppAccounts } from "../contracts/targets.ts";
 import {
@@ -759,8 +759,12 @@ const missingAppNotice = (
       segments[1] === "mutations");
   const named = namespace !== "" ? namespace : toolPath ? query : "";
   const slug = named.split(".")[0] ?? "";
-  if (!Schema.is(AppSlug)(slug) || slugs.has(slug)) return undefined;
+  if (slugs.has(slug)) return undefined;
   const closest = alike(slug, [...slugs], 3);
+  if (!Schema.is(AppSlug)(slug))
+    return empty && namespace !== "" && /^[\w$-]+$/.test(slug) && closest.length > 0
+      ? `No app '${slug}' is available to you. Closest app names: ${closest.join(", ")}.`
+      : undefined;
   return `No app '${slug}' is available to you. Executor keeps no record of removed apps, so it cannot tell whether this app was removed, renamed or is no longer shared with you. Search without a namespace to find the apps you can use; if you need this one back, ask whoever manages your organization's apps whether it still exists and is shared with you.${closest.length === 0 ? "" : ` Closest app names: ${closest.join(", ")}.`}`;
 };
 
@@ -1981,12 +1985,12 @@ const unknownTool = (
 };
 
 const closestTools = (path: string, slug: string, entries: ReadonlyArray<Entry>) => {
-  const closest = nearest(
+  const closest = nearestOfFew(
     path,
     entries.map((entry) => entry.path),
     3,
   ).map((match) => CodeMode.toolExpression(match));
-  const listing = `tools.search({ namespace: ${JSON.stringify(slug)} }) lists every tool of '${slug}' with its input type, and tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
+  const listing = `tools.search({ namespace: ${JSON.stringify(slug)} }) lists the tools of '${slug}' with their input types a page at a time: call tools.search(next) with each result's next until next is null. tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
   return closest.length === 0
     ? listing
     : `Closest tools in '${slug}': ${closest.join(", ")}. ${listing}`;

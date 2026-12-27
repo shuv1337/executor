@@ -7,7 +7,26 @@ const apps = [
   { slug: "gmail", tools: ["sendMessage", "listMessages", "getThread", "createDraft"] },
   { slug: "git-hub", tools: ["listIssues", "createIssue"] },
   { slug: "slack", tools: ["postMessage"] },
+  { slug: "x", tools: ["run"] },
+  {
+    slug: "notion",
+    tools: [
+      "getPage",
+      "listPages",
+      "createPage",
+      "updatePage",
+      "deletePage",
+      "getBlock",
+      "listBlocks",
+      "appendBlock",
+      "getUser",
+      "listUsers",
+      "getDatabase",
+      "queryDatabase",
+    ],
+  },
 ];
+const mostCompared = 500;
 
 const Execution = Schema.Struct({
   execution: Schema.Struct({
@@ -28,7 +47,9 @@ const Searched = Schema.Struct({
   notice: Schema.optional(Schema.String),
 });
 
-const connect = Effect.flatMap(catalogBackend(apps), (backend) => inProcessMcp({ backend }));
+const connectTo = (served: Parameters<typeof catalogBackend>[0]) =>
+  Effect.flatMap(catalogBackend(served), (backend) => inProcessMcp({ backend }));
+const connect = connectTo(apps);
 type Client = Effect.Success<typeof connect>;
 
 const execute = (client: Client, code: string) =>
@@ -40,7 +61,13 @@ const execute = (client: Client, code: string) =>
 const loaded = (slug: string) =>
   `This execute loaded '${slug}' from version dpl_catalog when it first reached the app. If the app was deployed after that, call its new tools in a new execute. If the tool was added to the service behind the app, Executor is checking the app for new tools now; they appear within a few minutes, so call it again in a new execute. Otherwise use search to find the app's tools.`;
 const listing = (slug: string) =>
-  `tools.search({ namespace: ${JSON.stringify(slug)} }) lists every tool of '${slug}' with its input type, and tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
+  `tools.search({ namespace: ${JSON.stringify(slug)} }) lists the tools of '${slug}' with their input types a page at a time: call tools.search(next) with each result's next until next is null. tools.search.describe({ paths: [...] }) returns a tool's whole description and output type.`;
+const paged = (slug: string) => `
+  const pages = [];
+  for (let page = await tools.search({ namespace: ${JSON.stringify(slug)} }); ; page = await tools.search(page.next)) {
+    pages.push(page.items.map((item) => item.path));
+    if (page.next === null) break;
+  }`;
 const absent = (slug: string) =>
   `No app '${slug}' existed when this execute started. If it was created or deployed during this execute, call it in a new execute. Otherwise use search to find available tools.`;
 const everyApp = `Object.keys(tools) lists every app this execute can call, and tools.search({ query: "<words>" }) finds tools across them.`;
@@ -64,6 +91,12 @@ tests(declarations, {
           slug: "git-hub",
           closest: [`tools["git-hub"].listIssues`, `tools["git-hub"].createIssue`],
         },
+        {
+          call: `tools.notion.getPge({})`,
+          message: "Unknown tool 'notion.getPge'.",
+          slug: "notion",
+          closest: ["tools.notion.getPage", "tools.notion.getUser", "tools.notion.listPages"],
+        },
       ]) {
         const failed = yield* execute(client, `return await ${call};`);
         expect(failed).toEqual({
@@ -79,19 +112,41 @@ tests(declarations, {
         });
         const followed = yield* execute(
           client,
-          `return {
-            called: await ${closest[0]}({}),
-            listed: (await tools.search({ namespace: ${JSON.stringify(slug)} })).items.map((item) => item.path),
-          };`,
+          `${paged(slug)}
+          return { called: await ${closest[0]}({}), sizes: pages.map((page) => page.length), listed: pages.flat() };`,
         );
         const tools = apps.find((app) => app.slug === slug)?.tools ?? [];
         expect(followed.error).toBeUndefined();
         expect(followed.value).toEqual({
           called: tools.find((tool) => closest[0]?.endsWith(`.${tool}`)),
+          sizes: tools.length > 10 ? [10, tools.length - 10] : [tools.length],
           listed: expect.arrayContaining(closest),
         });
-        expect(followed.value).toMatchObject({ listed: { length: tools.length } });
       }
+      const tooLong = yield* execute(client, `return await tools.gmail.${"x".repeat(300)}({});`);
+      expect(tooLong.error?.suggestions).toEqual([`${loaded("gmail")} ${listing("gmail")}`]);
+
+      const large = yield* connectTo([
+        { slug: "few", tools: mostCompared },
+        { slug: "many", tools: mostCompared + 1 },
+      ]);
+      const few = yield* execute(large, `return await tools.few.op_00({});`);
+      expect(few.error?.suggestions).toEqual([
+        `${loaded("few")} Closest tools in 'few': tools.few.op_000, tools.few.op_001, tools.few.op_002. ${listing("few")}`,
+      ]);
+      const many = yield* execute(large, `return await tools.many.op_00({});`);
+      expect(many.error).toEqual({
+        kind: "UnknownTool",
+        message: "Unknown tool 'many.op_00'.",
+        suggestions: [`${loaded("many")} ${listing("many")}`],
+      });
+      const listed = yield* execute(
+        large,
+        `${paged("many")}
+        return pages.flat().length;`,
+      );
+      expect(listed.error).toBeUndefined();
+      expect(listed.value).toBe(mostCompared + 1);
     }),
   "closest-apps": () =>
     Effect.gen(function* () {
@@ -121,6 +176,12 @@ tests(declarations, {
           slug: "calendar",
           closest: [],
         },
+        {
+          call: `tools["---"].run({})`,
+          message: "Unknown tool '---.run'.",
+          slug: "---",
+          closest: [],
+        },
       ]) {
         const failed = yield* execute(client, `return await ${call};`);
         expect(failed).toEqual({
@@ -148,29 +209,45 @@ tests(declarations, {
           ),
         });
       }
+      const crowded = yield* connectTo([
+        { slug: "gmail", tools: ["sendMessage"] },
+        ...Array.from({ length: mostCompared }, (_, index) => ({
+          slug: `app-${String(index).padStart(3, "0")}`,
+          tools: 1,
+        })),
+      ]);
+      const unmatched = yield* execute(crowded, `return await tools.gmial.sendMessage({});`);
+      expect(unmatched.error?.suggestions).toEqual([`${absent("gmial")} ${everyApp}`]);
     }),
   "search-notice-closest-apps": () =>
     Effect.gen(function* () {
       const client = yield* connect;
       const decode = Schema.decodeUnknownEffect(Searched);
-      for (const { namespace, closest } of [
-        { namespace: "gmial", closest: ["gmail"] },
-        { namespace: "github", closest: ["git-hub"] },
-        { namespace: "calendar", closest: [] },
+      for (const { namespace, notice } of [
+        { namespace: "gmial", notice: `${unavailable("gmial")} Closest app names: gmail.` },
+        { namespace: "github", notice: `${unavailable("github")} Closest app names: git-hub.` },
+        { namespace: "calendar", notice: unavailable("calendar") },
+        {
+          namespace: "Gmail",
+          notice: "No app 'Gmail' is available to you. Closest app names: gmail.",
+        },
+        {
+          namespace: "git_hub",
+          notice: "No app 'git_hub' is available to you. Closest app names: git-hub.",
+        },
+        { namespace: "Calendar", notice: undefined },
+        { namespace: "---", notice: undefined },
       ]) {
-        const notice =
-          closest.length === 0
-            ? unavailable(namespace)
-            : `${unavailable(namespace)} Closest app names: ${closest.join(", ")}.`;
+        const found = notice === undefined ? { items: [] } : { items: [], notice };
         const direct = yield* decode(
           (yield* client.call("search", { namespace })).structuredContent,
         );
-        expect(direct).toEqual({ items: [], notice });
+        expect(direct).toEqual(found);
         const inProgram = yield* execute(
           client,
           `return await tools.search({ namespace: ${JSON.stringify(namespace)} });`,
         );
-        expect(yield* decode(inProgram.value)).toEqual({ items: [], notice });
+        expect(yield* decode(inProgram.value)).toEqual(found);
       }
       const known = yield* decode(
         (yield* client.call("search", { namespace: "gmail" })).structuredContent,
