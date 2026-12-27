@@ -5251,10 +5251,13 @@ apps/openapi  OpenapiErrorResponse  const, type
 apps/openapi  OpenapiErrorResponse  type: (typeof OpenapiErrorResponse)["Type"]
 apps/openapi  OpenapiErrorResponse  value: Struct<{1}>
 apps/openapi  OpenapiErrorResponse  value{1}.code: NonEmptyString
-apps/openapi  OpenapiErrorResponse  value{1}.message: Union<readonly [Struct<{1}>, Struct<{2}>]>
+apps/openapi  OpenapiErrorResponse  value{1}.message: Union<readonly [Struct<{1}>, Struct<{2}>, Struct<{3}>]>
 apps/openapi  OpenapiErrorResponse  value{1}.message{1}.source: Literal<"body">
 apps/openapi  OpenapiErrorResponse  value{1}.message{2}.source: Literal<"schema">
 apps/openapi  OpenapiErrorResponse  value{1}.message{2}.value: NonEmptyString
+apps/openapi  OpenapiErrorResponse  value{1}.message{3}.fields: $Array<NonEmptyString>
+apps/openapi  OpenapiErrorResponse  value{1}.message{3}.property: NonEmptyString
+apps/openapi  OpenapiErrorResponse  value{1}.message{3}.source: Literal<"selected">
 apps/openapi  OpenapiErrorResponse  value{1}.schema: $Record<String, Codec<Json, Json, never, never>>
 apps/openapi  OpenapiErrorResponse  value{1}.status: Int
 apps/openapi  OpenapiOperation  const, type
@@ -5373,6 +5376,7 @@ apps/openapi  OpenapiSourceOptions.staleFor?{1} | bigint
 apps/openapi  OpenapiSourceOptions.staleFor?{1} | number
 apps/openapi  OpenapiSourceOptions.staleFor?{1} | readonly [number, number]
 apps/openapi  OpenapiSourceOptions.staleFor?{1} | undefined
+apps/openapi  OpenapiSourceOptions.untaggedErrors?: ReadonlyArray<OpenapiUntaggedError> | undefined
 apps/openapi  OpenapiToolName  const, type
 apps/openapi  OpenapiToolName  type: (typeof OpenapiToolName)["Type"]
 apps/openapi  OpenapiToolName  value: Struct<{1}>
@@ -5410,6 +5414,7 @@ apps/openapi  OpenapiToolNamesOptions.source{1}|1: {1}
 apps/openapi  OpenapiToolNamesOptions.source{1}|1{1}.document: typeof openapiBinaryResultSchema
 apps/openapi  OpenapiToolNamesOptions.source{1}|2: {1}
 apps/openapi  OpenapiToolNamesOptions.source{1}|2{1}.url: string
+apps/openapi  OpenapiToolNamesOptions.untaggedErrors?: ReadonlyArray<OpenapiUntaggedError> | undefined
 apps/openapi  OpenapiToolsOptions  const, type
 apps/openapi  OpenapiToolsOptions  type: Omit<{1}, "definitions" | "operations"> & {2}
 apps/openapi  OpenapiToolsOptions  type{1}.account?: undefined | {1}
@@ -5443,6 +5448,13 @@ apps/openapi  OpenapiToolsOptions  value{1}.oauth: $Array<String>
 apps/openapi  OpenapiToolsOptions  value{1}.operations: $Array<typeof OpenapiOperation>
 apps/openapi  OpenapiToolsOptions  value{1}.parameterDefaults: optional<typeof OpenapiParameterDefaults>
 apps/openapi  OpenapiToolsOptions  value{1}.signal: optional<instanceOf<AbortSignal, AbortSignal>>
+apps/openapi  OpenapiUntaggedError  const, type
+apps/openapi  OpenapiUntaggedError  type: (typeof OpenapiUntaggedError)["Type"]
+apps/openapi  OpenapiUntaggedError  value: Struct<{1}>
+apps/openapi  OpenapiUntaggedError  value{1}.code: optionalKey<NonEmptyString>
+apps/openapi  OpenapiUntaggedError  value{1}.fields: optionalKey<$Array<NonEmptyString>>
+apps/openapi  OpenapiUntaggedError  value{1}.message: optionalKey<NonEmptyString>
+apps/openapi  OpenapiUntaggedError  value{1}.status: Int
 apps/openapi  OperationKinds  type: same as apps/mcp  OperationKinds
 apps/openapi  OperationNameInput  interface
 apps/openapi  OperationNameInput.method: string

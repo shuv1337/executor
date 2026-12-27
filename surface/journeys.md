@@ -7,7 +7,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `local-web`     | 140       | 107            | 27      | 6       |
 | `cloud-web`     | 217       | 128            | 84      | 5       |
 | `self-host-web` | 195       | 115            | 75      | 5       |
-| `local-api`     | 37        | 20             | 8       | 9       |
+| `local-api`     | 38        | 20             | 8       | 10      |
 | `cloud-api`     | 35        | 19             | 7       | 9       |
 | `self-host-api` | 42        | 17             | 14      | 11      |
 | `desktop`       | 36        | 0              | 1       | 35      |
@@ -616,6 +616,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `skills.read-skills/api-read` (works): journey `api-runtime.skills-local`
 - `tools.browse-tools/api-list` (works): journey `api-runtime.tools-local`
 - `tools.find-and-call/api-call` (works): blocked: map and product disagree: the proof says the call is recorded like a call made over MCP, but Local keeps no record of tool calls a client can read (tool-call activity exists on Cloud and self-host only, and Local's dashboard has no activity page), so the API call's result can be shown but not the record the map names
+- `tools.find-and-call/openapi-untagged-error` (fails): none
 
 ## `cloud-api`: Executor Cloud HTTP API, called with a token
 

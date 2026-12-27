@@ -1,0 +1,15 @@
+diff --git a/packages/apps/src/implementation/openapi-compile.ts b/packages/apps/src/implementation/openapi-compile.ts
+index 3cc1664f5..8aa781ec5 100644
+--- a/packages/apps/src/implementation/openapi-compile.ts
++++ b/packages/apps/src/implementation/openapi-compile.ts
+@@ -407,7 +407,9 @@ export function errorResponses(
+       visit(Number(status), schema, schemaAt);
+       schemas.push({ schema, at: schemaAt });
+     }
+-    const selection = untagged.find((entry) => entry.status === Number(status));
++    const selection = untagged.find((entry) => entry.status === Number(status)) ?? {
++      status: Number(status),
++    };
+     if (selection === undefined || errors.length > tagged) continue;
+     for (const { schema, at: schemaAt } of schemas) {
+       const declaration = untaggedDeclaration(document, selection, schema, schemaAt);

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If the message is built from every property of the body instead of the selected ones, the failure carries the exception and trace the schema does not declare."
+}

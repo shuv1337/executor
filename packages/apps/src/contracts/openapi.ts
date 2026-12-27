@@ -5,13 +5,53 @@ import { Schema, type Effect } from "effect";
 import { AccountId, HttpUrl, JsonObject } from "./schema.ts";
 import { ApiErrorResponse, type OpenapiResponseError } from "./api-response-error.ts";
 
-/** Tagged error shapes retain an explicit source for their public message. */
+/** A top-level property name of an error response body, such as `message` or `errors`. */
+export const OpenapiErrorProperty = Schema.NonEmptyString.check(Schema.isMaxLength(128));
+
+/** Most properties one untagged error selects beside its message. */
+export const maxOpenapiUntaggedErrorFields = 8;
+/** Longest JSON text of one selected property that an untagged error's message carries. */
+export const maxOpenapiUntaggedErrorFieldLength = 1024;
+
+/**
+ * One untagged error response a router is asked to read, by its exact HTTP status. The response's
+ * JSON schema in the definition decides what is read: a body that does not match it, or a status
+ * the operation does not declare with an object schema, stays the generic failure.
+ */
+export const OpenapiUntaggedError = Schema.Struct({
+  /** The exact status, such as 422. Ranges (`4XX`) and `default` responses are never read. */
+  status: ApiErrorResponse.fields.status,
+  /** The code callers see. Defaults to `http_<status>`, such as `http_422`. */
+  code: Schema.optionalKey(ApiErrorResponse.fields.code),
+  /** The declared string property that holds the message. Defaults to `message`. */
+  message: Schema.optionalKey(OpenapiErrorProperty),
+  /**
+   * Other declared top-level properties, such as `errors`, whose validated values follow the
+   * message as bounded JSON. A property the response schema does not declare is never read.
+   */
+  fields: Schema.optionalKey(
+    Schema.Array(OpenapiErrorProperty).check(Schema.isMaxLength(maxOpenapiUntaggedErrorFields)),
+  ),
+});
+export type OpenapiUntaggedError = typeof OpenapiUntaggedError.Type;
+
+/**
+ * Tagged error shapes retain an explicit source for their public message. A `selected` message is
+ * an untagged error its app opted into: only the named declared properties are ever read.
+ */
 export const OpenapiErrorResponse = Schema.Struct({
   code: ApiErrorResponse.fields.code,
   status: ApiErrorResponse.fields.status,
   message: Schema.Union([
     Schema.Struct({ source: Schema.Literal("body") }),
     Schema.Struct({ source: Schema.Literal("schema"), value: ApiErrorResponse.fields.message }),
+    Schema.Struct({
+      source: Schema.Literal("selected"),
+      property: OpenapiErrorProperty,
+      fields: Schema.Array(OpenapiErrorProperty).check(
+        Schema.isMaxLength(maxOpenapiUntaggedErrorFields),
+      ),
+    }),
   ]),
   schema: JsonObject,
 });

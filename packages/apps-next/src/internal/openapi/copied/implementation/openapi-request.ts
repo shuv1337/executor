@@ -2,6 +2,8 @@ import { owned } from "../../telemetry.ts";
 import { loadSwaggerClient } from "./swagger-client.ts";
 import { httpProviderError, accountProviderError, providerErrorDetail } from "./provider-error.ts";
 import { bodyUpstreamError, statedUpstream } from "./upstream-error.ts";
+import { untaggedErrorMessage } from "./openapi-untagged-error.ts";
+import { secretValues } from "./secret-text.ts";
 import { NetworkRefused } from "../contracts/network.ts";
 import { failOnNetworkRefusal } from "./network.ts";
 import { ProviderError } from "../contracts/provider-error.ts";
@@ -74,12 +76,26 @@ function errorBody(response: HttpClientResponse.HttpClientResponse) {
   }).pipe(Effect.catch(() => Effect.succeed(undefined)));
 }
 
-function responseError(status: number, json: Schema.Json, errors: readonly DeclaredError[]) {
+/**
+ * The declared error a failure body matches. `secrets` yields the selected account's secret
+ * values, read only when an untagged error the app opted into matches.
+ */
+function responseError(
+  status: number,
+  json: Schema.Json,
+  errors: readonly DeclaredError[],
+  secrets: () => readonly string[],
+) {
   return Effect.gen(function* () {
     const candidates = errors.filter((error) => error.status === status);
     for (const candidate of candidates) {
       const parsed = yield* Schema.decodeUnknownEffect(candidate.decoder)(json).pipe(Effect.option);
       if (Option.isSome(parsed)) {
+        if (candidate.message.source === "selected") {
+          const selected = untaggedErrorMessage(parsed.value, candidate.message, secrets());
+          if (selected === undefined) continue;
+          return new OpenapiResponseError({ code: candidate.code, status, message: selected });
+        }
         const message =
           candidate.message.source === "schema"
             ? Option.some({ message: candidate.message.value })
@@ -400,7 +416,11 @@ export function createRequest(config: {
             return yield* provider;
           const json = provider !== undefined || declares ? yield* errorBody(response) : undefined;
           const declared =
-            json === undefined ? undefined : yield* responseError(response.status, json, errors);
+            json === undefined
+              ? undefined
+              : yield* responseError(response.status, json, errors, () => [
+                  ...secretValues(account?.fields, new Set()),
+                ]);
           if (provider !== undefined && provider.reason !== "rejected")
             return yield* declared === undefined
               ? provider

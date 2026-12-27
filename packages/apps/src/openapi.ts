@@ -10,6 +10,7 @@ export {
   isOpenapiTextMedia,
   openapiBinaryResultSchema,
   OpenapiErrorResponse,
+  OpenapiUntaggedError,
   type OpenapiToolsOptions,
   type OpenapiOperation,
   type CredentialBinding,
