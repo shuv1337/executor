@@ -339,6 +339,17 @@ tests(declarations, {
           Effect.succeed(subschemaUnevaluatedOpenSchema),
         );
         expect(subschemaUnevaluatedOpen).toBe(bare);
+
+        const escapedOversizedInput = yield* recoverHostInputProblems(
+          bare,
+          { x: "\n".repeat(32_768) },
+          Effect.succeed({
+            type: "object",
+            properties: { url: { type: "string" } },
+            required: ["url"],
+          }),
+        );
+        expect(escapedOversizedInput).toBe(bare);
       }),
   ),
 });

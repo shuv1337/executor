@@ -156,18 +156,24 @@ const addStringUtf8Bytes = (text: string, state: PreflightState): boolean => {
   if (state.bytes > maxRecoveryInputBytes) return false;
   for (let i = 0; i < text.length; i++) {
     const code = text.charCodeAt(i);
-    if (code < 0x80) {
+    if (code === 0x22 || code === 0x5c || (code >= 0x08 && code <= 0x0d && code !== 0x0b)) {
+      state.bytes += 2;
+    } else if (code < 0x20) {
+      state.bytes += 6;
+    } else if (code < 0x80) {
       state.bytes += 1;
     } else if (code < 0x800) {
       state.bytes += 2;
-    } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < text.length) {
-      const next = text.charCodeAt(i + 1);
+    } else if (code >= 0xd800 && code <= 0xdbff) {
+      const next = i + 1 < text.length ? text.charCodeAt(i + 1) : 0;
       if (next >= 0xdc00 && next <= 0xdfff) {
         state.bytes += 4;
         i += 1;
       } else {
-        state.bytes += 3;
+        state.bytes += 6;
       }
+    } else if (code >= 0xdc00 && code <= 0xdfff) {
+      state.bytes += 6;
     } else {
       state.bytes += 3;
     }
@@ -210,13 +216,14 @@ const preflightInput = (value: unknown, depth: number, state: PreflightState): b
   if (isRecord(value)) {
     state.bytes += 2;
     if (state.bytes > maxRecoveryInputBytes) return false;
-    const keys = Object.keys(value);
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]!;
-      if (i > 0) {
+    let first = true;
+    for (const key in value) {
+      if (!Object.hasOwn(value, key)) continue;
+      if (!first) {
         state.bytes += 1;
         if (state.bytes > maxRecoveryInputBytes) return false;
       }
+      first = false;
       if (!addStringUtf8Bytes(key, state)) return false;
       state.bytes += 1;
       if (state.bytes > maxRecoveryInputBytes) return false;
