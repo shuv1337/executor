@@ -193,7 +193,7 @@
       "Local scoped connections limit an OAuth client to their tools and revoke it",
       "Local MCP stops on connection edits and names the tool, runs-as target or app a narrowed grant excludes",
       "a local scoped connection refuses a call that runs with an account linked in place of the granted one during an execution",
-      "A Local OAuth connection without a revision requires a person for a cold static tool and searches the current member listing live",
+      "A Local OAuth connection requires a person for a cold static tool and caches the member listing per connection revision",
       "a registration without application_type is native for a loopback or private-use callback, held to the native rules, and web otherwise",
       "the operator's OAuth client keeps renewing grants that hold a scope it may no longer ask for, refuses sign-ins and reconnects that ask for it before the service, and a reconnect on the user's own client keeps that client",
       "Executor for Google is offered to providers on Google's endpoints whose scopes it allows, once its credentials are set, and a self-host operator's own Google client still signs in gmail.modify",
