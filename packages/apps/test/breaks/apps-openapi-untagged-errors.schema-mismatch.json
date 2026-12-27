@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If an opted-in error is read without validating the body against its declared schema, a body whose errors is not the declared map returns its text instead of the generic failure."
+}

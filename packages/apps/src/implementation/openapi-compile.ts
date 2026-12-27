@@ -5,6 +5,7 @@ import { jsonSchema } from "./schema.ts";
 import {
   OpenapiErrorResponse,
   OpenapiOperation,
+  OpenapiUntaggedError,
   openapiMediaKind,
   isOpenapiFileSchema,
   isOpenapiJsonMedia,
@@ -249,14 +250,82 @@ function withoutStreamAlternatives(document: OpenApiDocument, operation: JsonObj
   };
 }
 
+/** Whether a resolved schema declares text: a string type, a string constant or string choices. */
+const declaresText = (shape: JsonObject) =>
+  shape.type === "string" ||
+  typeof shape.const === "string" ||
+  (Array.isArray(shape.enum) &&
+    shape.enum.length > 0 &&
+    shape.enum.every((value) => typeof value === "string"));
+
+const UntaggedErrors = Schema.Array(OpenapiUntaggedError);
+/** The untagged errors an app opted into, at most one per status. */
+function untaggedErrors(input: unknown): readonly OpenapiUntaggedError[] {
+  const selections = Schema.decodeUnknownOption(UntaggedErrors)(input ?? []);
+  if (Option.isNone(selections))
+    return fail(
+      "invalid_document",
+      "untaggedErrors must list objects with a status from 400 to 599 and optional code, message and fields names.",
+    );
+  const statuses = selections.value.map(({ status }) => status);
+  if (new Set(statuses).size !== statuses.length)
+    fail("invalid_document", "untaggedErrors names the same status twice.");
+  return selections.value;
+}
+
+/**
+ * The declaration of an untagged error its app opted into, when the response's schema is an
+ * object that declares the message property as text. Of the selected properties, only those the
+ * schema declares are kept, so a body can never add one. The declaration keeps the media type
+ * the schema is declared for, so a response of another media type is never read against it. Any
+ * other schema keeps no declaration, and such a response stays the generic failure.
+ */
+function untaggedDeclaration(
+  document: OpenApiDocument,
+  selection: OpenapiUntaggedError,
+  mediaType: string,
+  input: Json,
+  schemaAt: string,
+): OpenapiErrorResponse | undefined {
+  const declared = Schema.decodeUnknownOption(JsonObject)(input);
+  if (Option.isNone(declared)) return undefined;
+  try {
+    const shape = Schema.decodeUnknownOption(
+      Schema.Struct({ properties: Schema.Record(Schema.String, JsonObject) }),
+    )(document.resolve(declared.value));
+    if (Option.isNone(shape)) return undefined;
+    const { properties } = shape.value;
+    const property = selection.message ?? "message";
+    const message = Object.hasOwn(properties, property) ? properties[property] : undefined;
+    if (message === undefined || !declaresText(document.resolve(message))) return undefined;
+    const fields = [...new Set(selection.fields ?? [])].filter(
+      (name) => name !== property && Object.hasOwn(properties, name),
+    );
+    return Option.getOrUndefined(
+      Schema.decodeUnknownOption(OpenapiErrorResponse)({
+        code: selection.code ?? `http_${selection.status}`,
+        status: selection.status,
+        message: { source: "selected", mediaType, property, fields },
+        schema: document.schema((api) => api(declared.value, schemaAt)),
+      }),
+    );
+  } catch (error) {
+    if (!(error instanceof TemplateError) && !Schema.isSchemaError(error)) throw error;
+    return undefined;
+  }
+}
+
 /** Keep tagged errors, including response/component refs and anyOf alternatives.
  * Public text comes from a declared string message or the schema's static description.
  * `scripts/check-api-errors.ts` applies this to Executor's own API documents.
+ * An untagged error is kept only for a status in `untagged`, which an app opts into, and only
+ * when that status declares no tagged error; see `untaggedDeclaration`.
  */
 export function errorResponses(
   document: OpenApiDocument,
   operation: JsonObject,
   at: string,
+  untagged: readonly OpenapiUntaggedError[] = [],
 ): OpenapiErrorResponse[] {
   const errors: OpenapiErrorResponse[] = [];
   const tagged = Schema.Struct({
@@ -301,13 +370,7 @@ export function errorResponses(
             : undefined;
       const message = parsed.value.properties.message;
       const messageShape = message === undefined ? undefined : document.resolve(message);
-      const hasMessage =
-        messageShape !== undefined &&
-        (messageShape.type === "string" ||
-          typeof messageShape.const === "string" ||
-          (Array.isArray(messageShape.enum) &&
-            messageShape.enum.length > 0 &&
-            messageShape.enum.every((value) => typeof value === "string")));
+      const hasMessage = messageShape !== undefined && declaresText(messageShape);
       const declaration = Schema.decodeUnknownOption(OpenapiErrorResponse)({
         code,
         status,
@@ -330,17 +393,26 @@ export function errorResponses(
     const content = errorContent(document, record(response));
     if (content === undefined) continue;
     const responseAt = declaredAt(document, response, `${at}/responses/${pointerToken(status)}`);
+    const tagged = errors.length;
+    const schemas: {
+      readonly mediaType: string;
+      readonly schema: Json;
+      readonly at: string;
+    }[] = [];
     for (const [type, body] of Object.entries(record(content))) {
-      if (
-        !type
-          .split(";")[0]
-          ?.trim()
-          .match(/^application\/(?:[\w.-]+\+)?json$/i)
-      )
-        continue;
+      const mediaType = type.split(";")[0]?.trim().toLowerCase();
+      if (mediaType === undefined || !/^application\/(?:[\w.-]+\+)?json$/.test(mediaType)) continue;
       const schema = record(body).schema;
-      if (schema !== undefined)
-        visit(Number(status), schema, mediaSchemaAt(document, responseAt, type, body));
+      if (schema === undefined) continue;
+      const schemaAt = mediaSchemaAt(document, responseAt, type, body);
+      visit(Number(status), schema, schemaAt);
+      schemas.push({ mediaType, schema, at: schemaAt });
+    }
+    const selection = untagged.find((entry) => entry.status === Number(status));
+    if (selection === undefined || errors.length > tagged) continue;
+    for (const { mediaType, schema, at: schemaAt } of schemas) {
+      const declaration = untaggedDeclaration(document, selection, mediaType, schema, schemaAt);
+      if (declaration !== undefined) errors.push(declaration);
     }
   }
   return errors;
@@ -459,6 +531,8 @@ export const compileOpenApiDocument = (
     readonly pathPrefix?: string;
     readonly securitySchemes?: Readonly<Record<string, JsonObject>>;
     readonly fallbackSecurity?: GeneratedOperation["request"]["security"];
+    /** Untagged error responses to read, by exact status; none unless the app opts in. */
+    readonly untaggedErrors?: readonly OpenapiUntaggedError[];
   } = {},
 ) => {
   let owned: JsonObject | undefined = inputDocument;
@@ -471,6 +545,7 @@ export const compileOpenApiDocument = (
   // oxlint-disable-next-line executor/authored-code-through-adapter -- this module's own parser
   return Effect.tryPromise({
     try: async () => {
+      const untagged = untaggedErrors(options.untaggedErrors);
       const document = await openApiDocument(take());
       const { spec } = document;
       const schemes = { ...(options.securitySchemes ?? spec.components?.securitySchemes) };
@@ -888,7 +963,7 @@ export const compileOpenApiDocument = (
               },
               input,
               ...(outputSchema === undefined ? {} : { outputSchema }),
-              errorResponses: errorResponses(document, resolved, at),
+              errorResponses: errorResponses(document, resolved, at, untagged),
             },
           });
         } catch (error) {

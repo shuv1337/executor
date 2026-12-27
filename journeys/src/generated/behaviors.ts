@@ -411,6 +411,7 @@ export const behaviorIds = [
   "tools.find-and-call/local-connection-revision-unavailable",
   "tools.find-and-call/local-router-grant-edit",
   "tools.find-and-call/namespace-search-lists",
+  "tools.find-and-call/openapi-untagged-error",
   "tools.find-and-call/resumed-workflow-pins",
   "tools.find-and-call/router-access-changed",
   "tools.find-and-call/router-inventory",

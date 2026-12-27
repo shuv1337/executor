@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If every declared error status is read as though its app had opted in, an untagged 422 returns its message instead of the generic failure for an app that never set untaggedErrors."
+}

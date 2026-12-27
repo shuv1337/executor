@@ -1,0 +1,13 @@
+diff --git a/packages/apps/src/implementation/openapi-request.ts b/packages/apps/src/implementation/openapi-request.ts
+index d29004a29..4e0bd86ae 100644
+--- a/packages/apps/src/implementation/openapi-request.ts
++++ b/packages/apps/src/implementation/openapi-request.ts
+@@ -463,7 +463,7 @@ export function createRequest(config: {
+             (error) => error.status === response.status && error.message.source === "selected",
+           );
+           const upstream =
+-            json === undefined || readsOnlyItsDeclaredSchema ? undefined : bodyUpstreamError(json);
++            json === undefined ? undefined : bodyUpstreamError(json);
+           return yield* (
+             declared ??
+               (provider === undefined || upstream === undefined

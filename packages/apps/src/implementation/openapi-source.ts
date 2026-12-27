@@ -11,6 +11,7 @@ import {
   isOpenapiReadMethod,
   type OpenapiTools,
   type OpenapiToolsOptions,
+  type OpenapiUntaggedError,
 } from "../contracts/openapi.ts";
 import { JsonObject, JsonValue } from "../contracts/schema.ts";
 import {
@@ -337,6 +338,19 @@ export interface OpenapiSourceOptions extends Omit<
    */
   readonly kinds?: OperationKinds;
   readonly fallbackSecurity?: OpenapiOperation["request"]["security"];
+  /**
+   * Untagged error responses to read, each by its exact HTTP status, such as
+   * `[{ status: 422, fields: ["errors"] }]`. Without it, as before, only errors with a literal
+   * `_tag` are read. A listed status is read for an operation only when the definition declares
+   * that status with a JSON object schema whose message property is a string, and the status
+   * declares no tagged error. A response is read only against the schema declared for its own
+   * media type. A failure body that matches that schema returns its message, then each listed
+   * property the schema declares, as bounded JSON with the account's secrets and every credential
+   * its method sends replaced. Every other property, the headers and a body that does not match
+   * stay private: such a failure is the generic one, or for a 403 the refusal without any of the
+   * body.
+   */
+  readonly untaggedErrors?: readonly OpenapiUntaggedError[];
   readonly patches?: readonly {
     readonly op: "add" | "remove" | "replace";
     readonly path: string;
@@ -501,11 +515,18 @@ const compileSource = (options: OpenapiCompileSettings, document: JsonObject) =>
         : { fallbackSecurity: options.fallbackSecurity }),
       ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
       ...(options.pathPrefix === undefined ? {} : { pathPrefix: options.pathPrefix }),
+      ...(options.untaggedErrors === undefined ? {} : { untaggedErrors: options.untaggedErrors }),
     },
   );
 type OpenapiCompileSettings = Pick<
   OpenapiSourceOptions,
-  "source" | "allowedOrigin" | "securitySchemes" | "fallbackSecurity" | "baseUrl" | "pathPrefix"
+  | "source"
+  | "allowedOrigin"
+  | "securitySchemes"
+  | "fallbackSecurity"
+  | "baseUrl"
+  | "pathPrefix"
+  | "untaggedErrors"
 >;
 
 /** A tool's kind: `kinds` keyed by operationId, or by name without one, else its method's. */
@@ -546,6 +567,7 @@ export const liveOpenapiRouter = (options: OpenapiSourceOptions): RouterDeclarat
             securitySchemes: options.securitySchemes,
             patches: options.patches,
             fallbackSecurity: options.fallbackSecurity,
+            untaggedErrors: options.untaggedErrors,
           }),
         );
         const hash = await crypto.subtle.digest("SHA-256", bytes);

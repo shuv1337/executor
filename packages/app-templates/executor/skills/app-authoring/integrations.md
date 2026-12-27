@@ -360,6 +360,23 @@ Unknown, malformed, oversized, or stalled error bodies use the generic failure. 
 names the operation's method and templated path, such as `GET /items/{item}`, and
 the response's status, media type, and declared length, but never its body.
 
+An error the definition declares without a literal `_tag`, such as a 422 with
+`message` and an `errors` map, is the generic failure unless the app opts in:
+pass `untaggedErrors`, such as `[{ status: 422, fields: ["errors"] }]`, to
+`liveOpenapiRouter`. Each entry names one exact status, never a range or
+`default`. `code` defaults to `http_<status>`, and `message`, the string
+property that holds the message, to `message`. An operation is read only when
+it declares that status with a JSON object schema, directly or through local
+response and schema references, whose message property is a string, and
+declares no tagged error for that status. A response is read only against
+the schema declared for its own media type. A body that matches that schema
+returns its message, then each listed property the schema declares as
+`name: <JSON>` on a line of its own, at most 1,024 characters each and 4,096
+in all, with the account's secrets and every credential its method sends
+replaced. Properties the schema does not declare are never returned, and a
+body that does not match stays the generic failure, or for a 403 the refusal
+without any of the body.
+
 Inside an `execute` program's `catch`, CodeMode exposes only `error.message`.
 For these declared API errors it contains JSON with `code`, `status`,
 `message`, and an optional `recovery`; parse it with `JSON.parse`. Other failures are ordinary diagnostic

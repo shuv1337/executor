@@ -1,0 +1,16 @@
+diff --git a/packages/apps/src/implementation/openapi-request.ts b/packages/apps/src/implementation/openapi-request.ts
+index 6f830d95d..f797c2458 100644
+--- a/packages/apps/src/implementation/openapi-request.ts
++++ b/packages/apps/src/implementation/openapi-request.ts
+@@ -97,7 +97,10 @@ function responseError(
+     for (const candidate of candidates) {
+       if (candidate.message.source === "selected" && candidate.message.mediaType !== media)
+         continue;
+-      const parsed = yield* Schema.decodeUnknownEffect(candidate.decoder)(json).pipe(Effect.option);
++      const parsed =
++        candidate.message.source === "selected"
++          ? Option.some(json)
++          : yield* Schema.decodeUnknownEffect(candidate.decoder)(json).pipe(Effect.option);
+       if (Option.isSome(parsed)) {
+         if (candidate.message.source === "selected") {
+           const selected = untaggedErrorMessage(parsed.value, candidate.message, secrets());

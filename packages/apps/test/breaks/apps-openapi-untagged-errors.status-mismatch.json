@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If an opt-in for one status is applied to every error status an operation declares, a 400 returns its message although the app opted in to 422 only."
+}

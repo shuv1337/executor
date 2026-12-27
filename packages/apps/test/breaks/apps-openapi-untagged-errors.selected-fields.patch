@@ -1,0 +1,13 @@
+diff --git a/packages/apps/src/implementation/openapi-untagged-error.ts b/packages/apps/src/implementation/openapi-untagged-error.ts
+index 5f5b1fee2..dd185576d 100644
+--- a/packages/apps/src/implementation/openapi-untagged-error.ts
++++ b/packages/apps/src/implementation/openapi-untagged-error.ts
+@@ -39,7 +39,7 @@ export const untaggedErrorMessage = (
+   const message = statedMessage(own(selection.property));
+   if (Option.isNone(message)) return undefined;
+   const lines = [replaceSecrets(message.value, secrets)];
+-  for (const name of selection.fields) {
++  for (const name of Object.keys(body)) {
+     const value = own(name);
+     if (value === undefined || value === null) continue;
+     lines.push(

@@ -19,6 +19,7 @@ import {
 } from "../contracts/graphql.ts";
 import { providerError } from "./provider-error.ts";
 import { isShortenedStated } from "./upstream-error.ts";
+import { replaceSecrets, secretValues } from "./secret-text.ts";
 import {
   FailureCode,
   FailureFieldName,
@@ -104,18 +105,6 @@ const unverifiedMessage = ({ anonymous }: McpCredentialsUnverified) =>
             : `The MCP server answered HTTP ${anonymous.status}.`
       }`;
 
-/** Account field values of at least this length are replaced wherever a message contains them. */
-const minimumSecretLength = 6;
-
-const secretValues = (value: unknown, found: Set<string>): Set<string> => {
-  if (typeof value === "string") {
-    if (value.length >= minimumSecretLength) found.add(value);
-  } else if (Array.isArray(value)) for (const item of value) secretValues(item, found);
-  else if (Predicate.isObject(value))
-    for (const item of Object.values(value)) secretValues(item, found);
-  return found;
-};
-
 /**
  * Every credential field value of an invocation's accounts by scope, longest first. The accounts
  * may not have been checked yet, so each scope is read only when it is a slot-to-account record;
@@ -135,29 +124,6 @@ export const accountFieldSecrets = (accounts: unknown) => {
 /** Every credential field value of an invocation's selected accounts. */
 export const accountSecrets = (accounts: Redacted.Redacted<ResolvedAccounts>) =>
   accountFieldSecrets(Redacted.value(accounts));
-
-/**
- * The spellings a secret can have in text: as is, inside a JSON string, and URL-encoded, longest
- * first. A text with a lone surrogate has no URL encoding.
- */
-const secretSpellings = (secrets: readonly string[]) =>
-  [
-    ...new Set(
-      secrets.flatMap((secret) => [
-        secret,
-        JSON.stringify(secret).slice(1, -1),
-        ...(/\p{Cs}/u.test(secret) ? [] : [encodeURIComponent(secret)]),
-      ]),
-    ),
-  ].sort((a, b) => b.length - a.length);
-
-/** Replace every whole account secret in the text, in each of its spellings. */
-const replaceSecrets = (text: string, secrets: readonly string[]) => {
-  let redacted = text;
-  for (const secret of secretSpellings(secrets))
-    redacted = redacted.split(secret).join("[redacted]");
-  return redacted;
-};
 
 const bound = (text: string, maximum: number) =>
   text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
