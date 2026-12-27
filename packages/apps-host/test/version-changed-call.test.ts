@@ -53,6 +53,29 @@ tests(declarations, {
       });
       expect(app.sent).toEqual(sentOnce);
     }),
+  "later-step-may-have-written": () =>
+    Effect.gen(function* () {
+      for (const stop of ["VersionChanged", "NotStarted"] as const) {
+        const app = yield* inProcessAppHostCalls;
+        yield* app.writeAsksThenStops(stop);
+        expect(yield* app.resume).toMatchObject({
+          status: 200,
+          body: {
+            status: "failed",
+            reason: "execution-failed",
+            error: {
+              _tag: "ToolCallFailed",
+              stopped: { tag: stop, retryable: false },
+              mayHaveWritten: true,
+              delivery: "unknown_outcome",
+            },
+          },
+        });
+        expect(app.sent.map(({ via }) => via.startsWith("resent:"))).toEqual(
+          stop === "VersionChanged" ? [false, false] : [false, false, true],
+        );
+      }
+    }),
   "mcp-conflict-is-retryable": () =>
     Effect.gen(function* () {
       const app = yield* inProcessAppHostCalls;

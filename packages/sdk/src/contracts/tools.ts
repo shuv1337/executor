@@ -1630,6 +1630,21 @@ export const AppProviderFailed = UserFacingError.define({
   },
   recorded: ({ reason, status, phase }) =>
     `The connected service failed (${reason})${recordedStatus(status)}${phaseText(phase)}`,
+  /**
+   * A service that failed while a session was opened or tools were listed was never sent the
+   * tool's request. A server error (HTTP 5xx) on the request itself can come from a gateway in
+   * front of the service, after the service received it, so its outcome is unknown. Any other
+   * refusal is the service's own answer, which states its outcome.
+   */
+  delivery: (fields) =>
+    callDelivery(
+      fields,
+      fields.phase === "connect" || fields.phase === "discover"
+        ? "not_sent"
+        : fields.reason === "unavailable"
+          ? "unknown_outcome"
+          : undefined,
+    ),
   presentation: callPresentation(
     ({ reason, status, phase, upstream, account, credentialsRenewed, renewalFailure }) => {
       const service = account === undefined ? "The connected service" : account.provider;
@@ -2037,15 +2052,17 @@ export const ToolCallFailed = UserFacingError.define({
                 : "The tool failed without further detail",
   /**
    * `not_sent` only from the host's own record: its connection to the app runtime never formed,
-   * or the platform ended the call before it reached the app. Otherwise the cause decides, unless
-   * the call may have written (`callDelivery`). An error the app's code or API stated is its
-   * answer, so it has no delivery state; a failure with no detail does not show what ran.
+   * or the platform ended the call before it reached the app. A call the platform ended before
+   * one of its later steps, after an earlier step reached the app and asked a question, records
+   * `mayHaveWritten`, so its outcome is unknown. Otherwise the cause decides, unless the call may
+   * have written (`callDelivery`). An error the app's code or API stated is its answer, so it has
+   * no delivery state; a failure with no detail does not show what ran.
    */
   delivery: (fields) => {
     const { stopped, notSent, mcp, rpcLimitMatched, response, failure } = fields;
     if (stopped !== undefined)
       return stopped.tag === "NotStarted" || stopped.tag === "VersionChanged"
-        ? "not_sent"
+        ? callDelivery(fields, "not_sent")
         : "unknown_outcome";
     if (notSent === true) return "not_sent";
     return callDelivery(

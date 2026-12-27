@@ -583,7 +583,7 @@ function withClient<A, E>(
             ? uniqueRequestIds(transport, sent?.id)
             : transport;
         const budgetMs = mode === "discover" ? connection.discoveryTimeoutMs : timeoutMs;
-        const connectMs = Math.min(connection.connectTimeoutMs ?? budgetMs, budgetMs);
+        const connectMs = Math.min(connection.connectTimeoutMs ?? connection.timeoutMs, budgetMs);
         // oxlint-disable-next-line executor/authored-code-through-adapter -- MCP SDK
         const connect = Effect.tryPromise({
           try: (signal) => client.connect(wire, { signal, timeout: connectMs }),

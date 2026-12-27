@@ -41,9 +41,10 @@ const TimeoutMs = Schema.Number.check(
  * a tool call, so a server that is slow to answer can be given up on sooner than a tool is:
  * `connectTimeoutMs` bounds opening a session (the connection and MCP initialization), for
  * listing and for the session a call opens; `discoveryTimeoutMs` bounds listing as a whole, the
- * session and every page of tools. Each defaults to `timeoutMs`, and a session never gets longer
- * than the operation it opens for. Neither request is `tools/call`, so a failure within either
- * budget is reported before any tool was called.
+ * session and every page of tools. Each defaults to `timeoutMs`, so raising `discoveryTimeoutMs`
+ * alone does not give a session longer than `timeoutMs`, and a session never gets longer than the
+ * operation it opens for. Neither request is `tools/call`, so a failure within either budget is
+ * reported before any tool was called.
  */
 export const McpToolsOptions = Schema.Struct({
   url: HttpUrl,
@@ -56,12 +57,19 @@ export const McpToolsOptions = Schema.Struct({
 });
 export type McpToolsOptions = typeof McpToolsOptions.Type;
 
+const {
+  connectTimeoutMs: _connectTimeoutMs,
+  discoveryTimeoutMs: _discoveryTimeoutMs,
+  ...checkedOptions
+} = McpToolsOptions.fields;
+
 /**
  * What `mcpHealth` checks, as decoded: its options, with the account's ID, signal and deadline
- * taken from the check context.
+ * taken from the check context. It has no session or listing budget of its own: the check's one
+ * budget, which ends before the check context's deadline, bounds every request it makes.
  */
 export const McpHealthInput = Schema.Struct({
-  ...McpToolsOptions.fields,
+  ...checkedOptions,
   headers: Schema.Record(Schema.String, Schema.String),
   deadline: Schema.optional(Schema.Finite),
 });
@@ -92,7 +100,7 @@ export interface McpConnection {
   readonly headers: Redacted.Redacted<Readonly<Record<string, string>>>;
   /** How long a tool call may run. */
   readonly timeoutMs: number;
-  /** How long opening a session may take; absent, a session gets its operation's whole budget. */
+  /** How long opening a session may take; absent, `timeoutMs`. Never longer than its operation. */
   readonly connectTimeoutMs: number | undefined;
   /** How long listing may take, session included. */
   readonly discoveryTimeoutMs: number;

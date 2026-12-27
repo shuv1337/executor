@@ -65,7 +65,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
           ? 504
           : SchemaAST.resolveAt<number>("httpApiStatus")(schema.ast),
     message: bounded(presented.description, maxApiErrorMessageLength),
-    ...(declared === undefined ? stated(error) : {}),
+    ...stated(error),
     ...(withholdRecovery
       ? { retryable: false }
       : {

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Forgetting the step that already reached the app before it asked its question reports the refused next step as a call that never ran."
+}

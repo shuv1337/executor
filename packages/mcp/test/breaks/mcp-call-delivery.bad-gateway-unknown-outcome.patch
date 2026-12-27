@@ -1,0 +1,15 @@
+diff --git a/packages/sdk/src/contracts/tools.ts b/packages/sdk/src/contracts/tools.ts
+index 95196ab17..a66d5437f 100644
+--- a/packages/sdk/src/contracts/tools.ts
++++ b/packages/sdk/src/contracts/tools.ts
+@@ -1641,9 +1641,7 @@ export const AppProviderFailed = UserFacingError.define({
+       fields,
+       fields.phase === "connect" || fields.phase === "discover"
+         ? "not_sent"
+-        : fields.reason === "unavailable"
+-          ? "unknown_outcome"
+-          : undefined,
++        : undefined,
+     ),
+   presentation: callPresentation(
+     ({ reason, status, phase, upstream, account, credentialsRenewed, renewalFailure }) => {

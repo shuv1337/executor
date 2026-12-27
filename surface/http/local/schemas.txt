@@ -265,6 +265,7 @@ AppProviderFailedEncoded.account?|1: closed object
 AppProviderFailedEncoded.app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 AppProviderFailedEncoded.app: string (pattern "^app_[\\s\\S]+$")
 AppProviderFailedEncoded.credentialsRenewed?: true | null
+AppProviderFailedEncoded.delivery?: "not_sent" | "unknown_outcome"
 AppProviderFailedEncoded.mayHaveWritten?: true | null
 AppProviderFailedEncoded.message: string
 AppProviderFailedEncoded.phase?: "connect" | "discover" | "call" | null

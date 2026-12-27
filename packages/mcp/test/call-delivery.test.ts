@@ -52,6 +52,9 @@ const callFailure = (reply: Reply) =>
     Effect.map(({ execution }) => execution.value.error.response),
   );
 
+const requests = (upstream: { readonly received: () => ReadonlyArray<string> }) =>
+  upstream.received().filter((method) => !method.startsWith("notifications/"));
+
 tests(declarations, {
   "refused-not-sent": () =>
     Effect.gen(function* () {
@@ -102,6 +105,59 @@ tests(declarations, {
       expect(rejected.code).toBe("ToolCallFailed");
       expect(rejected.delivery).toBeUndefined();
       expect(rejecting.received()).toContain("tools/call");
+    }),
+  "bad-gateway-unknown-outcome": () =>
+    Effect.gen(function* () {
+      for (const kind of ["mutation", "query"] as const) {
+        const upstream = yield* startMcpUpstream("bad-gateway-call");
+        const client = yield* inProcessMcp({
+          backend: yield* mcpUpstreamBackend({ url: upstream.url, kind }),
+        });
+        expect(stated(yield* callFailure(yield* client.call("call", lookup)))).toEqual({
+          code: "AppProviderFailed",
+          status: 502,
+          delivery: "unknown_outcome",
+          phase: "call",
+        });
+        expect(requests(upstream)).toEqual(["initialize", "tools/call"]);
+      }
+
+      const session = yield* startMcpUpstream("bad-gateway-session");
+      const unopened = yield* inProcessMcp({
+        backend: yield* mcpUpstreamBackend({ url: session.url, kind: "query" }),
+      });
+      expect(stated(yield* callFailure(yield* unopened.call("call", lookup)))).toEqual({
+        code: "AppProviderFailed",
+        status: 502,
+        delivery: "not_sent",
+        phase: "call",
+      });
+      expect(requests(session)).toEqual(["initialize"]);
+    }),
+  "declared-error-parity": () =>
+    Effect.gen(function* () {
+      const declared = (kind: "mutation" | "query") =>
+        Effect.gen(function* () {
+          const client = yield* inProcessMcp({
+            backend: yield* mcpUpstreamBackend({
+              url: "http://127.0.0.1:1/mcp",
+              kind,
+              answers: "declared-error",
+            }),
+          });
+          return stated(yield* callFailure(yield* client.call("call", lookup)));
+        });
+      expect(yield* declared("mutation")).toEqual({
+        code: "record_locked",
+        status: 409,
+        delivery: "unknown_outcome",
+        phase: "call",
+      });
+      expect(yield* declared("query")).toEqual({
+        code: "record_locked",
+        status: 409,
+        phase: "call",
+      });
     }),
   "write-refused-unknown-outcome": () =>
     Effect.gen(function* () {
@@ -167,29 +223,52 @@ tests(declarations, {
     }),
   "negotiation-budget": () =>
     Effect.gen(function* () {
-      const clock = yield* makeControlledClock(1_800_000_000_000);
+      const start = 1_800_000_000_000;
+      const clock = yield* makeControlledClock(start);
       yield* Effect.gen(function* () {
-        const upstream = yield* startMcpUpstream("silent-session");
-        const client = yield* inProcessMcp({
-          backend: yield* mcpUpstreamBackend({
-            url: upstream.url,
-            kind: "query",
-            listing: "live",
-            connectTimeoutMs: 2_000,
-          }),
-        });
-        const calling = yield* client.call("call", lookup).pipe(Effect.forkScoped);
-        yield* upstream.arrived("initialize");
-        yield* clock.sleeping("10 seconds");
-        yield* clock.advance("10 seconds");
-        const failed = yield* unavailable(yield* Fiber.join(calling));
-        expect(failed.map(stated)).toEqual([
-          { code: "AppEvaluationFailed", status: 502, delivery: "not_sent", phase: "discover" },
-        ]);
-        expect(failed[0]?.message).toBe(
-          "The app’s MCP server did not respond in time while connecting.",
-        );
-        expect(upstream.received()).toEqual(["initialize"]);
+        const unanswered = (budget: {
+          readonly timeoutMs?: number;
+          readonly connectTimeoutMs?: number;
+          readonly discoveryTimeoutMs?: number;
+        }) =>
+          Effect.gen(function* () {
+            const began = yield* clock.now;
+            const upstream = yield* startMcpUpstream("silent-session");
+            const client = yield* inProcessMcp({
+              backend: yield* mcpUpstreamBackend({
+                url: upstream.url,
+                kind: "query",
+                listing: "live",
+                ...budget,
+              }),
+            });
+            const calling = yield* client.call("call", lookup).pipe(Effect.forkScoped);
+            const sessionWaitEndsAfter = clock.pending.pipe(
+              Effect.map((sleeps) =>
+                sleeps
+                  .filter(({ millis }) => millis === 2_000)
+                  .map(({ deadline }) => deadline - began),
+              ),
+            );
+            yield* upstream.arrived("initialize");
+            yield* clock.sleeping("10 seconds");
+            expect(yield* sessionWaitEndsAfter).toEqual([2_000]);
+            yield* clock.advance("1999 millis");
+            expect(calling.pollUnsafe(), "the session is still waited on").toBeUndefined();
+            expect(yield* sessionWaitEndsAfter).toEqual([2_000]);
+            yield* clock.advance("1 millis");
+            const failed = yield* unavailable(yield* Fiber.join(calling));
+            expect((yield* clock.now) - began).toBe(2_000);
+            expect(failed.map(stated)).toEqual([
+              { code: "AppEvaluationFailed", status: 502, delivery: "not_sent", phase: "discover" },
+            ]);
+            expect(failed[0]?.message).toBe(
+              "The app’s MCP server did not respond in time while connecting.",
+            );
+            expect(upstream.received()).toEqual(["initialize"]);
+          });
+        yield* unanswered({ connectTimeoutMs: 2_000 });
+        yield* unanswered({ timeoutMs: 2_000, discoveryTimeoutMs: 30_000 });
       }).pipe(Effect.provideService(Clock.Clock, clock.clock));
     }),
 });

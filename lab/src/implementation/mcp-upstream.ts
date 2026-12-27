@@ -3,7 +3,13 @@ import { Deferred, Effect, Schema } from "effect";
 import type { McpOptions } from "../../../packages/mcp/src/index.ts";
 import { approvalBackend } from "./in-process-mcp.ts";
 
-export type McpUpstreamFault = "refuses" | "silent-session" | "drops-call" | "rejects-call";
+export type McpUpstreamFault =
+  | "refuses"
+  | "silent-session"
+  | "bad-gateway-session"
+  | "drops-call"
+  | "rejects-call"
+  | "bad-gateway-call";
 
 export interface McpUpstream {
   readonly url: string;
@@ -55,6 +61,7 @@ export const startMcpUpstream = (fault: McpUpstreamFault) =>
                 .end(JSON.stringify({ jsonrpc: "2.0", id: id ?? null, result }));
             if (method === "initialize") {
               if (fault === "silent-session") return;
+              if (fault === "bad-gateway-session") return response.writeHead(502).end();
               return answer({
                 protocolVersion: "2025-06-18",
                 capabilities: { tools: {} },
@@ -74,6 +81,7 @@ export const startMcpUpstream = (fault: McpUpstreamFault) =>
               });
             if (method === "tools/call") {
               if (fault === "drops-call") return request.socket.destroy();
+              if (fault === "bad-gateway-call") return response.writeHead(502).end();
               return response
                 .writeHead(200, { "content-type": "application/json", "mcp-session-id": "lab" })
                 .end(
@@ -115,19 +123,22 @@ export const mcpUpstreamBackend = (options: {
   readonly url: string;
   readonly kind: "query" | "mutation";
   readonly listing?: "live";
+  readonly answers?: "declared-error";
   readonly timeoutMs?: number;
   readonly connectTimeoutMs?: number;
   readonly discoveryTimeoutMs?: number;
 }) =>
   Effect.gen(function* () {
-    const [core, { mcpClientEffect }, { McpError }, { callFailure }] = yield* Effect.promise(() =>
-      Promise.all([
-        import("../../../packages/sdk/src/core.ts"),
-        import("../../../packages/apps/src/implementation/mcp.ts"),
-        import("../../../packages/apps/src/contracts/mcp.ts"),
-        import("../../../packages/sdk/src/implementation/tools.ts"),
-      ]),
-    );
+    const [core, { mcpClientEffect }, { McpError }, { ProviderError }, { callFailure }] =
+      yield* Effect.promise(() =>
+        Promise.all([
+          import("../../../packages/sdk/src/core.ts"),
+          import("../../../packages/apps/src/implementation/mcp.ts"),
+          import("../../../packages/apps/src/contracts/mcp.ts"),
+          import("../../../packages/apps/src/contracts/provider-error.ts"),
+          import("../../../packages/sdk/src/implementation/tools.ts"),
+        ]),
+      );
     const { AppId, AppSlug, CallFailure, ToolName, ToolSearchListing, VersionId } = core;
     const base = yield* approvalBackend;
     const app = AppId.make("app_upstream");
@@ -166,7 +177,14 @@ export const mcpUpstreamBackend = (options: {
           routers:
             failed === undefined
               ? []
-              : [{ path: "", ...(Schema.is(McpError)(failed) ? { error: failed } : {}) }],
+              : [
+                  {
+                    path: "",
+                    ...(Schema.is(McpError)(failed) || Schema.is(ProviderError)(failed)
+                      ? { error: failed }
+                      : {}),
+                  },
+                ],
           items: failed === undefined ? [tool] : [],
         };
       });
@@ -192,18 +210,50 @@ export const mcpUpstreamBackend = (options: {
           missing: [],
         }),
       callTool: ({ input }) =>
-        client.pipe(
-          Effect.flatMap((source) =>
-            source.call("lookup", Schema.is(core.JsonObject)(input) ? input : {}, {}),
-          ),
-          Effect.map((value) => ({ status: "completed" as const, value: value as Schema.Json })),
-          Effect.catch((error) => {
-            if (!Schema.is(McpError)(error)) return Effect.die(error);
-            const failure = core.operationMcpFailure({ app, version, tool: tool.name }, error);
-            const reported = callFailure(options.kind === "query", true, 1)(failure);
-            return Schema.is(CallFailure)(reported) ? Effect.fail(reported) : Effect.die(reported);
-          }),
-        ),
+        options.answers === "declared-error"
+          ? Effect.fail(
+              callFailure(
+                options.kind === "query",
+                true,
+                1,
+              )(
+                new core.ToolCallFailed({
+                  app,
+                  version,
+                  tool: tool.name,
+                  reason: "The record is locked.",
+                  response: {
+                    code: "record_locked",
+                    status: 409,
+                    message: "The record is locked.",
+                  },
+                }),
+              ),
+            ).pipe(
+              Effect.catch((reported) =>
+                Schema.is(CallFailure)(reported) ? Effect.fail(reported) : Effect.die(reported),
+              ),
+            )
+          : client.pipe(
+              Effect.flatMap((source) =>
+                source.call("lookup", Schema.is(core.JsonObject)(input) ? input : {}, {}),
+              ),
+              Effect.map((value) => ({
+                status: "completed" as const,
+                value: value as Schema.Json,
+              })),
+              Effect.catch((error) => {
+                if (!Schema.is(McpError)(error) && !Schema.is(ProviderError)(error))
+                  return Effect.die(error);
+                const failure = Schema.is(McpError)(error)
+                  ? core.operationMcpFailure({ app, version, tool: tool.name }, error)
+                  : core.routerFailure({ app, version }, error);
+                const reported = callFailure(options.kind === "query", true, 1)(failure);
+                return Schema.is(CallFailure)(reported)
+                  ? Effect.fail(reported)
+                  : Effect.die(reported);
+              }),
+            ),
     };
     return backend;
   });

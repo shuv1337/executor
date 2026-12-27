@@ -205,8 +205,9 @@ Never rerun an entire `execute` program merely to retry one failed tool.
 A `response` or an unavailable app's reason may carry `delivery`. `not_sent`:
 Executor knows no tool call was sent, so nothing needs checking before a retry.
 `unknown_outcome`: the call may have reached the tool and no answer came back,
-so read current state before repeating a write. Without `delivery`, the tool or
-its service answered with the error, and the error says what happened.
+or a write failed after it may have changed data, so read current state before
+repeating a write. Without `delivery`, the tool or its service answered a read
+with the error, and the error says what happened.
 
 `Promise.all` rejects on the first failure. If the program does not catch it,
 the program ends, and calls still running are `interrupted`; calls marked

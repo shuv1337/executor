@@ -62,6 +62,9 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
   let active = deployment;
   let runningBuild = deployment.build;
   let legacyStop = false;
+  let question:
+    | { readonly stop: "VersionChanged" | "NotStarted"; asked: boolean; answered: boolean }
+    | undefined;
   const sent: Array<{ build: string; via: string }> = [];
   const host = makeAppsHost(
     {
@@ -87,6 +90,32 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
             { message },
             { status: 409, headers: { [PLATFORM_STOP_HEADER]: legacyStop ? "NotStarted" : tag } },
           );
+        }
+        if (question?.answered === true && question.stop === "NotStarted")
+          return Response.json(
+            { message: platformStops.notStarted("the app host was reset").message },
+            { status: 503, headers: { [PLATFORM_STOP_HEADER]: "NotStarted" } },
+          );
+        if (question !== undefined && !question.asked) {
+          question.asked = true;
+          return Response.json({
+            jsonrpc: "2.0",
+            id: rpc.id,
+            result: {
+              resultType: "input_required",
+              inputRequests: {
+                confirm: {
+                  method: "elicitation/create",
+                  params: {
+                    mode: "form",
+                    message: "Continue?",
+                    requestedSchema: { type: "object", properties: {} },
+                  },
+                },
+              },
+              requestState: "step-1",
+            },
+          });
         }
         return Response.json({
           jsonrpc: "2.0",
@@ -137,7 +166,7 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
         name: tool,
         description: "Read the build",
         inputSchema: { type: "object", properties: {} },
-        readOnly: true,
+        readOnly: question === undefined,
       }),
     freshenLater: () => Effect.void,
     approvals: {
@@ -191,6 +220,18 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
                   expiresAt: 0,
                 },
                 payload.response,
+                question === undefined
+                  ? undefined
+                  : {
+                      elicitation: () =>
+                        Effect.sync(() => {
+                          if (question === undefined) return { action: "cancel" as const };
+                          question.answered = true;
+                          if (question.stop === "VersionChanged")
+                            runningBuild = nextDeployment.build;
+                          return { action: "accept" as const, content: {} };
+                        }),
+                    },
               )
               .pipe(Effect.orDie),
           ),
@@ -258,6 +299,10 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
       Effect.sync(() => {
         runningBuild = nextDeployment.build;
         legacyStop = legacy;
+      }),
+    writeAsksThenStops: (stop: "VersionChanged" | "NotStarted") =>
+      Effect.sync(() => {
+        question = { stop, asked: false, answered: false };
       }),
     call: post(`/api/organizations/lab/apps/${app}/tools/call`, { tool, input: {} }),
     resume: post("/v1/tools/resume", { requestId, response: { action: "accept" } }),
