@@ -125,6 +125,11 @@ tests(declarations, {
       }
       const tooLong = yield* execute(client, `return await tools.gmail.${"x".repeat(300)}({});`);
       expect(tooLong.error?.suggestions).toEqual([`${loaded("gmail")} ${listing("gmail")}`]);
+      const wide = yield* connectTo([{ slug: "wide", tools: ["getItem", "g".repeat(300)] }]);
+      const narrow = yield* execute(wide, `return await tools.wide.getItm({});`);
+      expect(narrow.error?.suggestions).toEqual([
+        `${loaded("wide")} Closest tools in 'wide': tools.wide.getItem. ${listing("wide")}`,
+      ]);
 
       const large = yield* connectTo([
         { slug: "few", tools: mostCompared },

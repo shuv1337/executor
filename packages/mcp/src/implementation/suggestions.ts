@@ -41,7 +41,11 @@ const compared = (name: string, candidates: ReadonlyArray<string>) =>
   name.length <= longestName && candidates.length <= mostCandidates;
 
 export const nearestOfFew = (name: string, candidates: ReadonlyArray<string>, limit: number) =>
-  compared(name, candidates) ? nearest(name, candidates, limit) : [];
+  compared(name, candidates)
+    ? closest(candidates, limit, (candidate) =>
+        candidate.length > longestName ? undefined : distance(name, candidate),
+      )
+    : [];
 
 const folded = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, "");
 
@@ -49,6 +53,7 @@ export const alike = (name: string, candidates: ReadonlyArray<string>, limit: nu
   const wanted = folded(name);
   if (wanted === "" || !compared(name, candidates)) return [];
   return closest(candidates, limit, (candidate) => {
+    if (candidate.length > longestName) return undefined;
     const known = folded(candidate);
     const longer = Math.max(wanted.length, known.length);
     const edits = distance(wanted, known);
