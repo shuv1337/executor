@@ -1,0 +1,10 @@
+diff --git a/packages/sdk/src/implementation/check-diagnostic.ts b/packages/sdk/src/implementation/check-diagnostic.ts
+--- a/packages/sdk/src/implementation/check-diagnostic.ts
++++ b/packages/sdk/src/implementation/check-diagnostic.ts
+@@ -45,5 +45,5 @@
+   if (kind === "unauthorized") return "The service refused the account's credential.";
+   if (kind === "rate_limited") return "The service limited the request rate.";
+   if (kind === "rejected") return "The service refused the check.";
+-  return "The check failed.";
++  return typeof message === "string" ? message : "The check failed.";
+ };

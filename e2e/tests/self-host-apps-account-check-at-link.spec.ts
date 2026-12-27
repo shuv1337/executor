@@ -61,7 +61,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host account checks at li
           expect(refused.status, JSON.stringify(refused.body)).toBe(422);
           expect(
             yield* body(CheckRefusal, refused),
-            "a key the app's check calls revoked is refused before anything is saved, with the app's own message",
+            "a key the app's check calls revoked is refused before anything is saved, with a fixed diagnostic",
           ).toEqual({ _tag: "AccountCheckRefused", kind: "unauthorized", message: revokedMessage });
           expect(yield* linksOf("key"), "nothing is linked after the refusal").toEqual([]);
           expect(
@@ -148,7 +148,7 @@ layer(HostedLive, { excludeTestServices: true })("Self-host account checks at li
                 .waitFor({ timeout: 30_000 })
                 .then(() => true),
             ),
-            "the form where the key was pasted shows the app's own message",
+            "the form where the key was pasted shows a fixed diagnostic",
           ).toBe(true);
           expect(
             yield* browser

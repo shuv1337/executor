@@ -348,11 +348,9 @@ const checkFailure = (
     Match.when("credentials_rejected", () => `${provider} rejected these credentials`),
     Match.when("forbidden", () => "These credentials are missing a permission the app needs"),
     Match.when("upstream_unavailable", () => `Couldn't reach ${provider} to check it`),
-    Match.when(
-      "check_failed",
-      () => `Couldn't verify these credentials${message === undefined ? "" : `: ${message}`}`,
-    ),
+    Match.when("check_failed", () => "Couldn't verify these credentials"),
     Match.exhaustive,
+    (label) => (message === undefined ? label : `${label}: ${message}`),
   );
 
 const checkFixPrompt = (app: AppId, provider: string, method: string, failure: string) =>

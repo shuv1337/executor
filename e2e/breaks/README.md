@@ -73,7 +73,7 @@ can reject the mismatch.
 | `selfHostHookPass`              | `on self-host, an account linked only to new-format apps` | A blocked hook's invented identity replaces the provider's refusal.       |
 | `selfHostShortSecret`           | `on self-host, an account linked only to new-format apps` | A three-character secret appears in the account's display name.           |
 | `selfHostPlainIdentity`         | `on self-host, an account linked only to new-format apps` | A plain tenant ID is redacted from the verified identity.                 |
-| `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings mask the plain tenant ID.             |
+| `selfHostPlainPreflight`        | `on self-host, an account linked only to new-format apps` | New and saved account link warnings expose the provider’s error text.     |
 | `patCliOrganization`            | `PAT CLI with --organization describes, calls`            | The CLI stops sending the named organization, so describe gets HTTP 403.  |
 | `localAccountHealth`            | `on local, an account whose provider's check fails`       | The SDK account API loses the linked slot's checkability.                 |
 | `workerRetirementApp`           | `at most the configured number of app Workers stay`       | A capacity retirement names the Worker instead of its app id.             |

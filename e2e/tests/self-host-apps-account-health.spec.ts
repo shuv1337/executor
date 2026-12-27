@@ -193,7 +193,7 @@ export const app = Layer.empty
           check: {
             status: "credentials_rejected",
             current: true,
-            message: "Q rejected [credential]",
+            message: "The service answered HTTP 401.",
           },
         },
       ],
@@ -201,10 +201,10 @@ export const app = Layer.empty
     expect((yield* api.request(owner, "POST", `${detail}/health`)).body).toMatchObject(rejected);
     const alias = yield* api.request(owner, "PUT", `${user}/alias/${account}`);
     expect(alias.status, JSON.stringify(alias.body)).toBe(200);
-    const warning = { kind: "rate_limited", message: "Tenant Q limited [credential]" };
+    const warning = { kind: "rate_limited", message: "The service limited the request rate." };
     expect(
       { submitted: completed.body, saved: alias.body },
-      "both link preflights preserve the plain tenant and redact the short key",
+      "both link preflights omit the tenant and key",
     ).toMatchObject({
       submitted: { state: { status: "completed", check: warning } },
       saved: { check: warning },
@@ -960,7 +960,7 @@ layer(HostedLive, { excludeTestServices: true })(
           const refused = {
             status: "check_failed",
             current: true,
-            message: "The service answered 403.",
+            message: "The service refused the check.",
           };
           expect(
             yield* check(member, account),
@@ -991,7 +991,7 @@ layer(HostedLive, { excludeTestServices: true })(
             both({
               status: "credentials_rejected",
               current: true,
-              message: "The service answered 401.",
+              message: "The service refused the account's credential.",
             }),
           );
 

@@ -1,3 +1,4 @@
+export { checkDiagnostic } from "./implementation/check-diagnostic.ts";
 export * from "./contracts/index.ts";
 export {
   RegistryBuildFailureFields,

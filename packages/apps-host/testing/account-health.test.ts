@@ -408,7 +408,7 @@ const marksPresentCredentialRejected = (sql: SqlClient.SqlClient) =>
 
 it.effect("a refusal an earlier server writes over a recorded one is not reported current", () =>
   Effect.gen(function* () {
-    const { sql, broker, reported, replaceCredential } = yield* linkedAccount;
+    const { sql, broker, health, reported, replaceCredential } = yield* linkedAccount;
     yield* broker.recordProfile(app, account, refused, yield* broker.checkRun(app, account));
     expect(yield* reported, "a refusal recorded on the active deployment is current").toEqual({
       status: "credentials_rejected",
@@ -417,7 +417,7 @@ it.effect("a refusal an earlier server writes over a recorded one is not reporte
     yield* replaceCredential;
     yield* sql`insert into apps_host_account_checks
           (app, account, generation, status, message, checked_at)
-        select ${app}, a.id, a.credential_generation, 'rejected', 'refused again', now()
+        select ${app}, a.id, a.credential_generation, 'rejected', 'Authorization: Bearer old-secret at 10.1.2.3', now()
         from executor_accounts a where a.id = ${account}
         on conflict (app, account) do update set generation = excluded.generation,
           status = 'rejected', message = excluded.message, checked_at = now()`;
@@ -425,6 +425,9 @@ it.effect("a refusal an earlier server writes over a recorded one is not reporte
       yield* reported,
       "the earlier server's refusal names no deployment of its own, so it is not current",
     ).toEqual({ status: "credentials_rejected", current: false });
+    expect((yield* health.health({ account, apps: [app] })).apps[0]?.check?.message).toBe(
+      "The check failed.",
+    );
   }).pipe(Effect.provide(pgliteLayer())),
 );
 
@@ -782,7 +785,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
       externalId: "member-id",
     });
     expect(verified.infoCheckedAt).not.toBeNull();
-    yield* (yield* start("deploy"))(echoedRefusal);
+    yield* (yield* start("deploy"))({ ...refused, message: "The service answered HTTP 401." });
     expect(yield* reported).toEqual({ status: "credentials_rejected", current: true });
     expect(yield* marksPresentCredentialRejected(sql)).toBe(true);
     const denied = yield* broker.token(app, ref, { ...use, hostCall: "hook:linked:key" });
@@ -792,7 +795,7 @@ it.effect("link and deploy hooks bind identity and refusals to their own run", (
     expect(
       (yield* read).apps[0]?.check?.message,
       "a blocked hook preserves the provider's refusal",
-    ).toBe("Provider refused [credential]");
+    ).toBe("The service answered HTTP 401.");
     yield* (yield* start("link"))({
       status: "ok",
       info: { displayName: "Invented identity", externalId: "wrong-id" },

@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 77
-- behaviors: 428
+- behaviors: 429
 - features on `local-web`: 36
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -386,8 +386,11 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `check-health` works: Checking an account reports Working, Credentials not working, Missing permission, Service unavailable or Check failed.
 - behavior `check-health` proof: The status shown on the Accounts page matches the last check.
 - behavior `check-health` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `check-diagnostics` works: Failed account checks and credential preflights report a fixed network reason or HTTP error status when available.
+- behavior `check-diagnostics` proof: A blocked request and rejected credentials reveal neither the destination, credentials, app error nor response body. A working check has no failure message.
+- behavior `check-diagnostics` only on: `local-api`
 - behavior `linked-app-health` works: A linked Apps v2 account shows the checks its visible apps can run, the identity they verified and whether the results still apply.
-- behavior `linked-app-health` proof: The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results. If a check or hook used an old or unknown credential generation, failures show a generic message and successes leave saved identity details unchanged. A hidden app contributes neither checks nor identity. When an app's refusal repeats the credential, reading one account or all of them shows [credential] in its place.
+- behavior `linked-app-health` proof: The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results. If a check or hook used an old or unknown credential generation, failures show a generic message and successes leave saved identity details unchanged. A hidden app contributes neither checks nor identity. Reading one account or all of them shows only a fixed diagnostic for a failed check.
 - behavior `linked-app-health` only on: `local-web`, `local-api`, `self-host-api`, `cloud-api`
 - behavior `disconnect` works: Disconnect account removes it, after warning which apps will need another account selected before they can run.
 - behavior `disconnect` proof: The account is gone from the Accounts page and the listed apps show No account linked.

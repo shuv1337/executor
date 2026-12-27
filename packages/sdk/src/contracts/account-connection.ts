@@ -76,8 +76,7 @@ export type AccountConnectionRefused = typeof AccountConnectionRefused.Type;
 /**
  * A new-format app's check of the account, run before the account is saved, says the credential
  * does not work (`unauthorized`) or may not do what the app needs (`forbidden`). Nothing was saved
- * and the connection stays open. `appMessage` is the app's own text, with the credential's values
- * replaced and its length bounded; it is also the error's message. Show it as text.
+ * and the connection stays open. `appMessage` is the host's fixed diagnostic.
  */
 export const AccountCheckRefused = UserFacingError.define({
   tag: "AccountCheckRefused",
@@ -95,7 +94,7 @@ export const AccountCheckRefused = UserFacingError.define({
     recovery: {
       action: "Check the credential, then save it again.",
       instructions:
-        "The app's own check of the account refused the credential before it was saved. Read the app's message, fix or replace the credential, and submit the same connection again. Do not retry the same credential unchanged.",
+        "The app's own check of the account refused the credential before it was saved. Fix or replace the credential, and submit the same connection again. Do not retry the same credential unchanged.",
     },
   }),
 });
@@ -105,7 +104,7 @@ export type AccountCheckRefused = typeof AccountCheckRefused.Type;
 /**
  * What a new-format app's check of the account said before it was saved, when it saved anyway: the
  * service answered with a kind that does not refuse the account, or the check could not verify it.
- * `message` is the app's own text, with the credential's values replaced; show it as text.
+ * `message` is the host's fixed diagnostic.
  */
 export const AccountCheckWarning = Schema.Struct({
   kind: Schema.Literals(["rate_limited", "unavailable", "rejected", "unverified"]),

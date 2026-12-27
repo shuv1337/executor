@@ -15,7 +15,7 @@
     - img
     - text: The app can read these values and send them anywhere. You can ask your agent to limit where they are sent.
   - status:
-    - text: Notebook service rejected these credentials The app's check may be wrong. You can still add these credentials and ask your agent to fix the check.
+    - text: "Notebook service rejected these credentials: The service answered HTTP 401. The app's check may be wrong. You can still add these credentials and ask your agent to fix the check."
     - button "Copy fix prompt"
   - button "Continue anyway"
   - button "Close"

@@ -107,6 +107,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP account health", (it) => {
         expect(yield* check(refusedToken)).toEqual({
           status: "credentials_rejected",
           info: null,
+          message: "The service answered HTTP 401.",
         });
 
         yield* upstream.answer({ kind: "protected" });
@@ -117,6 +118,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP account health", (it) => {
         expect(yield* check(refusedToken)).toEqual({
           status: "credentials_rejected",
           info: null,
+          message: "The service answered HTTP 401.",
         });
         expect(yield* upstream.anonymousRequests).toBe(rejected);
 
@@ -154,7 +156,9 @@ layer(HostedLive, { excludeTestServices: true })("MCP account health", (it) => {
             "The MCP server accepted the credentials, but the same check without them failed, so Executor can't tell whether it requires them. The MCP server did not respond in time while connecting.",
         });
 
-        const answers: ReadonlyArray<readonly [AccountCheckAnswer, string]> = [
+        const answers: ReadonlyArray<
+          readonly [Extract<AccountCheckAnswer, { kind: "status" }>, string]
+        > = [
           [
             {
               kind: "status",
@@ -171,6 +175,7 @@ layer(HostedLive, { excludeTestServices: true })("MCP account health", (it) => {
           expect(yield* check(acceptedToken), JSON.stringify(answer)).toEqual({
             status,
             info: null,
+            message: `The service answered HTTP ${answer.status}.`,
           });
         }
 

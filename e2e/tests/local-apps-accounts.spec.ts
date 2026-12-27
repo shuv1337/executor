@@ -768,7 +768,7 @@ layer(TestLive, { excludeTestServices: true })("Local app accounts", (it) => {
           expect(forbidden.body).toMatchObject({
             status: "failed",
             kind: "rejected",
-            message: "The service answered 403.",
+            message: "The service answered HTTP 403.",
           });
           expect(
             yield* tool(
@@ -786,7 +786,7 @@ layer(TestLive, { excludeTestServices: true })("Local app accounts", (it) => {
           expect(unauthorized.body).toMatchObject({
             status: "failed",
             kind: "unauthorized",
-            message: "The service answered 401.",
+            message: "The service answered HTTP 401.",
           });
           expect(
             yield* tool(

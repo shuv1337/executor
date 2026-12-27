@@ -49,7 +49,7 @@ const collectGarbage = `let collected = 0;
 const collect = () => { const gc = globalThis.gc; if (typeof gc !== "function" || Date.now() - collected < 10000) return; collected = Date.now(); gc(); };`;
 
 export const appRpcBridge = (module: string, load: "module" | "call" = "module") => `
-import { outboundGroup } from "./${appNetworkModuleName}";
+import { outboundGroup, observeCheck } from "./${appNetworkModuleName}";
 ${
   load === "module"
     ? `import app from ${JSON.stringify(`./${module}`)};`
@@ -89,14 +89,16 @@ class Invocation extends RpcTarget {
     // The app runs once the runner asks for its result, after this start has returned: starting is
     // the runner's own time and never overlaps the app's.
     // A call the host names a group for runs in \`outboundGroup\`, so each request it sends names it.
-    const { [${JSON.stringify(outboundGroupHeader)}]: group, ...forwarded } = headers;
+    const { [${JSON.stringify(outboundGroupHeader)}]: group, "x-executor-account-check": checking, ...forwarded } = headers;
     this.#dispatch = () => {
       const clock = bridge.clock;
       const started = clock?.();
       const send = () => bridge.fetch(new Request("https://app.internal/dispatch", {
         method: "POST", headers: { ...forwarded, "content-type": "application/json" }, body, signal: this.#controller.signal
       }), { ELICITATION: delivery, WORKFLOW: execution, WORKFLOW_CONTROLS: management, CACHE: this.#cache?.cache });
-      return (typeof group === "string" ? outboundGroup.run(group, send) : send()).then(response => response.json()).then(value => ({ ok: true, value: dispatched(clock, started, value) }), error => ({ ok: false, error })).finally(() => this.#release());
+      const run = () => (typeof group === "string" ? outboundGroup.run(group, send) : send()).then(response => response.json());
+      const result = checking === "1" ? observeCheck(run, (reply, checkNetwork) => ({ ...reply, checkNetwork })) : run();
+      return result.then(value => ({ ok: true, value: dispatched(clock, started, value) }), error => ({ ok: false, error })).finally(() => this.#release());
     };
   }
   #release() { for (const stub of this.#stubs) stub?.[Symbol.dispose](); this.#stubs = []; }

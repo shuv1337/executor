@@ -24,6 +24,7 @@ import {
 import { AppNotFound, accountNeeds, sharesRuntime } from "../contracts/apps.ts";
 import { type AccountCredential, invocationAccount, validateFields } from "./provider.ts";
 import { StoredVersion, type StoredAccount } from "../contracts/storage.ts";
+import { CheckNetwork, checkDiagnostic, checkHttpMessage } from "./check-diagnostic.ts";
 import { storedAccount } from "./accounts.ts";
 import { inOrder, query, type Query } from "./database.ts";
 import type { makeOAuth } from "./oauth.ts";
@@ -89,17 +90,18 @@ const statusOf = (error: unknown): AccountCheckStatus =>
           )
         : "check_failed";
 
-const messageOf = (error: unknown, late: boolean): string | undefined => {
-  if (Schema.is(HostOperationFailed)(error) && error.message !== undefined && error.message !== "")
-    return error.message;
-  if (Schema.is(ProviderError)(error) && error.reason === "rejected") {
-    const stated =
-      error.upstream === undefined
-        ? ""
-        : `: ${error.upstream.code}${error.upstream.message === undefined ? "" : ` (${error.upstream.message})`}`;
-    return `${error.status === undefined ? "The service refused the check" : `The service answered HTTP ${error.status}`}${stated}.`;
+const messageOf = (error: unknown, late: boolean, network: string | undefined): string => {
+  if (late) return "The check did not finish within 15 seconds.";
+  if (Schema.is(ProviderError)(error) && error.status !== undefined && error.status >= 400)
+    return checkHttpMessage(error.status);
+  if (Schema.is(HostOperationFailed)(error)) {
+    const fixed = checkDiagnostic(error.message);
+    if (fixed !== "The check failed.") return fixed;
   }
-  return late ? `The check did not finish within ${checkMillis / 1_000} seconds.` : undefined;
+  return (
+    network ??
+    checkDiagnostic(undefined, Schema.is(ProviderError)(error) ? error.reason : undefined)
+  );
 };
 
 export const makeAccountHealth = (
@@ -140,7 +142,7 @@ export const makeAccountHealth = (
                     current:
                       row.deployment === app.activeVersion &&
                       row.credentialGeneration === account.credentialGeneration,
-                    ...(row.message === null ? {} : { message: row.message }),
+                    ...(row.message === null ? {} : { message: checkDiagnostic(row.message) }),
                   };
             return { app: app.id, checkable: checkedSlot(app, account) !== undefined, check };
           }),
@@ -222,6 +224,7 @@ export const makeAccountHealth = (
       const startedAt = yield* Clock.currentTimeMillis;
       const deadline = startedAt + checkMillis - reportMillis;
       const definition = target.required.definition;
+      let network: string | undefined;
       const attempt = (credential: AccountCredential) =>
         runtime.checkAccount({
           app: app.id,
@@ -249,8 +252,15 @@ export const makeAccountHealth = (
         const fields = Redacted.value(credential.fields);
         const renewed = yield* oauth.renewRejected({ kind: "check" }, account, definition, fields);
         if (sameFields(Redacted.value(renewed.fields), fields)) return yield* Effect.fail(refused);
+        network = undefined;
         return yield* attempt(renewed);
-      }).pipe(Effect.timeout(checkMillis), Effect.result);
+      }).pipe(
+        Effect.provideService(CheckNetwork, (message) => {
+          network = message;
+        }),
+        Effect.timeout(checkMillis),
+        Effect.result,
+      );
       const late = (yield* Clock.currentTimeMillis) >= deadline;
       if (Result.isFailure(outcome) && Schema.is(StorageError)(outcome.failure))
         return yield* Effect.fail(outcome.failure);
@@ -268,7 +278,7 @@ export const makeAccountHealth = (
         credentialGeneration: account.credentialGeneration,
         status,
         checkedAt,
-        message: Result.isSuccess(outcome) ? null : (messageOf(outcome.failure, late) ?? null),
+        message: Result.isSuccess(outcome) ? null : messageOf(outcome.failure, late, network),
         ...(info === undefined ? {} : { info, infoCheckedAt: checkedAt }),
       };
       const existing = yield* query(() =>
@@ -319,6 +329,7 @@ export const makeAccountHealth = (
       );
       const deadline = (yield* Clock.currentTimeMillis) + checkMillis - reportMillis;
       const binding = yield* currentCallerConnection;
+      let network: string | undefined;
       const outcome = yield* runtime
         .checkAccount({
           app: app.id,
@@ -338,17 +349,22 @@ export const makeAccountHealth = (
             }),
           ),
         })
-        .pipe(Effect.timeout(checkMillis), Effect.result);
+        .pipe(
+          Effect.provideService(CheckNetwork, (message) => {
+            network = message;
+          }),
+          Effect.timeout(checkMillis),
+          Effect.result,
+        );
       const late = (yield* Clock.currentTimeMillis) >= deadline;
       if (Result.isFailure(outcome) && Schema.is(StorageError)(outcome.failure))
         return yield* Effect.fail(outcome.failure);
       if (Result.isSuccess(outcome))
         return { status: "healthy" as const, info: outcome.success.accountInfo ?? null };
-      const message = messageOf(outcome.failure, late);
       return {
         status: statusOf(outcome.failure),
         info: null,
-        ...(message === undefined ? {} : { message }),
+        message: messageOf(outcome.failure, late, network),
       };
     }).pipe(Effect.withSpan("sdk.accounts.checkCredentials"));
 

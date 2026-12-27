@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Returning unknown app errors verbatim exposes an Authorization header and private address in a credential check."
+}

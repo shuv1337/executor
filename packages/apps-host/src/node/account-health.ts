@@ -1,6 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
+  checkDiagnostic,
   StorageError,
   accountNeeds,
   type AccountAppHealth,
@@ -16,7 +17,7 @@ type HostAccountHealth = Pick<Executor["accounts"], "health" | "listHealth" | "c
 const date = (value: unknown) => (value instanceof Date ? value : new Date(String(value)));
 const yes = (value: unknown) => value === true || value === "t";
 const said = (value: unknown) =>
-  typeof value === "string" && value !== "" ? { message: value } : {};
+  typeof value === "string" && value !== "" ? { message: checkDiagnostic(value) } : {};
 
 const failed = (kind: unknown): AccountCheckStatus =>
   kind === "unauthorized"

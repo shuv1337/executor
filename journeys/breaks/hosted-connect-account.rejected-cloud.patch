@@ -10,4 +10,4 @@ index e21bc7b3f3..493090ae36 100644
 +    Match.when("credentials_rejected", () => `${provider} could not be reached`),
      Match.when("forbidden", () => "These credentials are missing a permission the app needs"),
      Match.when("upstream_unavailable", () => `Couldn't reach ${provider} to check it`),
-     Match.when(
+     Match.when("check_failed", () => "Couldn't verify these credentials"),

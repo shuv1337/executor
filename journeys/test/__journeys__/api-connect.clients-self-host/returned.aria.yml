@@ -77,6 +77,6 @@
             - radio "Vault as admin" [checked]
             - text: Vault as admin Check failed
             - time: <time>
-            - text: "Vault answered 421: {\"_tag\":\"NetworkRefused\",\"host\":\"<stand-in>\",\"refusal\":{\"reason\":\"private_address\"},\"message\":\"Executor refused a request to <stand-in>: apps on this instance can reach only public addresses, and <stand-in> is a private, loopback or internal address. The request was not sent.\"}"
+            - text: Executor blocked the request (egress_blocked).
             - button "Manage Vault as admin"
       - button "Connect new account"

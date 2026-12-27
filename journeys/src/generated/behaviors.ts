@@ -33,6 +33,7 @@ export const behaviorIds = [
   "accounts.connect-oauth/sign-in-at-service",
   "accounts.connect-oauth/url-policy-refusal",
   "accounts.manage-account/api-manage",
+  "accounts.manage-account/check-diagnostics",
   "accounts.manage-account/check-health",
   "accounts.manage-account/disconnect",
   "accounts.manage-account/disconnect-unused",

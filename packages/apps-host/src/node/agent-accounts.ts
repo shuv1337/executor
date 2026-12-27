@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import {
+  checkDiagnostic,
   StorageError,
   CurrentCaller,
   type AccountCheckRefused,
@@ -138,7 +139,7 @@ export const makeAgentAccounts = (options: {
             account: row.account,
             createdAt: row.createdAt,
             ...(row.health === "failed" && row.kind !== null
-              ? { check: { kind: row.kind, message: row.message } }
+              ? { check: { kind: row.kind, message: checkDiagnostic(row.message) } }
               : {}),
           })),
         ),

@@ -79,12 +79,21 @@ export const feature: Feature = {
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },
     {
+      id: "check-diagnostics",
+      outcome: "works",
+      observed:
+        "Failed account checks and credential preflights report a fixed network reason or HTTP error status when available.",
+      proof:
+        "A blocked request and rejected credentials reveal neither the destination, credentials, app error nor response body. A working check has no failure message.",
+      surfaces: ["local-api"],
+    },
+    {
       id: "linked-app-health",
       outcome: "works",
       observed:
         "A linked Apps v2 account shows the checks its visible apps can run, the identity they verified and whether the results still apply.",
       proof:
-        "The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results. If a check or hook used an old or unknown credential generation, failures show a generic message and successes leave saved identity details unchanged. A hidden app contributes neither checks nor identity. When an app's refusal repeats the credential, reading one account or all of them shows [credential] in its place.",
+        "The account and its app agree on checkability. A replaced credential or deployment invalidates earlier results. If a check or hook used an old or unknown credential generation, failures show a generic message and successes leave saved identity details unchanged. A hidden app contributes neither checks nor identity. Reading one account or all of them shows only a fixed diagnostic for a failed check.",
       surfaces: ["local-web", "local-api", "self-host-api", "cloud-api"],
     },
     {
