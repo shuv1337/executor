@@ -823,13 +823,28 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
           .join(""),
       );
     });
-    const matches = (text: string) =>
-      passesConfig.test(text) || commandPatterns.some((pattern) => pattern.test(text));
-    const runs = (text: string) => {
-      if (matches(text)) return true;
-      for (const loop of text.matchAll(
-        /\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]+?)(?:\s*;\s*|\s+)do\b([\s\S]*?)\bdone\b/gu,
-      )) {
+    const patterns = [passesConfig, ...commandPatterns];
+    const matchedLines = (text: string) =>
+      text.split(/\r?\n/u).filter((line) => patterns.some((pattern) => pattern.test(line)));
+    const filtered = (line: string) =>
+      /\.spec\.ts\b/u.test(line) ||
+      /(?:^|\s)(?:--testNamePattern(?:=|\s|$)|--test-name-pattern(?:=|\s|$)|-t(?:\s|=|$))/u.test(
+        line,
+      );
+    const covers = (text: string) => matchedLines(text).some((line) => !filtered(line));
+    const mentions = (text: string, file: string) =>
+      matchedLines(text).some((line) => {
+        const specs = [...line.matchAll(/(?:[\w./-]*\/)?([\w.-]+\.spec\.ts)\b/gu)].map(
+          (match) => match[1]!,
+        );
+        return specs.length === 0 || specs.includes(file);
+      });
+    const invokes = (text: string) => matchedLines(text).length > 0;
+    const loopPattern =
+      /(?:^|[;\n])[ \t]*for\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]+?)(?:[ \t]*;[ \t]*|[ \t]*\r?\n[ \t]*)do\b([\s\S]*?)\bdone\b/gu;
+    const expanded = (text: string) => {
+      const candidates = [text];
+      for (const loop of text.matchAll(loopPattern)) {
         const variable = loop[1]!;
         const body = loop[3]!;
         const reference = new RegExp(
@@ -842,19 +857,23 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
           .split(/\s+/u)
           .map((item) => item.replace(/^(["'])(.*)\1$/u, "$2"))
           .filter((item) => item.length > 0 && !item.startsWith("$"));
-        for (const item of items) {
-          const expanded = body
-            .replaceAll(`\${${variable}}`, item)
-            .replace(new RegExp(`\\$${escape(variable)}(?![A-Za-z0-9_])`, "gu"), item);
-          if (matches(expanded)) return true;
-        }
+        for (const item of items)
+          candidates.push(
+            body
+              .replaceAll(`\${${variable}}`, () => item)
+              .replace(new RegExp(`\\$${escape(variable)}(?![A-Za-z0-9_])`, "gu"), () => item),
+          );
       }
-      return false;
+      return candidates;
     };
-    const upstreamEveryPullRequest = everyRunJobs.some((job) => runs(jobText(checksText, job)));
-    const forkEveryPullRequest = forkCiJobs.find((job) => runs(jobText(forkCiText, job)));
+    const any = (text: string, test: (text: string) => boolean) =>
+      expanded(text).some((candidate) => test(candidate));
+    const upstreamEveryPullRequest = everyRunJobs.some((job) =>
+      any(jobText(checksText, job), covers),
+    );
+    const forkEveryPullRequest = forkCiJobs.find((job) => any(jobText(forkCiText, job), covers));
     const listed = Object.hasOwn(notRunInChecks, name);
-    if (!fork && workflows.some(({ text }) => runs(text)) === listed)
+    if (!fork && workflows.some(({ text }) => any(text, invokes)) === listed)
       unrun.push(
         listed
           ? `${config} is run by a workflow, so remove it from notRunInChecks in e2e/node-suites.ts.`
@@ -864,7 +883,9 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
       suites.set(file, {
         config,
         commands,
-        workflows: workflows.filter(({ text }) => runs(text)).map(({ label }) => label),
+        workflows: workflows
+          .filter(({ text }) => any(text, (candidate) => mentions(candidate, file)))
+          .map(({ label }) => label),
         everyPullRequest: upstreamEveryPullRequest || forkEveryPullRequest !== undefined,
         ...(upstreamEveryPullRequest
           ? { pullRequestWorkflow: "Checks" }
@@ -1180,11 +1201,11 @@ const selectionAdvice = (
       ({ suite }) => suite !== undefined && suite.workflows.length > 0,
     );
     const manual = elsewhere.filter(
-      ({ suite }) => suite === undefined || suite.workflows.length === 0,
+      ({ suite }) => suite !== undefined && suite.workflows.length === 0,
     );
     const where = (suite: Suite) =>
-      suite.everyPullRequest && suite.pullRequestWorkflow !== undefined
-        ? `${suite.pullRequestWorkflow} on every pull request`
+      suite.everyPullRequest
+        ? `${suite.pullRequestWorkflow ?? "Checks"} on every pull request`
         : suite.workflows.join(" and ");
     const groups = new Map<string, Array<string>>();
     for (const { file, suite } of separate) {

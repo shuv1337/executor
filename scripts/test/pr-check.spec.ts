@@ -385,6 +385,12 @@ it.effect("advises all for tooling and distinguishes fork suites from manual-onl
     expect(manual.message).toContain("all: changes repository tooling");
     expect(manual.message).toContain("No workflow runs billing.spec.ts: it runs only by hand.");
     expect(manual.message).not.toContain("fork-ci");
+    const deployed = yield* Effect.flip(
+      checkNamed(["request-timing.spec.ts"], "request-timing.spec.ts", suites, new Set(), "", fork),
+    );
+    expect(deployed.message).toContain("only the deployed stage runs request-timing.spec.ts");
+    expect(deployed.message).not.toContain("No workflow runs");
+    expect(deployed.message).not.toContain("runs only by hand");
   }),
 );
 
@@ -408,6 +414,25 @@ it("recognizes fork-ci loop suites and still reports manual-only suites", ({ onT
   );
   expect(manual).toContain("No workflow runs billing.spec.ts: it runs only by hand.");
   expect(manual).not.toContain("fork-ci (check)");
+});
+
+it("does not count filtered fork-ci invocations as whole-suite coverage", ({ onTestFinished }) => {
+  const check = toolingDescription(fixture(onTestFinished));
+  const uploads = check(block("e2e/tests/apps-next-uploads.spec.ts"), 1);
+  expect(uploads).toContain(
+    "apps-next-uploads.spec.ts runs only by hand, with e2e/apps-next.config.ts (bun run e2e:apps-next); no workflow runs it",
+  );
+  expect(uploads).not.toContain("on every pull request");
+  const runtime = check(block("e2e/tests/apps-next-runtime.spec.ts"), 1);
+  expect(runtime).not.toContain("on every pull request anyway");
+  expect(runtime).toContain(
+    "apps-next-runtime.spec.ts runs with e2e/apps-next.config.ts in fork-ci (.github/workflows/fork-ci.yml), not in these jobs",
+  );
+  const published = check(block("e2e/tests/apps-published.spec.ts"), 1);
+  expect(published).toContain(
+    "apps-published.spec.ts runs with e2e/apps-published.config.ts in fork-ci",
+  );
+  expect(published).not.toContain("runs only by hand");
 });
 
 it("--pr keeps the stacked base when --main supplies the comparison trunk", ({
