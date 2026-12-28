@@ -334,6 +334,107 @@ it("rejects none for tooling even when fork CI runs the suite separately", ({ on
   expect(check(block("none"), 1)).toContain("only for documentation");
 });
 
+it.effect("advises all for tooling and distinguishes fork suites from manual-only ones", () =>
+  Effect.gen(function* () {
+    const suites = new Map([
+      [
+        "stopped-product.spec.ts",
+        {
+          config: "e2e/pglite.config.ts",
+          commands: ["bun run e2e:pglite"],
+          workflows: ["fork-ci (.github/workflows/fork-ci.yml)"],
+          everyPullRequest: true,
+          pullRequestWorkflow: "fork-ci (check)",
+        },
+      ],
+      [
+        "billing.spec.ts",
+        {
+          config: "e2e/billing.config.ts",
+          commands: ["bun run e2e:billing"],
+          workflows: [],
+          everyPullRequest: false,
+        },
+      ],
+    ]);
+    const fork = { compared: ["scripts/check.ts"] };
+    const separate = yield* Effect.flip(
+      checkNamed(
+        ["stopped-product.spec.ts"],
+        "stopped-product.spec.ts",
+        suites,
+        new Set(),
+        "",
+        fork,
+      ),
+    );
+    expect(separate.message).toContain(
+      "stopped-product.spec.ts runs with e2e/pglite.config.ts in fork-ci (check) on every pull request anyway",
+    );
+    expect(separate.message).not.toContain("runs only by hand");
+    expect(separate.message).toContain("all: changes repository tooling");
+    expect(separate.message).toContain(
+      "stopped-product.spec.ts runs separately in fork-ci (check) on every pull request",
+    );
+    const manual = yield* Effect.flip(
+      checkNamed(["billing.spec.ts"], "billing.spec.ts", suites, new Set(), "", fork),
+    );
+    expect(manual.message).toContain(
+      "billing.spec.ts runs only by hand, with e2e/billing.config.ts (bun run e2e:billing); no workflow runs it",
+    );
+    expect(manual.message).toContain("all: changes repository tooling");
+    expect(manual.message).toContain("No workflow runs billing.spec.ts: it runs only by hand.");
+    expect(manual.message).not.toContain("fork-ci");
+    const deployed = yield* Effect.flip(
+      checkNamed(["request-timing.spec.ts"], "request-timing.spec.ts", suites, new Set(), "", fork),
+    );
+    expect(deployed.message).toContain("only the deployed stage runs request-timing.spec.ts");
+    expect(deployed.message).not.toContain("No workflow runs");
+    expect(deployed.message).not.toContain("runs only by hand");
+  }),
+);
+
+it("recognizes fork-ci loop suites and still reports manual-only suites", ({ onTestFinished }) => {
+  const check = toolingDescription(fixture(onTestFinished));
+  const looped = check(block("e2e/tests/stopped-product.spec.ts"), 1);
+  expect(looped).toContain(
+    "stopped-product.spec.ts runs with e2e/pglite.config.ts in fork-ci (check) on every pull request anyway",
+  );
+  expect(looped).not.toContain("runs only by hand");
+  expect(looped).toContain(
+    "stopped-product.spec.ts runs separately in fork-ci (check) on every pull request",
+  );
+  expect(looped).toContain("all: changes repository tooling");
+  const suggested = looped.match(/^```e2e\nall: [^\n]+\n```$/m)?.[0];
+  expect(suggested, looped).toBeDefined();
+  expect(check(suggested!, 0)).toContain("pass  description");
+  const manual = check(block("e2e/tests/billing.spec.ts"), 1);
+  expect(manual).toContain(
+    "billing.spec.ts runs only by hand, with e2e/billing.config.ts (bun run e2e:billing); no workflow runs it",
+  );
+  expect(manual).toContain("No workflow runs billing.spec.ts: it runs only by hand.");
+  expect(manual).not.toContain("fork-ci (check)");
+});
+
+it("does not count filtered fork-ci invocations as whole-suite coverage", ({ onTestFinished }) => {
+  const check = toolingDescription(fixture(onTestFinished));
+  const uploads = check(block("e2e/tests/apps-next-uploads.spec.ts"), 1);
+  expect(uploads).toContain(
+    "apps-next-uploads.spec.ts runs only by hand, with e2e/apps-next.config.ts (bun run e2e:apps-next); no workflow runs it",
+  );
+  expect(uploads).not.toContain("on every pull request");
+  const runtime = check(block("e2e/tests/apps-next-runtime.spec.ts"), 1);
+  expect(runtime).not.toContain("on every pull request anyway");
+  expect(runtime).toContain(
+    "apps-next-runtime.spec.ts runs with e2e/apps-next.config.ts in fork-ci (.github/workflows/fork-ci.yml), not in these jobs",
+  );
+  const published = check(block("e2e/tests/apps-published.spec.ts"), 1);
+  expect(published).toContain(
+    "apps-published.spec.ts runs with e2e/apps-published.config.ts in fork-ci",
+  );
+  expect(published).not.toContain("runs only by hand");
+});
+
 it("--pr keeps the stacked base when --main supplies the comparison trunk", ({
   onTestFinished,
 }) => {
