@@ -582,6 +582,7 @@ interface Suite {
   readonly commands: ReadonlyArray<string>;
   readonly workflows: ReadonlyArray<string>;
   readonly everyPullRequest: boolean;
+  readonly pullRequestWorkflow?: string;
 }
 
 const everyRunJobs = [
@@ -739,22 +740,39 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
     (yield* fs.readDirectory(workflowDirectory)).filter((name) => name.endsWith(".yml")).sort(),
     (name) =>
       fs.readFileString(path.join(workflowDirectory, name)).pipe(
-        Effect.map((text) => ({
-          label: `${/^name:\s*(.+)$/m.exec(text)?.[1]?.trim() ?? name} (.github/workflows/${name})`,
-          text,
-        })),
+        Effect.map((text) => {
+          const title = /^name:\s*(.+)$/mu.exec(text)?.[1]?.trim() ?? name;
+          return {
+            file: name,
+            name: title,
+            label: `${title} (.github/workflows/${name})`,
+            text,
+          };
+        }),
       ),
   );
   const suites = new Map<string, Suite>();
-  const checksText =
-    workflows.find(({ label }) => label.endsWith("(.github/workflows/checks.yml)"))?.text ?? "";
-  const checksJob = (job: string) => {
-    const start = checksText.indexOf(`\n  ${job}:\n`);
+  const workflowText = (file: string) =>
+    workflows.find((workflow) => workflow.file === file)?.text ?? "";
+  const checksText = workflowText("checks.yml");
+  const forkCi = workflows.find((workflow) => workflow.file === "fork-ci.yml");
+  const forkCiText = forkCi?.text ?? "";
+  const jobText = (text: string, job: string) => {
+    const start = text.indexOf(`\n  ${job}:\n`);
     if (start === -1) return "";
-    const rest = checksText.slice(start + 1);
+    const rest = text.slice(start + 1);
     const end = rest.slice(1).search(/\n {2}[a-z0-9-]+:\n/);
     return end === -1 ? rest : rest.slice(0, end + 1);
   };
+  const jobNames = (text: string) => {
+    const start = text.search(/^jobs:\s*$/mu);
+    if (start === -1) return [];
+    return [...text.slice(start).matchAll(/^ {2}([a-z0-9-]+):\s*$/gmu)].map((match) => match[1]!);
+  };
+  const forkCiJobs =
+    forkCi !== undefined && /^\s+pull_request:/mu.test(forkCiText)
+      ? jobNames(forkCiText).filter((job) => !/^ {4}if:/mu.test(jobText(forkCiText, job)))
+      : [];
   const unsettled = appsPlatformUnsettled();
   if (unsettled.length > 0)
     return yield* new SelectionFailed({
@@ -789,13 +807,52 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
     );
     if (files.length === 0 || files.length !== include.length)
       return yield* new SelectionFailed({ message: unsupported });
-    const passesConfig = new RegExp(`--config[= ]${escape(config)}(?![\\w.-])`);
+    const passesConfig = new RegExp(`--config[= ]["']?${escape(config)}(?![\\w.-])`);
     const commands = Object.entries(scripts)
       .filter(([, command]) => passesConfig.test(command))
       .map(([script]) => `bun run ${script}`);
-    const runs = (text: string) =>
-      passesConfig.test(text) ||
-      commands.some((command) => new RegExp(`${escape(command)}(?![\\w:-])`).test(text));
+    const commandPatterns = commands.map((command) => {
+      const parts = command.split(/\s+/u);
+      return new RegExp(
+        parts
+          .map((part, index) =>
+            index === parts.length - 1
+              ? `["']?${escape(part)}["']?(?![\\w:-])`
+              : `${escape(part)}\\s+`,
+          )
+          .join(""),
+      );
+    });
+    const matches = (text: string) =>
+      passesConfig.test(text) || commandPatterns.some((pattern) => pattern.test(text));
+    const runs = (text: string) => {
+      if (matches(text)) return true;
+      for (const loop of text.matchAll(
+        /\bfor\s+([A-Za-z_][A-Za-z0-9_]*)\s+in\s+([^;\n]+?)(?:\s*;\s*|\s+)do\b([\s\S]*?)\bdone\b/gu,
+      )) {
+        const variable = loop[1]!;
+        const body = loop[3]!;
+        const reference = new RegExp(
+          `\\$(?:\\{${escape(variable)}\\}|${escape(variable)}(?![A-Za-z0-9_]))`,
+          "u",
+        );
+        if (!reference.test(body)) continue;
+        const items = loop[2]!
+          .trim()
+          .split(/\s+/u)
+          .map((item) => item.replace(/^(["'])(.*)\1$/u, "$2"))
+          .filter((item) => item.length > 0 && !item.startsWith("$"));
+        for (const item of items) {
+          const expanded = body
+            .replaceAll(`\${${variable}}`, item)
+            .replace(new RegExp(`\\$${escape(variable)}(?![A-Za-z0-9_])`, "gu"), item);
+          if (matches(expanded)) return true;
+        }
+      }
+      return false;
+    };
+    const upstreamEveryPullRequest = everyRunJobs.some((job) => runs(jobText(checksText, job)));
+    const forkEveryPullRequest = forkCiJobs.find((job) => runs(jobText(forkCiText, job)));
     const listed = Object.hasOwn(notRunInChecks, name);
     if (!fork && workflows.some(({ text }) => runs(text)) === listed)
       unrun.push(
@@ -808,7 +865,12 @@ const separateSuites = Effect.fn("separateSuites")(function* (fork: boolean) {
         config,
         commands,
         workflows: workflows.filter(({ text }) => runs(text)).map(({ label }) => label),
-        everyPullRequest: everyRunJobs.some((job) => runs(checksJob(job))),
+        everyPullRequest: upstreamEveryPullRequest || forkEveryPullRequest !== undefined,
+        ...(upstreamEveryPullRequest
+          ? { pullRequestWorkflow: "Checks" }
+          : forkEveryPullRequest !== undefined && forkCi !== undefined
+            ? { pullRequestWorkflow: `${forkCi.name} (${forkEveryPullRequest})` }
+            : {}),
       });
   }
   if (unrun.length > 0) return yield* new SelectionFailed({ message: unrun.join(" ") });
@@ -831,7 +893,7 @@ const runsElsewhere = (file: string, suite: Suite | undefined, where?: string) =
   if (suite.workflows.length === 0)
     return `- ${at}: ${file} runs only by hand, with ${suite.config} (${command}); no workflow runs it, ${nothing}`;
   return suite.everyPullRequest
-    ? `- ${at}: ${file} runs with ${suite.config} in Checks on every pull request anyway, ${where === undefined ? "so these jobs do not run it." : `so the e2e block cannot select it. Remove ${file} from the e2e block.`} Locally: ${command}.`
+    ? `- ${at}: ${file} runs with ${suite.config} in ${suite.pullRequestWorkflow ?? "Checks"} on every pull request anyway, ${where === undefined ? "so these jobs do not run it." : `so the e2e block cannot select it. Remove ${file} from the e2e block.`} Locally: ${command}.`
     : `- ${at}: ${file} runs with ${suite.config} in ${suite.workflows.join(" and ")}, not in these jobs, ${nothing} Locally: ${command}.`;
 };
 
@@ -1096,7 +1158,14 @@ interface ForkComparison {
   readonly compared: ReadonlyArray<string> | undefined;
 }
 
-const selectionAdvice = (retry: string, fork?: ForkComparison) => {
+const selectionAdvice = (
+  retry: string,
+  fork?: ForkComparison,
+  elsewhere: ReadonlyArray<{
+    readonly file: string;
+    readonly suite: Suite | undefined;
+  }> = [],
+) => {
   const name = "Name the spec files these jobs run that exercise the change";
   if (fork === undefined || directiveProblem("none", fork.compared) === undefined)
     return `${name}, or write none. ${retry}`;
@@ -1106,8 +1175,42 @@ const selectionAdvice = (retry: string, fork?: ForkComparison) => {
     compared !== undefined &&
     compared.length < compareFileLimit &&
     directiveProblem(all, compared) === undefined
-  )
-    return `${name}, or use this block for the tooling change:\n\`\`\`e2e\n${all}\n\`\`\`\n${retry}`;
+  ) {
+    const separate = elsewhere.filter(
+      ({ suite }) => suite !== undefined && suite.workflows.length > 0,
+    );
+    const manual = elsewhere.filter(
+      ({ suite }) => suite === undefined || suite.workflows.length === 0,
+    );
+    const where = (suite: Suite) =>
+      suite.everyPullRequest && suite.pullRequestWorkflow !== undefined
+        ? `${suite.pullRequestWorkflow} on every pull request`
+        : suite.workflows.join(" and ");
+    const groups = new Map<string, Array<string>>();
+    for (const { file, suite } of separate) {
+      const location = where(suite!);
+      groups.set(location, [...(groups.get(location) ?? []), file]);
+    }
+    const notes = [
+      ...[...groups].map(
+        ([location, files]) =>
+          `${files.join(", ")} ${files.length === 1 ? "runs" : "run"} separately in ${location}, outside these jobs.`,
+      ),
+      ...(manual.length === 0
+        ? []
+        : [
+            `No workflow runs ${manual.map(({ file }) => file).join(", ")}: ${manual.length === 1 ? "it runs" : "they run"} only by hand.`,
+          ]),
+    ];
+    return [
+      `${name}, or use this block for the tooling change:`,
+      ...notes,
+      "```e2e",
+      all,
+      "```",
+      retry,
+    ].join("\n");
+  }
   return `${name}. ${retry}`;
 };
 
@@ -1143,7 +1246,11 @@ export const checkNamed = (
           ...elsewhere.map((file) =>
             runsElsewhere(file, suites.get(file), blockLine(block, tokens[named.indexOf(file)]!)),
           ),
-          selectionAdvice(retry, fork),
+          selectionAdvice(
+            retry,
+            fork,
+            elsewhere.map((file) => ({ file, suite: suites.get(file) })),
+          ),
         ].join("\n"),
       });
     return named;
