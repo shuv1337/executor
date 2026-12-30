@@ -21,6 +21,7 @@ import {
   recordRequestRejections,
   requestTiming,
 } from "@executor-js/telemetry/http";
+import { requestBodyLimits, withRequestBodyLimit } from "@executor-js/utils/request-body";
 import { recordClientNetwork } from "./implementation/client-network.ts";
 import { cloudSentry } from "./implementation/error-reporting.ts";
 import { cloudAnalytics } from "./implementation/product-analytics.ts";
@@ -35,13 +36,14 @@ import { Api } from "./infrastructure/api-worker.ts";
 import {
   cloudObservability,
   cloudTelemetry,
+  sampledCloudObservability,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
 
 import { frontsBuildAppsPlatform } from "./infrastructure/apps-platform-setting.ts";
 import { workerBuild } from "./infrastructure/worker-build.ts";
 import { servedRequest } from "./infrastructure/served-request.ts";
-import { identityBindings } from "./infrastructure/release.ts";
+import { refuseRetiredTestAddresses } from "./infrastructure/retired-test-addresses.ts";
 import { workerCode } from "./infrastructure/deploy-bundles.ts";
 import {
   namedOrganizationRequests,
@@ -101,6 +103,7 @@ export const appPagesRuntime = Effect.gen(function* () {
   const namedRequests = yield* namedOrganizationRequests;
   return {
     fetch: handle.pipe(
+      withRequestBodyLimit(requestBodyLimits.appInput),
       Effect.catchIf(
         (error): error is HttpServerError.HttpServerError =>
           HttpServerError.isHttpServerError(error) && error.reason._tag === "RouteNotFound",
@@ -131,6 +134,7 @@ export const appPagesRuntime = Effect.gen(function* () {
       lifetime.http,
       servedRequest,
       namedRequests,
+      refuseRetiredTestAddresses(base),
     ),
   };
 }).pipe(
@@ -163,7 +167,7 @@ export const appPagesProps = (worker: "app-pages" | "app-pages-apps") =>
             worker === "app-pages" && (yield* frontsBuildAppsPlatform.pipe(Effect.orDie)),
         }),
       )),
-      ...(yield* cloudObservability),
+      ...(yield* worker === "app-pages" ? sampledCloudObservability : cloudObservability),
       env: {
         ...(yield* postHogBindings(id)).env,
         AppWorkflows: Cloudflare.Workflow("AppWorkflows", {
@@ -172,7 +176,6 @@ export const appPagesProps = (worker: "app-pages" | "app-pages-apps") =>
         }),
         ...(yield* telemetryBindings(id)),
         ...(yield* sentryBindings(id)).env,
-        ...(yield* identityBindings(id)),
       },
       compatibility: {
         date: "2026-09-08",

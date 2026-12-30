@@ -94,11 +94,48 @@ index e94b56b920a396f6bae79fb51cd60bd07b83d591..4bcf465da622258b15b75e3de0520416
 +        signaturesRendered: prepared.signaturesRendered,
      };
  };
+diff --git a/dist/interpreter/errors.d.ts b/dist/interpreter/errors.d.ts
+index 042df32ff84272104255aec0857903f7ce1ec17b..9c7ebada230e3f56394a20a4aa76deec94aa0eea 100644
+--- a/dist/interpreter/errors.d.ts
++++ b/dist/interpreter/errors.d.ts
+@@ -3,7 +3,7 @@ import type { Diagnostic } from "../codemode.js";
+ import { type SafeObject } from "../tool-runtime.js";
+ import { type AstNode } from "./model.js";
+ import { type SyncIteratorRunner } from "./iterator.js";
+-export declare const normalizeError: (error: unknown) => Diagnostic;
++export declare const normalizeError: (error: unknown, locate?: import("./model.js").Locate) => Diagnostic;
+ export declare const caughtErrorValue: (thrown: unknown) => unknown;
+ export declare const constructErrorValue: (name: string, args: Array<unknown>) => SafeObject;
+ export declare const constructAggregateErrorValue: <R>(runner: SyncIteratorRunner<R>, args: Array<unknown>, node: AstNode) => Effect.Effect<SafeObject, unknown, R>;
 diff --git a/dist/interpreter/errors.js b/dist/interpreter/errors.js
-index 78e59e5eb170dfcf427d136b52fb1682ff010d39..078dab75e4755260cb9229405e3cea42bfdf41cc 100644
+index 78e59e5eb170dfcf427d136b52fb1682ff010d39..dd1b2184fe8a3988da98d31bc7be192f753c85bd 100644
 --- a/dist/interpreter/errors.js
 +++ b/dist/interpreter/errors.js
-@@ -22,7 +22,11 @@ export const normalizeError = (error) => {
+@@ -1,16 +1,19 @@
+ import { Effect } from "effect";
+ import { ToolError } from "../tool-error.js";
+ import { copyOut, ToolRuntimeError } from "../tool-runtime.js";
+-import { formatLocation, InterpreterRuntimeError, ProgramThrow, sourceLocation } from "./model.js";
++import { InterpreterRuntimeError, ProgramThrow } from "./model.js";
+ import { containsRuntimeReference } from "./references.js";
+ import {} from "./iterator.js";
+ import { coerceToString, createAggregateErrorValue, createErrorValue, errorConstructors } from "../stdlib/value.js";
+-export const normalizeError = (error) => {
++const located = (message, location) => location === undefined ? { message } : {
++    message: `${message} (line ${location.line}, col ${location.column})`,
++    location,
++};
++export const normalizeError = (error, locate) => {
+     if (error instanceof InterpreterRuntimeError) {
+         return {
+             kind: error.kind,
+-            message: `${error.message}${formatLocation(error.node)}`,
+-            ...(error.node?.loc ? { location: sourceLocation(error.node) } : {}),
++            ...located(error.message, error.node?.loc && locate?.(error.node.loc.start)),
+             ...(error.suggestions ? { suggestions: error.suggestions } : {}),
+         };
+     }
+@@ -22,7 +25,11 @@ export const normalizeError = (error) => {
          };
      }
      if (error instanceof ToolError) {
@@ -111,7 +148,19 @@ index 78e59e5eb170dfcf427d136b52fb1682ff010d39..078dab75e4755260cb9229405e3cea42
      }
      if (error instanceof ProgramThrow) {
          const value = error.value;
-@@ -72,7 +76,15 @@ export const caughtErrorValue = (thrown) => {
+@@ -55,6 +62,11 @@ export const normalizeError = (error) => {
+             message: "Execution exceeded the maximum nesting depth.",
+         };
+     }
++    if (error instanceof SyntaxError && error.loc) {
++        // Acorn includes its generated position in the message as well.
++        const message = error.message.replace(/ \(\d+:\d+\)$/, "");
++        return { kind: "ParseError", ...located(message, locate?.(error.loc)) };
++    }
+     if (error instanceof Error) {
+         return {
+             kind: error.name === "SyntaxError" ? "ParseError" : "ExecutionFailure",
+@@ -72,7 +84,15 @@ export const caughtErrorValue = (thrown) => {
      if (thrown instanceof InterpreterRuntimeError)
          return createErrorValue(thrown.errorName, thrown.message);
      const name = thrown instanceof Error && errorConstructors.has(thrown.name) ? thrown.name : "Error";
@@ -139,7 +188,7 @@ index e17d5849420a0266e37bf14b7f0fc257ebce2818..aeb177171d6c924b02c4174edb767bc7
 -export declare const executeWithLimits: <const Provided extends Record<string, unknown>>(options: ExecuteOptions<Provided>, limits: ResolvedExecutionLimits, searchIndex: ToolRuntime.DiscoveryPlan["searchIndex"]) => Effect.Effect<Result, never, Services<Provided>>;
 +export declare const executeWithLimits: <const Provided extends Record<string, unknown>>(options: ExecuteOptions<Provided>, limits: ResolvedExecutionLimits, searchIndex: ToolRuntime.DiscoveryPlan["searchIndexOnUse"]) => Effect.Effect<Result, never, Services<Provided>>;
 diff --git a/dist/interpreter/execute.js b/dist/interpreter/execute.js
-index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..82ffd78ab9661d809225c8e6326b142e225fd60d 100644
+index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..158177ebb66ed613366437b1932df675d41f8290 100644
 --- a/dist/interpreter/execute.js
 +++ b/dist/interpreter/execute.js
 @@ -5,7 +5,7 @@ import { Cause, Effect, Scope } from "effect";
@@ -151,7 +200,7 @@ index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..82ffd78ab9661d809225c8e6326b142e
  import { PromiseRuntime } from "./promises.js";
  import { Interpreter } from "./runtime.js";
  export const executeWithLimits = (options, limits, searchIndex) => {
-@@ -21,7 +21,7 @@ export const executeWithLimits = (options, limits, searchIndex) => {
+@@ -21,26 +21,33 @@ export const executeWithLimits = (options, limits, searchIndex) => {
          const tools = ToolRuntime.make((options.tools ?? {}), limits.maxToolCalls, searchIndex, {
              onToolCallStart: options.onToolCallStart,
              onToolCallEnd: options.onToolCallEnd,
@@ -160,10 +209,11 @@ index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..82ffd78ab9661d809225c8e6326b142e
          const logs = [];
          const logged = () => (logs.length > 0 ? { logs: [...logs] } : {});
          // Set only after copy-out so timeouts cannot report invalid values as completed.
-@@ -29,18 +29,22 @@ export const executeWithLimits = (options, limits, searchIndex) => {
+         let returned;
++        let locate;
          const base = Effect.acquireUseRelease(Scope.make("parallel"), (scope) => Effect.gen(function* () {
-             const program = parseProgram(options.code);
-             const promises = new PromiseRuntime(scope);
+-            const program = parseProgram(options.code);
+-            const promises = new PromiseRuntime(scope);
 -            const interpreter = new Interpreter(tools.execute, tools.search, tools.keys, promises, logs);
 -            const value = yield* interpreter.run(program);
 -            const result = copyOut(copyIn(value, "Execution result"), "nullify");
@@ -176,6 +226,10 @@ index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..82ffd78ab9661d809225c8e6326b142e
 -                ...logged(),
 -                toolCalls: tools.calls,
 -            };
++            const transpiled = transpile(`async function __codemode__() {\n${options.code}\n}`);
++            locate = transpiled.locate;
++            const program = parseProgram(transpiled);
++            const promises = new PromiseRuntime(scope, locate);
 +            const interpreter = new Interpreter(tools.execute, tools.search, tools.keys, promises, logs, new StepBudget(limits.maxSteps));
 +            // The program's main job holds the turn until its leftover jobs are interrupted.
 +            return yield* Effect.gen(function* () {
@@ -195,6 +249,23 @@ index 3d7f507ef37117b1d3ca12a3fa1d9754abca4031..82ffd78ab9661d809225c8e6326b142e
          }), (scope, exit) => Scope.close(scope, exit));
          const timeoutMs = limits.timeoutMs;
          const operation = timeoutMs === undefined
+@@ -76,14 +83,13 @@ export const executeWithLimits = (options, limits, searchIndex) => {
+             ? Effect.interrupt
+             : Effect.succeed({
+                 ok: false,
+-                error: normalizeError(Cause.squash(cause)),
++                error: normalizeError(Cause.squash(cause), locate),
+                 ...logged(),
+                 toolCalls: tools.calls,
+             })), Effect.map((result) => limits.maxOutputBytes === undefined ? result : boundOutput(result, limits.maxOutputBytes)));
+     });
+ };
+-const parseProgram = (code) => {
+-    const transpiled = transpile(`async function __codemode__() {\n${code}\n}`);
++const parseProgram = (transpiled) => {
+     if (transpiled.error !== undefined) {
+         throw new InterpreterRuntimeError(`Failed to parse TypeScript: ${transpiled.error}`, undefined, "ParseError");
+     }
 diff --git a/dist/interpreter/methods.d.ts b/dist/interpreter/methods.d.ts
 index db276e322e6eb9108c09dff9b5218bc4e29df616..b78717975a3394914ec0040fd956799f82271c33 100644
 --- a/dist/interpreter/methods.d.ts
@@ -222,9 +293,18 @@ index db276e322e6eb9108c09dff9b5218bc4e29df616..b78717975a3394914ec0040fd956799f
  export declare const invokeArrayFrom: <R>(runner: CallbackRunner<R> & SyncIteratorRunner<R>, args: Array<unknown>, node: AstNode) => Effect.Effect<unknown, unknown, R>;
  export declare const invokeGroupBy: <R>(runner: CallbackRunner<R> & SyncIteratorRunner<R>, namespace: "Map" | "Object", args: Array<unknown>, node: AstNode) => Effect.Effect<unknown, unknown, R>;
 diff --git a/dist/interpreter/methods.js b/dist/interpreter/methods.js
-index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d93413e85723d 100644
+index 320c1cada40e573468be75551742898317b0bd5f..5681981230a81b5ba8249917a7fb3508343a2c1c 100644
 --- a/dist/interpreter/methods.js
 +++ b/dist/interpreter/methods.js
+@@ -10,7 +10,7 @@ import { invokeObjectMethod } from "../stdlib/object.js";
+ import { invokeRegExpMethod, invokeRegExpStatic, matchToValue, toHostRegex } from "../stdlib/regexp.js";
+ import { invokeStringStatic } from "../stdlib/string.js";
+ import { invokeURLMethod, invokeURLStatic, uriArgument } from "../stdlib/url.js";
+-import { boundedData, coerceToNumber, coerceToString, errorBrandName } from "../stdlib/value.js";
++import { boundedData, coerceToNumber, coerceToString, errorBrandName, ownText, ownTexts } from "../stdlib/value.js";
+ import { preserveConsumerError } from "./iterator.js";
+ export const isSupportedCallback = (value) => value instanceof CodeModeFunction ||
+     value instanceof CoercionFunction ||
 @@ -92,11 +92,11 @@ const coerceNumericArgument = (runner, value, node) => {
          throw new InterpreterRuntimeError("Cannot convert object to primitive value.", node).as("TypeError");
      });
@@ -239,7 +319,27 @@ index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d9341
      if (ref.namespace === "Math")
          return invokeMathMethod(ref.name, args, node);
      if (ref.namespace === "Array")
-@@ -784,7 +784,23 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
+@@ -226,7 +226,7 @@ const invokeStringMethod = (value, name, args, node) => {
+                 return null;
+             // Preserve the own `index` and `groups` properties on non-global matches.
+             if (pattern.global)
+-                return boundedData(matched, "String.match result");
++                return boundedData(ownTexts(matched, value), "String.match result");
+             return matchToValue(matched);
+         }
+         case "matchAll": {
+@@ -278,7 +278,9 @@ const invokeStringMethod = (value, name, args, node) => {
+         default:
+             throw new InterpreterRuntimeError(`String method '${name}' is not available.`, node);
+     }
+-    return boundedData(result, `String.${name} result`);
++    return boundedData(Array.isArray(result)
++        ? ownTexts(result, value)
++        : ownText(result, value), `String.${name} result`);
+ };
+ export const arrayStatics = new Set(["isArray", "of", "from"]);
+ const invokeArrayStatic = (name, args, node) => {
+@@ -784,7 +786,23 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
              const holeCount = Array.from({ length }, (_, index) => Object.hasOwn(target, index)).filter((own) => !own).length;
              const itemCount = length - holeCount;
              return Effect.map(sortArray(runner, target, args[0], "Array.sort", node), (sorted) => {
@@ -264,7 +364,7 @@ index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d9341
                      target[index] = item;
                  });
                  Array.from({ length: holeCount }, (_, index) => itemCount + index).forEach((index) => {
-@@ -810,13 +826,13 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
+@@ -810,13 +828,13 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
          case "push": {
              // Validate all insertions before mutating to avoid partial cyclic updates.
              for (const item of args)
@@ -280,7 +380,7 @@ index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d9341
              target.unshift(...args);
              return Effect.succeed(target.length);
          }
-@@ -833,7 +849,7 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
+@@ -833,7 +851,7 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
              const deleteCount = optNumber(args[1], "delete count") ?? 0;
              const inserted = args.slice(2);
              for (const item of inserted)
@@ -289,7 +389,7 @@ index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d9341
              return Effect.succeed(target.splice(start, deleteCount, ...inserted));
          }
          case "toSpliced": {
-@@ -851,7 +867,7 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
+@@ -851,7 +869,7 @@ const invokeArrayMethod = (runner, target, name, args, node) => {
              return Effect.succeed(copied);
          }
          case "fill": {
@@ -299,7 +399,7 @@ index 320c1cada40e573468be75551742898317b0bd5f..ed1ee1791b6d2d4b5ad003d8579d9341
          }
          case "copyWithin":
 diff --git a/dist/interpreter/model.d.ts b/dist/interpreter/model.d.ts
-index ed2accf68c9f24fa26154e266617ef587340445a..852ea1d07aeb70be1730579dc561f636e9ae938f 100644
+index ed2accf68c9f24fa26154e266617ef587340445a..41f458cf20eadac58ffc21e191accfe0e18fc4bc 100644
 --- a/dist/interpreter/model.d.ts
 +++ b/dist/interpreter/model.d.ts
 @@ -136,6 +136,18 @@ export declare class InterpreterRuntimeError extends Error {
@@ -321,8 +421,18 @@ index ed2accf68c9f24fa26154e266617ef587340445a..852ea1d07aeb70be1730579dc561f636
  export declare const unsupportedSyntax: (kind: string, node: AstNode) => InterpreterRuntimeError;
  export declare const isRecord: (value: unknown) => value is Record<string, unknown>;
  export declare const asNode: (value: unknown, context: string) => AstNode;
+@@ -144,8 +156,4 @@ export declare const getString: (node: AstNode, key: string) => string;
+ export declare const getBoolean: (node: AstNode, key: string) => boolean;
+ export declare const getOptionalNode: (node: AstNode, key: string) => AstNode | undefined;
+ export declare const getNode: (node: AstNode, key: string) => AstNode;
+-export declare const sourceLocation: (node: AstNode) => {
+-    readonly line: number;
+-    readonly column: number;
+-};
+-export declare const formatLocation: (node?: AstNode) => string;
++export type Locate = (position: SourcePosition) => SourcePosition | undefined;
 diff --git a/dist/interpreter/model.js b/dist/interpreter/model.js
-index d3a203d737409a4a51759206a156d90fed0ef918..1184bdb43edd332f54cc50134fcc05a7f663c1c4 100644
+index d3a203d737409a4a51759206a156d90fed0ef918..7274d023a04df7dc0c2fa2ee02fbf18263faa12a 100644
 --- a/dist/interpreter/model.js
 +++ b/dist/interpreter/model.js
 @@ -141,6 +141,36 @@ export class InterpreterRuntimeError extends Error {
@@ -362,11 +472,25 @@ index d3a203d737409a4a51759206a156d90fed0ef918..1184bdb43edd332f54cc50134fcc05a7
  export const unsupportedSyntax = (kind, node) => new InterpreterRuntimeError(`Syntax '${kind}' is not supported. ${supportedSyntaxMessage}`, node, "UnsupportedSyntax", [supportedSyntaxMessage]);
  export const isRecord = (value) => typeof value === "object" && value !== null;
  export const asNode = (value, context) => {
+@@ -174,13 +204,3 @@ export const getOptionalNode = (node, key) => {
+     return asNode(value, key);
+ };
+ export const getNode = (node, key) => asNode(node[key], key);
+-export const sourceLocation = (node) => ({
+-    line: Math.max(1, (node.loc?.start.line ?? 2) - 1),
+-    column: Math.max(1, (node.loc?.start.column ?? 4) - 3),
+-});
+-export const formatLocation = (node) => {
+-    if (!node?.loc)
+-        return "";
+-    const location = sourceLocation(node);
+-    return ` (line ${location.line}, col ${location.column})`;
+-};
 diff --git a/dist/interpreter/promises.d.ts b/dist/interpreter/promises.d.ts
-index 3c4016c3d1e0d7c2b2bf29382489e2957fe7cce2..51e241995cdbf2598a0283161b8db99dc8d0f6d2 100644
+index 3c4016c3d1e0d7c2b2bf29382489e2957fe7cce2..1e89beae5073c7d6f97b7aed6209915bd419d463 100644
 --- a/dist/interpreter/promises.d.ts
 +++ b/dist/interpreter/promises.d.ts
-@@ -1,21 +1,44 @@
+@@ -1,21 +1,45 @@
 -import { Effect, Exit, Scope } from "effect";
 +import { Effect, Exit, Fiber, Scope } from "effect";
  import type { Diagnostic } from "../codemode.js";
@@ -402,8 +526,10 @@ index 3c4016c3d1e0d7c2b2bf29382489e2957fe7cce2..51e241995cdbf2598a0283161b8db99d
      private readonly observed;
      private readonly failures;
      private nextID;
-     constructor(scope: Scope.Scope);
+-    constructor(scope: Scope.Scope);
 -    create(effect: Effect.Effect<unknown, unknown, R>): Effect.Effect<CodeModePromise, never, R>;
++    private readonly locate;
++    constructor(scope: Scope.Scope, locate?: import("./model.js").Locate);
 +    create(effect: Effect.Effect<unknown, unknown, R>, call?: boolean): Effect.Effect<CodeModePromise, never, R>;
 +    createHost(effect: Effect.Effect<unknown, unknown, R>): Effect.Effect<CodeModePromise, never, R>;
 +    private register;
@@ -415,10 +541,10 @@ index 3c4016c3d1e0d7c2b2bf29382489e2957fe7cce2..51e241995cdbf2598a0283161b8db99d
      interrupt(): Effect.Effect<Array<Diagnostic>>;
  }
 diff --git a/dist/interpreter/promises.js b/dist/interpreter/promises.js
-index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab274b03770 100644
+index 996f9a5090879de5104b8ecb439ee15fecee6f40..94c6f4494c73276d75bc018e60581e4786c3f1ed 100644
 --- a/dist/interpreter/promises.js
 +++ b/dist/interpreter/promises.js
-@@ -5,9 +5,212 @@ import { applyCollectionCallback, isSupportedCallback } from "./methods.js";
+@@ -5,22 +5,234 @@ import { applyCollectionCallback, isSupportedCallback } from "./methods.js";
  import { typeofValue } from "./references.js";
  import { createAggregateErrorValue } from "../stdlib/value.js";
  import { CodeModePromise } from "../values.js";
@@ -631,9 +757,12 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
      active = new Set();
      ids = new WeakMap();
      observed = new WeakSet();
-@@ -16,11 +219,19 @@ export class PromiseRuntime {
-     constructor(scope) {
+     failures = new Map();
+     nextID = 0;
+-    constructor(scope) {
++    constructor(scope, locate) {
          this.scope = scope;
++        this.locate = locate;
      }
 -    create(effect) {
 +    // Promises whose work runs program code. Host work, such as a tool call, uses `createHost`. A
@@ -653,7 +782,16 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
                  const promise = new CodeModePromise(fiber);
                  this.active.add(promise);
                  this.ids.set(promise, id);
-@@ -51,8 +262,8 @@ export class PromiseRuntime {
+@@ -30,7 +242,7 @@ export class PromiseRuntime {
+                         this.ids.delete(promise);
+                         return;
+                     }
+-                    const failure = normalizeError(Cause.squash(exit.cause));
++                    const failure = normalizeError(Cause.squash(exit.cause), this.locate);
+                     this.failures.set(id, {
+                         ...failure,
+                         message: `Unhandled rejection from an un-awaited promise: ${failure.message}`,
+@@ -51,8 +263,8 @@ export class PromiseRuntime {
      await(promise) {
          return Fiber.await(promise.fiber);
      }
@@ -664,7 +802,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
      }
      diagnostics() {
          return [...this.failures].sort(([left], [right]) => left - right).map(([, failure]) => failure);
-@@ -81,7 +292,7 @@ export const resolvePromiseValue = (runner, value, node, own) => {
+@@ -81,7 +293,7 @@ export const resolvePromiseValue = (runner, value, node, own) => {
          return Effect.succeed(value);
      return Effect.gen(function* () {
          // Promise resolution invokes a thenable's method in a later job.
@@ -673,7 +811,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
          const deferred = Deferred.makeUnsafe();
          const resolve = new PromiseCapabilityFunction((result) => {
              Deferred.doneUnsafe(deferred, Exit.succeed(result));
-@@ -95,7 +306,7 @@ export const resolvePromiseValue = (runner, value, node, own) => {
+@@ -95,7 +307,7 @@ export const resolvePromiseValue = (runner, value, node, own) => {
                  return yield* Effect.failCause(executed.cause);
              Deferred.doneUnsafe(deferred, Exit.fail(Cause.squash(executed.cause)));
          }
@@ -682,7 +820,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
      });
  };
  export const resolvePromise = (runner, promises, value, node) => {
-@@ -114,6 +325,7 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
+@@ -114,6 +326,7 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
      if (ref.name === "reject") {
          return promises.create(Effect.fail(new ProgramThrow(args[0])));
      }
@@ -690,7 +828,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
      return promises.create(Effect.gen(function* () {
          const cursor = yield* runner.syncIterator(args[0], node);
          if (cursor === undefined) {
-@@ -129,31 +341,33 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
+@@ -129,31 +342,33 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
              items.push(item);
          }
          if (ref.name === "all") {
@@ -741,7 +879,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
          }
          const flipped = items.map((item) => Effect.flatMap(promises.await(item), (exit) => {
              if (Exit.isSuccess(exit))
-@@ -162,8 +376,8 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
+@@ -162,8 +377,8 @@ export const invokePromiseMethod = (runner, promises, ref, args, node) => {
                  return Effect.failCause(exit.cause);
              return Effect.succeed(caughtErrorValue(Cause.squash(exit.cause)));
          }));
@@ -752,7 +890,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
  };
  export const invokePromiseInstanceMethod = (runner, promises, ref, args, node) => {
      const method = `Promise.prototype.${ref.name}`;
-@@ -182,7 +396,7 @@ export const constructPromise = (runner, promises, executor, node) => {
+@@ -182,7 +397,7 @@ export const constructPromise = (runner, promises, executor, node) => {
      return Effect.gen(function* () {
          const deferred = Deferred.makeUnsafe();
          const box = {};
@@ -761,7 +899,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
          box.promise = promise;
          const resolve = new PromiseCapabilityFunction((value) => {
              Deferred.doneUnsafe(deferred, Exit.succeed(value));
-@@ -200,7 +414,8 @@ export const constructPromise = (runner, promises, executor, node) => {
+@@ -200,7 +415,8 @@ export const constructPromise = (runner, promises, executor, node) => {
      });
  };
  // Settle one reaction turn after the deciding member, after its existing reactions.
@@ -771,7 +909,7 @@ index 996f9a5090879de5104b8ecb439ee15fecee6f40..55843d5d6d27b370a235d66e1a242ab2
  class PromiseAnyFulfilled {
      value;
      constructor(value) {
-@@ -216,13 +431,13 @@ const reactionHandler = (value, method, node) => {
+@@ -216,13 +432,13 @@ const reactionHandler = (value, method, node) => {
      return undefined;
  };
  // Teardown bypasses handlers; settled reactions yield once so handlers never run inline.
@@ -834,7 +972,10 @@ index 314a7c3752745de0b8680531b64cf37bc584a812..5d5568528fda2fef4504f76432793f8b
 +            meter(visited);
 +            visited = 0;
 +        }
-+        const current = next.value;
+         const current = next.value;
+-        if (current === container)
+-            throw new InterpreterRuntimeError(`${label} contains a circular value.`, node, "InvalidDataValue");
+-        if (current === null || typeof current !== "object" || isRuntimeReference(current) || seen.has(current))
 +        if (isCodeModeValue(current))
 +            continue;
 +        if (isRuntimeReference(current)) {
@@ -842,10 +983,10 @@ index 314a7c3752745de0b8680531b64cf37bc584a812..5d5568528fda2fef4504f76432793f8b
 +            return true;
 +        }
 +        if (current === null || typeof current !== "object" || seen.has(current))
-+            continue;
-+        seen.add(current);
-+        pending.push(childValues(current));
-+    }
+             continue;
+         seen.add(current);
+         pending.push(childValues(current));
+     }
 +    meter(visited);
 +    return false;
 +};
@@ -902,12 +1043,11 @@ index 314a7c3752745de0b8680531b64cf37bc584a812..5d5568528fda2fef4504f76432793f8b
 +            meter(visited);
 +            visited = 0;
 +        }
-         const current = next.value;
-         if (current === container)
-             throw new InterpreterRuntimeError(`${label} contains a circular value.`, node, "InvalidDataValue");
--        if (current === null || typeof current !== "object" || isRuntimeReference(current) || seen.has(current))
++        const current = next.value;
++        if (current === container)
++            throw new InterpreterRuntimeError(`${label} contains a circular value.`, node, "InvalidDataValue");
 +        if (current === null || typeof current !== "object" || isRuntimeReference(current))
-             continue;
++            continue;
 +        frame.leaf = false;
 +        if (cache !== undefined) {
 +            // Only a walked object's own values need the mark, and the stored value's parent is the
@@ -923,10 +1063,9 @@ index 314a7c3752745de0b8680531b64cf37bc584a812..5d5568528fda2fef4504f76432793f8b
 +            frame.complete = false;
 +            continue;
 +        }
-         seen.add(current);
--        pending.push(childValues(current));
++        seen.add(current);
 +        pending.push({ children: childValues(current), owner: current, leaf: true, complete: true });
-     }
++    }
 +    if (meter !== undefined)
 +        meter(visited);
  };
@@ -973,7 +1112,7 @@ index bd1bc708017c1a30b0c81d37639b55ff12a2e3bc..1488a57889686b715d5d1325966294e4
      private invokeConsole;
      private evaluateCallArguments;
 diff --git a/dist/interpreter/runtime.js b/dist/interpreter/runtime.js
-index 8c1b549d3da8c2287e330e63d7370cd3838e57df..210f6216c9341f5574a62c4aa2ea972a3e3faab9 100644
+index 8c1b549d3da8c2287e330e63d7370cd3838e57df..f50c5671724d1552610d7b314116e4c1e24138ae 100644
 --- a/dist/interpreter/runtime.js
 +++ b/dist/interpreter/runtime.js
 @@ -1,11 +1,11 @@
@@ -1557,6 +1696,15 @@ index 8c1b549d3da8c2287e330e63d7370cd3838e57df..210f6216c9341f5574a62c4aa2ea972a
      }
      dequeueGeneratorRequest(state) {
          const request = state.pending[state.pendingIndex];
+@@ -1939,7 +2141,7 @@ export class Interpreter {
+         });
+     }
+     evaluateObjectExpression(node) {
+-        const objectValue = Object.create(null);
++        const objectValue = Object.setPrototypeOf({}, null);
+         const properties = getArray(node, "properties");
+         const self = this;
+         return Effect.gen(function* () {
 @@ -1952,6 +2154,7 @@ export class Interpreter {
                      if (typeof spread !== "object" || Array.isArray(spread) || isRuntimeReference(spread)) {
                          throw new InterpreterRuntimeError("Object spread requires a data object.", property, "InvalidDataValue");
@@ -1609,6 +1757,91 @@ index 8c1b549d3da8c2287e330e63d7370cd3838e57df..210f6216c9341f5574a62c4aa2ea972a
          Reflect.set(target, key, next);
      }
      toPropertyKey(value, node) {
+diff --git a/dist/interpreter/transpile.node.d.ts b/dist/interpreter/transpile.node.d.ts
+index 043fc5739780a8832e34e2b0f07bdc0e2abecd1c..1398797b97ea9cf525119e94fcc1e6994f14cc7a 100644
+--- a/dist/interpreter/transpile.node.d.ts
++++ b/dist/interpreter/transpile.node.d.ts
+@@ -1,5 +1,6 @@
+ export interface TranspileResult {
+     readonly outputText: string;
++    readonly locate?: import("./model.js").Locate;
+     readonly error?: string;
+ }
+ export declare const transpile: (source: string) => TranspileResult;
+diff --git a/dist/interpreter/transpile.node.js b/dist/interpreter/transpile.node.js
+index fabb1504db484208a3c63ae2cca97cf9fb739716..ea9c8be45884675a53b64f3e3dc68d6dfa5e687d 100644
+--- a/dist/interpreter/transpile.node.js
++++ b/dist/interpreter/transpile.node.js
+@@ -1,4 +1,4 @@
+-import { DiagnosticCategory, ModuleKind, ScriptTarget, flattenDiagnosticMessageText, transpileModule } from "typescript";
++import { DiagnosticCategory, ModuleKind, ScriptTarget, decodeMappings, flattenDiagnosticMessageText, transpileModule } from "typescript";
+ // Full TypeScript transpilation on node/bun runtimes.
+ export const transpile = (source) => {
+     const transpiled = transpileModule(source, {
+@@ -6,6 +6,7 @@ export const transpile = (source) => {
+         compilerOptions: {
+             target: ScriptTarget.ESNext,
+             module: ModuleKind.ESNext,
++            sourceMap: true,
+         },
+     });
+     const diagnostic = transpiled.diagnostics?.find((item) => item.category === DiagnosticCategory.Error);
+@@ -15,5 +16,24 @@ export const transpile = (source) => {
+             error: flattenDiagnosticMessageText(diagnostic.messageText, "\n"),
+         };
+     }
+-    return { outputText: transpiled.outputText };
++    // Decode only on the first diagnostic. Use exact mappings, never a nearby token
++    // that could belong to a different statement in the submitted program.
++    let positions;
++    const locate = ({ line, column }) => {
++        if (!positions) {
++            const closingLine = source.split(/\r\n?|[\n\u2028\u2029]/).length - 1;
++            positions = new Map();
++            for (const entry of decodeMappings(JSON.parse(transpiled.sourceMapText).mappings)) {
++                // Both the generated and original files include the wrapper's first line.
++                // Its newline remains in the body Acorn parses. The map is zero-based.
++                if (entry.sourceLine > 0 && entry.sourceLine < closingLine)
++                    positions.set(`${entry.generatedLine + 1}:${entry.generatedCharacter}`, {
++                        line: entry.sourceLine,
++                        column: entry.sourceCharacter + 1,
++                    });
++            }
++        }
++        return positions.get(`${line}:${column}`);
++    };
++    return { outputText: transpiled.outputText, locate };
+ };
+diff --git a/dist/interpreter/transpile.workerd.d.ts b/dist/interpreter/transpile.workerd.d.ts
+index 043fc5739780a8832e34e2b0f07bdc0e2abecd1c..1398797b97ea9cf525119e94fcc1e6994f14cc7a 100644
+--- a/dist/interpreter/transpile.workerd.d.ts
++++ b/dist/interpreter/transpile.workerd.d.ts
+@@ -1,5 +1,6 @@
+ export interface TranspileResult {
+     readonly outputText: string;
++    readonly locate?: import("./model.js").Locate;
+     readonly error?: string;
+ }
+ export declare const transpile: (source: string) => TranspileResult;
+diff --git a/dist/interpreter/transpile.workerd.js b/dist/interpreter/transpile.workerd.js
+index 415c59d09094fdb39acfdf15d39d186ee9fd2c81..abdc94d0d3757fa60c9d6b2f0d429df36d5a40a6 100644
+--- a/dist/interpreter/transpile.workerd.js
++++ b/dist/interpreter/transpile.workerd.js
+@@ -3,4 +3,13 @@
+ // untranspiled. Plain-JS programs (the overwhelmingly common case) parse
+ // fine downstream via acorn; TypeScript-only syntax surfaces as a parse
+ // error from the interpreter instead of a transpile diagnostic.
+-export const transpile = (source) => ({ outputText: source });
++export const transpile = (source) => {
++    let closingLine;
++    const locate = ({ line, column }) => {
++        closingLine ??= source.split(/\r\n?|[\n\u2028\u2029]/).length;
++        if (line <= 1 || line >= closingLine)
++            return undefined;
++        return { line: line - 1, column: column + 1 };
++    };
++    return { outputText: source, locate };
++};
 diff --git a/dist/namespace.d.ts b/dist/namespace.d.ts
 index e4640762c1139d5a864f966035446f5d890040f0..220d15700f5e0f2d4dbee3f5500875ccbf3cb86d 100644
 --- a/dist/namespace.d.ts
@@ -1742,6 +1975,69 @@ index fe2d225693f15eece4838b62a22fab7b43351da1..55fc8f75bbaafdab7941e355a25dbc0d
                  if (!Reflect.set(out, key, item))
                      throw new InterpreterRuntimeError(`Object.assign could not assign property '${String(key)}'.`, node).as("TypeError");
              };
+diff --git a/dist/stdlib/regexp.js b/dist/stdlib/regexp.js
+index 8c805e30f40d33ddd467b6fcce873b1e5384f791..0c8e20ca9b3ead1e11209edad20eab6816927e7e 100644
+--- a/dist/stdlib/regexp.js
++++ b/dist/stdlib/regexp.js
+@@ -1,7 +1,7 @@
+ import { InterpreterRuntimeError } from "../interpreter/model.js";
+ import { isBlockedMember } from "../tool-runtime.js";
+ import { CodeModeRegExp } from "../values.js";
+-import { coerceToNumber, coerceToString } from "./value.js";
++import { coerceToNumber, coerceToString, ownText } from "./value.js";
+ export const regexpMethods = new Set(["test", "exec", "toString"]);
+ export const regexpStatics = new Set(["escape"]);
+ export const regexpProperties = new Set([
+@@ -36,14 +36,14 @@ export const toHostRegex = (arg, method, node, extraFlags = "") => {
+     throw new InterpreterRuntimeError(`String.${method} expects a regular expression (a /pattern/flags literal or new RegExp(...)) or a string pattern, not ${arg === null ? "null" : typeof arg}.`, node);
+ };
+ export const matchToValue = (match) => {
+-    const result = Array.from(match, (group) => group);
++    const result = Array.from(match, (group) => ownText(group, match.input));
+     if (match.index !== undefined)
+         result.index = match.index;
+     if (match.groups) {
+         const groups = Object.create(null);
+         for (const [key, group] of Object.entries(match.groups)) {
+             if (!isBlockedMember(key))
+-                groups[key] = group;
++                groups[key] = ownText(group, match.input);
+         }
+         result.groups = groups;
+     }
+diff --git a/dist/stdlib/value.js b/dist/stdlib/value.js
+index 3681e4e36575d60df889c1f7c3115d2799268d49..63d4cacddb995376294fe90c6d6d676bf175162c 100644
+--- a/dist/stdlib/value.js
++++ b/dist/stdlib/value.js
+@@ -118,3 +118,28 @@ export const invokeCoercion = (ref, args, node) => {
+ import { CoercionFunction, InterpreterRuntimeError } from "../interpreter/model.js";
+ import { copyIn } from "../tool-runtime.js";
+ import { isCodeModeValue, CodeModeDate, CodeModeMap, CodeModeRegExp, CodeModeSet, CodeModeURL, CodeModeURLSearchParams, } from "../values.js";
++
++const largeText = 65_536;
++const shortestPointer = 13;
++/**
++ * V8 makes a string cut from another point into it, from 13 characters on, so a short excerpt keeps
++ * all of a large text in memory. A piece of a large text is copied when it is not large itself or is
++ * at most half of the text, so the text can be collected. Whatever is cut from a string that is not
++ * large then holds no large text either.
++ */
++export const ownText = (piece, source) => typeof piece === "string" && piece.length >= shortestPointer &&
++    source.length >= largeText &&
++    (piece.length < largeText || piece.length <= source.length / 2)
++    ? ` ${piece}`.slice(1)
++    : piece;
++const largestShared = 16_000_000;
++/**
++ * The pieces of a split, copied in place. While a program holds them all, copies take more memory than
++ * pointers into one text, so the pieces of the very largest texts stay pointers.
++ */
++export const ownTexts = (pieces, source) => {
++    if (source.length >= largeText && source.length < largestShared)
++        for (let index = 0; index < pieces.length; index += 1)
++            pieces[index] = ownText(pieces[index], source);
++    return pieces;
++};
 diff --git a/dist/tool-error.d.ts b/dist/tool-error.d.ts
 index 1adc0b7af422b5ca0ffe5b79abc7a14ceccb7627..9489b77bae4a0833ee2ff82811a859b22621775f 100644
 --- a/dist/tool-error.d.ts
@@ -1784,7 +2080,7 @@ index 6a8d1d2243d9fc43281a19793e296dfa1556ee0f..492ad4845a7cc5023ee9e23b2eb264ce
 +    ...(properties === undefined ? {} : { properties }),
 +});
 diff --git a/dist/tool-runtime.d.ts b/dist/tool-runtime.d.ts
-index 7b04d8e485966e56e673286c9ac9415ac5f60a7f..98c08f773aeb548386a0b6d48ff26c72445d543c 100644
+index 7b04d8e485966e56e673286c9ac9415ac5f60a7f..2c73612b21f363a228e69a7b38f82a183d63ab12 100644
 --- a/dist/tool-runtime.d.ts
 +++ b/dist/tool-runtime.d.ts
 @@ -4,7 +4,12 @@ export type Services<T> = ServicesOf<T, []>;
@@ -1801,7 +2097,16 @@ index 7b04d8e485966e56e673286c9ac9415ac5f60a7f..98c08f773aeb548386a0b6d48ff26c72
  export type ToolCall = {
      readonly name: string;
  };
-@@ -48,6 +53,10 @@ export declare const copyOut: (value: unknown, mode: CopyOutMode) => unknown;
+@@ -20,6 +25,8 @@ export type ToolCallEnded = {
+     readonly durationMs: number;
+     readonly outcome: "success" | "failure" | "interrupted";
+     readonly message?: string;
++    /** What a successful call gave the program, by reference. */
++    readonly result?: unknown;
+ };
+ export type ToolCallHooks<R = never> = {
+     readonly onToolCallStart?: ((call: ToolCallStarted) => Effect.Effect<void, never, R>) | undefined;
+@@ -48,6 +55,10 @@ export declare const copyOut: (value: unknown, mode: CopyOutMode) => unknown;
  export type DiscoveryPlan = {
      readonly catalog: ReadonlyArray<ToolDescription>;
      readonly searchIndex: ReadonlyArray<SearchEntry>;
@@ -1812,7 +2117,7 @@ index 7b04d8e485966e56e673286c9ac9415ac5f60a7f..98c08f773aeb548386a0b6d48ff26c72
  };
  export type SearchEntry = {
      readonly description: ToolDescription;
-@@ -55,14 +64,31 @@ export type SearchEntry = {
+@@ -55,14 +66,31 @@ export type SearchEntry = {
  };
  /** Exact callable signature of the built-in `search` function, for host-owned instructions. */
  export declare const searchSignature: string;
@@ -1848,7 +2153,7 @@ index 7b04d8e485966e56e673286c9ac9415ac5f60a7f..98c08f773aeb548386a0b6d48ff26c72
 +export declare const make: <R>(tools: Tools<R>, maxToolCalls: number | undefined, searchIndex: () => ReadonlyArray<SearchEntry>, hooks?: ToolCallHooks<R>, search?: Search<R>) => ToolRuntime<R>;
  export * as ToolRuntime from "./tool-runtime.js";
 diff --git a/dist/tool-runtime.js b/dist/tool-runtime.js
-index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea1c05d75d 100644
+index f649a9a04eea271c852510a4deef6efa7b6252bc..c0883cd9b516b1273413db55a07ffabacaa46cac 100644
 --- a/dist/tool-runtime.js
 +++ b/dist/tool-runtime.js
 @@ -1,5 +1,5 @@
@@ -1859,7 +2164,97 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
  import { decodeInput as decodeToolInput, decodeOutput as decodeToolOutput, identifierSegment, inputProperties, inputTypeScript, isEmptyInput, outputTypeScript, } from "./tool-schema.js";
  import { isNamespace } from "./namespace.js";
  import { isTool } from "./tool.js";
-@@ -172,29 +172,32 @@ export const copyOut = (value, mode) => {
+@@ -49,8 +49,37 @@ export class ToolRuntimeError extends Error {
+ const blockedMemberNames = new Set(["__proto__", "constructor", "prototype"]);
+ export const isBlockedMember = (name) => blockedMemberNames.has(name);
+ // Checkpoint mode preserves CodeMode values; boundary mode JSON-normalizes them.
+-export const copyIn = (value, label, preserveCodeModeValues = false) => copyBounded(value, label, 0, new Set(), preserveCodeModeValues);
+-const copyBounded = (value, label, depth, seen, preserveCodeModeValues) => {
++export const copyIn = (value, label, preserveCodeModeValues = false) => copyBounded(value, label, 0, new Set(), preserveCodeModeValues, compactFields());
++// V8 stores objects made this way like parsed JSON, but learns each new field name slowly.
++const maxCompactFields = 512;
++const maxCompactWidth = 128;
++const maxIrregularObjects = 256;
++const compactFields = () => {
++    const names = new Set();
++    let last = [];
++    let irregular = 0;
++    return (value) => {
++        if (irregular === maxIrregularObjects)
++            return false;
++        const keys = Object.keys(value);
++        if (keys.length > maxCompactWidth)
++            return false;
++        if (keys.length === last.length && keys.every((key, index) => key === last[index]))
++            return true;
++        for (const key of keys) {
++            if (names.has(key))
++                continue;
++            if (names.size >= maxCompactFields) {
++                irregular += 1;
++                return false;
++            }
++            names.add(key);
++        }
++        last = keys;
++        return true;
++    };
++};
++const copyBounded = (value, label, depth, seen, preserveCodeModeValues, isCompact) => {
+     if (depth > MAX_VALUE_DEPTH) {
+         throw new ToolRuntimeError("InvalidDataValue", `${label} exceeds the maximum value depth of ${MAX_VALUE_DEPTH}.`);
+     }
+@@ -83,14 +112,14 @@ const copyBounded = (value, label, depth, seen, preserveCodeModeValues) => {
+         if (value instanceof Map) {
+             const wrapped = new CodeModeMap();
+             for (const [key, item] of value.entries()) {
+-                wrapped.map.set(copyBounded(key, label, depth + 1, seen, true), copyBounded(item, label, depth + 1, seen, true));
++                wrapped.map.set(copyBounded(key, label, depth + 1, seen, true, isCompact), copyBounded(item, label, depth + 1, seen, true, isCompact));
+             }
+             return wrapped;
+         }
+         if (value instanceof Set) {
+             const wrapped = new CodeModeSet();
+             for (const item of value.values())
+-                wrapped.set.add(copyBounded(item, label, depth + 1, seen, true));
++                wrapped.set.add(copyBounded(item, label, depth + 1, seen, true, isCompact));
+             return wrapped;
+         }
+         if (value instanceof URL)
+@@ -123,7 +152,7 @@ const copyBounded = (value, label, depth, seen, preserveCodeModeValues) => {
+     }
+     seen.add(value);
+     if (Array.isArray(value)) {
+-        const copied = value.map((item) => copyBounded(item, label, depth + 1, seen, preserveCodeModeValues));
++        const copied = value.map((item) => copyBounded(item, label, depth + 1, seen, preserveCodeModeValues, isCompact));
+         if (preserveCodeModeValues) {
+             // Checkpoint copies retain array metadata that boundary copies omit.
+             for (const [key, item] of Object.entries(value)) {
+@@ -132,7 +161,7 @@ const copyBounded = (value, label, depth, seen, preserveCodeModeValues) => {
+                 if (isBlockedMember(key)) {
+                     throw new ToolRuntimeError("InvalidDataValue", `${label} contains blocked property '${key}'.`);
+                 }
+-                Reflect.set(copied, key, copyBounded(item, label, depth + 1, seen, true));
++                Reflect.set(copied, key, copyBounded(item, label, depth + 1, seen, true, isCompact));
+             }
+         }
+         seen.delete(value);
+@@ -142,12 +171,12 @@ const copyBounded = (value, label, depth, seen, preserveCodeModeValues) => {
+     if (prototype !== Object.prototype && prototype !== null) {
+         throw new ToolRuntimeError("InvalidDataValue", `${label} must contain plain objects only.`);
+     }
+-    const copied = Object.create(null);
++    const copied = isCompact(value) ? Object.setPrototypeOf({}, null) : Object.create(null);
+     for (const [key, item] of Object.entries(value)) {
+         if (isBlockedMember(key)) {
+             throw new ToolRuntimeError("InvalidDataValue", `${label} contains blocked property '${key}'.`);
+         }
+-        copied[key] = copyBounded(item, label, depth + 1, seen, preserveCodeModeValues);
++        copied[key] = copyBounded(item, label, depth + 1, seen, preserveCodeModeValues, isCompact);
+     }
+     seen.delete(value);
+     return copied;
+@@ -172,29 +201,32 @@ export const copyOut = (value, mode) => {
      }
      return value;
  };
@@ -1913,7 +2308,7 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
      return root;
  };
  const canonicalSegments = (path) => path.flatMap((segment) => segment.split("."));
-@@ -227,18 +230,20 @@ const termForms = (term) => {
+@@ -227,18 +259,20 @@ const termForms = (term) => {
          forms.push(term.slice(0, -1));
      return forms;
  };
@@ -1936,7 +2331,7 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
                  entry.description.path.startsWith(`${request.namespace}.`));
          const trimmed = query.trim();
          const pathQuery = trimmed.startsWith("tools.") ? trimmed.slice("tools.".length) : trimmed;
-@@ -276,7 +281,7 @@ const makeSearchTool = (searchIndex) => ({
+@@ -276,7 +310,7 @@ const makeSearchTool = (searchIndex) => ({
  });
  /** Exact callable signature of the built-in `search` function, for host-owned instructions. */
  export const searchSignature = (() => {
@@ -1945,7 +2340,7 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
      return `search(input: ${inputTypeScript(tool, true)}): ${outputTypeScript(tool, true)}`;
  })();
  const toSearchEntry = (visible) => ({
-@@ -290,40 +295,95 @@ const toSearchEntry = (visible) => ({
+@@ -290,40 +324,95 @@ const toSearchEntry = (visible) => ({
          .join("\n")
          .toLowerCase(),
  });
@@ -2062,7 +2457,16 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
      const observeEnd = (effect, call) => {
          const onEnd = hooks?.onToolCallEnd;
          if (onEnd === undefined)
-@@ -365,9 +425,14 @@ export const make = (tools, maxToolCalls, searchIndex, hooks) => {
+@@ -332,7 +421,7 @@ export const make = (tools, maxToolCalls, searchIndex, hooks) => {
+         return effect.pipe(Effect.onExit((exit) => {
+             const durationMs = Date.now() - startedAt;
+             if (Exit.isSuccess(exit))
+-                return onEnd({ ...call, durationMs, outcome: "success" });
++                return onEnd({ ...call, durationMs, outcome: "success", result: exit.value });
+             if (Cause.hasInterruptsOnly(exit.cause))
+                 return onEnd({ ...call, durationMs, outcome: "interrupted" });
+             const error = Cause.squash(exit.cause);
+@@ -365,9 +454,14 @@ export const make = (tools, maxToolCalls, searchIndex, hooks) => {
              const raw = yield* Effect.suspend(() => tool.execute(input)).pipe(Effect.catchCause((cause) => {
                  if (Cause.hasInterruptsOnly(cause))
                      return Effect.interrupt;
@@ -2078,7 +2482,7 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
              }));
              return yield* Effect.try({
                  try: () => copyIn(decodeToolOutput(tool, raw), `Result from tool '${name}'`),
-@@ -383,7 +448,7 @@ export const make = (tools, maxToolCalls, searchIndex, hooks) => {
+@@ -383,7 +477,7 @@ export const make = (tools, maxToolCalls, searchIndex, hooks) => {
          execute: (path, args) => Effect.gen(function* () {
              const name = canonicalSegments(path).join(".");
              const externalArgs = args.map((arg) => copyOut(copyIn(arg, `Arguments for tool '${name}'`), "json"));
@@ -2087,3 +2491,15 @@ index f649a9a04eea271c852510a4deef6efa7b6252bc..8ccc826028e82460cfe2227170f6cfea
              return yield* executeTool(name, tool, externalArgs);
          }),
      };
+diff --git a/package.json b/package.json
+index dda6f149bb13017801c07fb1711aeaa45f0731e3..6e9ea8644ed8665c71e81891d72364695cdc43fa 100644
+--- a/package.json
++++ b/package.json
+@@ -4,6 +4,7 @@
+   "version": "0.0.0-dev-19272",
+   "description": "Effect-native confined code execution over schema-described tools",
+   "type": "module",
++  "sideEffects": false,
+   "license": "MIT",
+   "repository": {
+     "type": "git",

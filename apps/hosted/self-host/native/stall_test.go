@@ -458,7 +458,7 @@ func startTrapped(t *testing.T, trap string) (*exec.Cmd, chan error) {
 
 func TestStoppingAStalledWorkerdReturnsAnErrorWhenItExitsCleanly(t *testing.T) {
 	command, stopped := startTrapped(t, "exit 0")
-	err := stopStalled(command.Process, stopped, 5*time.Second)
+	err := stopStalled(&http.Server{}, command.Process, stopped, 5*time.Second)
 	if !errors.Is(err, errWorkerdStalled) {
 		t.Fatalf("err = %v", err)
 	}
@@ -470,7 +470,7 @@ func TestStoppingAStalledWorkerdReturnsAnErrorWhenItExitsCleanly(t *testing.T) {
 func TestStoppingAStalledWorkerdKillsItAfterTheGrace(t *testing.T) {
 	command, stopped := startTrapped(t, "")
 	started := time.Now()
-	err := stopStalled(command.Process, stopped, 300*time.Millisecond)
+	err := stopStalled(&http.Server{}, command.Process, stopped, 300*time.Millisecond)
 	if !errors.Is(err, errWorkerdStalled) {
 		t.Fatalf("err = %v", err)
 	}

@@ -158,8 +158,10 @@ function conflictHunks(text: string, path: string, width: number, withBase = fal
     } else if (line.startsWith(">") && separator !== -1) {
       const ours = lines.slice(start + 1, base === -1 ? separator : base);
       const theirs = lines.slice(separator + 1, index);
-      const left = parser && substantive(ours, parser, inBlock);
-      const right = parser && substantive(theirs, parser, inBlock);
+      const left: ReturnType<typeof substantive> | undefined =
+        parser && substantive(ours, parser, inBlock);
+      const right: ReturnType<typeof substantive> | undefined =
+        parser && substantive(theirs, parser, inBlock);
       hunks.push({
         start,
         end: index + 1,

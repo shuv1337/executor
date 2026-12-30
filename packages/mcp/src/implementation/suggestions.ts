@@ -1,3 +1,5 @@
+import { searchWords } from "@executor-js/sdk/core";
+
 const distance = (left: string, right: string) => {
   let previous = Array.from({ length: right.length + 1 }, (_, index) => index);
   for (let i = 1; i <= left.length; i++) {
@@ -59,4 +61,26 @@ export const alike = (name: string, candidates: ReadonlyArray<string>, limit: nu
     const edits = distance(wanted, known);
     return edits <= (longer <= 3 ? 1 : Math.max(2, Math.floor(longer / 3))) ? edits : undefined;
   });
+};
+
+export const bestNamed = <A>(
+  query: string,
+  candidates: ReadonlyArray<A>,
+  names: (candidate: A) => ReadonlyArray<string>,
+): ReadonlyArray<A> => {
+  const asked = new Set(searchWords(query));
+  const scored = candidates.map((candidate) => ({
+    candidate,
+    share: Math.max(
+      0,
+      ...names(candidate).map((name) => {
+        const own = new Set(searchWords(name));
+        return own.size === 0 ? 0 : [...own].filter((word) => asked.has(word)).length / own.size;
+      }),
+    ),
+  }));
+  const best = Math.max(0, ...scored.map(({ share }) => share));
+  return best === 0
+    ? []
+    : scored.filter(({ share }) => share === best).map(({ candidate }) => candidate);
 };

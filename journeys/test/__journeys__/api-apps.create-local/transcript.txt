@@ -87,7 +87,7 @@
         "docs": "tools.md"
       }
     ],
-    "remaining": 301
+    "remaining": 302
   }
 
 → GET /api/framework/describe?symbol=apps.defineApp

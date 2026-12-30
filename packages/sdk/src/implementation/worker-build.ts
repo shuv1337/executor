@@ -11,6 +11,7 @@ import { Effect, Option, Path, Schema } from "effect";
 import type { Plugin } from "esbuild";
 import { PublishedAppFramework, WorkerBundle } from "../contracts/worker-build.ts";
 import { appProtocol } from "./app-protocols.ts";
+import { packageImports } from "./package-imports.ts";
 import { browserBuild } from "./worker-browser-build.ts";
 import { sourceImports } from "./worker-source-imports.ts";
 import { serverSourceMap, sourceLocation } from "./worker-source-map.ts";
@@ -34,6 +35,7 @@ const frameworkExports = [
   "apps/host",
   "apps/storage/facet",
   "apps/contracts",
+  "apps/effect",
   "apps/mcp",
   "apps/graphql",
   "apps/openapi",
@@ -49,6 +51,7 @@ const frameworkEntries = Object.fromEntries(
     },
   ]),
 );
+
 const quietCompiler: Plugin = {
   name: "private-build-diagnostics",
   setup(build) {
@@ -156,10 +159,11 @@ export const compileWorkerApp = (
   files: CodeFiles,
   host: WorkerHost,
   publicPaths: ReadonlyArray<string> = [],
+  lean = false,
 ) =>
   Effect.suspend(() => {
     const deadline = compileDeadline();
-    return compileInDeadline(files, host, publicPaths, deadline.report).pipe(deadline.limit);
+    return compileInDeadline(files, host, publicPaths, deadline.report, lean).pipe(deadline.limit);
   });
 
 export const compileInDeadline = (
@@ -167,6 +171,7 @@ export const compileInDeadline = (
   host: WorkerHost,
   publicPaths: ReadonlyArray<string>,
   report: ReportStage,
+  lean = false,
 ) =>
   Effect.gen(function* () {
     const vendored = files.find((file) => file.path.split("/").includes("node_modules"));
@@ -199,7 +204,7 @@ export const compileInDeadline = (
     const path = yield* Path.Path;
     const wasm = wasmBuild(filesystem, path);
     const json = jsonModules(files, entry);
-    const sourceMap = serverSourceMap(entry);
+    const sourceMap = serverSourceMap(entry, !lean);
     const sizes = compiledFiles(filesystem);
     const compiled = yield* Effect.tryPromise({
       try: () =>
@@ -208,6 +213,7 @@ export const compileInDeadline = (
           files: filesystem,
           installDependencies: false,
           server: entry,
+          conditions: ["workerd", "worker"],
           externals: frameworkExports,
           minify: true,
           jsx: "automatic",
@@ -215,6 +221,7 @@ export const compileInDeadline = (
           ...(plan === undefined ? {} : { client: [...plan.entries] }),
           __dangerouslyUseEsBuildPluginsDoNotUseOrYouWillBeFired: [
             quietCompiler,
+            packageImports((file) => filesystem.read(file)),
             dependencies.plugin,
             wasm.plugin,
             sourceMap.plugin,
@@ -228,7 +235,7 @@ export const compileInDeadline = (
         sizes.failure() ?? json.failure() ?? dependencies.failure() ?? compileFailure(cause),
     });
     const map = sourceMap.map();
-    if (map === undefined)
+    if (map === undefined && !lean)
       return yield* new RuntimeBuildFailed({
         stage: "compile",
         message: "The compiler returned no source map for the server bundle.",

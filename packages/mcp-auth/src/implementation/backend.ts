@@ -1,4 +1,4 @@
-import type { McpBackend, McpEventTarget, NativeApp } from "@executor-js/mcp";
+import type { McpBackend, McpEventTarget, NativeApp, ToolsWithheld } from "@executor-js/mcp";
 import {
   ElicitationFailed,
   invocationAccounts,
@@ -12,6 +12,7 @@ import {
   type ToolListOptions,
   type ToolPage,
 } from "@executor-js/sdk/core";
+import { type PagingStalled, pageProgress } from "@executor-js/utils/paging";
 import { Effect, Option, Result } from "effect";
 import { HttpServerRequest } from "effect/http";
 import {
@@ -54,7 +55,7 @@ const named = (accounts: AppAccounts | undefined) =>
 export const restrictMcpBackend = <E extends Error, G extends Error>(
   backend: McpBackend<E>,
   current: Effect.Effect<Grant, G>,
-): McpBackend<E | G | GrantForbidden> =>
+): McpBackend<E | G | GrantForbidden | PagingStalled> =>
   restrictBackendByPolicy(
     backend,
     Effect.flatMap(current, (grant) => {
@@ -70,7 +71,7 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
   backend: McpBackend<E>,
   authority: Effect.Effect<AuthorizationPolicy, G>,
   onRefusal: (refusal: GrantRefusal) => F,
-): McpBackend<E | G | F> => {
+): McpBackend<E | G | F | PagingStalled> => {
   const refuse = (refusal: GrantRefusal | undefined) =>
     refusal === undefined ? Effect.void : Effect.fail(onRefusal(refusal));
   const appRefusal = (policy: AuthorizationPolicy, app: AppId): GrantRefusal | undefined =>
@@ -94,19 +95,29 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
   };
   const checkApp = (app: AppId, accounts: AppAccounts | undefined) =>
     authority.pipe(Effect.flatMap((policy) => appCheck(policy, app, accounts)));
-  const permittedPage = (policy: AuthorizationPolicy, app: AppId, page: ToolPage): ToolPage => ({
-    ...page,
-    items: page.items.filter((tool) => discoversTool(policy, { app, tool })),
-    routers: page.routers.filter((router) =>
-      permitsRouter(policy, { app, path: router.path }, page.items),
-    ),
-  });
+  const permittedPage = (
+    policy: AuthorizationPolicy,
+    app: AppId,
+    page: ToolPage,
+  ): ToolPage & ToolsWithheld => {
+    const items = page.items.filter((tool) => discoversTool(policy, { app, tool }));
+    return {
+      ...page,
+      items,
+      routers: page.routers.filter((router) =>
+        permitsRouter(policy, { app, path: router.path }, page.items),
+      ),
+      ...(items.length < page.items.length ? { withheld: true as const } : {}),
+    };
+  };
   const fullListing = (input: ToolListInput, options: ToolListOptions | undefined) =>
     Effect.gen(function* () {
       let page = yield* backend.listTools(input, options);
       const version = page.version;
       const items = [...page.items];
+      const progress = pageProgress("the app's tools");
       while (page.next !== undefined) {
+        yield* progress(page.next);
         page = yield* backend.listTools({ ...input, version, cursor: page.next }, options);
         items.push(...page.items);
       }
@@ -170,6 +181,7 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
     Effect.gen(function* () {
       let cursor: Cursor | undefined;
       let version = input.version;
+      const progress = pageProgress("the app's tools");
       do {
         const page = yield* backend.listTools(
           { app: input.app, accounts: input.accounts, version, cursor },
@@ -179,6 +191,7 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
         const tool = page.items.find((item) => item.name === input.tool);
         if (tool !== undefined) return { tool, version };
         cursor = page.next;
+        yield* progress(cursor);
       } while (cursor !== undefined);
       return undefined;
     });
@@ -553,7 +566,9 @@ export const restrictBackendByPolicy = <E extends Error, G extends Error, F exte
           targets: input.targets.map((target) => {
             const scope =
               appRefusal(policy, target.app) === undefined
-                ? discoverableTools(policy, target.app)
+                ? input.presence === true
+                  ? undefined
+                  : discoverableTools(policy, target.app)
                 : { readOnly: false, names: [] };
             return scope === undefined ? target : { ...target, scopes: [...target.scopes, scope] };
           }),

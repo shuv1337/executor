@@ -629,9 +629,6 @@ const UseResult = Schema.Struct({
 });
 const Held = Schema.Struct({ held: Schema.Boolean });
 const holdPath = "/api/devtools/statement-hold";
-const Users = Schema.Struct({
-  users: Schema.Array(Schema.Struct({ id: Schema.String, email: Schema.String })),
-});
 
 const replaceKey = (
   setup: Effect.Success<typeof selfHostAppsHostSetup>,
@@ -793,16 +790,9 @@ const inDevelopment = <A, E>(
   Effect.gen(function* () {
     const api = yield* Api;
     const owner = yield* api.session();
-    expect((yield* api.request(owner, "POST", "/api/devtools/operator", {})).status).toBe(200);
-    const directory = yield* body(
-      Users,
-      yield* api.request(owner, "GET", "/api/auth/admin/list-users"),
-    );
-    const developer = directory.users.find((user) => user.email === "agent-agent@example.test");
-    if (developer === undefined) return yield* Effect.die("Development owner is missing");
     expect(
-      (yield* api.request(owner, "POST", "/api/auth/admin/impersonate-user", {
-        userId: developer.id,
+      (yield* api.request(owner, "POST", "/api/devtools/operator", {
+        email: "agent-agent@example.test",
       })).status,
     ).toBe(200);
     const [organization] = yield* body(

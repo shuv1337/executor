@@ -317,8 +317,9 @@ layer(HostedLive, { excludeTestServices: true })("Executor app's managed key", (
         });
 
         const renewing = yield* api.request(actors.admin, "POST", `${path}/tools/call`, {
-          tool: "context.get",
-          input: {},
+          tool: "accounts.check",
+          kind: "mutation",
+          input: { path: { account } },
         });
         expect(renewing.status, JSON.stringify(renewing.body)).toBe(502);
         expect(renewing.body).toMatchObject({

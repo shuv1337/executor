@@ -6,6 +6,7 @@ import { PgliteClient } from "@effect/sql-pglite";
 import { executorSkillFiles } from "@executor-js/app-templates/executor";
 import { appsPlatformSetting } from "@executor-js/sdk/core";
 import { bindingWorkerdApps } from "@executor-js/sdk/workerd";
+import { DatabaseStored } from "@executor-js/sdk/pglite-upkeep";
 import { ScheduleHostReady } from "@executor-js/sdk/scheduling";
 import { telemetryConfig, telemetryLayer } from "@executor-js/telemetry";
 import { CurrentTelemetryClient } from "@executor-js/telemetry/transport";
@@ -30,6 +31,7 @@ import {
   HttpServer,
   HttpServerRequest,
 } from "effect/http";
+import { EarlierReleaseNeeded } from "@executor-js/app-management/data-steps";
 import { FirstPartyOAuthClientsInvalid } from "@executor-js/hosted-server";
 import { selfHostDatabaseSchema } from "./implementation/database-schema.ts";
 import {
@@ -52,7 +54,7 @@ import {
 import {
   prepareProductFilesystem,
   completeProductBootstrap,
-} from "./implementation/workerd/storage-migration.ts";
+} from "./implementation/workerd/product-bootstrap.ts";
 import { endsWithRequest } from "./implementation/workerd/request-lifetime.ts";
 import { type AppsHostBindings, workerdAppsHost } from "./implementation/workerd/apps-host.ts";
 import {
@@ -77,7 +79,6 @@ interface ProductStub {
 }
 interface Environment {
   readonly PRODUCT: { getByName(name: string): ProductStub };
-  readonly LEGACY_DATABASE: HttpBinding;
   readonly NATIVE: HttpBinding;
   readonly BLOBS: HttpBinding;
   readonly DASHBOARD: HttpBinding;
@@ -132,7 +133,7 @@ const updateCheckKey = "update-check";
 
 const prepare = (state: DurableObjectState, env: Environment) =>
   Effect.gen(function* () {
-    const fs = yield* prepareProductFilesystem(state.storage, env.LEGACY_DATABASE);
+    const fs = yield* prepareProductFilesystem(state.storage);
     const pg = yield* Effect.acquireRelease(
       Effect.tryPromise(async () => {
         const pg = new PGlite({
@@ -162,7 +163,15 @@ const prepare = (state: DurableObjectState, env: Environment) =>
     const telemetry = yield* telemetryConfig("executor-selfhost");
     const common = yield* Layer.build(
       Layer.mergeAll(
-        selfHostDatabaseSchema.pipe(Layer.provideMerge(PgliteClient.layer({ liveClient: pg }))),
+        selfHostDatabaseSchema.pipe(
+          Layer.provide(
+            Layer.succeed(
+              DatabaseStored,
+              Effect.promise(() => state.storage.sync()),
+            ),
+          ),
+          Layer.provideMerge(PgliteClient.layer({ liveClient: pg })),
+        ),
         telemetry.traces === undefined && telemetry.logs === undefined
           ? telemetryLayer({
               ...telemetry,
@@ -295,6 +304,8 @@ const endsWithClient = async (
   return new Response(relay.readable, response);
 };
 
+const needsAnotherRelease =
+  "This server needs one extra update step. The server's logs say which one.\n";
 const hostProbeHeader = "x-executor-host-probe";
 const isHostProbe = (request: HttpServerRequest.HttpServerRequest) =>
   request.url === "/health" && request.headers[hostProbeHeader] === "1";
@@ -320,6 +331,7 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
     const env = this.#env;
     const scope = Scope.makeUnsafe();
     let settings: string | undefined;
+    let earlierRelease: EarlierReleaseNeeded | undefined;
     let failure: unknown;
     try {
       const config = await Effect.runPromise(configuration(env.NATIVE));
@@ -346,6 +358,7 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
         return opened.value;
       }
       const squashed = Cause.squash(opened.cause);
+      if (Schema.is(EarlierReleaseNeeded)(squashed)) earlierRelease = squashed;
       if (
         Schema.is(FirstPartyOAuthClientsInvalid)(squashed) ||
         Schema.is(SelfHostSettingInvalid)(squashed)
@@ -356,6 +369,10 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
       failure = error;
     }
     await Effect.runPromise(Scope.close(scope, Exit.void));
+    if (earlierRelease !== undefined) {
+      await Effect.runPromise(Effect.logError(earlierRelease.message));
+      throw earlierRelease;
+    }
     throw new Error(
       settings ??
         "Executor product storage could not open. The original PostgreSQL directory has been preserved.",
@@ -363,7 +380,15 @@ export class ExecutorProduct extends DurableObject<Environment> implements Produ
     );
   }
   async fetch(request: Request): Promise<Response> {
-    return endsWithClient(request, (await this.#product()).fetch);
+    try {
+      return await endsWithClient(request, (await this.#product()).fetch);
+    } catch (error) {
+      if (!Schema.is(EarlierReleaseNeeded)(error)) throw error;
+      return new Response(needsAnotherRelease, {
+        status: 503,
+        headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
   }
   async workflow(request: Request): Promise<Response> {
     return (await this.#product()).workflow(request);

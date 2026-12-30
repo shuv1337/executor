@@ -1,0 +1,14 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+index a8f8fd6af..e9cd814fb 100644
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -2058,8 +2058,7 @@ export const appsHostBackend = <E extends Error>(
+   });
+   const restricted = options.restrict(hosted);
+   const servedSlugs = Effect.gen(function* () {
+-    if (options.owner !== undefined && (yield* ownedIds(options.owner)).length === 0)
+-      return new Map<string, string>();
++    if (options.owner !== undefined) yield* ownedIds(options.owner);
+     const own = yield* backend.listApps();
+     const active = yield* activeIds(
+       own.filter((app) => app.activeVersion === null).map((app) => app.id),

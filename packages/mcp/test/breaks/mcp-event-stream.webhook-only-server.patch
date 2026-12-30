@@ -1,11 +1,11 @@
 diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
 --- a/packages/mcp/src/implementation/server.ts
 +++ b/packages/mcp/src/implementation/server.ts
-@@ -775,7 +775,6 @@
-             if (instructions !== undefined)
-               for (const id of discoverIds)
-                 rewriters.set(id, (result) => ({ ...result, instructions }));
+@@ -799,7 +799,6 @@
+                 ? yield* streamToolCall(rendered)
+                 : yield* rendered;
+             const rewriters = new Map<JsonRpcId, ResultRewriter>();
 -            if (options.eventStreams === true)
-               for (const { id, method } of parsed.entries)
-                 if (id !== undefined && method === "server/discover") {
-                   const prior = rewriters.get(id);
+               for (const { id, method } of prepared.parsed?.entries ?? [])
+                 if (id !== undefined && method === "server/discover")
+                   rewriters.set(id, discoverEventStreams);

@@ -1,10 +1,12 @@
 import { ProviderError } from "apps/contracts";
+import { copyJson } from "./json-copy.ts";
 import { appProviderFailure } from "./provider-error.ts";
 import { invocationAccount } from "./provider.ts";
 import type { FirstPartyOAuthClient } from "../contracts/oauth.ts";
 import {
   Cause,
   Clock,
+  Context,
   Effect,
   ErrorReporter,
   Exit,
@@ -15,8 +17,10 @@ import {
   Result,
   Schema,
 } from "effect";
+import { HttpServerRequest } from "effect/http";
 import type { HostCrypto } from "./host-crypto.ts";
 import { appCacheNamespace } from "../contracts/host-api.ts";
+import { largeListingCallWaitMillis } from "../contracts/declarations.ts";
 import {
   CacheHintBook,
   CachePrefetchCalls,
@@ -132,7 +136,8 @@ import {
 import { makeToolApprovals } from "./tool-approvals.ts";
 import { fallbackCaller } from "./caller.ts";
 export { fallbackCaller, systemCaller } from "./caller.ts";
-import { gotApp, storedVersion } from "./apps.ts";
+import { gotApp } from "./apps.ts";
+import { storedVersion } from "./stored-apps.ts";
 import { database, query, type Query } from "./database.ts";
 import type { OwnerId } from "../contracts/shared.ts";
 import { invocationAccounts } from "./linked-accounts.ts";
@@ -149,11 +154,11 @@ import type { Listings, SearchableAhead, ToolListing } from "./listings.ts";
 import { pageStart, pageTools } from "./tool-pages.ts";
 import { ownsDatabase, sharesRuntime } from "../contracts/apps.ts";
 
-const readApp = (db: Query, app: AppId) =>
+const readApp = (db: Query, app: AppId, owner?: OwnerId) =>
   query(() =>
     db.findFirst("apps", {
       join: (b) => b.deployment(),
-      where: (b) => b("id", "=", app),
+      where: (b) => b.and(b("id", "=", app), owner === undefined ? true : b("owner", "=", owner)),
     }),
   );
 
@@ -167,10 +172,19 @@ const readApps = (db: Query, apps: readonly AppId[]) =>
         }),
       );
 
-interface SnapshotReads {
+export interface SnapshotReads {
   readonly app: Result.Result<Effect.Success<ReturnType<typeof readApp>>, StorageError>;
   readonly accounts: SelectionAccountsRead;
 }
+
+const readBeside = (
+  db: Query,
+  app: ReturnType<typeof readApp>,
+  ids: readonly AccountId[],
+): Effect.Effect<SnapshotReads> =>
+  Effect.all([Effect.result(app), Effect.result(readSelectionAccounts(db, ids))], {
+    concurrency: "unbounded",
+  }).pipe(Effect.map(([app, rows]) => ({ app, accounts: { ids, rows } })));
 
 const snapshotReads = (
   db: Query,
@@ -186,15 +200,143 @@ const snapshotReads = (
       : input.accounts === undefined
         ? []
         : namedAccounts(input.accounts);
-  return ids.length === 0
-    ? Effect.succeed(undefined)
-    : Effect.all(
-        [Effect.result(readApp(db, input.app)), Effect.result(readSelectionAccounts(db, ids))],
-        {
-          concurrency: "unbounded",
-        },
-      ).pipe(Effect.map(([app, rows]): SnapshotReads => ({ app, accounts: { ids, rows } })));
+  return ids.length === 0 ? Effect.succeed(undefined) : readBeside(db, readApp(db, input.app), ids);
 };
+
+const versionOf = (
+  db: Query,
+  input: { readonly app: AppId; readonly version?: VersionId | undefined },
+  row: Effect.Success<ReturnType<typeof readApp>>,
+) =>
+  Effect.gen(function* () {
+    if (row === null) return yield* new AppNotFound({ app: input.app });
+    const app = yield* Schema.decodeUnknownEffect(StoredApp)(row).pipe(
+      Effect.mapError(() => new StorageError()),
+    );
+    const versionId = input.version ?? app.activeVersion;
+    if (versionId === null) return yield* new AppNotDeployed({ app: app.id });
+    const version =
+      versionId !== app.activeVersion
+        ? yield* storedVersion(db, app, versionId)
+        : row.deployment === null
+          ? yield* new VersionNotFound({ app: app.id, version: versionId })
+          : yield* Schema.decodeUnknownEffect(StoredVersion)(row.deployment).pipe(
+              Effect.mapError(() => new StorageError()),
+            );
+    return { app, version };
+  });
+
+export interface PrefetchTarget {
+  readonly app: AppId;
+  readonly version: VersionId;
+  readonly accounts: AppAccounts;
+}
+export const readTargets = (db: Query, owner: OwnerId, targets: ReadonlyArray<PrefetchTarget>) =>
+  Effect.map(
+    Effect.all(
+      [
+        readApps(db, [...new Set(targets.map((target) => target.app))]),
+        readSelectionAccounts(db, [
+          ...new Set(targets.flatMap((target) => namedAccounts(target.accounts))),
+        ]),
+      ],
+      { concurrency: "unbounded" },
+    ),
+    ([apps, accounts]) =>
+      (target: PrefetchTarget): SnapshotReads => {
+        const ids = new Set(namedAccounts(target.accounts));
+        return {
+          app: Result.succeed(
+            apps.find((row) => row.id === target.app && row.owner === owner) ?? null,
+          ),
+          accounts: {
+            ids: [...ids],
+            rows: Result.succeed(accounts.filter((row) => ids.has(row.id))),
+          },
+        };
+      },
+  );
+
+export const ownedVersion = (
+  db: Query,
+  input: {
+    readonly app: AppId;
+    readonly owner?: OwnerId | undefined;
+    readonly version?: VersionId | undefined;
+    readonly accounts?: AppAccounts | undefined;
+  },
+  ahead?: SnapshotReads,
+) =>
+  Effect.gen(function* () {
+    const ids = input.accounts === undefined ? [] : namedAccounts(input.accounts);
+    const reads = ahead ?? (yield* readBeside(db, readApp(db, input.app, input.owner), ids));
+    const found = yield* versionOf(db, input, yield* Effect.fromResult(reads.app));
+    return { ...found, read: reads.accounts };
+  });
+
+interface SearchableEntry {
+  readonly target: PrefetchTarget;
+  readonly actor: string | undefined;
+  readonly state: InvocationSnapshot;
+  readonly ahead: SearchableAhead;
+}
+// external: Cloud builds an SDK for each step of a program. Declared per SDK, in makeTools, this
+// class would make every step but one ignore the reads they share.
+class SearchableReads {
+  readonly entries: Map<AppId, SearchableEntry>;
+  constructor(entries: Map<AppId, SearchableEntry>) {
+    this.entries = entries;
+  }
+  take(input: {
+    readonly app: AppId;
+    readonly version?: VersionId | undefined;
+    readonly accounts?: AppAccounts | undefined;
+  }) {
+    const entry = this.entries.get(input.app);
+    if (
+      entry === undefined ||
+      input.version !== entry.target.version ||
+      input.accounts === undefined ||
+      !sameAccounts(entry.target.accounts, input.accounts)
+    )
+      return undefined;
+    this.entries.delete(input.app);
+    return entry;
+  }
+}
+
+export const invocationOf = (
+  db: Query,
+  {
+    app,
+    version,
+    read,
+  }: {
+    readonly app: StoredApp;
+    readonly version: StoredVersion;
+    readonly read: SelectionAccountsRead | undefined;
+  },
+  chosen: AppAccounts | undefined,
+) =>
+  Effect.gen(function* () {
+    const { scope, accounts, selections } = yield* chooseAccounts(
+      db,
+      app.id,
+      version,
+      chosen,
+      read,
+    );
+    return {
+      app,
+      version,
+      scope,
+      selections,
+      accounts,
+      actor: yield* CurrentActor,
+      caller: yield* CurrentCaller,
+      connectionRevision: yield* CurrentCallerConnectionRevision,
+    };
+  });
 
 export function snapshot(
   db: Query,
@@ -212,43 +354,18 @@ export function snapshot(
       ahead !== undefined && answered(ahead.app)
         ? yield* Effect.fromResult(ahead.app)
         : yield* readApp(db, input.app);
-    if (row === null) return yield* new AppNotFound({ app: input.app });
-    const app = yield* Schema.decodeUnknownEffect(StoredApp)(row).pipe(
-      Effect.mapError(() => new StorageError()),
-    );
-    const versionId = input.version ?? app.activeVersion;
-    if (versionId === null) return yield* new AppNotDeployed({ app: app.id });
-    const version =
-      versionId !== app.activeVersion
-        ? yield* storedVersion(db, app, versionId)
-        : row.deployment === null
-          ? yield* new VersionNotFound({ app: app.id, version: versionId })
-          : yield* Schema.decodeUnknownEffect(StoredVersion)(row.deployment).pipe(
-              Effect.mapError(() => new StorageError()),
-            );
-    const { scope, accounts, selections } = yield* chooseAccounts(
+    const found = yield* versionOf(db, input, row);
+    return yield* invocationOf(
       db,
-      app.id,
-      version,
+      { ...found, read: ahead?.accounts },
       input.captured === undefined
         ? input.accounts
         : scopedSelection(
-            version.requirements.accounts,
+            found.version.requirements.accounts,
             input.captured.accounts,
             input.captured.scope,
           ),
-      ahead?.accounts,
     );
-    return {
-      app,
-      version,
-      scope,
-      selections,
-      accounts,
-      actor: yield* CurrentActor,
-      caller: yield* CurrentCaller,
-      connectionRevision: yield* CurrentCallerConnectionRevision,
-    };
   });
 }
 
@@ -898,6 +1015,9 @@ const summarizeTool = ({
   ...summary
 }: Tool): ToolSummary => summary;
 
+const kindForFailureAdvice = (lookup: Fiber.Fiber<ToolKind | undefined>) =>
+  Fiber.await(lookup).pipe(Effect.timeoutOption("50 millis"));
+
 export const makeTools = (
   storage: ExecutorDatabase,
   oauth: Pick<ReturnType<typeof makeOAuth>, "resolveSelected" | "renewRejected" | "usableAll">,
@@ -987,7 +1107,7 @@ export const makeTools = (
         ),
       ),
     );
-  const readCatalog = <A, R>(
+  const readCatalog = <A extends { readonly tools: ReadonlyArray<unknown> }, R>(
     state: InvocationSnapshot,
     context: InvocationContext,
     read: (
@@ -996,19 +1116,19 @@ export const makeTools = (
       scheduledTools: boolean,
     ) => Effect.Effect<A, Effect.Error<ReturnType<typeof runtime.index>>, R>,
   ) =>
-    inspectRenewing(state, context, (context) =>
-      read(
+    inspectRenewing(state, context, (context) => {
+      const { toolIndex, scheduledTools } = state.version.requirements.capabilities ?? {};
+      const evaluation = read(
         inspection(state, context),
-        state.version.requirements.capabilities?.toolIndex === true,
-        state.version.requirements.capabilities?.scheduledTools === true,
-      ),
-    );
+        toolIndex === true,
+        scheduledTools === true,
+      );
+      return scheduledTools === true ? evaluation : listings.whole(state, evaluation);
+    });
   const inspectTool = (state: InvocationSnapshot, name: ToolName, context: InvocationContext) =>
-    runtime.inspect(
-      state.version.requirements.capabilities?.toolIndex === true
-        ? { ...inspection(state, context), tools: [name] }
-        : inspection(state, context),
-    );
+    state.version.requirements.capabilities?.toolIndex === true
+      ? runtime.inspect({ ...inspection(state, context), tools: [name] })
+      : listings.whole(state, runtime.inspect(inspection(state, context)));
   const found =
     (state: InvocationSnapshot, name: ToolName) =>
     ({ tools, routers }: Effect.Success<ReturnType<typeof runtime.inspect>>) =>
@@ -1054,10 +1174,16 @@ export const makeTools = (
             followChanges: false,
             resolved: context,
             authorized: true,
+            ...(state.version.requirements.capabilities?.toolIndex === true
+              ? { turnWaitMillis: largeListingCallWaitMillis }
+              : {}),
           })
           .pipe(
             Effect.map((listing) => listing.items.find((tool) => tool.name === name)),
-            Effect.catchTag("ToolListingTimedOut", () => Effect.succeed(undefined)),
+            Effect.catchTags({
+              ToolListingTimedOut: () => Effect.succeed(undefined),
+              ToolListingBusy: () => Effect.succeed(undefined),
+            }),
             Effect.flatMap((listed) =>
               listed === undefined ? catalogKind(state, context, name) : Effect.succeed(listed),
             ),
@@ -1156,12 +1282,14 @@ export const makeTools = (
   type InvocationReads = NonNullable<ReturnType<ReturnType<typeof invocationReads>["take"]>>;
   const prefetchInvocation: PrefetchHost["invocation"] = (selection) => {
     const known = selection.known;
+    const grants =
+      known === undefined ? [] : grantedAccounts(known.accounts, GrantHint.read(known.hint));
     const reads =
       known === undefined
         ? undefined
         : invocationReads(
             { app: selection.app, owner: selection.owner, accounts: known.accounts },
-            grantedAccounts(known.accounts, GrantHint.read(known.hint)),
+            grants,
           );
     const slots: { app?: SnapshotReads["app"] } = reads?.slots ?? {};
     const leaves: ReadonlyArray<Effect.Effect<void>> = reads?.leaves ?? [
@@ -1208,68 +1336,20 @@ export const makeTools = (
             slots.app.failure._tag === "StorageError"),
       } satisfies PrefetchedInvocation;
     });
-    return { leaves, take };
+    const key = JSON.stringify([selection.app, selection.owner, known?.accounts ?? null, grants]);
+    return { key, leaves, take };
   };
-  interface SearchableEntry {
-    readonly target: {
-      readonly app: AppId;
-      readonly version: VersionId;
-      readonly accounts: AppAccounts;
-    };
-    readonly actor: string | undefined;
-    readonly state: InvocationSnapshot;
-    readonly ahead: SearchableAhead;
-  }
-  class SearchableReads {
-    readonly entries: Map<AppId, SearchableEntry>;
-    constructor(entries: Map<AppId, SearchableEntry>) {
-      this.entries = entries;
-    }
-    take(input: {
-      readonly app: AppId;
-      readonly version?: VersionId | undefined;
-      readonly accounts?: AppAccounts | undefined;
-    }) {
-      const entry = this.entries.get(input.app);
-      if (
-        entry === undefined ||
-        input.version !== entry.target.version ||
-        input.accounts === undefined ||
-        !sameAccounts(entry.target.accounts, input.accounts)
-      )
-        return undefined;
-      this.entries.delete(input.app);
-      return entry;
-    }
-  }
   const prefetchSearchable: PrefetchHost["searchable"] = ({ owner, targets }) =>
     Effect.gen(function* () {
       const actor = yield* CurrentActor;
-      const [apps, accounts] = yield* Effect.all(
-        [
-          readApps(db, [...new Set(targets.map((target) => target.app))]),
-          readSelectionAccounts(db, [
-            ...new Set(targets.flatMap((target) => namedAccounts(target.accounts))),
-          ]),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const states = yield* Effect.forEach(targets, (target) => {
-        const ids = new Set(namedAccounts(target.accounts));
-        const reads: SnapshotReads = {
-          app: Result.succeed(apps.find((row) => row.id === target.app) ?? null),
-          accounts: {
-            ids: [...ids],
-            rows: Result.succeed(accounts.filter((row) => ids.has(row.id))),
-          },
-        };
-        return snapshot(db, target, reads).pipe(
+      const readsOf = yield* readTargets(db, owner, targets);
+      const states = yield* Effect.forEach(targets, (target) =>
+        snapshot(db, target, readsOf(target)).pipe(
           Effect.withSpan("sdk.invocation.snapshot"),
           Effect.option,
-          Effect.map(Option.filter((state) => state.app.owner === owner)),
           Effect.map(Option.map((state) => ({ target, state }))),
-        );
-      }).pipe(Effect.map((found) => found.flatMap(Option.toArray)));
+        ),
+      ).pipe(Effect.map((found) => found.flatMap(Option.toArray)));
       const aheads = yield* listings.searchablePrefetch(
         owner,
         states.map(({ state }) => state),
@@ -1344,7 +1424,7 @@ export const makeTools = (
       yield* Effect.all(reads.leaves, { concurrency: "unbounded", discard: true });
       return reads.take();
     });
-  const evaluate = <A, R>(
+  const evaluate = <A extends { readonly tools: ReadonlyArray<unknown> }, R>(
     input: Parameters<Executor["tools"]["index"]>[0],
     read: (
       options: Parameters<typeof runtime.index>[0],
@@ -1391,12 +1471,19 @@ export const makeTools = (
           name: ToolName.make(tool.name),
         })),
     });
+  const inTurn = <A, E, R>(
+    options: ToolListOptions | undefined,
+    use: (options: ToolListOptions) => Effect.Effect<A, E, R>,
+  ) =>
+    options?.turn === undefined
+      ? Effect.scopedWith((turn) => use({ ...options, turn }))
+      : use(options);
   const listingOf = (state: InvocationSnapshot) => (context: InvocationContext) =>
     inspectRenewing(state, context, (context) => runtime.inspect(inspection(state, context))).pipe(
       Effect.map(toListing(state)),
     );
   const readOf = (state: InvocationSnapshot, name: ToolName, kind: ToolKind | undefined) =>
-    kind === "query"
+    kind !== "mutation"
       ? listings.kept(state).pipe(
           Effect.orElseSucceed(() => Effect.succeed<ToolListing | undefined>(undefined)),
           Effect.flatMap((kept) =>
@@ -1419,7 +1506,7 @@ export const makeTools = (
         )
       : Effect.succeed(Effect.succeed(false));
   const declaredReadOf = (state: InvocationSnapshot, name: ToolName, kind: ToolKind | undefined) =>
-    kind === "query"
+    kind !== "mutation"
       ? listings.kept(state).pipe(
           Effect.orElseSucceed(() => Effect.succeed<ToolListing | undefined>(undefined)),
           Effect.flatMap((kept) =>
@@ -1507,27 +1594,29 @@ export const makeTools = (
           Schema.is(AccountRequired)(found) ? Effect.fail(found) : Effect.succeed(found),
         ),
       ),
-    list: (input: Parameters<Executor["tools"]["list"]>[0], options?: ToolListOptions) =>
-      Effect.gen(function* () {
-        const state = yield* listed(input);
-        const listing = yield* listings.read(state, listingOf(state), options);
-        const start = pageStart(listing, input.cursor);
-        const selected = yield* pageTools(
-          listing,
-          start,
-          input.limit ?? 2_000,
-          options?.unboundedPages === true ? undefined : toolPageChars,
-        );
-        const last = selected.at(-1);
-        return {
-          ...listing.catalog,
-          routers: listing.routers,
-          items: selected,
-          ...(last !== undefined && listing.items.length > start + selected.length
-            ? { next: Cursor.make(last.name) }
-            : {}),
-        };
-      }).pipe(Effect.withSpan("sdk.tools.list")),
+    list: (input: Parameters<Executor["tools"]["list"]>[0], given?: ToolListOptions) =>
+      inTurn(given, (options) =>
+        Effect.gen(function* () {
+          const state = yield* listed(input);
+          const listing = yield* listings.read(state, listingOf(state), options);
+          const start = pageStart(listing, input.cursor);
+          const selected = yield* pageTools(
+            listing,
+            start,
+            input.limit ?? 2_000,
+            options.unboundedPages === true ? undefined : toolPageChars,
+          );
+          const last = selected.at(-1);
+          return {
+            ...listing.catalog,
+            routers: listing.routers,
+            items: selected,
+            ...(last !== undefined && listing.items.length > start + selected.length
+              ? { next: Cursor.make(last.name) }
+              : {}),
+          };
+        }),
+      ).pipe(Effect.withSpan("sdk.tools.list")),
     searchable: (
       input: Omit<Parameters<Executor["tools"]["list"]>[0], "cursor" | "limit">,
       options?: ToolListOptions,
@@ -1683,15 +1772,17 @@ export const makeTools = (
         };
       }).pipe(Effect.withSpan("sdk.tools.scheduled")),
     index: (input: Parameters<Executor["tools"]["index"]>[0]) =>
-      Effect.gen(function* () {
-        const state = yield* listed(input);
-        const listing = yield* listings.read(state, listingOf(state));
-        return {
-          ...listing.catalog,
-          routers: listing.routers,
-          items: listing.items.map(summarizeTool),
-        };
-      }).pipe(Effect.withSpan("sdk.tools.index")),
+      inTurn(undefined, (options) =>
+        Effect.gen(function* () {
+          const state = yield* listed(input);
+          const listing = yield* listings.read(state, listingOf(state), options);
+          return {
+            ...listing.catalog,
+            routers: listing.routers,
+            items: listing.items.map(summarizeTool),
+          };
+        }),
+      ).pipe(Effect.withSpan("sdk.tools.index")),
     get: (input: Parameters<Executor["tools"]["get"]>[0]) =>
       Effect.gen(function* () {
         const state = yield* listed(input);
@@ -1726,13 +1817,15 @@ export const makeTools = (
         const parsed = yield* Schema.decodeUnknownEffect(ToolInputs.call)(input).pipe(
           Effect.mapError(() => new RequestInvalid()),
         );
-        const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(Json))(
-          parsed.input === undefined ? {} : parsed.input,
-        ).pipe(Effect.mapError(() => new RequestInvalid()));
-        const inputBytes = new TextEncoder().encode(encoded).byteLength;
-        const args = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Json))(encoded).pipe(
-          Effect.mapError(() => new RequestInvalid()),
-        );
+        const args = yield* Effect.try({
+          try: () => {
+            const copy = copyJson(parsed.input === undefined ? {} : parsed.input);
+            if (copy === undefined) throw new Error("non-json");
+            return copy;
+          },
+          catch: () => new RequestInvalid(),
+        });
+        const inputBytes = new TextEncoder().encode(JSON.stringify(args)).byteLength;
         const hintKey = cacheHintKey(parsed.app, parsed.accounts, parsed.tool);
         const scoped = (yield* CurrentCaller)?.provenance?.connectionId !== undefined;
         const hintBook = scoped ? undefined : yield* CacheHintBook;
@@ -1781,6 +1874,7 @@ export const makeTools = (
           enteredApp = true;
         });
         let named = parsed.kind;
+        let listedKind: ToolKind | undefined;
         const read = yield* readOf(state, parsed.tool, named);
         const declaredRead = yield* declaredReadOf(state, parsed.tool, named);
         const database = ownsDatabase(state.version.requirements);
@@ -1788,22 +1882,27 @@ export const makeTools = (
         return yield* Effect.gen(function* () {
           const observeKind = yield* ToolCallKindObserved;
           const kind = database ? yield* kindOf(state, context, parsed.tool, named) : named;
+          if (named === undefined) listedKind = kind;
           if (kind !== undefined) {
-            observeKind?.(kind);
+            observeKind?.known(kind);
           }
           const kindFiber =
             !database && named === undefined && observeKind !== undefined
-              ? yield* Effect.forkChild(
+              ? yield* Effect.forkDetach(
                   kindOf(state, context, parsed.tool, undefined).pipe(
                     Effect.tap((foundKind) =>
-                      foundKind === undefined
-                        ? Effect.void
-                        : Effect.sync(() => observeKind(foundKind)),
+                      Effect.sync(() => {
+                        listedKind = foundKind;
+                      }),
                     ),
-                    Effect.ignore,
+                    Effect.orElseSucceed(() => undefined),
+                    Effect.updateContext((context: Context.Context<never>) =>
+                      Context.omit(HttpServerRequest.HttpServerRequest)(context),
+                    ),
                   ),
                 )
               : undefined;
+          if (kindFiber !== undefined) observeKind?.looking(kindFiber);
           let toolError = false;
           const hostApi = listings.hostApi(state.version);
           const namespace = appCacheNamespace(state.version.build, hostApi);
@@ -1854,6 +1953,9 @@ export const makeTools = (
                   ...(options?.elicitation === undefined
                     ? {}
                     : { elicitation: options.elicitation }),
+                  ...(options?.callerSession === undefined
+                    ? {}
+                    : { callerSession: options.callerSession }),
                 })
                 .pipe(Effect.provideService(CachePrefetchCalls, prefetchCall()));
             }).pipe(
@@ -1864,13 +1966,9 @@ export const makeTools = (
               }),
               Effect.result,
             );
-          const { result, renewal } = yield* executeRenewing(state, context, read, execute).pipe(
-            Effect.ensuring(
-              kindFiber === undefined
-                ? Effect.void
-                : Fiber.await(kindFiber).pipe(Effect.timeoutOption("50 millis"), Effect.asVoid),
-            ),
-          );
+          const { result, renewal } = yield* executeRenewing(state, context, read, execute);
+          if (Result.isFailure(result) && kindFiber !== undefined)
+            yield* kindForFailureAdvice(kindFiber);
           if (
             Result.isSuccess(result) ||
             (result.failure._tag !== "HostToolNotFound" &&
@@ -1920,10 +2018,16 @@ export const makeTools = (
             failure._tag === "OAuthReconnectRequired" ||
             failure._tag === "OAuthRenewalFailed" ||
             failure._tag === "AccountRequired" ||
+            failure._tag === "InputInvalid" ||
             !enteredApp
               ? Effect.fail(failure)
               : Effect.flatMap(Effect.all([read, declaredRead]), ([read, declared]) =>
-                  Effect.fail(appCode.callFailure(read || declared, enteredApp)(failure)),
+                  Effect.fail(
+                    appCode.callFailure(
+                      read || declared || listedKind === "query",
+                      enteredApp,
+                    )(failure),
+                  ),
                 ),
           ),
           Effect.catchCause((cause) =>
@@ -2069,6 +2173,9 @@ export const makeTools = (
                             approval: { tool: saved.tool, input: saved.input },
                             ...callerContext(state, approver),
                             ...boundCallerConnection(state.caller, connectionRevision),
+                            ...(options?.callerSession === undefined
+                              ? {}
+                              : { callerSession: options.callerSession }),
                             ...(options?.elicitation === undefined
                               ? {}
                               : { elicitation: options.elicitation }),

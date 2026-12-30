@@ -30,6 +30,7 @@ export { makeNormaliser, relativeTime, type Normaliser } from "./implementation/
 export {
   localHost,
   localHostWith,
+  localInstallation,
   localJobs,
   type LocalHostOptions,
   type LocalJob,
@@ -51,7 +52,7 @@ export {
 export * from "./contracts/journey.ts";
 export { launchBrowser, openBrowser } from "./implementation/browser.ts";
 export { openTestCli } from "./implementation/test-cli.ts";
-export { checkoutCli, openCli } from "./implementation/cli.ts";
+export { checkoutCli, lockedSignInStore, openCli } from "./implementation/cli.ts";
 export { freePort, serviceHandle } from "./implementation/service.ts";
 export {
   fixedAnswer,
@@ -61,7 +62,10 @@ export {
   type FixedServer,
 } from "./implementation/fixed-server.ts";
 export { startOneRequestServer, resetAlways } from "./implementation/one-request-server.ts";
+export { startWebSocketEcho } from "./implementation/websocket-echo.ts";
+export { startEventCallback } from "./implementation/event-callback.ts";
 export { openAgent } from "./implementation/agent.ts";
+export { signInMcpClient } from "./implementation/mcp-client-sign-in.ts";
 export { openOAuthAgent } from "./implementation/oauth-agent.ts";
 export { CloudStartFailed, cloudDefaults, cloudStandIns } from "./contracts/cloud.ts";
 export type { CloudInstance, CloudOptions, CloudStandInName } from "./contracts/cloud.ts";
@@ -95,12 +99,14 @@ export {
 export {
   NpmPackFailed,
   packForRegistry,
+  serveNpmTarball,
   type PackedForRegistry,
 } from "./implementation/npm-registry.ts";
 export {
   HostedTarget,
   hostedProduct,
   hostedSignIns,
+  hostedAppTestHost,
   hostedTestHost,
   hostedTestHostWithApps,
   type HostedSignIns,
@@ -156,5 +162,6 @@ export {
   type CatalogFeedStandIn,
   startCatalogFeed,
 } from "./implementation/catalog-feed.ts";
-export { holdStarvation } from "./implementation/starvation.ts";
 export { openApi, apiEvidenceFiles } from "./implementation/api.ts";
+export { processProbe, stdioApp } from "./implementation/stdio-app.ts";
+export { isolateFetch } from "./implementation/isolate-fetch.ts";

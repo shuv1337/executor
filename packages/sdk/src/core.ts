@@ -17,12 +17,14 @@ export {
   eventRelayUrl,
 } from "./implementation/event-relay-http.ts";
 export { makeDeclarationCache } from "./implementation/declarations.ts";
+export { toolPageBody } from "./implementation/tool-page-body.ts";
 export { declarationConfig } from "./implementation/declaration-config.ts";
 export { evaluatedDeclarations } from "./implementation/evaluated-declarations.ts";
 export { executorHandlers } from "./implementation/handlers.ts";
 export { DescribedAppList, shownApp } from "./implementation/shown-app.ts";
 export { AccountHealthReadAhead } from "./implementation/account-health.ts";
 export { rejectRequest, requestRejections } from "./implementation/request-rejection.ts";
+export { scheduleToRun } from "./implementation/schedule-to-run.ts";
 export { probeOAuthChallenge } from "./implementation/oauth-probe.ts";
 export { setupHelp, setupHelpProblems } from "./implementation/help-text.ts";
 export { withExecutorUserAgent } from "./implementation/user-agent.ts";
@@ -30,7 +32,11 @@ export { discoverResourceOAuth } from "./implementation/oauth-protocol.ts";
 export { bearerChallenge, bearerResourceMetadata } from "./implementation/oauth-challenge.ts";
 export { subscribeAppQuery } from "./implementation/live.ts";
 export { toolCallSpan } from "./implementation/tool-call-overhead.ts";
-export { toolSearchIndex, toolSearchIndexAt } from "./implementation/tool-search.ts";
+export {
+  toolSearchIndex,
+  toolSearchIndexAt,
+  words as searchWords,
+} from "./implementation/tool-search.ts";
 export {
   plainAccount,
   invocationAccounts,
@@ -48,8 +54,10 @@ export {
   type ResolvedAppRuntime,
 } from "./implementation/runtime.ts";
 export { readVersionSource } from "./implementation/version-source.ts";
+export { sameIconInputs as sameListingCode } from "./implementation/listing-icon.ts";
 export { executorDatabase } from "./implementation/storage-migrations.ts";
 export { StorageMigrationFailed } from "./implementation/storage-migration-error.ts";
+export { ownedReadIndexes } from "./implementation/storage-schema.ts";
 export { makeExecutorStorage, type ExecutorDatabase } from "./implementation/storage.ts";
 
 export { aesGcmCredentials } from "./implementation/credentials.ts";
@@ -63,6 +71,7 @@ export {
   registryForRevision,
   scopedNameFor,
 } from "./implementation/wire-revision.ts";
+export * from "./contracts/wire-revision.ts";
 export { webhookCallback } from "./implementation/webhook-http.ts";
 
 export * from "./contracts/workflows.ts";
@@ -89,3 +98,4 @@ export { AppRepositoryRecovery } from "./implementation/initial-source.ts";
 export { asciiJson } from "./implementation/ascii-json.ts";
 
 export { resolvePublication } from "./implementation/registry.ts";
+export { makeHandoff, type Handoff } from "./implementation/handoff.ts";

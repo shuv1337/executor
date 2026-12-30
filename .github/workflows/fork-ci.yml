@@ -48,6 +48,8 @@ jobs:
           node-version: 24
       - run: bun install --frozen-lockfile
       - run: bun install --cwd packages/apps-next --frozen-lockfile
+      - name: Install Playwright Chromium
+        run: bunx playwright install --with-deps chromium
       - run: sudo scripts/no-network/netns.sh up
       # format, lint (deny warnings), typecheck and the repo's structural checks
       - run: sudo -E env "PATH=$PATH" "HOME=$HOME" scripts/no-network/netns.sh exec -- bun run check

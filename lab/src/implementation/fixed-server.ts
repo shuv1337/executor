@@ -35,17 +35,31 @@ export interface FixedAnswer {
   readonly body: unknown;
   readonly contentType?: string;
   readonly raw?: boolean;
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 export const fixedAnswer = (
   status: number,
   body: unknown,
-  options: { readonly contentType?: string; readonly raw?: boolean } = {},
+  options: {
+    readonly contentType?: string;
+    readonly raw?: boolean | string;
+    readonly headers?: Readonly<Record<string, string>>;
+    readonly [name: string]: unknown;
+  } = {},
 ): FixedAnswer => ({
   [fixedAnswerTag]: true,
   status,
   body,
   ...options,
+  raw: options.raw === true,
+  headers:
+    options.headers ??
+    (Object.fromEntries(
+      Object.entries(options).filter(
+        ([key, value]) => key !== "contentType" && key !== "raw" && typeof value === "string",
+      ),
+    ) as Record<string, string>),
 });
 
 const isFixedAnswer = (value: unknown): value is FixedAnswer =>
@@ -71,6 +85,7 @@ export const startFixedServer = (
     readonly name?: string;
     readonly recordBodies?: boolean;
     readonly methods?: ReadonlyArray<string>;
+    readonly requiredHeaders?: Readonly<Record<string, string | undefined>>;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -85,13 +100,18 @@ export const startFixedServer = (
             const path = new URL(request.url ?? "/", "http://fixed-server").pathname;
             const found = served.get(path);
             const allowed = options.methods?.includes(request.method ?? "GET") ?? true;
-            const answer = !allowed
-              ? fixedAnswer(405, { error: "method not allowed" })
-              : isFixedAnswer(found)
-                ? found
-                : found !== undefined
-                  ? fixedAnswer(200, found)
-                  : (options.otherwise ?? fixedAnswer(404, { error: "not found" }));
+            const admitted = Object.entries(options.requiredHeaders ?? {}).every(
+              ([name, value]) => request.headers[name.toLowerCase()] === value,
+            );
+            const answer = !admitted
+              ? fixedAnswer(403, { error: "access denied" })
+              : !allowed
+                ? fixedAnswer(405, { error: "method not allowed" })
+                : isFixedAnswer(found)
+                  ? found
+                  : found !== undefined
+                    ? fixedAnswer(200, found)
+                    : (options.otherwise ?? fixedAnswer(404, { error: "not found" }));
             const sent = Buffer.concat(chunks).toString("utf8");
             const payload =
               sent === "" ? undefined : requestBody(request.headers["content-type"], sent);
@@ -119,6 +139,7 @@ export const startFixedServer = (
                   : JSON.stringify(answer.body);
               response.writeHead(answer.status, {
                 "content-type": answer.contentType ?? "application/json",
+                ...answer.headers,
               });
               response.end(body);
             };

@@ -1,0 +1,23 @@
+diff --git a/apps/hosted/server/src/implementation/access.ts b/apps/hosted/server/src/implementation/access.ts
+--- a/apps/hosted/server/src/implementation/access.ts
++++ b/apps/hosted/server/src/implementation/access.ts
+@@ -201,7 +201,6 @@
+       { concurrency: "unbounded" },
+     );
+     const { access, accounts } = yield* authority;
+-    if (!access.canUse) return yield* new OrganizationForbidden();
+     return { app: yield* Effect.fromResult(current), linked: accounts };
+   });
+ export const selectedApp = (
+diff --git a/apps/hosted/server/src/implementation/resource-lifecycle.ts b/apps/hosted/server/src/implementation/resource-lifecycle.ts
+--- a/apps/hosted/server/src/implementation/resource-lifecycle.ts
++++ b/apps/hosted/server/src/implementation/resource-lifecycle.ts
+@@ -79,7 +79,7 @@
+       on m."organizationId" = p.organization_id and m."userId" = ${input.actor}
+       where ${sql.in("p.id", input.ids)} and p.organization_id = ${input.organization}
+       and ${organizationPresent(sql, input.organization)}
+-      and ((p.audience = 'private' and p.creator_id = m."userId") or p.audience = 'everyone'
++      and (p.audience = 'private' or p.audience = 'everyone'
+         or (p.audience = 'groups' and (p.creator_id = m."userId" or m.role = 'owner'
+           or exists(select 1 from hosted_app_groups g
+             join hosted_group_members gm on gm.group_id = g.group_id

@@ -95,6 +95,7 @@ import {
   type Doorbell,
 } from "./account-events.ts";
 import { pagesRoutes, type PagesLinks } from "./pages.ts";
+import { relistTurnLimits } from "./relist-turns.ts";
 import { makeAgentAccounts, type AgentAccounts } from "./agent-accounts.ts";
 import { makeHostAccountHealth } from "./account-health.ts";
 import { makeCheckSaved } from "./check-saved.ts";
@@ -288,19 +289,19 @@ interface AppsHostServing {
   readonly identity: (owner: string) => CallerIdentity;
   readonly markdown: MarkdownReader;
   readonly accounts?: AppsHostAccountsOptions | undefined;
-  readonly failActivationWrite?: number | undefined;
-  readonly failActivationWriteForMs?: number | undefined;
   readonly recordPauseForTestMs?: number | undefined;
   readonly resendPauseForTestMs?: number | undefined;
   readonly failLookupsForTest?: boolean | undefined;
   readonly restartSweepDelayForTest?: Duration.Duration | undefined;
   readonly buildIdForTest?: string | undefined;
-  readonly memberListLimits?: MemberListLimits | undefined;
-  readonly memberRefreshEveryMs?: number | undefined;
   readonly memberStorePauseForTest?: Duration.Duration | undefined;
   readonly memberPointerPauseForTest?: Duration.Duration | undefined;
   readonly memberRefreshPauseForTest?: Duration.Duration | undefined;
+  readonly failActivationWrite?: number | undefined;
+  readonly failActivationWriteForMs?: number | undefined;
   readonly skipFormatClaimRefusalForTest?: boolean | undefined;
+  readonly memberListLimits?: MemberListLimits | undefined;
+  readonly memberRefreshEveryMs?: number | undefined;
   readonly pages?: AppsHostPages | undefined;
   readonly refreshEveryMs?: number | undefined;
   readonly hostLimits?: HostLimits | undefined;
@@ -321,9 +322,6 @@ export interface AppsHostAccountsOptions {
   readonly connectionToken: ConnectionToken;
   readonly links: PagesLinks;
   readonly hookRetryAfterMs?: ReadonlyArray<number> | undefined;
-  readonly holdFirstEventsDueForTestMs?: number | undefined;
-  readonly departedCredentialForTestMs?: number | undefined;
-  readonly recheckAfterForTestMs?: number | undefined;
   readonly overdue?: { readonly everyMs: number; readonly afterMs: number } | undefined;
   readonly members: Membership;
   readonly mayUse: MayUseApp;
@@ -352,7 +350,6 @@ const accountParts = (
     overdueAfterMs: accounts.overdue?.afterMs,
     members: accounts.members,
     mayUse: accounts.mayUse,
-    departedCredentialMs: accounts.departedCredentialForTestMs,
   });
   const accountLink = makeAccountLink({
     sql: options.sql,
@@ -367,27 +364,8 @@ const accountParts = (
     options: accounts,
     broker,
     settings,
-    events: holdFirstDue(events, accounts.holdFirstEventsDueForTestMs),
+    events,
     accountLink,
-  };
-};
-
-const holdFirstDue = <
-  Events extends { readonly due: (app: string) => Effect.Effect<unknown, unknown> },
->(
-  events: Events,
-  holdMs: number | undefined,
-): Events => {
-  if (holdMs === undefined) return events;
-  let held = false;
-  return {
-    ...events,
-    due: (app: string) =>
-      Effect.suspend(() => {
-        if (held) return events.due(app);
-        held = true;
-        return Effect.andThen(Effect.sleep(Duration.millis(holdMs)), events.due(app));
-      }),
   };
 };
 
@@ -570,12 +548,6 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
       toolSearch: options.toolSearch,
       appUrl: options.appUrl,
       identity: options.identity,
-      failActivationWrite: options.failActivationWrite,
-      failActivationWriteForMs: options.failActivationWriteForMs,
-      recordPauseForTestMs: options.recordPauseForTestMs,
-      resendPauseForTestMs: options.resendPauseForTestMs,
-      failLookupsForTest: options.failLookupsForTest,
-      buildIdForTest: options.buildIdForTest,
       checkDescription: (description) =>
         Effect.gen(function* () {
           const problems =
@@ -609,13 +581,20 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
       hostLimits: options.hostLimits,
       background: options.background,
       backgroundOutlivesRequests: options.backgroundOutlivesRequests,
+      relistTurns: perProcess ? relistTurnLimits : undefined,
+      recordPauseForTestMs: options.recordPauseForTestMs,
+      resendPauseForTestMs: options.resendPauseForTestMs,
+      failLookupsForTest: options.failLookupsForTest,
+      buildIdForTest: options.buildIdForTest,
+      memberStorePauseForTest: options.memberStorePauseForTest,
+      memberPointerPauseForTest: options.memberPointerPauseForTest,
+      memberRefreshPauseForTest: options.memberRefreshPauseForTest,
+      failActivationWrite: options.failActivationWrite,
+      failActivationWriteForMs: options.failActivationWriteForMs,
       storeGraceMs: options.storeGraceMs,
       accountsUrl: options.accounts?.accountsUrl,
       memberListLimits: options.memberListLimits,
       memberRefreshEveryMs: options.memberRefreshEveryMs,
-      memberStorePauseForTest: options.memberStorePauseForTest,
-      memberPointerPauseForTest: options.memberPointerPauseForTest,
-      memberRefreshPauseForTest: options.memberRefreshPauseForTest,
     });
     if (perProcess) {
       const waiting = yield* readPending("all").pipe(
@@ -944,17 +923,23 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
     const deploy: Executor["apps"]["deploy"] = (input) =>
       input.app === undefined
         ? unversionedDeploy(input)
-        : executor.apps
-            .deployChecked(
-              { ...input, app: input.app },
-              (app, files): Effect.Effect<void, Unversioned | VersionBuildFailed> =>
-                app.activeVersion === null
-                  ? Effect.fail(new Unversioned())
-                  : isNewFormat(files)
-                    ? Effect.fail(refusal(app, formatChange.toNew))
-                    : Effect.void,
-            )
-            .pipe(Effect.catchTag("Unversioned", () => unversionedDeploy(input)));
+        : Effect.flatMap(executor.apps.get({ app: input.app, owner: input.owner }), (current) =>
+            current.activeVersion === null
+              ? unversionedDeploy(input)
+              : deployVersioned({ ...input, app: current.id }),
+          );
+    const deployVersioned = (input: Parameters<Executor["apps"]["deployChecked"]>[0]) =>
+      executor.apps
+        .deployChecked(
+          input,
+          (app, files): Effect.Effect<void, Unversioned | VersionBuildFailed> =>
+            app.activeVersion === null
+              ? Effect.fail(new Unversioned())
+              : isNewFormat(files)
+                ? Effect.fail(refusal(app, formatChange.toNew))
+                : Effect.void,
+        )
+        .pipe(Effect.catchTag("Unversioned", () => unversionedDeploy(input)));
     const checkedRequirements = (apps: ReadonlyArray<AppId>) =>
       Effect.map(
         activeForRequest(apps, plane.activeFor),
@@ -1023,17 +1008,10 @@ export const withAppsHost = (options: AppsHostOptions) => (executor: Executor) =
                 }),
                 endMemberLinks: (input) =>
                   endMemberLinks(options.sql, accounts.options.doorbell, input),
-                settingsChanged: (app) =>
-                  Effect.gen(function* () {
-                    yield* Effect.flatMap(host, (running) => running.restart(app));
-                    yield* options.sql`update apps_host_deployments set refreshed_at = null, listed_at = null
-                where app = ${app} and status = 'active'`;
-                    yield* plane.freshen(app);
-                  }),
+                settingsChanged: plane.settingsChanged,
                 host,
                 access,
                 background: accounts.options.doorbell.background,
-                recheckAfterMs: accounts.options.recheckAfterForTestMs,
               }),
           }),
       apps: {

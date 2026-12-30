@@ -42,12 +42,10 @@ export const evidenceFiles = {
   result: "result.json",
 } as const;
 
-export const sides = ["after", "before"] as const;
-export type Side = (typeof sides)[number];
+export const evidenceSubdirectory = "after";
 
 export const JourneyResult = Schema.Struct({
   journey: Schema.String,
-  side: Schema.Literals(sides),
   commit: Schema.String,
   status: Schema.Literals(["passed", "failed"]),
   detail: Schema.optionalKey(Schema.String),
@@ -91,7 +89,6 @@ export class BrowserEgressDenied extends Schema.TaggedError<BrowserEgressDenied>
 export interface Stamp {
   readonly commit: string;
   readonly dirty: boolean;
-  readonly side: Side;
   readonly journey: string;
 }
 
@@ -101,8 +98,17 @@ export interface Checkpoint {
   readonly tree: string;
 }
 
+export type PageOpened =
+  | { readonly kind: "loaded"; readonly status: number }
+  | { readonly kind: "handed"; readonly url: string };
+
 export interface BrowserDriver {
   readonly page: Page;
+  readonly open: (step: string, url: string) => Effect.Effect<PageOpened, JourneyStepFailed>;
+  readonly followTab: (
+    step: string,
+    action: (page: Page) => Promise<unknown>,
+  ) => Effect.Effect<void, JourneyStepFailed>;
   readonly act: (
     step: string,
     action: (page: Page) => Promise<unknown>,
@@ -291,6 +297,7 @@ export interface McpCallOptions {
 }
 
 export interface McpDriver {
+  readonly instructions: string | undefined;
   readonly mode: AgentApprovalMode;
   readonly tools: Effect.Effect<ReadonlyArray<string>, JourneyStepFailed>;
   readonly call: (
@@ -305,9 +312,15 @@ export type OAuthAgentReturn =
   | { readonly kind: "code"; readonly code: string }
   | { readonly kind: "refused"; readonly error: string };
 
+export interface OAuthAgentToken {
+  readonly credential: ApiCredential;
+  readonly clientId: string;
+}
+
 export interface OAuthAgent {
-  readonly authorizationUrl: (mcpUrl?: string) => Effect.Effect<string, JourneyStepFailed>;
+  readonly authorizationUrl: (resourceUrl?: string) => Effect.Effect<string, JourneyStepFailed>;
   readonly returned: Effect.Effect<OAuthAgentReturn, JourneyStepFailed>;
+  readonly token: Effect.Effect<OAuthAgentToken, JourneyStepFailed>;
   readonly connect: Effect.Effect<
     McpDriver,
     JourneyStepFailed,
@@ -322,6 +335,7 @@ export type ApiMethod = (typeof apiMethods)[number];
 export interface ApiCredential {
   readonly label: string;
   readonly value: Redacted.Redacted<string>;
+  readonly scheme?: "bearer" | "cookie";
 }
 
 export interface ApiShaping {

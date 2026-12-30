@@ -1,0 +1,12 @@
+diff --git a/packages/telemetry/src/config.ts b/packages/telemetry/src/config.ts
+--- a/packages/telemetry/src/config.ts
++++ b/packages/telemetry/src/config.ts
+@@ -111,7 +111,7 @@
+       metricsProtocol,
+       traces: yield* target("TRACES"),
+       logs: yield* target("LOGS"),
+-      metrics: yield* target("METRICS"),
++      metrics: undefined,
+       sampling: { rate, slowMs },
+     });
+   });

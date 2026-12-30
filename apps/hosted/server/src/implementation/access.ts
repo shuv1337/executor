@@ -12,8 +12,8 @@ import {
   ownedAccountIds,
   currentResourceAuthority,
   policyDatabase,
-  resourceAuthorityForApp,
   resourceAuthorityForLinks,
+  resourceAuthorityForApp,
   type AppAccountReads,
   type ResourceAuthority,
 } from "./resource-policy.ts";
@@ -44,6 +44,7 @@ import {
   checkedAppLinkedAccounts,
   callerAccounts,
   refuseAppLinkCreators,
+  type SelectableApp,
   versionAccounts,
 } from "./app-accounts.ts";
 import {
@@ -84,10 +85,6 @@ export const requireOrganizationOwner = Effect.gen(function* () {
   return organization;
 });
 export const currentOwner = Effect.map(CurrentOrganization, (organization) => organization.owner);
-export const adminOwner = Effect.map(
-  requireOrganizationAdmin,
-  (organization) => organization.owner,
-);
 
 export const checkAccounts = (owner: OwnerId, accounts: SelectedAccounts) =>
   Effect.flatMap(currentResourceAuthority, (actor) => checkAccountsAs(actor, owner, accounts));
@@ -148,7 +145,7 @@ export const readSelection = (executor: Executor, owner: OwnerId, app: AppId) =>
     app,
     current,
   }));
-const usableAppWithLinks = (
+export const usableAppWithLinks = (
   executor: Executor,
   owner: OwnerId,
   app: AppId,
@@ -166,33 +163,44 @@ const usableAppWithLinks = (
         : read !== undefined && read.owner === owner && read.app === app && answered(read.current)
           ? read.current
           : undefined;
-    const current = ahead ?? (yield* Effect.result(executor.apps.get({ owner, app })));
     const organization = (yield* CurrentOrganization).organization;
     const user = yield* CurrentUserId;
     const fold = read === undefined ? undefined : yield* FoldReadAhead;
     const accountless =
-      Result.isSuccess(current) && Object.keys(current.success.requirements.accounts).length === 0;
-    const { access, accounts } =
-      fold !== undefined &&
-      fold.organization === organization &&
-      fold.user === user &&
-      fold.app === app
-        ? yield* fold.result
-        : accountless && known !== undefined && user !== undefined
-          ? yield* Effect.map(policyDatabase, (sql) => ({
-              access: known.access,
-              accounts: appAccountReads(sql, { subject: user, app }),
-            }))
-          : accountless
-            ? yield* resourceAuthorityForApp(organization, user, app).pipe(
-                Effect.flatMap(({ actor, access }) =>
-                  Effect.map(policyDatabase, (sql) => ({
-                    access,
-                    accounts: appAccountReads(sql, { subject: actor.user, app }),
-                  })),
-                ),
-              )
-            : yield* resourceAuthorityForLinks(organization, user, app);
+      ahead !== undefined &&
+      Result.isSuccess(ahead) &&
+      Object.keys(ahead.success.requirements.accounts).length === 0;
+    const [current, authority] = yield* Effect.all(
+      [
+        ahead === undefined
+          ? Effect.result(executor.apps.get({ owner, app }))
+          : Effect.succeed(ahead),
+        Effect.exit(
+          fold !== undefined &&
+            fold.organization === organization &&
+            fold.user === user &&
+            fold.app === app
+            ? fold.result
+            : accountless && known !== undefined && user !== undefined
+              ? Effect.map(policyDatabase, (sql) => ({
+                  access: known.access,
+                  accounts: appAccountReads(sql, { subject: user, app }),
+                }))
+              : accountless
+                ? resourceAuthorityForApp(organization, user, app).pipe(
+                    Effect.flatMap(({ actor, access }) =>
+                      Effect.map(policyDatabase, (sql) => ({
+                        access,
+                        accounts: appAccountReads(sql, { subject: actor.user, app }),
+                      })),
+                    ),
+                  )
+                : resourceAuthorityForLinks(organization, user, app),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const { access, accounts } = yield* authority;
     if (!access.canUse) return yield* new OrganizationForbidden();
     return { app: yield* Effect.fromResult(current), linked: accounts };
   });
@@ -227,7 +235,7 @@ export const selectedVersion = (
     );
   });
 export const pinnedActiveVersion = (
-  selected: { readonly app: App; readonly accounts: AppAccounts },
+  selected: { readonly app: SelectableApp; readonly accounts: AppAccounts },
   version: VersionId | undefined,
 ) =>
   Effect.gen(function* () {
@@ -248,7 +256,7 @@ export const selectedActiveVersion = (
     pinnedActiveVersion(selected, input.version),
   );
 export const selectedAppFrom = (
-  app: App,
+  app: SelectableApp,
   access: typeof AppAccess.Type | undefined,
   links: AppAccountReads,
 ) =>

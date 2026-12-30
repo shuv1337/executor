@@ -1,0 +1,12 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -752,7 +752,7 @@
+             order by ((claimed_caller, host_caller, host_call, pinned_by)
+               = (${caller}, ${hostCaller}, ${hostCall}, ${pinnedBy})) desc, last_at desc
+             limit 50)`,
+-      );
++      ).pipe(Effect.ignore);
+       return yield* appCredential(
+         {
+           account: prepared.account,

@@ -57,7 +57,6 @@ const errorMessage = Match.type<HostedError>().pipe(
     RegistryError: registryErrorMessage,
     PackageRegistryError: ({ message }) => message,
     AppAccessDenied: () => "You do not have permission to change this app.",
-    FullListingNameRequired: (error) => `${error.description} ${error.recovery.action}`,
     AppSlugTaken: () => "Another app name produces this address. Choose a different name.",
     AppNameTaken: () => "An app already uses this name. Choose another name.",
     AppVersionChanged: () =>
@@ -135,6 +134,7 @@ const errorMessage = Match.type<HostedError>().pipe(
     AppProviderFailed: (error) => `${error.description} ${error.recovery.action}`,
     AppEvaluationFailed: (error) => `${error.description} ${error.recovery.action}`,
     ToolListingTimedOut: (error) => `${error.description} ${error.recovery.action}`,
+    ToolListingBusy: (error) => `${error.description} ${error.recovery.action}`,
     ToolNotFound: () => "This tool is no longer available. Reload the app’s tools and try again.",
     FrameworkVersionMismatch: () =>
       "This server documents a different framework version. Search again without a version.",

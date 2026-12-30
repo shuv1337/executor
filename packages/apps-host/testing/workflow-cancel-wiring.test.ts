@@ -4,48 +4,47 @@ import { Effect, FileSystem } from "effect";
 import { startAppsHost } from "../src/node/host-process.ts";
 
 const copyWithoutWorkflowEngine = `
-import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
+import { WorkerEntrypoint } from "cloudflare:workers";
+const report = (env, db) =>
+  db.report({ nextWakeAt: null, pagesChanged: false, status: { failure: null, parked: [], build: env.EXECUTOR_APP_BUILD ?? null }, batch: null });
 export default class extends WorkerEntrypoint {
   async describe() {
     return {
-      contractVersion: 1, appsVersion: "2.0.0", effectVersion: "4.1.6", mcp: null, accounts: [],
+      contractVersion: 2, appsVersion: "2.0.0", effectVersion: "4.1.6", mcp: null, accounts: [],
       settings: [], scheduledJobs: [], unknownReason: null, startFailure: null, publicPaths: [],
       http: { firstResponseMs: null },
     };
   }
-}
-export class App extends DurableObject {
   async build() { return this.env.EXECUTOR_APP_BUILD; }
-  async status() {
-    return {
-      inFlight: false, openCalls: 0, reasons: [], next: null, askAgainAt: null, failure: null,
-      parked: [], databaseBytes: 10, isolate: "cancel-wiring", build: await this.build(),
-    };
-  }
-  async migrate() { return { applied: [], unknown: [] }; }
-  async wake() { return { status: await this.status(), batch: null, events: [] }; }
-  async settle() { return this.wake(); }
-  async cleanup() { return this.wake(); }
-  async eventsTaken() {}
-  async fetch(request) {
+  async migrate(db) { await report(this.env, db); return { applied: [], unknown: [] }; }
+  async wake(db) { await report(this.env, db); }
+  async cleanup(db) { await report(this.env, db); }
+  async eventsTaken(_through, db) { await report(this.env, db); }
+  async serve(request, db) {
     const accounts = this.env.EXECUTOR.accounts;
     const run = { kind: "workflow", workflow: "Probe", executionId: new URL(request.url).searchParams.get("id") };
     if (request.method === "POST") {
       const { invocation } = JSON.parse(request.headers.get("x-executor-call"));
-      return Response.json(await accounts.bindWorkflow(run, invocation));
+      const bound = await accounts.bindWorkflow(run, invocation);
+      await report(this.env, db);
+      return Response.json(bound);
     }
     const begun = await accounts.beginRun(run, null);
-    if (!begun.ok) return Response.json(begun);
+    if (!begun.ok) { await report(this.env, db); return Response.json(begun); }
     await accounts.endRun(begun.value.invocation);
+    await report(this.env, db);
     return Response.json({ ok: true, value: null });
   }
-  async cancelRun(run) {
+  async cancelRun(run, db) {
+    await report(this.env, db);
     return run.executionId === "two"
       ? { ok: false, error: { reason: "RunEnded", message: "Already ended." } }
       : { ok: true, value: null };
   }
-  async rerunRun(run, call) {
-    return this.env.EXECUTOR.accounts.bindWorkflow(run, call.invocation);
+  async rerunRun(run, db, call) {
+    const bound = await this.env.EXECUTOR.accounts.bindWorkflow(run, call.invocation);
+    await report(this.env, db);
+    return bound;
   }
 }
 `;
@@ -65,6 +64,7 @@ it.live(
         modules: { "copy.js": copyWithoutWorkflowEngine },
         url,
         vendor: null,
+        contractVersion: 2,
       });
       yield* host.deploy(app, build, "organization:org-cancel-wiring");
       yield* host.deployed(app, build);

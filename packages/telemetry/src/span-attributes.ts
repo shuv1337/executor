@@ -1,5 +1,6 @@
 import { Effect, Exit, Layer, Option, Schema, Tracer } from "effect";
 import { HttpClient, HttpMiddleware } from "effect/http";
+import * as Statement from "effect/sql/Statement";
 import { declaredOwner, ownerAttribute } from "./ownership.ts";
 import { recordedCause } from "./recorded-failure.ts";
 import type { TraceSampler } from "./sampling.ts";
@@ -142,9 +143,10 @@ const allowlistedSpan = (
   };
 };
 
-const httpSpanNames = Layer.mergeAll(
+const spanNames = Layer.mergeAll(
   Layer.succeed(HttpMiddleware.SpanNameGenerator, (request) => `http.server ${request.method}`),
   Layer.succeed(HttpClient.SpanNameGenerator, (request) => `http.client ${request.method}`),
+  Layer.succeed(Statement.SpanNameGenerator, () => "sql.execute"),
 );
 
 export const spanAttributes = (
@@ -154,7 +156,7 @@ export const spanAttributes = (
   propagation: "sampled" | "unsampled" = "sampled",
   ended: () => void = () => {},
 ): Layer.Layer<never> =>
-  Layer.merge(httpSpanNames, tracerWithAllowlist(clock, recordAll, sampler, propagation, ended));
+  Layer.merge(spanNames, tracerWithAllowlist(clock, recordAll, sampler, propagation, ended));
 
 const tracerWithAllowlist = (
   clock: "system" | "cloudflare-io" | undefined,

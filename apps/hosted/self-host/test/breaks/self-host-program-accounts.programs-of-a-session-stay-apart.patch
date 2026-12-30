@@ -1,0 +1,20 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -433,6 +433,7 @@
+           timeoutMessage(limits.timeoutMs, run.progress.phase),
+         );
+       });
++    const usedAccounts = new Map<AppId, UsedAccounts>();
+     const wake = (run: Run) => Queue.offer(run.events, { kind: "wake" });
+     const forget = (
+       pending: Pending,
+@@ -1142,7 +1143,7 @@
+             pending: new Map(),
+             insisted: new Set(),
+             forbidRemember: new Set(),
+-            usedAccounts: new Map(),
++            usedAccounts,
+             operations: new Set(),
+             progress: executionProgress(yield* failureReference),
+             expired: yield* Deferred.make<void>(),

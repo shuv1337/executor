@@ -1,0 +1,11 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -1494,7 +1494,6 @@
+           name: ToolName.make(tool.name),
+           readOnly: tool.readOnly,
+         });
+-      (yield* ToolCallKindObserved)?.known(tool.readOnly ? "query" : "mutation");
+       const identity = scope?.caller ?? (yield* options.caller);
+       const pins = yield* linkedPins(input.app);
+       const asked =

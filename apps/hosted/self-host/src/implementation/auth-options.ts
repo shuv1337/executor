@@ -4,6 +4,7 @@ import {
   singleResourceOrigin,
   type GrantObservers,
 } from "@executor-js/hosted-server";
+import { hostOnlyCookiePrefix } from "@executor-js/hosted-server/browser/contracts";
 import { genericOAuth } from "better-auth/plugins/generic-oauth";
 import type { BetterAuthOptions } from "@better-auth/core";
 import { SsoRefusal } from "@executor-js/hosted-self-host-web/sso";
@@ -113,7 +114,7 @@ export const selfHostAuthOptions = (
   discovery: typeof SsoDiscovery.Type | null,
   observers: GrantObservers = {},
 ) => {
-  const base = authOptions(settings, ipAddressHeaders, observers);
+  const base = authOptions({ ...settings, impersonation: "off" }, ipAddressHeaders, observers);
   const root = selfHostRoot();
   return {
     ...base,
@@ -128,6 +129,12 @@ export const selfHostAuthOptions = (
           return { error: SsoRefusal.domainNotAllowed };
       },
     } satisfies BetterAuthOptions["user"],
+    advanced: {
+      ...base.advanced,
+      cookiePrefix: hostOnlyCookiePrefix(settings.url, base.advanced.cookiePrefix),
+      useSecureCookies: false,
+      defaultCookieAttributes: { secure: new URL(settings.url).protocol === "https:" },
+    },
     emailAndPassword: { enabled: true, disableSignUp: true },
     plugins: [
       organization({

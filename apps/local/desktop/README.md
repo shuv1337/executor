@@ -80,37 +80,6 @@ MCP clients can then use that browser for local consent.
   directory and its one background server:
   `~/.executor/v2/cli` when packaged, and `bun run executor`'s `.local/dev/local`
   in development. `EXECUTOR_DESKTOP_DATA_DIR` chooses another directory.
-- Desktops before the background service kept their own data in
-  `<user data>/data` (`.local/dev/desktop` in development). The first launch
-  moves it into the shared directory once, before any server uses it. The port
-  follows the desktop's data: its saved port, or 4312 when it saved none. The
-  CLI's other `service.json` settings are carried over, except the `env`
-  variables tied to the CLI's own data (`EXECUTOR_PORT`, `EXECUTOR_KEY_STORAGE`,
-  `EXECUTOR_API_KEY` and `EXECUTOR_ENCRYPTION_KEY`) and `disabled`: the desktop
-  always runs the background server, which `executor` would otherwise find
-  holding the data. They are read just before the copy moves into place, so a
-  move resumed on a later launch uses the settings the CLI has then. Whatever
-  was in the shared directory moves to `backups/cli-data-<time>` beside it, with
-  its original `service.json`. When that held the CLI's data, or the move
-  changed the CLI's port or left settings out, a notice names the folder and
-  those settings once the window first shows the dashboard or the recovery page. The shared
-  directory ends with mode `0700`, whatever the old directory's was. Until it has
-  been answered, the notice is kept with the move's record in `migration.json`,
-  so a launch that ends first shows it next time. Only an old
-  directory with a database moves; one without, as after a first start that
-  failed, is left where it is and the shared directory is not touched. Both
-  directories stay locked, as a server locks them, from before the copy until
-  the renames are done, so no server starts in either meanwhile. Each lock
-  records the desktop as its owner, so servers treat it as held while the
-  desktop runs and take it over at once if the desktop crashed. A lock lost
-  before its directory moved stops the copy, no rename runs without its lock,
-  and the move rolls back as after any failure. The window opens
-  first and says the data is moving while it does; its menu then has none of the
-  app's own actions, which need the data. Quitting meanwhile, or closing the
-  window, ends the app once the move is done.
-  A directory chosen with `EXECUTOR_DESKTOP_DATA_DIR` only takes over an old one
-  chosen with `EXECUTOR_DESKTOP_LEGACY_DATA_DIR`. If the move fails, nothing is
-  deleted, no server starts and the recovery page explains what to fix.
 - The Electron user-data directory (`.local/desktop-shell/` in development) holds
   Chromium's profile and, when packaged, `runtime/<version>-<build>/`: the bundled
   server runtime copied out of the app once per build. The server runs from that
@@ -240,8 +209,9 @@ server and collector logs.
 
 ## Tests
 
-No journey or test drives the desktop app yet: the `desktop` surface is blocked until the journeys
-have a desktop driver (see `surface/journeys.md`).
+Run `bun run test apps/local/desktop/test` from the repository root. The desktop tests cover
+identity isolation, sign-in endpoint validation and macOS launcher staging. No journey drives
+the Electron UI yet.
 
 ## Installed apps
 
@@ -251,7 +221,8 @@ preload (`src/preload-host.ts`) exposes `__executorDesktopHost` (`DesktopHostBri
 Installing shows one native dialog with the app's icon (or a monogram when it has none).
 Installed apps and their permissions live only on this device, in `installed-apps.json` in
 the Electron user-data directory, keyed by the account (the local server's ID from
-`/.well-known/executor`, or `<server ID>.<organization ID>` for a team) and the app's ID; the app's address, name and icon are read again from the server each time it opens,
+`/.well-known/executor`, or the hosted [account key](#accounts)) and the app's ID.
+The app's address, name and icon are read again from the server each time it opens,
 so renames survive. A local server that does not confirm its identity keeps installed apps
 closed. Installs an earlier desktop kept under the server ID `local` move to the local server's
 real ID once, the first time it answers, with their launchers rewritten for the new link. A file
@@ -269,7 +240,10 @@ the current grant right before it is applied.
 
 - **Launchers.** macOS gets a generated `.app` in `~/Applications/Executor Apps/` whose
   executable runs `open -b <Executor's bundle ID> executor://app/<server>/<app>`, with an
-  `.icns` drawn from the app's `icon.svg` in a hidden window. Windows gets a Start Menu
+  `.icns` drawn from the app's `icon.svg` in a hidden window. Executor signs the finished
+  bundle locally with an ad hoc signature and verifies it before replacing any launcher.
+  Opening an older installed app from Executor rebuilds its launcher if it lacks the
+  resource seal. Windows gets a Start Menu
   shortcut in `Executor Apps` with the app's own AppUserModelID and `.ico`, which starts
   Executor with the link. Linux gets no launcher. A name another file holds is never replaced:
   the desktop uses the first of `Name`, `Name <6 hex>` and `Name <16 hex>` that is free or
@@ -285,8 +259,8 @@ the current grant right before it is applied.
   `executor-app-state:`.
 - **Windows.** Each installed app opens in its own window on its app origin, in its account's
   dashboard session, so the app's normal sign-in completes without a prompt. The title is the
-  app's name, followed by the organization's for a hosted server's app (`App — Team`). Top-level
-  navigation stays on the app's origin and its server's `/app-auth` page; a redirect elsewhere
+  app's name, followed by the team and email for a hosted app (`App — Team · person@example.com`).
+  Top-level navigation stays on the app's origin and its server's `/app-auth` page; a redirect elsewhere
   is blocked. Another page, or a `window.open`, goes to the system
   browser only within five seconds of a click or key press in that window; otherwise it is
   blocked. Iframes load as on the web but get no bridge and never reach the system browser.
@@ -391,7 +365,10 @@ wait. It reads `GET {server}/.well-known/executor` without cookies, then:
 - **This computer's server** (its `serverId` matches the local one; a cold start waits for it):
   shows the usual install dialog. A link naming an organization, another computer's local server,
   or a desktop that does not run locally is refused.
-- **A team this computer is signed in to:** shows the usual install dialog, reading the app's name
+- **A team with several accounts on this computer** shows a desktop prompt listing email addresses.
+  Choose an account to install or open the app. Cancelling leaves all accounts alone. Choosing
+  a signed-out account asks that same person to sign in again.
+- **One account signed in to the team** shows the usual install dialog, reading the app's name
   and icon with that account's token.
 - **No account on that server:** a desktop-owned modal, **Sign in to install <App>**, names the
   team and host (on a local-only desktop: "You're using Executor on this computer… Your local apps
@@ -409,11 +386,22 @@ dialog is accepted. Modals are script-free pages whose buttons navigate to `exec
 ## Accounts
 
 Beside this computer's Executor, the desktop holds any number of accounts on hosted Executor
-servers (Cloud or self-hosted): one per team, keyed by the server's `serverId` and the
-organization ID, so several teams on one server (Acme and Northwind on Cloud) are separate
-accounts, each with its own session partition and installs. `servers.json` (version 2) lists
-them. `desktop-accounts.json` records whether Run locally was chosen and the account used last,
+servers (Cloud or self-hosted). The server ID, organization ID and user ID together identify
+a sign-in. Two people on one team each have their own session partition, installed apps and
+permissions. A change of email address or team name leaves the account key intact.
+`desktop-accounts.json` records whether Run locally was chosen and the account used last,
 which the next launch opens.
+
+An existing account keeps its `<server ID>.<organization ID>` key, so earlier launchers,
+links, installs and last-used preferences still work. New accounts append a third segment,
+the account's partition UUID. This keeps an old link from opening as somebody else even
+after the original account is removed. Use the exact account ID from the desktop bridge
+when building an app link.
+
+Profiles with only existing keys keep `servers.json` version 2, including on refresh and
+reauthentication. Profiles that contain a new account use version 3, which records the key
+format for each account. Older releases refuse to write that file or discard its apps.
+A duplicate key, partition or identity makes the file unreadable and leaves it untouched.
 
 An account's dashboard origin is fixed once it is signed in. A sign-in or install link from a
 server whose `serverId` an account already holds at another origin is refused, as is a server
@@ -428,18 +416,18 @@ a frameless child window anchored above the button, built like the desktop's oth
 Escape, a click elsewhere or a choice. The dashboard only reads its own account through the host
 bridge's `account` and `watchAccount` and asks for the menu with `openAccountMenu` and where its
 button is; it never sees the other accounts, and switching, signing out and removing happen only
-in the desktop's own windows (browser dashboards are unchanged). The menu lists every account with
-its state (the current one checked), **Add account** (Sign in to Executor Cloud, Run locally when
-it does not run, Self-hosted server…), Account settings, **Sign out of <team>** and **Remove from
+in the desktop's own windows (browser dashboards are unchanged). The menu lists each hosted
+account with its email, team, server and state (the current one checked), **Add account**
+(Sign in to Executor Cloud, Run locally when it does not run, Self-hosted server…), Account settings, **Sign out of <team>** and **Remove from
 this computer…**; a local-only desktop shows Sign in to Executor Cloud and Self-hosted server…
 directly, and **Add account** opens its choices in the menu with a way back. Account settings
 closes the menu and the dashboard opens its own settings page. Switching opens the account's dashboard in a window at the same place and closes the
 previous one. States: **Sign in again** (its sign-in ended; its apps stay closed; the row signs
 in), **Can't reach <host>** (its server did not answer; **Retry** asks again; still selectable),
 and **Waiting for your browser…** (a sign-in in progress; **Cancel** ends it, and it stays until
-then even if the browser closes). **Sign out** revokes the refresh token, closes the team's
+then even if the browser closes). **Sign out** revokes the refresh token, closes that account's
 windows and clears its partition, and keeps its installed apps, which ask to sign in again when
-opened. **Remove** (from the menu, or right-clicking another team's row) also uninstalls its apps
+opened. **Remove** (from the menu, or right-clicking another account's row) also uninstalls its apps
 and removes their launchers and permissions here; nothing changes on the server. Both confirm in
 a desktop prompt window. The bridge only accepts calls from a dashboard window of a held account,
 as every host call is origin- and session-checked, and it sets a permission to `denied` or
@@ -493,8 +481,8 @@ another. A refresh the server refuses (400 or 401) marks the account **Sign in a
 dashboard and app windows close, its partition's cookies and storage are cleared, its apps say so
 instead of opening, and nothing falls back to another account. Signing in again must sign in the
 same person to the same team on the same server, or it is refused and the new grant revoked.
-Signing in to a team already held as another person replaces that account's sign-in (and revokes
-the previous one) but keeps its installs.
+Use **Add account** to sign in as another person on the same team. The existing person
+stays signed in and keeps their apps.
 
 Each account gets its own in-memory Electron session partition, never shared with the local
 dashboard or another account. Opening its dashboard (switching to it, and after sign-in) mints a
@@ -576,6 +564,26 @@ from this workspace launcher. Windows and Linux have not been verified.
 The background server runs the telemetry collector and persists traces and logs under the
 data directory's `diagnostics/`. The Electron parent records startup, connections,
 recovery and renderer messages in `executor-desktop.jsonl` beside them.
+
+## Check a packaged macOS launcher
+
+Install the signed, notarized build from its downloaded disk image with Gatekeeper
+enabled. In that copy of Executor, choose **Install as app** for a hosted app, confirm
+installation, then close its window and quit Executor. From the repository root,
+substitute the two actual bundle paths in this command.
+
+```sh
+node apps/local/desktop/scripts/check-mac-launcher.ts \
+  "/Applications/Executor 2.app" "$HOME/Applications/Executor Apps/Stamp.app"
+```
+
+The check confirms Gatekeeper is enabled, assesses the packaged desktop app, verifies
+the generated bundle and its identifiers, and asks Finder to open it. macOS may ask
+for permission to control Finder. The check passes only if the installed app appears
+in its own window with the expected page and no damaged-app alert. Close the window
+and double-click the launcher again to check a warm launch. To test an upgrade, use
+**Open app** in the updated desktop app for an installation made by the older build,
+let the page load, then repeat the check without reinstalling.
 
 ## Packaged preview
 

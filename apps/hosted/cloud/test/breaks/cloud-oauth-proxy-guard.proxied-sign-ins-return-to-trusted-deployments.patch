@@ -1,0 +1,12 @@
+diff --git a/apps/hosted/cloud/src/implementation/oauth-proxy-guard.ts b/apps/hosted/cloud/src/implementation/oauth-proxy-guard.ts
+--- a/apps/hosted/cloud/src/implementation/oauth-proxy-guard.ts
++++ b/apps/hosted/cloud/src/implementation/oauth-proxy-guard.ts
+@@ -68,7 +68,7 @@
+   } catch {
+     throw badState("OAuth proxy state cannot be read.");
+   }
+-  return proxyRedirectOrigins(stateData, own);
++  throw badState("OAuth proxy state cannot be read.");
+ };
+ 
+ export const oauthProxyProductionGuard = (secret: string) =>

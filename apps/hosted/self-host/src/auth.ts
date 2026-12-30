@@ -1,4 +1,10 @@
 import {
+  authRequestTooLarge,
+  isBodyTooLarge,
+  requestBodyLimits,
+  toWebWithin,
+} from "@executor-js/utils/request-body";
+import {
   selfHostAuthOptions,
   selfHostAuthSettings,
   selfHostSsoDiscovery,
@@ -33,6 +39,7 @@ import {
   grantExpiry,
   authEndpointTemplates,
   revokeHostedRememberedApprovalsForGrantId,
+  withExactCookies,
 } from "@executor-js/hosted-server";
 import { routeTemplates } from "@executor-js/telemetry";
 import { ByteSize, Clock, Config, Context, Effect, Layer, Option, Redacted, Schema } from "effect";
@@ -130,17 +137,17 @@ export const selfHostAuth = Effect.gen(function* () {
       Effect.tryPromise({
         try: () =>
           auth.api.getSession({
-            headers,
+            headers: withExactCookies(headers),
             query: { disableRefresh: true, disableCookieCache: true },
           }),
         catch: () => new AuthenticationUnavailable(),
       })
-        .pipe(Effect.flatMap(sessionPrincipal))
+        .pipe(Effect.flatMap((session) => sessionPrincipal(session, headers)))
         .pipe(Effect.withSpan("auth.current")),
     organization: (reference) => lookupOrganization(context.adapter, reference),
     organizationSlug: (headers, organizationId) =>
       lookupOrganizationSlug(() =>
-        auth.api.getOrganization({ headers, query: { organizationId } }),
+        auth.api.getOrganization({ headers: withExactCookies(headers), query: { organizationId } }),
       ).pipe(Effect.withSpan("auth.organizationSlug")),
     membership: (principal, organizationId) =>
       lookupMembership(context.adapter, principal, organizationId).pipe(
@@ -178,7 +185,8 @@ export const selfHostAuth = Effect.gen(function* () {
       ),
     browserGrant: (headers, id) =>
       Effect.tryPromise({
-        try: () => auth.api.getMcpBrowserAccess({ headers, body: { id } }),
+        try: () =>
+          auth.api.getMcpBrowserAccess({ headers: withExactCookies(headers), body: { id } }),
         catch: mcpBrowserGrantError,
       }),
     describe: (access) =>
@@ -238,11 +246,13 @@ export const selfHostAuth = Effect.gen(function* () {
         );
       web = new Request(incoming.url, {
         method: incoming.method,
-        headers: incoming.headers,
+        headers: withExactCookies(new Headers(incoming.headers)),
         body: payload.success,
       });
     } else {
-      web = new Request(incoming, { headers: new Headers(incoming.headers) });
+      web = new Request(yield* toWebWithin(requestBodyLimits.auth), {
+        headers: withExactCookies(new Headers(incoming.headers)),
+      });
     }
     web.headers.delete("x-executor-client-ip");
     if (Option.isSome(request.remoteAddress))
@@ -286,6 +296,7 @@ export const selfHostAuth = Effect.gen(function* () {
     Effect.catchTag("AuthenticationUnavailable", () =>
       Effect.succeed(HttpServerResponse.empty({ status: 503 })),
     ),
+    Effect.catchIf(isBodyTooLarge, () => Effect.succeed(authRequestTooLarge())),
   );
   const appSessions = Layer.succeed(
     HostedAppSessions,

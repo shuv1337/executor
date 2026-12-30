@@ -1,3 +1,4 @@
+import { requestBodyLimits, withRequestBodyLimit } from "@executor-js/utils/request-body";
 import { localSourceFormatter } from "@executor-js/app-management/source-format";
 import { withRequestLookups } from "@executor-js/apps-host/portable";
 import { publishedSkillRoutes } from "@executor-js/app-templates/executor";
@@ -185,6 +186,7 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
       HttpRouter.provideRequest(localSourceFormatter),
       Layer.provide(appUi.dashboard.pipe(Layer.provide(appView))),
       HttpRouter.provideRequest(auth.appSessions),
+      HttpRouter.provideRequest(auth.apiIdentity),
       HttpRouter.provideRequest(
         catalogLive(
           document.document,
@@ -354,6 +356,7 @@ export const selfHostRouteMap = <DashboardE, DashboardR>(options: {
           return yield* observed(product.pipe(ignoreBrowserSampling));
         }).pipe(
           options.appsHost === undefined ? (effect) => effect : withRequestLookups,
+          withRequestBodyLimit(requestBodyLimits.toolInput),
           recordRequestRejections,
         ),
       ),

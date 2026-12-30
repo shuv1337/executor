@@ -1,8 +1,8 @@
+import { defaultMcpLimits, withKeepAlive } from "@executor-js/mcp";
 import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 import { traceHeaders } from "@executor-js/telemetry";
 import {
   McpAuthentication,
-  authenticatedMcp,
   browserMcpRequest,
   callerSpanAttributes,
   mcpChallenge,
@@ -15,14 +15,17 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { HttpServerError } from "effect/http/HttpServerError";
 import {
   type McpRequestBody,
-  answerMemoryLimit,
+  type McpRequestTooLarge,
+  answerRestart,
+  clientLeftStatus,
   forwardMcpRequest,
+  mcpRequestTooLarge,
   readMcpRequestBody,
   refuseTooDeep,
 } from "../implementation/mcp-forward.ts";
 import {
   mcpMethodHeader,
-  mcpRequestAttributes,
+  mcpRequestSize,
   mcpToolHeader,
 } from "../implementation/mcp-request-method.ts";
 import { legacyToolkitHeader } from "../implementation/v1-legacy-mcp.ts";
@@ -32,10 +35,14 @@ import {
   sessionOrganizationHeader,
   verifyMcpSessionId,
 } from "../implementation/mcp-session-id.ts";
+import {
+  authenticatedSessionlessMcp,
+  missingRootsSession,
+} from "../implementation/mcp-sessionless.ts";
 import { timedForward } from "../implementation/mcp-session-timing.ts";
+import { gatewayKeepsAlive } from "../implementation/mcp-keep-alive.ts";
 import { observeMcpStream } from "../implementation/mcp-stream-observability.ts";
 import { coloOf } from "./colo.ts";
-import { doLocationHintFromEnv } from "./location-hint.ts";
 import type { McpSessionObject } from "./mcp-session.ts";
 import { mcpSessionKeys } from "./mcp-session-keys.ts";
 import { McpServer } from "./mcp-server-worker.ts";
@@ -57,6 +64,8 @@ const twinSessionsUnavailable = () =>
 export class McpSession extends Cloudflare.DurableObject<McpSession, McpSessionObject>()(
   "McpSession",
 ) {}
+
+export const sessionWorkerLimits = { cpuMs: defaultMcpLimits.timeoutMs };
 
 export const SessionNamespace = Schema.declare(
   (value): value is Pick<DurableObjectNamespace, "get" | "idFromName" | "idFromString"> =>
@@ -128,21 +137,18 @@ export const cloudMcp = Effect.gen(function* () {
   const twinSessions = Schema.decodeUnknownOption(SessionNamespace)(
     (environment as Record<string, unknown>)[twinSessionsBinding],
   );
-  const placementHint = doLocationHintFromEnv(environment as Record<string, unknown>);
   const keys = yield* mcpSessionKeys;
   const gatewayColo = Effect.promise(() => import("cloudflare:workers")).pipe(
     Effect.map(({ waitUntil }) =>
       coloOf((lookup) => waitUntil(Effect.runPromise(lookup)), environment),
     ),
   );
-  const mainSession = (sessionKey: string) => sessions.getByName(sessionKey, placementHint);
+  // external: Cloudflare creates a Durable Object near its caller and does not move it closer later. This fetch handler is placed beside the database, so no location hint is passed: "enam" also allows Atlanta, Miami and Chicago, and a third of new sessions landed there.
+  const mainSession = (sessionKey: string) => sessions.getByName(sessionKey);
   const twinSession = (
     namespace: Pick<DurableObjectNamespace, "get" | "idFromName">,
     sessionKey: string,
-  ) =>
-    Cloudflare.fromCloudflareFetcher(
-      namespace.get(namespace.idFromName(sessionKey), placementHint),
-    );
+  ) => Cloudflare.fromCloudflareFetcher(namespace.get(namespace.idFromName(sessionKey)));
   const send = (
     route:
       | {
@@ -169,10 +175,10 @@ export const cloudMcp = Effect.gen(function* () {
         let method: string | undefined;
         let tool: string | undefined;
         if (carries === "json-rpc" && request.method === "POST") {
-          const attributes = mcpRequestAttributes(body.message);
+          const attributes = body.attributes;
           method = attributes["rpc.method"];
           tool = attributes["executor.mcp.tool"];
-          yield* Effect.annotateCurrentSpan(attributes);
+          yield* Effect.annotateCurrentSpan({ ...attributes, ...mcpRequestSize(body.text) });
           if (Option.isSome(server))
             for (const [key, value] of Object.entries(attributes))
               server.value.attribute(key, value);
@@ -190,6 +196,7 @@ export const cloudMcp = Effect.gen(function* () {
               ...headers,
               ...(method === undefined ? {} : { [mcpMethodHeader]: method }),
               ...(tool === undefined ? {} : { [mcpToolHeader]: tool }),
+              ...gatewayKeepsAlive,
             },
           });
           const response = yield* refuseTooDeep(
@@ -199,13 +206,21 @@ export const cloudMcp = Effect.gen(function* () {
           if (organization !== undefined)
             yield* Effect.annotateCurrentSpan("executor.organization.id", organization);
           return HttpServerResponse.removeHeader(response, sessionOrganizationHeader);
-        }).pipe(Effect.flatMap(observeMcpStream("gateway")), answerMemoryLimit(body.message));
+        }).pipe(
+          Effect.flatMap(observeMcpStream("gateway")),
+          answerRestart(body.requests),
+          Effect.map(withKeepAlive),
+        );
       }).pipe(Effect.withSpan("mcp.session.forward")),
     );
   const forward =
     (
       carries: "json-rpc" | "approval",
-      readBody: Effect.Effect<McpRequestBody, never, HttpServerRequest.HttpServerRequest>,
+      readBody: Effect.Effect<
+        McpRequestBody,
+        McpRequestTooLarge,
+        HttpServerRequest.HttpServerRequest
+      >,
       remember: (routed: RoutedSession) => Effect.Effect<void>,
     ) =>
     (access: Parameters<typeof mcpSessionKey>[0]) => {
@@ -261,7 +276,10 @@ export const cloudMcp = Effect.gen(function* () {
       request.headers[legacyToolkitHeader] !== undefined ||
       isV1Forward(new Headers({ authorization }))
     )
-      return yield* authenticatedMcp(forward("json-rpc", readBody, forgetNothing));
+      return yield* authenticatedSessionlessMcp(
+        readBody,
+        forward("json-rpc", readBody, forgetNothing),
+      );
     const parsedUrl = new URL(request.url, "https://mcp.internal");
     const key = yield* routingHintKey(
       authorization,
@@ -269,7 +287,8 @@ export const cloudMcp = Effect.gen(function* () {
       parsedUrl.search,
       request.headers["x-executor-organization"] ?? "",
     );
-    const authenticated = authenticatedMcp(
+    const authenticated = authenticatedSessionlessMcp(
+      readBody,
       forward("json-rpc", readBody, (routed) =>
         Effect.flatMap(Clock.currentTimeMillis, (now) =>
           Effect.sync(() =>
@@ -288,7 +307,9 @@ export const cloudMcp = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan("executor.mcp.route_hint", "miss");
       return yield* authenticated;
     }
-    const response = yield* hinted(hint, yield* readBody);
+    const message = yield* readBody;
+    if (missingRootsSession(request, message)) return yield* authenticated;
+    const response = yield* hinted(hint, message);
     if (response.headers[mcpBindingHeader] === "refused") {
       const body = response.body;
       const cleanup =
@@ -316,7 +337,7 @@ export const cloudMcp = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan("executor.mcp.route_hint", "refused");
       return yield* authenticated;
     }
-    if (response.status >= 400) routingHints.delete(key);
+    if (response.status >= 400 && response.status !== clientLeftStatus) routingHints.delete(key);
     yield* Effect.annotateCurrentSpan("executor.mcp.route_hint", "hit");
     return HttpServerResponse.setHeader(response, "cache-control", "no-store");
   });
@@ -360,8 +381,12 @@ export const cloudMcp = Effect.gen(function* () {
     http: Effect.flatMap(HttpServerRequest.HttpServerRequest, (request) => {
       const session = request.headers["mcp-session-id"];
       return session === undefined ? sessionless : inSession(session);
-    }).pipe(Effect.map(HttpServerResponse.removeHeader(mcpBindingHeader))),
+    }).pipe(
+      Effect.catchTag("McpRequestTooLarge", () => mcpRequestTooLarge),
+      Effect.map(HttpServerResponse.removeHeader(mcpBindingHeader)),
+    ),
     approvals: browserMcpRequest(forward("approval", readMcpRequestBody, forgetNothing)).pipe(
+      Effect.catchTag("McpRequestTooLarge", () => mcpRequestTooLarge),
       Effect.map(HttpServerResponse.removeHeader(mcpBindingHeader)),
     ),
   };

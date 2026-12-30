@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/executions.ts b/packages/mcp/src/implementation/executions.ts
+index 57998ffa8..2dfd75d4a 100644
+--- a/packages/mcp/src/implementation/executions.ts
++++ b/packages/mcp/src/implementation/executions.ts
+@@ -1441,7 +1441,6 @@ export const makeExecutions = (
+             ),
+             Match.when({ kind: "input" }, (pending) =>
+               backend.authorizeElicitation(pending.request.tool).pipe(
+-                Effect.provideService(CurrentUsedAccounts, run.usedAccounts),
+                 Effect.matchEffect({
+                   onSuccess: () => {
+                     if (pending.request.human === true && response.action === "accept")

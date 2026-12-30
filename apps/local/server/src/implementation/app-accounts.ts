@@ -19,7 +19,6 @@ import {
   WebhookSourceConfig,
   type ResourceLifecycle,
 } from "@executor-js/sdk/core";
-import type { ProfileAppCopiesHost } from "@executor-js/app-management/data-steps";
 import { Effect, Result, Schema } from "effect";
 import type { SqlClient } from "effect/sql";
 import type { AppAccountLink, AppAccountRequirement } from "../contracts/dashboard.ts";
@@ -215,9 +214,10 @@ export const versionRequirementAccounts = (
   sql: SqlClient.SqlClient,
   executor: Executor,
   version: AppVersion,
+  permitted: (account: AccountId) => boolean = () => true,
 ) =>
   Object.keys(version.requirements.accounts).length === 0
-    ? Effect.succeed({ appLinks: {}, userLinks: {} })
+    ? Effect.succeed({ appLinks: {}, userLinks: {}, permittedUserLinks: {} })
     : Effect.all(
         {
           app: linkedAccountsOf(sql, executor, version.app, null),
@@ -228,6 +228,11 @@ export const versionRequirementAccounts = (
         Effect.map((links) => ({
           appLinks: linkedRequirements(version.requirements.accounts, "app", links.app),
           userLinks: linkedRequirements(version.requirements.accounts, "user", links.user),
+          permittedUserLinks: linkedRequirements(
+            version.requirements.accounts,
+            "user",
+            links.user.filter((link) => permitted(link.account.id)),
+          ),
         })),
       );
 
@@ -477,41 +482,6 @@ export const appLinkApps = (sql: SqlClient.SqlClient, executor: Executor, accoun
     Effect.catchTags(sqlFailures),
   );
 
-export const localAppCopies = (
-  sql: SqlClient.SqlClient,
-  executor: Executor,
-): ProfileAppCopiesHost["appCopies"] => ({
-  copy: ({ from, id, name, save }) =>
-    executor.apps.copyAs({ from: from.id, owner: from.owner, name, id, save }),
-  link: ({ app, links, webhookConfig }) => {
-    const config = Schema.decodeUnknownOption(WebhookSourceConfig)(webhookConfig);
-    return executor[StorageHost].transaction(
-      Effect.gen(function* () {
-        yield* lockApp(sql, app);
-        for (const { requirement, account } of links) {
-          const inserted = yield* writeLinks(
-            executor,
-            sql`insert into local_app_account_links
-                (app, requirement, subject, account, created_at)
-              select ${app}, ${requirement}, ${localActor}, a.id, clock_timestamp()
-                from executor_accounts a
-                join executor_apps copy on copy.id = ${app} and copy.owner = a.owner
-                where a.id = ${account}
-              on conflict do nothing returning account`,
-          );
-          if (inserted.length === 0) continue;
-          yield* syncSource(sql, executor, {
-            app,
-            account,
-            changed: localActor,
-            ...(config._tag === "Some" ? { config: config.value } : {}),
-          });
-        }
-      }).pipe(Effect.catchTag("SqlError", () => new StorageError())),
-    );
-  },
-});
-
 const passing = (
   accounts: readonly Pick<Account, "id">[],
   uses: readonly AppAccountUse[],
@@ -562,6 +532,7 @@ export const localResourceLifecycle = (
         return (yield* linkedAccountsOf(sql, sdk, app, localActor)).map((link) => ({
           requirement: link.requirement,
           account: link.account.id,
+          provider: link.account.provider,
         }));
       }),
     appLinks: (input) =>
@@ -571,6 +542,7 @@ export const localResourceLifecycle = (
         return (yield* linkedAccountsOf(sql, sdk, app, null)).map((link) => ({
           requirement: link.requirement,
           account: link.account.id,
+          provider: link.account.provider,
         }));
       }),
     sourceActorLost: (input) =>

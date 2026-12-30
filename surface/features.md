@@ -18,9 +18,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 
 ## Counts
 
-- features: 77
-- behaviors: 438
-- features on `local-web`: 36
+- features: 76
+- behaviors: 479
+- features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
 - features on `local-api`: 27
@@ -36,10 +36,10 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - claimed self-host web routes: 33
 - claimed docs routes: 2
 - claimed marketing routes: 6
-- claimed local HTTP endpoints: 228
-- claimed Cloud HTTP endpoints: 197
-- claimed self-host HTTP endpoints: 160
-- claimed CLI commands: 41
+- claimed local HTTP endpoints: 227
+- claimed Cloud HTTP endpoints: 198
+- claimed self-host HTTP endpoints: 163
+- claimed CLI commands: 43
 - claimed MCP tools: 6
 - claimed IPC channels: 9
 
@@ -144,10 +144,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 1 web-route: `/org/$organizationSlug/accounts`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/accounts/:account`
 - reach `cloud-web` 1 http: `GET /api/organizations/:organization/inventory`
+- reach `cloud-web` 1 http: `GET /api/organizations/:organization/resources`
 - reach `self-host-web` 1: Sidebar › Accounts
 - reach `self-host-web` 1 web-route: `/org/$organizationSlug/accounts`
 - reach `self-host-web` 1 http: `GET /api/organizations/:organization/accounts/:account`
 - reach `self-host-web` 1 http: `GET /api/organizations/:organization/inventory`
+- reach `self-host-web` 1 http: `GET /api/organizations/:organization/resources`
 - reach `local-api` 1: Call the local HTTP API with the server's API key
 - reach `local-api` 1 http: `GET /v1/account-health`
 - reach `local-api` 1 http: `GET /v1/accounts`
@@ -164,6 +166,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `list` works: Accounts lists each account with when it was added, the apps that use it, and its status.
 - behavior `list` proof: An account connected from an app appears here with that app listed.
 - behavior `list` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `needs-sign-in` works: When a saved sign-in expires and cannot renew, the account and each app that uses it show Needs sign-in.
+- behavior `needs-sign-in` proof: After a successful check and then expiry, the mark beside the app reads Needs sign-in, matching the app's Accounts tab.
+- behavior `needs-sign-in` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `search` works: Searching narrows the list by label or provider, with No matching accounts when none match.
 - behavior `search` proof: Clear search restores the full list.
 - behavior `search` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -324,6 +329,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `oauth-client-details` works: When the service needs your own OAuth client, the form asks for its details and shows the redirect URL and permissions to add.
 - behavior `oauth-client-details` proof: Copy redirect URL copies the address that the service then returns to.
 - behavior `oauth-client-details` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `choose-sign-in-site` works: When a service has several OAuth options, their sign-in labels show the site.
+- behavior `choose-sign-in-site` proof: Each sign-in option has a distinct label and selects the corresponding OAuth method.
+- behavior `choose-sign-in-site` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `choose-saved-client` works: When more than one saved OAuth client could sign a new account in, the form asks which one to use and Connect waits until one is chosen.
+- behavior `choose-saved-client` proof: The service's sign-in is for the chosen client, and approving it connects the account.
+- behavior `choose-saved-client` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `desktop-return` works: Started from the desktop app, the sign-in finishes in the browser and returns to the desktop app.
 - behavior `desktop-return` proof: The desktop window shows the account connected.
 - behavior `desktop-return` only on: `local-web`
@@ -456,6 +467,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-register` works: The API registers, lists, updates and removes OAuth clients.
 - behavior `api-register` proof: A client registered through the API is offered when an account signs in with OAuth.
 - behavior `api-register` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `api-invalid-client-id` refuses: Registering or editing an OAuth client with a NUL character in its client ID returns HTTP 400.
+- behavior `api-invalid-client-id` proof: The client list and the saved client details stay unchanged.
+- behavior `api-invalid-client-id` only on: `local-api`, `cloud-api`, `self-host-api`
 
 ## activity.tool-calls
 
@@ -483,10 +497,10 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `list` works: Activity lists tool calls with the tool, app, who called it, when it started, how long it took, and its status.
 - behavior `list` proof: A call made by an agent appears at the top with status Succeeded or Failed.
 - behavior `list` only on: `local-web`, `cloud-web`, `self-host-web`
-- behavior `filter` works: Filters by Member, App, Status, Agent, Connection and Time range narrow the list; Clear filters restores it.
+- behavior `filter` works: Filters by Member, App, Kind, Status, Agent, Connection and Time range narrow the list; Clear filters restores it.
 - behavior `filter` proof: Every listed call matches the chosen filters.
 - behavior `filter` only on: `cloud-web`, `self-host-web`
-- behavior `filter-local` works: On Local, filters by App, Status, Agent, Connection and Time range narrow the list; Clear filters restores it. Local has one person, so there is no Member filter.
+- behavior `filter-local` works: On Local, filters by App, Kind, Status, Agent, Connection and Time range narrow the list; Clear filters restores it. Local has one person, so there is no Member filter.
 - behavior `filter-local` proof: Every listed call matches the chosen filters.
 - behavior `filter-local` only on: `local-web`
 - behavior `statuses` works: Each call shows Succeeded, Failed, Needs approval, Denied or Expired.
@@ -498,6 +512,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `load-more` works: Load more tool calls adds older calls to the list.
 - behavior `load-more` proof: No call repeats after loading more.
 - behavior `load-more` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `keep-looking` works: When a search or filter has too many calls to go through at once, the list shows what it found, says how far back it searched, and keeps looking further back by itself, even when nothing has matched yet. Stop ends that at once, and it rests by itself after 50 more matches or about two minutes, saying how far back it got.
+- behavior `keep-looking` proof: Keep looking continues from where it stopped, until the page says no tool calls, or no older ones, match.
+- behavior `keep-looking` only on: `cloud-web`, `self-host-web`
 - behavior `empty` works: With no calls yet, the page offers Connect an agent.
 - behavior `empty` proof: The first agent call replaces the empty state.
 - behavior `empty` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -555,6 +572,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `client-confirms` works: With approvals in the client, the MCP client's own prompt confirms each call and no Executor approval is asked.
 - behavior `client-confirms` proof: The call completes after the client's confirmation without a resume.
 - behavior `client-confirms` only on: `mcp`
+- behavior `client-approvals-keep-events` works: With approvals in the client, the client can still list the events its apps emit, subscribe to them and unsubscribe.
+- behavior `client-approvals-keep-events` proof: Each request is answered instead of refusing the protocol version.
+- behavior `client-approvals-keep-events` only on: `mcp`
 - behavior `resume-unavailable` refuses: resume on a request that was answered, expired, ended or not found says why and lists only open requests the caller can still see.
 - behavior `resume-unavailable` proof: No tool call is repeated.
 - behavior `resume-unavailable` only on: `mcp`, `cli`
@@ -673,7 +693,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `create-from-url` proof: The new app opens, and its Tools tab lists the server's tools once it can sign in to it.
 - behavior `invalid-url-refused` refuses: A URL that is not a usable web address is refused before anything is created.
 - behavior `invalid-url-refused` proof: The Apps page has no new app.
-- behavior `server-sign-in` works: When the server needs sign-in, the app asks for an account before it lists tools.
+- behavior `server-sign-in` works: When the server needs sign-in, the app asks for an account before it lists tools. HighLevel sign-in skips the nine permissions its consent page rejects during automatic scope discovery.
 - behavior `server-sign-in` proof: After connecting the account, the Tools tab lists the server's tools.
 
 ## apps.app-access
@@ -741,7 +761,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `unknown-app` proof: No other app's details are shown.
 - behavior `unknown-app` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `api-get` works: Reading one app through the API returns its requirements and active version.
-- behavior `api-get` proof: An unknown app id answers AppNotFound.
+- behavior `api-get` proof: An unknown app id answers AppNotFound. On Cloud and self-host, a removed id also answers AppNotFound and a slug in place of the id answers RequestInvalid.
 - behavior `api-get` only on: `local-api`, `cloud-api`, `self-host-api`
 
 ## apps.app-ui
@@ -789,11 +809,19 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/mutate`
 - reach `cloud-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/query`
 - reach `cloud-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/subscribe`
+- reach `cloud-api` 2: Open an app page in a native client's web view › Approve its sign-in with the client's OAuth token
+- reach `cloud-api` 2 http: `GET /api/context/identity`
+- reach `cloud-api` 2 http: `POST /api/context/revoke`
+- reach `cloud-api` 2 http: `POST /api/organizations/:organization/app-sign-ins`
 - reach `self-host-api` 1: Call the organization's HTTP API with a token
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/ui`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/mutate`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/query`
 - reach `self-host-api` 1 http: `POST /api/organizations/:organization/apps/:app/data/subscribe`
+- reach `self-host-api` 2: Open an app page in a native client's web view › Approve its sign-in with the client's OAuth token
+- reach `self-host-api` 2 http: `GET /api/context/identity`
+- reach `self-host-api` 2 http: `POST /api/context/revoke`
+- reach `self-host-api` 2 http: `POST /api/organizations/:organization/app-sign-ins`
 - behavior `scoped-subscription` refuses: A live app query ends when its calling connection changes or is revoked.
 - behavior `scoped-subscription` proof: The stream returns updates under the original permissions and requires a new subscription after a policy edit.
 - behavior `scoped-subscription` only on: `self-host-api`
@@ -802,7 +830,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `scoped-data` only on: `cloud-api`, `self-host-api`
 - behavior `open-page` works: Open app opens the app's page in a new tab, signed in as you. On self-host, a new-format app's published address follows the configured host format and default organization.
 - behavior `open-page` proof: The app's page loads and shows data from your linked accounts.
-- behavior `open-page` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `script-load-failure` fails: If the browser cannot load one of the app's scripts, the page says This app could not load.
+- behavior `script-load-failure` proof: The dialog offers Reload page and stays closed when only an unrelated script is blocked.
+- behavior `script-load-failure` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `page-follows-deploys` works: An open app page reloads when the app's active version changes.
 - behavior `page-follows-deploys` proof: After a deploy, the open page shows the new version without being reopened.
 - behavior `page-follows-deploys` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -821,6 +851,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-app-data` works: The app data endpoints run an app's own queries and mutations for a caller with access to the app.
 - behavior `api-app-data` proof: A mutation's change is returned by the next query.
 - behavior `api-app-data` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `native-open` works: A native client approves an app page's sign-in with its OAuth token and loads the answer in the web view that asked.
+- behavior `native-open` proof: The phone sees the authorizing user and team. Its web view shows the app page signed in, and another web view cannot use the answer.
+- behavior `native-open` only on: `cloud-api`, `self-host-api`
+- behavior `native-refused` refuses: An app sign-in approved with a browser session, an API key, a grant narrowed below full access, or a request already used is refused.
+- behavior `native-refused` proof: The approval answers 403 and the web view stays signed out of the app page.
+- behavior `native-refused` only on: `cloud-api`, `self-host-api`
+- behavior `native-sign-out` works: A native client signs out by revoking its own OAuth grant.
+- behavior `native-sign-out` proof: The revoked token can no longer approve an app sign-in.
+- behavior `native-sign-out` only on: `cloud-api`, `self-host-api`
 
 ## apps.browse-apps
 
@@ -851,12 +890,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/inventory`
 - reach `cli` 1: Run executor apps list
 - reach `cli` 1 cli: `executor apps list`
-- behavior `list` works: The Apps page lists each app with its linked accounts, and the sidebar shows how many apps there are.
+- behavior `list` works: The Apps page lists each app with its linked accounts, and the sidebar shows how many apps there are. The built-in Executor app shows its icon even while the catalog loads. Apps with different tools for each member can show their MCP server's icon.
 - behavior `list` proof: An app added elsewhere appears in the list after it is added.
 - behavior `list` only on: `local-web`, `cloud-web`, `self-host-web`, `cli`
 - behavior `search` works: Typing in Search apps narrows the list to matching apps, and No matching apps when none match.
 - behavior `search` proof: Clear search restores the full list.
 - behavior `search` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `filter` works: Group and Access narrow the list. Reset appears without moving either filter. When no app matches, the page says No apps match these filters and still shows Search apps and Add app.
+- behavior `filter` proof: Clear filters and Reset each restore all apps that match the current search.
+- behavior `filter` only on: `cloud-web`, `self-host-web`
 - behavior `empty` works: With no apps, the page says No apps yet and offers to connect your agent or add an app.
 - behavior `empty` proof: Adding an app replaces the empty state with the app.
 - behavior `empty` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -1044,6 +1086,15 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `not-deployed-marker` works: When the working source has commits newer than the active version, Source says Not deployed.
 - behavior `not-deployed-marker` proof: After Deploy latest the marker is gone.
 - behavior `not-deployed-marker` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `package-conditions` works: An app can import the same package in a tool and its UI. The tool gets the Worker export and the UI gets the browser export.
+- behavior `package-conditions` proof: The app deploys with browser-only imports in the UI and the tool returns the values from the Worker and default exports.
+- behavior `package-conditions` only on: `local-api`
+- behavior `package-imports` works: An app and its npm packages can use # imports from package.json in a tool and its UI. The tool gets the Worker target and the UI gets the browser target.
+- behavior `package-imports` proof: The app deploys with the package imported by its UI, and the tool returns values from its own mapped file and from the package's Worker target.
+- behavior `package-imports` only on: `local-api`
+- behavior `effect-schema` works: An app can import apps/effect to use an Effect Schema as a tool input.
+- behavior `effect-schema` proof: The app deploys and the tool returns a greeting using the decoded name.
+- behavior `effect-schema` only on: `local-api`
 - behavior `api-deploy` works: Deploying through the API builds the source into a new version and makes it active. Registry-built self-host images include the vendor files needed to build a new-format app's ui/ page. A new-format app can pin the host's apps version or the matching upstream or .shuv revision.
 - behavior `api-deploy` proof: The app's active version is the new one.
 - behavior `api-deploy` only on: `local-api`, `cloud-api`, `self-host-api`
@@ -1164,7 +1215,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `stale-commit-refused` proof: History does not gain the rejected commit.
 - behavior `stale-commit-refused` only on: `cli`
 - behavior `write-source-to-directory` works: executor apps source --out writes every working source file, binary files included, into an empty directory.
-- behavior `write-source-to-directory` proof: The directory holds the same files the Source tab lists.
+- behavior `write-source-to-directory` proof: The directory holds the same files the Source tab lists. Repeating the command reports the nonempty directory in JSON and on stderr without suggesting an upload.
 - behavior `write-source-to-directory` only on: `cli`
 - behavior `api-commit` works: Saving source through the API records a commit without deploying it.
 - behavior `api-commit` proof: The commit appears in the app's history and the active version is unchanged.
@@ -1286,6 +1337,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-run-now` works: The API enables, pauses and runs a schedule now.
 - behavior `api-run-now` proof: The run appears in the list of scheduled runs.
 - behavior `api-run-now` only on: `local-api`, `cloud-api`, `self-host-api`
+- behavior `api-invalid-schedule` refuses: The API rejects a NUL character in a schedule name, copy ID, run ID or supplied actor.
+- behavior `api-invalid-schedule` proof: The request returns HTTP 400 and identifies the invalid field.
+- behavior `api-invalid-schedule` only on: `local-api`, `cloud-api`, `self-host-api`
 
 ## automation.webhook-setup
 
@@ -1389,7 +1443,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `list-subscriptions` works: Webhooks lists the app's subscriptions and their state, or No webhook subscriptions.
 - behavior `list-subscriptions` proof: A subscription created by the app appears in the list.
 - behavior `list-subscriptions` only on: `local-web`, `cloud-web`, `self-host-web`
-- behavior `configure` works: Save webhook configuration stores a JSON object with one configuration per webhook name.
+- behavior `configure` works: Configuration titles show the account and provider, adding the account ID when titles match. Save webhook configuration stores a JSON object with one configuration per webhook name.
 - behavior `configure` proof: The saved configuration is shown after a reload.
 - behavior `configure` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `invalid-configuration` refuses: Configuration that is not a JSON object is refused with Enter a JSON object.
@@ -1401,6 +1455,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `retry` works: Retry webhook registers a subscription with the service again.
 - behavior `retry` proof: The subscription's state returns to working.
 - behavior `retry` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `registration-handshake` works: A service can verify a callback URL while the app is registering the webhook.
+- behavior `registration-handshake` proof: The callback returns the X-Hook-Secret header the app echoes and drops Set-Cookie.
+- behavior `registration-handshake` only on: `local-api`
+- behavior `setup-after-deletion` works: Deleting an app during webhook setup leaves other apps able to register webhooks.
+- behavior `setup-after-deletion` proof: A webhook source linked to another app after the deletion becomes ready.
+- behavior `setup-after-deletion` only on: `local-api`
 - behavior `api-subscribe` works: The API subscribes an app to a webhook an account provides, and removes the subscription.
 - behavior `api-subscribe` proof: The subscription is listed on the app's Webhooks tab.
 - behavior `api-subscribe` only on: `local-api`, `cloud-api`, `self-host-api`
@@ -1533,16 +1593,16 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-web` 1 http: `GET /.well-known/oauth-protected-resource/mcp`
 - behavior `allow-all-apps` works: Choosing All apps and Connect lets the client use every app you can use, including ones added later.
 - behavior `allow-all-apps` proof: The client's search finds tools from every app, and the connection is listed on the Connections page.
-- behavior `use-a-connection` works: Choosing One of your connections limits the client to what that connection allows.
+- behavior `use-a-connection` works: Choosing One of your connections limits the client to what that connection allows. If your local server changes address, you can sign in with the updated URL for the same connection.
 - behavior `use-a-connection` proof: The client finds only the tools the connection grants.
 - behavior `approval-choice` works: Approvals can be answered In your browser, In your client, Through your agent, or Automatic, where Executor does not ask.
 - behavior `approval-choice` proof: A call needing approval is then answered in the chosen place.
-- behavior `choose-organization` works: On a hosted server, the client is connected to the organization chosen on the page.
+- behavior `choose-organization` works: On a hosted server, the client connects to the chosen organization even when the browser hides the referring page.
 - behavior `choose-organization` proof: The client's tools are that organization's apps.
 - behavior `choose-organization` only on: `cloud-web`, `self-host-web`
 - behavior `cancel` refuses: Cancel does not connect the client.
 - behavior `cancel` proof: The client stays unauthorized and no connection is added.
-- behavior `failed-request` fails: A request that cannot be loaded or completed says so and to start again from your MCP client.
+- behavior `failed-request` fails: A failed request explains how to retry. Hosted sign-in distinguishes browser verification failures from loss of organization access.
 - behavior `failed-request` proof: No connection is added.
 
 ## connections.connect-assistant
@@ -1587,7 +1647,6 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 2 http: `GET /.well-known/oauth-protected-resource/:selector/mcp/toolkits/:toolkit`
 - reach `cloud-web` 2 http: `GET /api/oauth/client-id-metadata.json`
 - reach `cloud-web` 2 http: `GET /api/oauth/client-id-metadata/*`
-- reach `cloud-web` 2 http: `GET /api/v1-handoff`
 - reach `cloud-web` 2 http: `GET /sign-up`
 - reach `cloud-web` 2 http: `GET /signup`
 - behavior `v1-url-connects` works: Signing in from a v1 URL connects the client to the organization that URL names.
@@ -1649,6 +1708,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `revoke-agent` works: Revoke agent under Connected agents signs that agent out.
 - behavior `revoke-agent` proof: The agent is no longer listed and its next request is refused.
 - behavior `revoke-agent` only on: `cloud-web`, `self-host-web`
+- behavior `run-on-shared-account` works: An app with an account linked for everyone, which accepts personal accounts without needing one, can run on the shared account alone.
+- behavior `run-on-shared-account` proof: The connection saves with the app running as Shared account.
 - behavior `app-not-deployed` refuses: An app with no version yet cannot have individual tools chosen and says to deploy it first.
 - behavior `app-not-deployed` proof: Only All tools is available for it.
 
@@ -1687,6 +1748,10 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `desktop` 3 ipc: `executor-menu:choice`
 - behavior `sign-in-to-cloud` works: Sign in to Executor Cloud signs in through the browser and says Executor is signed in.
 - behavior `sign-in-to-cloud` proof: The account menu lists the Cloud organization, and choosing it shows its dashboard.
+- behavior `switch-people-in-one-team` works: Adding another person in the same team keeps both accounts in the menu, each with its email address.
+- behavior `switch-people-in-one-team` proof: Each row opens that person's dashboard. Signing out or removing one leaves the other signed in with their own installed apps.
+- behavior `wrong-person-signing-in-again` refuses: Signing in again with another person's account asks for the original person and team.
+- behavior `wrong-person-signing-in-again` proof: The original account still needs sign-in and neither person's apps change hands.
 - behavior `add-self-hosted` works: Self-hosted server… asks for the server's address and signs in to it.
 - behavior `add-self-hosted` proof: The account menu lists the server's organization.
 - behavior `invalid-address` refuses: An address that is not a server address asks for one such as https://executor.example.com.
@@ -1764,10 +1829,16 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `desktop` 2 ipc: `executor-app:hello`
 - reach `desktop` 3: Open an install link from a dashboard in the browser
 - behavior `install-in-desktop` works: In the desktop app, Install as app installs the app, and the app page then offers Open app and Uninstall.
-- behavior `install-in-desktop` proof: The app opens in its own window and has its own dock or taskbar entry.
+- behavior `install-in-desktop` proof: The app opens in its own window and has its own dock or taskbar entry, and on macOS it also opens from Finder.
 - behavior `install-from-browser` works: In a browser, Install as app offers the desktop download, or Open in Executor, which installs it in the desktop app.
 - behavior `install-from-browser` proof: The desktop app lists the app as installed and opens it.
 - behavior `install-from-browser` only on: `local-web`, `cloud-web`, `self-host-web`, `desktop`
+- behavior `other-platforms-over-dialog` works: On Mac and Windows, Other platforms opens a menu over the Install as app dialog without making the dialog scroll.
+- behavior `other-platforms-over-dialog` proof: Both other downloads are fully visible and each opens that platform's download.
+- behavior `other-platforms-over-dialog` only on: `local-web`, `cloud-web`, `self-host-web`
+- behavior `choose-account-for-link` works: An install link for a team with several accounts on this computer asks which email to use.
+- behavior `choose-account-for-link` proof: Choosing an account installs or opens the app only for that person. Cancelling opens nothing.
+- behavior `choose-account-for-link` only on: `desktop`
 - behavior `link-needs-sign-in` works: An install link for a server the desktop app is not signed in to says to sign in and it opens as an app here.
 - behavior `link-needs-sign-in` proof: After signing in, the app is installed.
 - behavior `link-needs-sign-in` only on: `desktop`
@@ -1952,6 +2023,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `serve-in-foreground` works: executor serve runs Executor in the terminal without opening a browser until it is stopped.
 - behavior `serve-in-foreground` proof: The dashboard and the MCP endpoint answer while the command runs, and stop when it ends.
 - behavior `serve-in-foreground` only on: `cli`
+- behavior `startup-timings` works: executor serve logs how long startup takes before the local telemetry collector starts.
+- behavior `startup-timings` proof: The diagnostics show elapsed time since process start and separate times for loading the CLI and server, reading settings, starting services, checking for a previous server, listening and locking the data directory.
+- behavior `startup-timings` only on: `cli`
 - behavior `desktop-changes-port` works: File › Server port… in the desktop app changes the port the local server listens on.
 - behavior `desktop-changes-port` proof: After the change, File › Open in browser opens the dashboard on the new port.
 - behavior `desktop-changes-port` only on: `desktop`
@@ -1997,20 +2071,6 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `api-pair` works: With the API key, the pairing endpoint returns a one-time address that opens a connected dashboard.
 - behavior `api-pair` proof: Opening the address signs the browser in to the dashboard.
 - behavior `api-pair` only on: `local-api`
-
-## local.owner-migration
-
-- title: Records of other owners
-- summary: After an upgrade, the local dashboard tells you when records saved under another owner are waiting to move, or could not move, and how to finish.
-- unsure: It appears only on installations upgraded from older versions, so it may be an upgrade notice rather than a feature.
-- surfaces: `local-web`
-- reach `local-web` 1: Any dashboard page › Banner at the top
-- reach `local-web` 1 web-route: `/`
-- reach `local-web` 1 http: `GET /dashboard/api/owner-migration`
-- behavior `waiting-records-explained` works: The banner says that records of other owners wait to move, and says to restart Executor to move them.
-- behavior `waiting-records-explained` proof: After a restart with nothing left to move, the banner is gone.
-- behavior `failed-move-reported` fails: When records could not move, the banner lists each one, such as an OAuth client or a pending approval, with what to do about it.
-- behavior `failed-move-reported` proof: The banner stays, listing the same records, until each is resolved.
 
 ## local.rotate-api-key
 
@@ -2177,7 +2237,6 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - surfaces: `cloud-web`, `self-host-web`
 - reach `cloud-web` 1: After creating a team › Setup
 - reach `cloud-web` 1 web-route: `/org/$organizationSlug/setup`
-- reach `cloud-web` 1 http: `GET /api/organizations/:organization/setup`
 - reach `cloud-web` 2: Setup › Connect your assistant › Add the MCP server › Send your first prompt
 - reach `cloud-web` 2 web-route: `/org/$organizationSlug/setup/assistant`
 - reach `cloud-web` 2 http: `GET /api/organizations/:organization/mcp-connections`
@@ -2436,7 +2495,13 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `publish-commit` works: Publishing a commit creates or updates the listing named by its package name, shown as Your app's listing.
 - behavior `publish-commit` proof: executor apps published lists the package, and the public app directory shows it.
 - behavior `publish-commit` only on: `cloud-web`, `self-host-web`, `cli`
-- behavior `fix-before-publishing` refuses: An app that cannot be published yet says what to fix, such as Add a package name, Use a valid public name or Reduce the package size.
+- behavior `listing-preview` works: Before publishing, Publish previews the app's Explore listing (icon, title, publisher, version and description), lists whether it has an icon, description, README, screenshots, and skills and, for an Apps v2 app with a page, an interactive preview, and offers a prompt that asks your agent to fill in what is missing.
+- behavior `listing-preview` proof: The preview and the list match the app's saved files, and Copy prompt copies a prompt naming the missing parts and the app-publishing skill.
+- behavior `listing-preview` only on: `cloud-web`, `self-host-web`
+- behavior `reopen-shows-latest-files` works: Opening Publish again after the app's saved files change, such as after your agent adds the package name, shows the updated listing without reloading the page.
+- behavior `reopen-shows-latest-files` proof: The reopened listing matches the app's newest saved files.
+- behavior `reopen-shows-latest-files` only on: `cloud-web`
+- behavior `fix-before-publishing` refuses: An app that cannot be published yet says what to fix, such as Add a package name, Use a valid public name or Reduce the package size. When an Explore skill listing exceeds a size limit, Publish shows the file or metadata budget to fix.
 - behavior `fix-before-publishing` proof: No listing is created or changed.
 - behavior `fix-before-publishing` only on: `cloud-web`, `self-host-web`, `cli`
 - behavior `name-in-another-scope` refuses: A package name outside the organization's publishing scope asks you to update the scope or choose another name.
@@ -2513,6 +2578,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cli` 4: Run executor whoami or executor logout
 - reach `cli` 4 cli: `executor logout`
 - reach `cli` 4 cli: `executor whoami`
+- reach `cli` 5: List saved sign-ins › Choose which profile to use
+- reach `cli` 5 cli: `executor profiles`
+- reach `cli` 5 cli: `executor switch`
 - behavior `code-approved-in-browser` works: executor login prints a link and a code, and waits until the code is approved in a browser.
 - behavior `code-approved-in-browser` proof: The browser says your device is connected and the command finishes signed in.
 - behavior `code-approved-in-browser` only on: `cli`, `cloud-web`, `self-host-web`
@@ -2537,8 +2605,11 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `whoami` works: executor whoami prints the host, its organization, and what the sign-in reaches, as JSON.
 - behavior `whoami` proof: The printed organization matches the one chosen in the browser.
 - behavior `whoami` only on: `cli`
-- behavior `logout` works: executor logout removes the CLI's sign-ins for a host and stops using it by default.
-- behavior `logout` proof: Later commands use the local Executor until the CLI signs in again.
+- behavior `profiles` works: One host can have several saved CLI profiles. A command can select a profile by flag or environment variable, or use the active profile.
+- behavior `profiles` proof: Each profile renews its own sign-in. Switching changes the default and signing out of one profile leaves the others available only by explicit choice.
+- behavior `profiles` only on: `cli`
+- behavior `logout` works: executor logout removes only the selected profile on this host.
+- behavior `logout` proof: After the last profile signs out, later commands without a named host use the local Executor.
 - behavior `logout` only on: `cli`
 - behavior `stays-signed-in` works: When the CLI's access expires, the next command renews it without asking, and every later command, from any shell or process, uses the renewed sign-in.
 - behavior `stays-signed-in` proof: Commands keep working without running executor login again.
@@ -2555,12 +2626,27 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `keyring-locked` fails: On Linux, when the system keyring is locked or does not answer within 10 seconds, a command that needs the CLI's sign-in stops and says to unlock the keyring, rather than waiting or saying the CLI is signed out; executor mcp answers each request with the same message.
 - behavior `keyring-locked` proof: Once the keyring answers again, the next command works without executor login.
 - behavior `keyring-locked` only on: `cli`
-- behavior `keyring-locked-concurrent` fails: On Linux, several CLI processes waiting behind a stuck keyring call all report the keyring-locked error.
-- behavior `keyring-locked-concurrent` proof: Once the keyring answers again, the next command works without executor login.
-- behavior `keyring-locked-concurrent` only on: `cli`
+- behavior `locked-store` works: On Linux, when the system credential store is locked and no unlock prompt can be shown, executor login finishes and says it saved the session to a file only that person can read.
+- behavior `locked-store` proof: The login exits 0 and the next command works. Signing out removes the file and says the locked store could not be checked.
+- behavior `locked-store` only on: `cli`
+- behavior `headers-from-environment` works: executor login --header-env HEADER=VARIABLE, for a host behind an access proxy such as Cloudflare Access, saves which environment variable supplies each header, and later commands to that host send those headers.
+- behavior `headers-from-environment` proof: The host behind the proxy answers executor login, executor whoami and executor apps list, and a command run after a variable changes sends its new value, so no value was saved.
+- behavior `headers-from-environment` only on: `cli`
+- behavior `headers-stay-on-host` works: The CLI sends --header-env headers only to the selected Executor origin, even when the host names separate OAuth and MCP servers.
+- behavior `headers-stay-on-host` proof: Login and whoami succeed when the Executor host requires the headers and the other server refuses them, including during sign-in renewal.
+- behavior `headers-stay-on-host` only on: `cli`
+- behavior `headers-for-one-command` works: --header-env on a command other than executor login sends the headers for that run only, so a pasted EXECUTOR_ACCESS_TOKEN can reach a host behind an access proxy without signing in.
+- behavior `headers-for-one-command` proof: executor apps list reaches the host with --header-env and is refused by the proxy without it.
+- behavior `headers-for-one-command` only on: `cli`
+- behavior `header-variable-unset` refuses: A command for a host whose header comes from an environment variable that is not set fails at once and names the header and the variable.
+- behavior `header-variable-unset` proof: The command exits 1 and the host receives no request.
+- behavior `header-variable-unset` only on: `cli`
 - behavior `api-context` works: With a token, the context endpoint names the organization and role the token acts as.
 - behavior `api-context` proof: The CLI shows that organization after signing in.
 - behavior `api-context` only on: `cloud-api`, `self-host-api`
+- behavior `keyring-locked-concurrent` fails: On Linux, several CLI processes waiting behind a stuck keyring call all report the keyring-locked error.
+- behavior `keyring-locked-concurrent` proof: Once the keyring answers again, the next command works without executor login.
+- behavior `keyring-locked-concurrent` only on: `cli`
 
 ## sign-in.first-run-setup
 
@@ -2586,15 +2672,21 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `cloud-web` 2: Sign in › Continue with SSO › Work email
 - reach `cloud-web` 2 web-route: `/login/sso`
 - reach `cloud-web` 2 http: `* /api/auth/*`
-- reach `cloud-web` 3: Account menu › Sign out
+- reach `cloud-web` 3: Account menu › Add account › Switch account
 - reach `cloud-web` 3 http: `* /api/auth/*`
-- reach `cloud-web` 4: Sign in
-- reach `cloud-web` 4 http: `GET /api/entry`
+- reach `cloud-web` 4: Account menu › Sign out
+- reach `cloud-web` 4 http: `* /api/auth/*`
+- reach `cloud-web` 5: Sign in
+- reach `cloud-web` 5 http: `GET /api/entry`
 - reach `self-host-web` 1: Sign in to Executor › Email and password, or Continue with SSO
 - reach `self-host-web` 1 web-route: `/login`
 - reach `self-host-web` 1 http: `* /api/auth/*`
-- reach `self-host-web` 2: Account menu › Sign out
+- reach `self-host-web` 2: Account menu › Add account › Switch account
 - reach `self-host-web` 2 http: `* /api/auth/*`
+- reach `self-host-web` 3: Account menu › Sign out
+- reach `self-host-web` 3 http: `* /api/auth/*`
+- behavior `switch-account` works: Add a second sign-in, switch between saved identities, and sign out of just one identity.
+- behavior `switch-account` proof: The account menu shows the other email. After signing out, the remaining account opens without credentials.
 - behavior `social-sign-in` works: Continue with Google, GitHub or ChatGPT returns to Executor signed in.
 - behavior `social-sign-in` proof: An organization's dashboard, or creating the first organization, loads instead of the sign-in page.
 - behavior `social-sign-in` only on: `cloud-web`
@@ -2686,11 +2778,14 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `mcp` 1: Use the skills tool, starting with app executor and name executor
 - reach `mcp` 1 mcp-tool: `skills`
 - behavior `list-skills` works: Listing skills with no app returns every visible skill; with an app, that app's skills.
-- behavior `list-skills` proof: A skill shown on an app's Skills tab is in the list for that app.
+- behavior `list-skills` proof: A skill shown on an app's Skills tab is in the list for that app. When MCP skills/list requests overlap, each caller sees their own skills.
 - behavior `list-skills` only on: `mcp`, `cli`, `local-web`, `cloud-web`, `self-host-web`
 - behavior `read-skill` works: Reading a skill returns its instructions, and its version and revision for reading its other files.
 - behavior `read-skill` proof: Reading a listed file with that version and revision returns the same copy each time.
 - behavior `read-skill` only on: `mcp`, `cli`, `local-web`, `cloud-web`, `self-host-web`
+- behavior `local-catalog-instructions` works: Local MCP instructions direct agents to the dashboard to add apps.
+- behavior `local-catalog-instructions` proof: The entry skill and server instructions give the Local menu choices and identify catalog tools as exclusive to Cloud and Self-host.
+- behavior `local-catalog-instructions` only on: `mcp`
 - behavior `copy-prompt` works: Copy prompt on a skill copies a prompt that points an agent at it.
 - behavior `copy-prompt` proof: The copied prompt names the app and the skill.
 - behavior `copy-prompt` only on: `local-web`, `cloud-web`, `self-host-web`
@@ -2700,8 +2795,8 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `unknown-skill` refuses: Reading a skill or file that does not exist says it is unavailable.
 - behavior `unknown-skill` proof: No other skill's text is returned.
 - behavior `unknown-skill` only on: `mcp`, `cli`, `local-web`, `cloud-web`, `self-host-web`
-- behavior `api-read` works: The API lists an app's skills and returns each one's files.
-- behavior `api-read` proof: The files match what the app's Skills tab shows.
+- behavior `api-read` works: The API lists an app's skills and reads linked files in dynamic catalogs up to 20 MB of text.
+- behavior `api-read` proof: The bundle matches the packaged files and the last link in a large dynamic catalog returns its exact text.
 - behavior `api-read` only on: `local-api`, `cloud-api`, `self-host-api`
 
 ## tools.browse-tools
@@ -2735,7 +2830,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/tools/:tool`
 - reach `self-host-api` 1 http: `GET /api/organizations/:organization/apps/:app/tools/index`
 - behavior `list-tools` works: Tools lists the app's tools, each marked Only reads data, Makes changes or Can delete data.
-- behavior `list-tools` proof: The list matches what an agent finds with search for the app.
+- behavior `list-tools` proof: The list matches what an agent finds with search for the app. The first read after a redeploy shows the new version's tools and schemas without restarting Executor.
 - behavior `list-tools` only on: `local-web`, `cloud-web`, `self-host-web`
 - behavior `inspect-tool` works: Choosing a tool shows its inputs and what it returns; Copy tool name copies its path.
 - behavior `inspect-tool` proof: The copied path works with the call tool.
@@ -2782,7 +2877,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `pauses-for-approval` works: When a call in the program needs approval or input, execute returns approval-required or input-required.
 - behavior `pauses-for-approval` proof: After resume, the same program continues from that call instead of starting again.
 - behavior `program-error` fails: A program that throws returns the error; calls that already completed are not rolled back.
-- behavior `program-error` proof: The completed calls' effects remain at the service.
+- behavior `program-error` proof: The completed calls' effects remain at the service. When an error includes a location, its line and column point into the submitted program.
 - behavior `unknown-tool-closest` refuses: A program that calls a tool an app does not have fails as UnknownTool, naming the app's closest tools and the search call that lists the app's tools a page at a time. An app with more than 500 tools, or a name longer than 256 characters, gets the search call and no closest tools.
 - behavior `unknown-tool-closest` proof: No tool is called, each tool named can be called as written, and following the search named to its last page lists every tool of the app.
 - behavior `unknown-tool-closest` only on: `mcp`
@@ -2806,6 +2901,10 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `manage-from-agent` proof: The changes appear on the dashboard's Apps page.
 - behavior `connection-link` works: An agent asks the Executor app for an account connection and receives a link for the person to open.
 - behavior `connection-link` proof: Opening the link shows the Connect account page for that app.
+- behavior `check-own-account` works: An agent checks the Executor app's own built-in account with accounts.check and gets the account's health report.
+- behavior `check-own-account` proof: The report lists the Executor app, which defines no check for that account.
+- behavior `own-account-kept` refuses: Renaming or deleting the Executor app's own built-in account through accounts.update or accounts.remove is refused.
+- behavior `own-account-kept` proof: The account keeps its Local Executor name and stays linked to the Executor app.
 - behavior `send-feedback` works: An agent sends feedback about Executor with the Executor app's feedback.submit tool.
 - behavior `send-feedback` proof: The call returns accepted.
 - behavior `feedback-disabled` refuses: When product analytics are turned off, feedback.submit is refused.
@@ -2867,15 +2966,21 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `worker-restart` works: After a self-host restart, app calls work with fresh internal credentials.
 - behavior `worker-restart` proof: A call succeeds after restart, and the worker refuses the previous host's credential.
 - behavior `worker-restart` only on: `self-host-api`
-- behavior `search-by-words` works: search returns matching tools with exact paths, one-line descriptions and input types, listing each app and its linked accounts once.
+- behavior `local-stdio` works: A local app can list and call the tools of a command it starts over MCP stdio.
+- behavior `local-stdio` proof: The app lists a prefixed tool and returns the child process's answer to a call, while a host without process access refuses to start it.
+- behavior `local-stdio` only on: `mcp`
+- behavior `search-by-words` works: search returns matching tools with exact paths, one-line descriptions and input types, listing each app and its linked accounts once. Router namespaces include the title and first line of the description when provided.
 - behavior `search-by-words` proof: A tool listed on an app's Tools tab is found by a word from its description.
 - behavior `search-by-words` only on: `mcp`, `cli`
 - behavior `search-pages` works: When there are more matches than fit, search returns a next value that reads the following page.
 - behavior `search-pages` proof: The last page returns no next value, and no tool repeats across pages.
 - behavior `search-pages` only on: `mcp`, `cli`
-- behavior `describe` works: describe returns the whole description and TypeScript signature of tools at exact paths.
-- behavior `describe` proof: The signature's input matches the inputs shown on the Tools tab.
+- behavior `describe` works: describe returns the whole description and TypeScript signature of tools at exact paths. It shows the type encoded by JSON string inputs and the same router summaries as search.
+- behavior `describe` proof: The signature matches the Tools tab and preserves nested choices. Optional and defaulted strings can be omitted and accept a string when supplied.
 - behavior `describe` only on: `mcp`, `cli`
+- behavior `app-tool-inputs` works: When a connection gives each app its own tool, that tool names its operations' fields. For an app that takes an account on each call, it says where the account goes and lists the linked accounts.
+- behavior `app-tool-inputs` proof: A call built only from the listed tool runs without a refused attempt first.
+- behavior `app-tool-inputs` only on: `mcp`
 - behavior `describe-unknown-path` refuses: describe lists unknown paths as missing, with the closest paths.
 - behavior `describe-unknown-path` proof: No signature is returned for a missing path.
 - behavior `describe-unknown-path` only on: `mcp`, `cli`
@@ -2915,15 +3020,30 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `access-token-organization` works: A person with a full-account access token names an organization with --organization, and executor whoami, search, describe, call, execute, resume, skills and mcp work in that organization.
 - behavior `access-token-organization` proof: whoami reports the organization named by ID or slug, search, describe and skills answer from it instead of refusing, executor mcp lists its tools, and an organization-pinned token still works without the flag.
 - behavior `access-token-organization` only on: `cli`
-- behavior `access-token-organization-required` refuses: Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.
-- behavior `access-token-organization-required` proof: The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.
-- behavior `access-token-organization-required` only on: `cli`
+- behavior `call-rejected-input` refuses: A call rejected by the tool’s input schema explains how to correct the input, including when the tool can write.
+- behavior `call-rejected-input` proof: A rejected query and mutation both identify the missing field. A mutation with invalid output still warns against repeating the change.
+- behavior `call-rejected-input` only on: `mcp`
+- behavior `call-failed-read` fails: When a query fails, the error gives the advice for a read. It does not say the call may have changed data, even when the call names only the app and tool.
+- behavior `call-failed-read` proof: A failed query is not told to avoid repeating it, while a failed mutation still is.
+- behavior `call-failed-read` only on: `local-api`
+- behavior `call-service-refusal` fails: When a service refuses a call with a 403, or another 4xx its OpenAPI document does not describe, the error quotes the message the service stated in its JSON body. This holds for imported OpenAPI tools and for apps that read the answer with decodeJson.
+- behavior `call-service-refusal` proof: An undeclared 400 and a 403 show the service's own message, and nothing else from the body.
+- behavior `call-service-refusal` only on: `mcp`
+- behavior `call-result-undefined` works: Tool results omit undefined properties and return null for undefined or missing array elements.
+- behavior `call-result-undefined` proof: A mutation that returns an undefined property completes and records exactly one write.
+- behavior `call-result-undefined` only on: `local-api`
 - behavior `call-needs-approval` works: A call that needs approval returns approval-required instead of running.
 - behavior `call-needs-approval` proof: The service is unchanged until the approval is answered.
 - behavior `call-needs-approval` only on: `mcp`, `cli`
 - behavior `unavailable-app` fails: search reports apps that cannot list tools right now, such as one whose account needs reconnecting.
-- behavior `unavailable-app` proof: The reported app's tools are absent from the results rather than stale.
+- behavior `unavailable-app` proof: The app's tools are absent, and a failed OpenAPI download identifies the source origin and HTTP status when available.
 - behavior `unavailable-app` only on: `mcp`
+- behavior `request-too-large` refuses: A request larger than one MCP request may carry, such as a call with very large input, is refused with a message giving the limit, saying nothing was done and to send less in one call.
+- behavior `request-too-large` proof: The refusal comes before any tool runs, and a call within the limit still answers.
+- behavior `request-too-large` only on: `mcp`
+- behavior `outbound-websocket` works: A tool running on Cloud can exchange WebSocket messages with an upstream service.
+- behavior `outbound-websocket` proof: The tool returns the service’s replies through a WebSocket constructor, a fetch upgrade, and an upgrade authenticated with a linked account.
+- behavior `outbound-websocket` only on: `cloud-api`
 - behavior `api-call` works: Calling a tool through the API returns its result, or the approval it waits on.
 - behavior `api-call` proof: The call is recorded like a call made over MCP.
 - behavior `api-call` only on: `local-api`, `cloud-api`, `self-host-api`
@@ -2939,6 +3059,9 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `call-version-changed` refuses: If the active build changes after Executor checks a call, the caller gets a retryable ToolCallVersionChanged (HTTP 409). An approval resumed at that moment reports that its context changed. A write that already ran a step and asked a question is not offered that retry: when its next step is refused by a version change or a host reset, it fails as ToolCallFailed with delivery unknown_outcome.
 - behavior `call-version-changed` proof: Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it. A resumed write whose step after its question is refused reports that it may have written, and is not sent as a first call again.
 - behavior `call-version-changed` only on: `self-host-api`, `mcp`, `cli`
+- behavior `access-token-organization-required` refuses: Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.
+- behavior `access-token-organization-required` proof: The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.
+- behavior `access-token-organization-required` only on: `cli`
 
 ## tools.run-tool
 

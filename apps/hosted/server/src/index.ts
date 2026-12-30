@@ -55,10 +55,17 @@ export {
   type SlugHint,
   type StatementGroups,
 } from "./contracts/executor.ts";
+export {
+  callerReads,
+  callLine,
+  makeSharedReads,
+  SharedCallReads,
+  SharedListReads,
+  sharingServedApps,
+  type SharedReads,
+} from "./implementation/shared-reads.ts";
 export { OrganizationDefaults } from "./contracts/organization-defaults.ts";
 export { organizationDefaults } from "./implementation/organization-defaults.ts";
-export { executorDefaultRedeployed } from "./implementation/executor-app-upgrades.ts";
-export { hostedAppCopies } from "./implementation/profile-app-copies.ts";
 export {
   lookupMembership,
   lookupOrganizationSlug,
@@ -83,6 +90,8 @@ export * from "./contracts/user-removal.ts";
 export { previewUserRemoval, removeUser } from "./implementation/user-removal.ts";
 export { deleteUserRecords } from "./implementation/user-records.ts";
 export { inviterMayInvite, invitingRoles } from "./implementation/organization-auth.ts";
+export { requireSessionOrganization } from "./implementation/session-organization.ts";
+export { joinOrganization } from "./implementation/join-organization.ts";
 
 export { hostedOAuthCallback } from "./implementation/accounts.ts";
 export * from "./contracts/oauth-client-metadata.ts";
@@ -135,6 +144,7 @@ export {
 export {
   makeHostedMcp,
   mcpSessionKey,
+  mcpAccessRefusal,
   dispatchHostedMcp,
   authenticatedMcp,
   rememberedMcp,
@@ -171,3 +181,4 @@ export * from "./contracts/schedules.ts";
 export { makeScheduledAuthority } from "./implementation/schedules.ts";
 export * from "./contracts/tool-call-log.ts";
 export { pruneToolCallLog, toolCallRetentionDays } from "./implementation/tool-call-log.ts";
+export { withExactCookies } from "./implementation/exact-cookie.ts";

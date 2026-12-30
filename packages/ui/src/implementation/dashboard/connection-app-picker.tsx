@@ -17,7 +17,7 @@ import {
   type ConnectionTarget,
   type ConnectionTools,
 } from "../../contracts/scoped-connections.ts";
-import type { AppAccountLink } from "../../contracts/app-accounts.ts";
+import type { AppAccountLink, SharedAppLink } from "../../contracts/app-accounts.ts";
 import { Checkbox } from "../components/checkbox.tsx";
 import { Button } from "../components/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover.tsx";
@@ -37,8 +37,8 @@ export interface Choice {
   readonly target: ConnectionTarget;
   readonly description: string;
   readonly accounts: readonly AccountId[];
-  readonly provider: ProviderId;
-  readonly linked: boolean;
+  readonly provider?: ProviderId;
+  readonly linked?: boolean;
 }
 
 export interface AppChoices {
@@ -51,15 +51,32 @@ export interface AppChoices {
 export function appChoices(
   app: App,
   links: readonly AppAccountLink[],
+  sharedLinks: readonly SharedAppLink[],
   accounts: readonly AccountSummary[],
 ): AppChoices {
   const requirements = Object.values(app.requirements.accounts).filter(
     (requirement) => requirement.scope === "user",
   );
   const linked = new Set(links.flatMap((link) => (link.app === app.id ? [link.account] : [])));
-  const options = accounts
-    .filter((account) =>
-      requirements.some((requirement) => requirement.provider === account.provider),
+  const appShared = sharedLinks.filter((link) => link.app === app.id);
+  const shared = new Set(appShared.map((link) => link.requirement));
+  const runsOnSharedAccounts =
+    requirements.every((requirement) => requirement.cardinality === "many") &&
+    shared.size > 0 &&
+    Object.entries(app.requirements.accounts).every(
+      ([slot, requirement]) =>
+        requirement.scope === "user" || requirement.cardinality === "many" || shared.has(slot),
+    );
+  const onlyShared = new Set(
+    runsOnSharedAccounts
+      ? appShared.flatMap((link) => (linked.has(link.account) ? [] : [link.account]))
+      : [],
+  );
+  const ownAccountOptions = accounts
+    .filter(
+      (account) =>
+        !onlyShared.has(account.id) &&
+        requirements.some((requirement) => requirement.provider === account.provider),
     )
     .toSorted((a, b) => Number(linked.has(b.id)) - Number(linked.has(a.id)))
     .map((account): Choice => ({
@@ -69,6 +86,17 @@ export function appChoices(
       accounts: [account.id],
       provider: account.provider,
     }));
+  const options: readonly Choice[] =
+    requirements.length > 0 && runsOnSharedAccounts
+      ? [
+          ...ownAccountOptions,
+          {
+            target: { kind: "app" },
+            description: "Linked for everyone",
+            accounts: [],
+          },
+        ]
+      : ownAccountOptions;
   const ownAccounts = accountNeeds(app).some(
     (need) => hasDeclaredAccounts(app) && need.scope === "user",
   );
@@ -81,7 +109,9 @@ export const declaredEventNames = (app: App | undefined): readonly string[] =>
 export const declaresEvents = (app: App | undefined) => declaredEventNames(app).length > 0;
 
 export function initialSelection(choices: AppChoices): ConnectionApp {
-  const only = choices.options.length === 1 ? choices.options[0] : undefined;
+  const own = choices.options.filter((choice) => choice.target.kind === "account");
+  const [first, ...rest] = own.length === 0 ? choices.options : own;
+  const only = rest.length === 0 ? first : undefined;
   return {
     id: choices.app.id,
     name: choices.app.name,

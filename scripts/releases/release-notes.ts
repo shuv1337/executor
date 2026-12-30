@@ -3,7 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Console, Effect, FileSystem, Option, Path, Schedule, Schema, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { matchesGlob } from "node:path";
-import { currentDestination, shipsInImage, shipsLocally } from "../../ci/src/index.ts";
+import { currentDestination } from "../../ci/src/implementation/destination.ts";
+import { shipsInImage, shipsLocally } from "../../ci/src/implementation/shipped.ts";
 import { compareReleaseVersions, release, ReleaseVersion } from "./config.ts";
 import {
   cloudNoteDays,
@@ -317,7 +318,25 @@ const checkBranch = (
   reachOf: (files: ReadonlyArray<string>) => Readonly<Record<NoteProduct, ReadonlyArray<string>>>,
 ) =>
   Effect.gen(function* () {
-    const log = yield* gitOk(["log", "--reverse", "--format=%x1e%s%x1f%b", `${base}..HEAD`]);
+    const [, firstParent, secondParent, ...otherParents] = (yield* gitOk([
+      "rev-list",
+      "--parents",
+      "-1",
+      "HEAD",
+    ]))
+      .trim()
+      .split(" ");
+    const directMerge =
+      secondParent !== undefined &&
+      otherParents.length === 0 &&
+      firstParent === (yield* gitOk(["rev-parse", `${base}^{commit}`])).trim();
+    const log = yield* gitOk([
+      "log",
+      "--reverse",
+      ...(directMerge ? ["--first-parent"] : []),
+      "--format=%x1e%s%x1f%b",
+      `${base}..HEAD`,
+    ]);
     const commits = log
       .split("\x1e")
       .slice(1)
@@ -330,6 +349,9 @@ const checkBranch = (
       return [];
     }
     const message = squashed(title, commits);
+    const messageKind = directMerge ? "merge commit message" : "squashed message";
+    if (directMerge)
+      yield* Console.log("Checking the merge commit on the base's first-parent history.");
     const { notes, ignored, refused, hiddenBy } = notesOf(message);
     const ported = port(message).number !== undefined;
     const reaching = reachOf(
@@ -342,14 +364,14 @@ const checkBranch = (
       ...(hiddenBy === undefined
         ? []
         : [
-            `the squashed message holds ${JSON.stringify(hiddenBy)}, which can hide text when GitHub renders it, so none of its Release-note: lines would be counted`,
+            `the ${messageKind} holds ${JSON.stringify(hiddenBy)}, which can hide text when GitHub renders it, so none of its Release-note: lines would be counted`,
           ]),
       ...ignored.map(
-        ({ line, reason }) => `line ${line} of the squashed message has Release-note: ${reason}`,
+        ({ line, reason }) => `line ${line} of the ${messageKind} has Release-note: ${reason}`,
       ),
       ...refused.map(
         ({ line, reason }) =>
-          `line ${line} of the squashed message has a Release-note: line that ${reason}`,
+          `line ${line} of the ${messageKind} has a Release-note: line that ${reason}`,
       ),
     ];
     for (const note of notes) {

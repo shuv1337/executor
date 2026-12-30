@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/app-runner.ts b/packages/sdk/src/implementation/app-runner.ts
+--- a/packages/sdk/src/implementation/app-runner.ts
++++ b/packages/sdk/src/implementation/app-runner.ts
+@@ -395,7 +395,7 @@
+   >,
+ ) =>
+   facetIdentity(
+-    `${invocation.build}\n${hostModulesRevision}`,
++    invocation.build,
+     invocation.sharedRuntime === true ? {} : Object.fromEntries(scopedSlots(invocation.accounts)),
+   ).pipe(
+     Effect.map((selection) => {

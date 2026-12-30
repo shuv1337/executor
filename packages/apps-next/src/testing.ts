@@ -78,6 +78,9 @@ import { servedSourceFile } from "./internal/source-rule.ts";
 import { Host, HostInvocation } from "./internal/host.ts";
 import { makeRecorder } from "./internal/records.ts";
 import { migrationKey, sqlMigrationByStatement } from "./migrations.ts";
+import type { TestCredential } from "./internal/stand-in-host.ts";
+
+export type { TestCredential } from "./internal/stand-in-host.ts";
 
 /**
  * `@effect/sql-sqlite-node` is an optional peer of `apps`: a deploy never installs it, and an
@@ -144,16 +147,6 @@ export interface Options {
   /** A SQLite file, to keep the data between runs. Default: in memory. */
   readonly database?: string | undefined;
   readonly appUrl?: string | undefined;
-}
-
-export interface TestCredential {
-  /** The provider's `auth` key the member signed in with. Defaults to the first method the provider declares. */
-  readonly method?: string | undefined;
-  readonly token: string;
-  readonly fields?: Readonly<Record<string, string>> | undefined;
-  readonly expiresAt?: number | null | undefined;
-  readonly scopes?: ReadonlyArray<string> | undefined;
-  readonly label?: string | undefined;
 }
 
 export interface ToolCall {
@@ -278,6 +271,12 @@ export interface TestApp {
     options?: CallOptions & {
       readonly answers?: Readonly<Record<string, unknown>> | undefined;
       readonly requestState?: string | undefined;
+      /**
+       * The agent's client session the call comes from, as Executor's gateway names it for the
+       * app (`callerSession`). A part keeps a remote server's session only within one. Default:
+       * one session for each member.
+       */
+      readonly session?: string | undefined;
     },
   ) => Effect.Effect<ToolCall>;
   /** Move the clock forward and run everything that came due, until the app is quiet. */
@@ -630,23 +629,6 @@ const makeInvocations = () => {
 
 type Invocations = ReturnType<typeof makeInvocations>;
 
-const withInvocation = (request: Request, invocation: string) => {
-  const headers = new Headers(request.headers);
-  const given = headers.get(CALL_HEADER);
-  let fields: Record<string, unknown> = {};
-  if (given !== null) {
-    try {
-      const parsed: unknown = JSON.parse(given);
-      if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed))
-        fields = parsed as Record<string, unknown>;
-    } catch {
-      fields = {};
-    }
-  }
-  headers.set(CALL_HEADER, JSON.stringify({ ...fields, invocation }));
-  return new Request(request, { headers });
-};
-
 const retiredWithBody = (response: Response, retire: () => void): Response => {
   if (response.body === null) {
     retire();
@@ -787,7 +769,6 @@ const capabilities = (
       read: async () => ok({ values: { ...options.settings }, version: "test", url: null }),
     },
     files: memoryFiles(),
-    clock: { setWake: async () => {} },
     telemetry: { export: async () => {} },
   };
 };
@@ -930,7 +911,7 @@ export const make = (
     >;
     const handler = HttpEffect.toWebHandlerWith(context)(
       Context.get(context, HttpRouter.HttpRouter).asHttpEffect() as never,
-    ) as (request: Request) => Promise<Response>;
+    ) as (request: Request, references?: Context.Context<never>) => Promise<Response>;
     const sql = Context.get(context, SqlClient.SqlClient);
     const sharding = Context.get(context, Sharding.Sharding);
 
@@ -962,9 +943,10 @@ export const make = (
         (call) =>
           Effect.promise((signal) =>
             handler(
-              new Request(withInvocation(withCaller(request, callOptions), call.id), {
+              new Request(withCaller(request, callOptions), {
                 signal: AbortSignal.any([request.signal, signal]),
               }),
+              Context.make(HostInvocation, call.id),
             ),
           ).pipe(Effect.map((response) => retiredWithBody(response, call.retire))),
         (call, exit) => (Exit.isSuccess(exit) ? Effect.void : Effect.sync(call.retire)),
@@ -1264,6 +1246,12 @@ export const make = (
                 "mcp-protocol-version": "2026-07-28",
                 "mcp-method": "tools/call",
                 "mcp-name": name,
+                [CALL_HEADER]: JSON.stringify({
+                  kind: "tool",
+                  via: "call",
+                  name,
+                  callerSession: callOptions?.session ?? `session-${callOptions?.as ?? "nobody"}`,
+                }),
               },
               body: mcpBody("tools/call", params),
             }),

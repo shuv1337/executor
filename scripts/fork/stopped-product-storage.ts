@@ -5,7 +5,7 @@ export function filesystem(db: DatabaseSync) {
   const storage = {
     sql: {
       exec(sql: string, ...bindings: SQLInputValue[]) {
-        if (bindings.length === 0) {
+        if (bindings.length === 0 && !/^\s*select\b/iu.test(sql)) {
           db.exec(sql);
           return { toArray: () => [] };
         }

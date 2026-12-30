@@ -32,6 +32,7 @@ export const testAccountAuth = (settings: {
       resourceOrigins: singleResourceOrigin(settings.origin),
       issuer: `${settings.origin}/api/auth`,
       oauthRedirectUri: Option.none(),
+      impersonation: "off",
     },
     [],
   );

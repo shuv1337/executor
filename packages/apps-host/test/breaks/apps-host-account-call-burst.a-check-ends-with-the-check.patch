@@ -1,0 +1,15 @@
+diff --git a/packages/apps-host/src/worker/entry.ts b/packages/apps-host/src/worker/entry.ts
+--- a/packages/apps-host/src/worker/entry.ts
++++ b/packages/apps-host/src/worker/entry.ts
+@@ -3512,11 +3512,9 @@
+         hostCall: hosted.name,
+         hostCaller: null,
+         sharedListing: false,
+-        checking,
+         ...(checking && hosted.connectionId !== undefined
+           ? { connectionId: hosted.connectionId }
+           : {}),
+-        externalOnly: !checking,
+         ...(same && hosted.unlinkEvent !== undefined ? { delivering: hosted.unlinkEvent } : {}),
+       };
+     }

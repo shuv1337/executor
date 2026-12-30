@@ -1,0 +1,22 @@
+diff --git a/apps/hosted/cloud/src/implementation/app-egress.ts b/apps/hosted/cloud/src/implementation/app-egress.ts
+index f3ea115b8..70a1f2b2b 100644
+--- a/apps/hosted/cloud/src/implementation/app-egress.ts
++++ b/apps/hosted/cloud/src/implementation/app-egress.ts
+@@ -21,8 +21,6 @@ export class AppEgressFailed extends Schema.TaggedError<AppEgressFailed>()("AppE
+ export const egressFailure = (stage: AppEgressFailed["stage"], error: unknown) =>
+   new AppEgressFailed({ stage, failure: networkFailure(error).failure });
+ 
+-const callerCancelled = 499;
+-
+ export const answerFor = <E, R>(
+   caller: AbortSignal,
+   fetch: () => Promise<Response>,
+@@ -31,7 +29,7 @@ export const answerFor = <E, R>(
+   Effect.tryPromise({ try: fetch, catch: (error) => egressFailure("outbound", error) }).pipe(
+     Effect.catch((failure) =>
+       caller.aborted
+-        ? Effect.succeed(new Response(null, { status: callerCancelled }))
++        ? Effect.interrupt
+         : report(failure).pipe(Effect.as(networkUnreachableResponse(new NetworkUnreachable()))),
+     ),
+   );

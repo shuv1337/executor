@@ -1,11 +1,12 @@
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -177,5 +177,6 @@
+@@ -183,7 +183,7 @@
+     const path = parseUrl(target.url)?.pathname ?? "/mcp";
      const status = httpStatus(error);
      if (status !== undefined && status > 0) {
--      if (status === 401) return new ToolsSignInRequired({ host: target.host });
+-      if (status === 401)
 +      if (status === 401 || status === 403)
-+        return new ToolsSignInRequired({ host: target.host });
+         return new ToolsSignInRequired({ host: target.host, profile: target.profile });
        const answer = answerOf(error);
        if (status === 403) return forbidden(target, { method: "POST", path }, answer);

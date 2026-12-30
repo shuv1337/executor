@@ -1,5 +1,6 @@
 import { Option, Schema, SchemaGetter, type Cause } from "effect";
 import "effect/http-api";
+import { Delivery } from "./contracts/delivery.ts";
 import { MessageField } from "./api-error.ts";
 import { RecordedMessage } from "./recorded-message.ts";
 
@@ -16,8 +17,7 @@ export interface ErrorPresentation {
   readonly report?: string;
 }
 
-export const Delivery = Schema.Literals(["not_sent", "unknown_outcome"]);
-export type Delivery = typeof Delivery.Type;
+export { Delivery };
 export const neverSent = (): Delivery => "not_sent";
 
 type PresentationProperties = Required<Omit<ErrorPresentation, "detail" | "report">> & {

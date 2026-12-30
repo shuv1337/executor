@@ -1,9 +1,17 @@
 --- a/packages/apps-host/src/worker/entry.ts
 +++ b/packages/apps-host/src/worker/entry.ts
-@@ -5036,5 +5036,5 @@
-               operation === "cancel" ? app.cancelRun?.(run) : app.rerunRun?.(run, call);
+@@ -3846,13 +3846,7 @@
+             const dispatch = () =>
+               operation === "cancel" ? entry.cancelRun(run, db) : entry.rerunRun(run, db, call);
              if (run.kind !== "workflow") return dispatch();
--            return this.#runs.control(run, operation, dispatch);
+-            return this.#runs
+-              .control(run, operation, dispatch)
+-              .then(
+-                (result) =>
+-                  result ??
+-                  failure("AppUnavailable", "The workflow control did not return a result"),
+-              );
 +            return dispatch();
            },
-           request.op === "rerun" ? run : undefined,
+           operation === "rerun" ? run : undefined,
+         );

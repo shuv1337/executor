@@ -4,6 +4,7 @@ import {
   type LinkedAccounts,
   AccountNotFound,
   AppLinkCreatorNotAuthorized,
+  AccountRequirement,
   AppId,
   StorageError,
   StorageHost,
@@ -13,9 +14,8 @@ import {
   type AccountScope,
   type App,
   type AppAccounts,
-  type AppRequirements,
-  type VersionId,
   type Executor,
+  VersionId,
   type WebhookSourceConfig,
   WebhookSourceFields,
 } from "@executor-js/sdk/core";
@@ -26,7 +26,7 @@ import {
   type AuthorizationPolicy,
 } from "@executor-js/authorization";
 import { appsHostAgentAccounts } from "@executor-js/apps-host/portable";
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema, Struct } from "effect";
 import type { SqlClient } from "effect/sql";
 import { CurrentUserId } from "../contracts/auth.ts";
 import { CurrentPolicy } from "../contracts/authorization.ts";
@@ -113,7 +113,7 @@ export const refuseAppLinkCreators = (
 
 export const checkRequirementAppLinks = (
   app: AppId,
-  requirements: AppRequirements["accounts"],
+  requirements: RequiredAccounts["accounts"],
   links: ReadonlyArray<typeof CheckedAppLink.Type>,
   source?: AccountId,
 ) =>
@@ -147,7 +147,7 @@ export const appAccountReads = (
     return read;
   }).pipe(Effect.catchTags(sqlFailures));
 
-const permittedLinks = (linked: ReadonlyArray<LinkedAccount>) =>
+export const permittedLinks = (linked: ReadonlyArray<LinkedAccount>) =>
   Effect.map(CurrentPolicy, (policy) =>
     linked.filter((account) => {
       const targets = permittedTargets(policy.tools, account.app);
@@ -181,14 +181,52 @@ export const newFormatLinks = (executor: Executor, visible: readonly App[], acco
     );
   });
 
+const RequiredAccount = AccountRequirement.mapFields(
+  Struct.pick(["scope", "provider", "cardinality"]),
+);
+const RequiredAccountsRow = Schema.Struct({
+  id: VersionId,
+  accounts: Schema.fromJsonString(Schema.Record(Schema.NonEmptyString, RequiredAccount)),
+});
+export type RequiredAccounts = Pick<typeof RequiredAccountsRow.Type, "accounts">;
+export const requiredAccounts = (versions: ReadonlyArray<VersionId>) =>
+  Effect.gen(function* () {
+    const found = new Map<VersionId, RequiredAccounts>();
+    if (versions.length === 0) return found;
+    const sql = yield* policyDatabase;
+    // external: Postgres raises on a NUL or half a surrogate pair in JSON it takes apart, which fails every row.
+    const rows = yield* sql`with d as materialized (
+        select id, case when pg_input_is_valid(requirements::text, 'jsonb')
+          then requirements -> 'accounts' end as accounts
+        from executor_deployments where ${sql.in("id", versions)}
+      )
+      select d.id, case json_typeof(d.accounts) when 'object' then (
+        select coalesce(json_object_agg(slot.key, json_build_object(
+          'scope', coalesce(slot.value -> 'scope', '"user"'),
+          'provider', slot.value -> 'provider',
+          'cardinality', slot.value -> 'cardinality')), '{}'::json)
+        from json_each(d.accounts) slot
+      )::text end as accounts
+      from d`;
+    for (const row of rows) {
+      const read = Schema.decodeUnknownOption(RequiredAccountsRow)(row);
+      if (Option.isSome(read)) found.set(read.value.id, { accounts: read.value.accounts });
+    }
+    return found;
+  }).pipe(
+    Effect.catchTag("SqlError", () => new StorageError()),
+    Effect.withSpan("sdk.apps.requirements"),
+  );
+
 export type CallerLinks = Effect.Effect<AppAccountReads, StorageError>;
 
 export interface AppVersion {
   readonly app: AppId;
   readonly version: VersionId | null;
-  readonly requirements: AppRequirements;
+  readonly requirements: RequiredAccounts;
 }
-export const activeVersion = (app: App): AppVersion => ({
+export type SelectableApp = Pick<App, "id" | "activeVersion"> & Pick<AppVersion, "requirements">;
+export const activeVersion = (app: SelectableApp): AppVersion => ({
   app: app.id,
   version: app.activeVersion,
   requirements: app.requirements,
@@ -266,7 +304,10 @@ export const hostSelectedAccounts = (policy: AuthorizationPolicy, app: AppId): A
   const targets = permittedTargets(policy.tools, app);
   return targets === undefined ? { app: {} } : { app: {}, user: { pinned: [...targets.accounts] } };
 };
-export const callerAccounts = (app: App, links?: CallerLinks) =>
+export const callerAccounts = (
+  app: SelectableApp & Pick<App, "hostDeployment">,
+  links?: CallerLinks,
+) =>
   app.hostDeployment === undefined
     ? versionAccounts(activeVersion(app), links)
     : Effect.flatMap(CurrentPolicy, (policy) =>

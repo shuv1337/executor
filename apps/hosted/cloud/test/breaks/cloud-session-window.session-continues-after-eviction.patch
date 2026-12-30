@@ -1,0 +1,11 @@
+diff --git a/packages/mcp/src/implementation/session-store.ts b/packages/mcp/src/implementation/session-store.ts
+--- a/packages/mcp/src/implementation/session-store.ts
++++ b/packages/mcp/src/implementation/session-store.ts
+@@ -46,7 +46,6 @@
+         }
+         const now = yield* Clock.currentTimeMillis;
+         yield* Effect.sync(() => {
+-          kv.put(key(sessionId), { at: now, session });
+           prune(now);
+         });
+       });
