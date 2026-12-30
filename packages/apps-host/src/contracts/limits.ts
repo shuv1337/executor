@@ -12,6 +12,8 @@ export const defaultFileLimits: FileLimits = {
   appBytes: 5 * 1024 * MiB,
 };
 
+export const refusedEventsBodyBytes = 64 * 1024;
+
 export interface HostLimits {
   readonly wakesPerHour: number;
   readonly wakeSpacingMs: number;
@@ -80,23 +82,6 @@ export const defaultCallLimits: CallLimits = {
 
 export const subrequestBudgetReason = "SubrequestBudget";
 
-export interface CopySubrequestLimits {
-  readonly letGoQuietAt: number;
-  readonly letGoAt: number;
-  readonly probeEveryMs: number;
-}
-
-export const copySubrequests = {
-  platformLimit: 10_000,
-  limits: {
-    letGoQuietAt: 4_000,
-    letGoAt: 7_000,
-    probeEveryMs: 30_000,
-  } satisfies CopySubrequestLimits,
-  reason:
-    "Cloudflare counts the outbound requests of an app's copy over the copy's whole life rather than per call (cloudflare/workerd#7572) and refuses every one past 10,000: each fetch, socket and WebSocket it opens, each call it starts to the app host, and each Cache API operation. Stopping the copy (aborting its facet) gives the next copy a full allowance even in the same isolate (measured on Executor Cloud, 2026-12-09). The platform charges a request before the app host sees it, and charges some the app host never sees (the Cache API, a TLS socket the host's outbound refuses), so the host's count is an estimate and its allowances keep a wide margin. At 4,000 the host replaces the copy at a moment with no call open, no hook running and no stored work in flight; at 7,000 it replaces the copy within 5 s even with calls, a hook or stored work in flight: calls and a hook still open then are cut off with a retryable stop, the hook runs again on the new copy, and stored work runs again there as after a deploy or a restart. The 3,000 left are for the requests made during those 5 s and those the host cannot count. If the platform refuses anyway, the host confirms it by challenging the copy to send it a new request, and replaces the copy once that request cannot arrive. Starts after a let-go are counted against the app's wake budget like any other wake.",
-} as const;
-
 export interface DeployLimits {
   readonly perOrganizationPerHour: number;
 }
@@ -152,10 +137,27 @@ export const appLoadLimit = {
     "How long a deploy waits for the app host to read a build's code and vendor set, load it and describe it. A build whose load outlives it is refused by name, and the app host's process is restarted, so the next deploy does not wait on what is stuck.",
 } as const;
 
+export const accountCallLimits = {
+  atOnce: 8,
+  waitMs: 30_000,
+  retryAfterMs: 5_000,
+  holdMs: 10_000,
+  reason:
+    "How many of one app's account calls (tokens, lists, owners, rejections) the app host sends to the host at once; the rest wait their turn in the app's own object, and one that waits longer than waitMs is told to try again. Each holds a database connection while it runs, and every app shares one small pool, so without this a single app asking for several hundred tokens at once leaves none for anyone else. A call still running after holdMs, such as a renewal waiting on a slow provider, gives up its place but not its answer.",
+} as const;
+
 export const accountHookLimits = {
   hookMs: 30_000,
   resultReserveMs: 2_000,
   shortestHookMs: 1_000,
   reason:
     "An account hook runs for at most hookMs. An unlink's claim lasts hookMs from its first start, after which the event store unlinks the account anyway, so the app host gives the hook only what is left of the claim less resultReserveMs to record its result, and runs no hook with less than shortestHookMs.",
+} as const;
+
+export const skillCatalogLimits = {
+  ms: 10_000,
+  filesUntilMs: 9_500,
+  skillsAtOnce: 8,
+  reason:
+    "How long the skills an app serves from its own MCP server may take to read. Files still unread after filesUntilMs are given up, so the skills read by then are served instead of none. Up to skillsAtOnce skills are read at once, each file by file, so a request sends an app at most that many reads at a time and a slow skill holds one place.",
 } as const;

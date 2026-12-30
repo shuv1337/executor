@@ -113,7 +113,6 @@ export const pagesRoutes = (options: {
   readonly settingsChanged: (app: string) => Effect.Effect<void, unknown>;
   readonly access: PagesAccess;
   readonly background: (work: Effect.Effect<void>) => Effect.Effect<void>;
-  readonly recheckAfterMs?: number | undefined;
 }) => {
   const { sql } = options;
 
@@ -151,7 +150,7 @@ export const pagesRoutes = (options: {
       );
     });
 
-  const recheckAfter = options.recheckAfterMs ?? 5 * 60 * 1000;
+  const recheckAfter = 5 * 60 * 1000;
   const stale = (checkedAt: unknown, now: number) =>
     checkedAt === null ||
     checkedAt === undefined ||
@@ -286,7 +285,8 @@ export const pagesRoutes = (options: {
     Effect.gen(function* () {
       const person = yield* ask();
       yield* options.events.reap(app.id);
-      const links = yield* sql`select l.name, l.owner_kind, l.user_id, l.account, l.state,
+      const links =
+        yield* sql`select l.name, l.owner_kind, l.user_id, l.linked_by, l.account, l.state,
           a.label, c.health, c.health_kind, c.health_message, c.info, c.health_checked_at,
           (c.status = 'rejected' and c.generation = a.credential_generation) as needs_reconnection
         from apps_host_account_links l
@@ -297,7 +297,13 @@ export const pagesRoutes = (options: {
         (row) =>
           person.seesEveryMember || row["owner_kind"] === "app" || row["user_id"] === person.userId,
       );
-      const checking = yield* recheckStale(app.id, description, person, visible);
+      const held = new Set(yield* options.broker.heldByMembers(app.owner, links));
+      const checking = yield* recheckStale(
+        app.id,
+        description,
+        person,
+        visible.filter((row) => held.has(row)),
+      );
       const declared = yield* Effect.forEach(description.accounts, (declaration) =>
         Effect.gen(function* () {
           const requirement = yield* options.links.requirement(app, declaration.name);
@@ -320,7 +326,7 @@ export const pagesRoutes = (options: {
             name: declaration.name,
             owner: declaration.owner,
             many: declaration.many === true,
-            linkedForYou: mine.some((row) => row["state"] === "linked"),
+            linkedForYou: mine.some((row) => row["state"] === "linked" && held.has(row)),
             provider: {
               id: provider,
               name: declaration.provider.name,
@@ -342,7 +348,9 @@ export const pagesRoutes = (options: {
                 account: String(row["account"]),
                 label: String(row["label"]),
                 state: String(row["state"]),
-                needsReconnection: row["needs_reconnection"] === true,
+                needsReconnection:
+                  row["needs_reconnection"] === true ||
+                  (row["state"] === "linked" && !held.has(row)),
                 checking: checking.has(String(row["account"])),
                 check:
                   row["health"] === null || row["health"] === undefined

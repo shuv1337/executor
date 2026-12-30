@@ -9,13 +9,16 @@ import {
   credentialFetch,
   credentialKey,
   HostApiCheck,
-  NetworkUnreachable,
-  networkUnreachableResponse,
   outboundGroupHeader,
 } from "@executor-js/sdk/workerd";
-import { type AppEgressFailed, egressFailure } from "../implementation/app-egress.ts";
+import { type AppEgressFailed, answerFor, egressFailure } from "../implementation/app-egress.ts";
 import { type RelayObjects, relayed, relayScript } from "../implementation/app-outbound-relay.ts";
-import { appOutboundRoutes, type Sent } from "../implementation/app-outbound-routes.ts";
+import {
+  appOutboundRoutes,
+  type Sent,
+  type Transport,
+  withoutGroup,
+} from "../implementation/app-outbound-routes.ts";
 import { cloudSentry, reportCloudFailure } from "../implementation/error-reporting.ts";
 import { platformObservability } from "./telemetry.ts";
 import { cloudHosts } from "./stage.ts";
@@ -59,7 +62,7 @@ const OutboundProps = Schema.Struct({
   callerConnection: Schema.optionalKey(Schema.String),
 });
 interface Network {
-  fetch(request: Request): Promise<Response>;
+  fetch(request: Request, options?: { readonly signal: AbortSignal }): Promise<Response>;
 }
 const NativeNetwork = Schema.declare(
   (value): value is Network =>
@@ -79,12 +82,6 @@ const NativeRelayObjects = Schema.declare(
 );
 
 const routes = appOutboundRoutes();
-
-const withoutGroup = (request: Request) => {
-  const headers = new Headers(request.headers);
-  headers.delete(outboundGroupHeader);
-  return new Request(request, { headers });
-};
 
 const credentialKeyId = "AppCredentialKey";
 
@@ -149,10 +146,7 @@ export const appCredentialOutbound = Effect.gen(function* () {
   );
   let cachedBindings:
     | {
-        readonly transport: {
-          readonly direct: (request: Request) => Promise<Response>;
-          readonly relay: (slot: number, request: Request) => Promise<Response>;
-        };
+        readonly transport: Transport;
         readonly privateFetch: boolean;
       }
     | undefined;
@@ -170,8 +164,8 @@ export const appCredentialOutbound = Effect.gen(function* () {
       ).pipe(Effect.orDie);
       cachedBindings = {
         transport: {
-          direct: (request: Request) => network.fetch(request),
-          relay: (slot: number, request: Request) => relayed(relay, slot, request),
+          direct: (request, options) => network.fetch(request, options),
+          relay: (slot, request) => relayed(relay, slot, request),
         },
         privateFetch,
       };
@@ -217,11 +211,13 @@ export const appCredentialOutbound = Effect.gen(function* () {
         const source = group === null ? received : withoutGroup(received);
         const { transport, privateFetch } = yield* resolveBindings;
         const sent: Array<Sent> = [];
-        const send = (request: Request) => routes.send(group, request, transport, sent);
+        const send = (request: Request) =>
+          routes.send(group, request, transport, sent, (ended) => execution.raw.waitUntil(ended));
         const sealing = yield* key;
         let unsent: AppEgressFailed | undefined;
-        const response = yield* Effect.tryPromise({
-          try: () =>
+        const response = yield* answerFor(
+          source.signal,
+          () =>
             credentialFetch(source, {
               app: props.value.appOutbound,
               ...(props.value.hostApi === undefined ? {} : { hostApi: props.value.hostApi }),
@@ -238,15 +234,7 @@ export const appCredentialOutbound = Effect.gen(function* () {
                   throw error;
                 }),
             }),
-          catch: (error) => egressFailure("outbound", error),
-        }).pipe(
-          Effect.catch((failure) =>
-            source.signal.aborted
-              ? Effect.interrupt
-              : report(failure).pipe(
-                  Effect.as(networkUnreachableResponse(new NetworkUnreachable())),
-                ),
-          ),
+          report,
         );
         const last = sent.at(-1);
         if (last !== undefined)
@@ -256,7 +244,11 @@ export const appCredentialOutbound = Effect.gen(function* () {
             ),
           );
         if (unsent !== undefined) yield* report(unsent);
-        return HttpServerResponse.fromWeb(response);
+        // external: workerd keeps Response.webSocket only on the native Response. fromWeb's raw option passes through just the body.
+        return HttpServerResponse.raw(response, {
+          status: response.status,
+          statusText: response.statusText,
+        });
       }),
   };
 });

@@ -11,6 +11,9 @@ import { issuerAuthorizationPath, issuerBackChannelPaths } from "./contracts/iss
 import { ExecutorCloudApi, executorCloudApiDocument } from "./contracts/api.ts";
 import { HostedRecordsApi } from "@executor-js/apps-host/contracts/records-api";
 import { HostedAppsHostApi } from "@executor-js/hosted-server/apps-host";
+import { requestBodyLimits, withRequestBodyLimit } from "@executor-js/utils/request-body";
+import { raisedBodyLimits } from "./contracts/endpoint-body-limits.ts";
+import { withRaisedBodyLimit } from "./implementation/request-body.ts";
 import { hostedAppUi, appAddresses } from "@executor-js/hosted-server/app-ui";
 import { cloudAppUiBase } from "./contracts/app-ui.ts";
 import { cloudAppDomains } from "./infrastructure/app-domains.ts";
@@ -74,8 +77,8 @@ import { Config, Effect, Layer, Option, Path, Ref } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpRouter, HttpServer, HttpServerResponse } from "effect/http";
 import { cloudAuth } from "./infrastructure/auth.ts";
-import { cloudAccountCallback } from "./implementation/account-callback.ts";
 import { v1HandoffPath } from "./implementation/v1-session-handoff.ts";
+import { cloudAccountCallback } from "./implementation/account-callback.ts";
 import { legacyMcp, legacyProtectedResource } from "./implementation/v1-legacy-mcp.ts";
 import { invocationSql } from "./infrastructure/invocation-database.ts";
 import { cloudOnboarding } from "./infrastructure/onboarding-service.ts";
@@ -106,8 +109,8 @@ import { cloudProduct } from "./infrastructure/product.ts";
 import { cloudAuthDatabase } from "./infrastructure/auth-database.ts";
 import { EventCleanup, sqlCancellation } from "./infrastructure/event-cleanup.ts";
 import {
-  cloudObservability,
   cloudTelemetry,
+  sampledCloudObservability,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
 import { cloudEmail } from "./infrastructure/email.ts";
@@ -134,7 +137,7 @@ import {
   organizationRoot,
 } from "./implementation/dashboard.ts";
 import { withHostPipeline } from "@executor-js/dashboard-start/in-process";
-import { dashboardBatchPath } from "@executor-js/dashboard-start/batch";
+import { dashboardBatchRoute } from "./infrastructure/batch-execution.ts";
 import { workerFirstRoutes } from "./contracts/worker-first-routes.ts";
 import { postHogBindings } from "./infrastructure/posthog.ts";
 import { cloudAnalytics } from "./implementation/product-analytics.ts";
@@ -282,7 +285,7 @@ export const apiRuntime = Effect.suspend(() =>
           Effect.tap((response) => Ref.set(streamed, response.body._tag === "Stream")),
         );
       });
-    const dataSteps = (yield* cloudDataSteps(auth.agentGrants)).pipe(
+    const dataSteps = (yield* cloudDataSteps).pipe(
       Effect.provide(schedules.layer),
       Effect.provide(executor),
       reportErrors,
@@ -348,13 +351,7 @@ export const apiRuntime = Effect.suspend(() =>
       Effect.as(jobCompleted),
       handledJob(Effect.logError("Billing seat reconciliation failed")),
     );
-    const agentGrantExpiry = Effect.gen(function* () {
-      const sql = yield* Effect.flatten(GroupDatabase);
-      yield* expireIdleAgentGrants(auth.agentGrants, "private_hosted").pipe(
-        Effect.provideService(SqlClient.SqlClient, sql),
-      );
-    }).pipe(
-      Effect.provide(executor),
+    const agentGrantExpiry = expireIdleAgentGrants(auth.agentGrants).pipe(
       reportErrors,
       Effect.scoped,
       Effect.as(jobCompleted),
@@ -371,7 +368,7 @@ export const apiRuntime = Effect.suspend(() =>
       handledJob(Effect.logWarning("Tool call log pruning failed")),
     );
     const jobs = yield* cloudBackgroundJobs;
-    yield* jobs.scheduleCrons("twin");
+    yield* jobs.scheduleCrons;
     const backgroundJobs = {
       "organization-removal": organizationRemovals,
       provisioning: dispatch,
@@ -454,7 +451,7 @@ export const apiRuntime = Effect.suspend(() =>
       authDecision(withSql)(named).pipe(Effect.provide(auth.identity));
     const apiRoutes = HttpRouter.addAll([
       HttpRouter.route("GET", "/openapi.json", apiRequest),
-      HttpRouter.route("POST", dashboardBatchPath, apiRequest),
+      dashboardBatchRoute(apiRequest),
       HttpRouter.route("*", "/dashboard/api/apps-host/*", apiRequest),
       ...Object.values(HostedRecordsApi.groups).flatMap((group) =>
         Object.values(group.endpoints).map((endpoint) =>
@@ -468,12 +465,14 @@ export const apiRuntime = Effect.suspend(() =>
       ),
       ...Object.values(ExecutorCloudApi.groups).flatMap((group) =>
         Object.values(group.endpoints).map((endpoint) => {
+          const raised = raisedBodyLimits.get(endpoint);
+          const api = raised === undefined ? apiRequest : withRaisedBodyLimit(raised)(apiRequest);
           const handler =
             endpoint.path === oauthCallbackResolvePath
               ? forwardWhenNamed((named) =>
                   callbackResolveDecision(named).pipe(Effect.provide(executor)),
-                )(apiRequest)
-              : apiRequest;
+                )(api)
+              : api;
           return HttpRouter.route(
             endpoint.method,
             endpoint.path,
@@ -578,6 +577,7 @@ export const apiRuntime = Effect.suspend(() =>
       HttpRouter.add("POST", "/api/internal/app-domains/resume", appDomains.control("resume")),
       HttpRouter.add("POST", "/api/internal/app-domains/drain", appDomains.control("drain")),
       jobs.route((job) => backgroundJobs[job]),
+      jobs.scheduledRunRoute((work) => schedules.run(work).pipe(Effect.provide(executor))),
       authoringRoutes,
       ...(["login", "login/sso", "create"] as const).map((page) =>
         HttpRouter.add(
@@ -767,6 +767,7 @@ export const apiRuntime = Effect.suspend(() =>
       ...mcpBrowserGrantRpc(auth.mcpBrowserGrant),
       fetch: handle.pipe(
         roleHosts,
+        withRequestBodyLimit(requestBodyLimits.default),
         withNotFoundDocument,
         Effect.tapCause(reportCloudFailure),
         Effect.catchTag("AuthenticationUnavailable", () =>
@@ -833,7 +834,7 @@ export default Api.make(
         workerBuild("api", { appsPlatform: yield* frontsBuildAppsPlatform.pipe(Effect.orDie) }),
       )),
       ...pinnedName,
-      ...(yield* cloudObservability),
+      ...(yield* sampledCloudObservability),
       env: {
         ...(yield* telemetryBindings("Api")),
         ...(yield* identityBindings("Api")),

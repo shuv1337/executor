@@ -1,0 +1,11 @@
+diff --git a/apps/hosted/self-host/src/implementation/database-schema.ts b/apps/hosted/self-host/src/implementation/database-schema.ts
+--- a/apps/hosted/self-host/src/implementation/database-schema.ts
++++ b/apps/hosted/self-host/src/implementation/database-schema.ts
+@@ -42,7 +42,6 @@
+         Effect.andThen(migrateSelfHostSteps),
+       ),
+     );
+-    yield* pgliteUpkeep;
+     return database;
+   }),
+ );

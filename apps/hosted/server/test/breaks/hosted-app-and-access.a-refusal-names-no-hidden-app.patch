@@ -1,0 +1,15 @@
+diff --git a/apps/hosted/server/src/implementation/access.ts b/apps/hosted/server/src/implementation/access.ts
+--- a/apps/hosted/server/src/implementation/access.ts
++++ b/apps/hosted/server/src/implementation/access.ts
+@@ -200,9 +200,10 @@
+       ],
+       { concurrency: "unbounded" },
+     );
++    const found = yield* Effect.fromResult(current);
+     const { access, accounts } = yield* authority;
+     if (!access.canUse) return yield* new OrganizationForbidden();
+-    return { app: yield* Effect.fromResult(current), linked: accounts };
++    return { app: found, linked: accounts };
+   });
+ export const selectedApp = (
+   executor: Executor,

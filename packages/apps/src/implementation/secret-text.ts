@@ -5,12 +5,16 @@ import { Predicate } from "effect";
 const minimumSecretLength = 6;
 
 /** Every text value inside an account's fields that is long enough to be a secret. */
-export const secretValues = (value: unknown, found: Set<string>): Set<string> => {
+export const secretValues = (
+  value: unknown,
+  found: Set<string>,
+  minimum = minimumSecretLength,
+): Set<string> => {
   if (typeof value === "string") {
-    if (value.length >= minimumSecretLength) found.add(value);
-  } else if (Array.isArray(value)) for (const item of value) secretValues(item, found);
+    if (value.length >= minimum) found.add(value);
+  } else if (Array.isArray(value)) for (const item of value) secretValues(item, found, minimum);
   else if (Predicate.isObject(value))
-    for (const item of Object.values(value)) secretValues(item, found);
+    for (const item of Object.values(value)) secretValues(item, found, minimum);
   return found;
 };
 
@@ -18,13 +22,22 @@ export const secretValues = (value: unknown, found: Set<string>): Set<string> =>
  * The spellings a secret can have in text: as is, inside a JSON string, and URL-encoded, longest
  * first. A text with a lone surrogate has no URL encoding.
  */
-const secretSpellings = (secrets: readonly string[]) =>
+export const secretSpellings = (secrets: readonly string[]) =>
   [
     ...new Set(
       secrets.flatMap((secret) => [
         secret,
         JSON.stringify(secret).slice(1, -1),
-        ...(/\p{Cs}/u.test(secret) ? [] : [encodeURIComponent(secret)]),
+        ...(/\p{Cs}/u.test(secret)
+          ? []
+          : (() => {
+              const encoded = encodeURIComponent(secret);
+              return [
+                encoded,
+                encoded.replace(/%[0-9A-F]{2}/g, (part) => part.toLowerCase()),
+                encoded.replaceAll("%20", "+"),
+              ];
+            })()),
       ]),
     ),
   ].sort((a, b) => b.length - a.length);

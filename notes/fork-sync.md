@@ -42,3 +42,23 @@ differ only by ordinary full-line comments or blank lines in JavaScript,
 TypeScript, JSX, TSX, or YAML. The classifier checks both sides for valid,
 equivalent parsed content. Review the staged diff and remaining conflicts after
 it runs. The command stages a file only after it removes its last conflict marker.
+
+## Contract 2 sync at 7bfef1b16
+
+Decision 51ea145b enables the Contract 2 Apps host. Existing Apps v2 builds
+need the scheduled rebuild and backup procedure before deployment. The
+Cloud v1 forwarding, browser handoff and publishing carve-outs in
+[issue #194](https://github.com/shuv1337/executor/issues/194) still apply.
+
+The upstream per-member webhook fan-out is deferred. A public HTTP
+request lacks the verified invocation required to obtain a member's
+account, even when the app verifies a webhook signature.
+
+Contract 2 uses an invocation allowance in place of the previous app
+copy's lifetime subrequest allowance. The superseded lifetime cutoff
+fixtures leave with that runtime. The upstream cross-invocation allowance
+test covers the replacement.
+
+Keep both parents of the sync commit when landing it. If GitHub adds a
+merge commit, carry the sync's release-note trailer into that commit
+because published release notes read first-parent history.

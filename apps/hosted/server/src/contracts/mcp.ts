@@ -20,6 +20,7 @@ import type {
   AppId,
   ApprovalRequestId,
   Executor,
+  OwnerId,
   ToolCallResult,
   ToolResumeResult,
 } from "@executor-js/sdk/core";
@@ -261,6 +262,7 @@ export interface McpBackendExtender {
     backend: B,
     request: {
       readonly executor: Effect.Effect<Executor, Error>;
+      readonly owner: OwnerId;
       readonly caller: Effect.Effect<HostedMcpCaller, Error>;
       readonly pins: (
         app: AppId,

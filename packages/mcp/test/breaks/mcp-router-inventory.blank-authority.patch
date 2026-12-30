@@ -1,9 +1,11 @@
 diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
 --- a/packages/mcp/src/implementation/surface-tools.ts
 +++ b/packages/mcp/src/implementation/surface-tools.ts
-@@ -192,5 +192,4 @@
-         ? { ...(yield* backend.startDiscovery("routers")), verify: backend.discoveryAuthority }
-         : undefined;
--    if (snapshot?.authority === "") return undefined;
-     const inventory = snapshot?.authority === undefined ? backend : snapshot.discovery;
-     const apps = yield* surfaceApps(inventory);
+@@ -167,7 +167,6 @@
+         backend.startDiscovery !== undefined && backend.discoveryAuthority !== undefined
+           ? { ...(yield* backend.startDiscovery("routers")), verify: backend.discoveryAuthority }
+           : undefined;
+-      if (snapshot?.authority === "") return { tools: [] };
+       const inventory =
+         snapshot?.authority === undefined ? backend : { ...backend, ...snapshot.discovery };
+       const apps = inventory === backend ? surface.apps : yield* surfaceApps(inventory);

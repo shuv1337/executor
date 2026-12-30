@@ -2,7 +2,7 @@ import { ConnectionAccountUnlinked } from "./app-accounts.ts";
 import { withLegacyKeys } from "@executor-js/utils/legacy-keys";
 import { RequiredAction } from "./authorization.ts";
 
-import { appDataErrors, AppDataSnapshot, AppId, VersionId, Json } from "@executor-js/sdk/core";
+import { AppDataErrors, AppDataSnapshot, AppId, VersionId, Json } from "@executor-js/sdk/core";
 import { Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api";
 import {
@@ -20,7 +20,7 @@ const payload = Schema.Struct({
 }).pipe(withLegacyKeys({ version: "deployment" }));
 const errors = [
   ConnectionAccountUnlinked,
-  ...appDataErrors,
+  ...AppDataErrors.members,
   OrganizationForbidden,
   AuthenticationUnavailable,
   Unauthorized,

@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/session-store.ts b/packages/mcp/src/implementation/session-store.ts
+--- a/packages/mcp/src/implementation/session-store.ts
++++ b/packages/mcp/src/implementation/session-store.ts
+@@ -28,7 +28,7 @@
+ export const mcpSessionStore =
+   (kv: McpMetadataStorage) =>
+   (mode: ElicitationMode): McpServer.SessionStore => {
+-    const key = (sessionId: string) => `${prefix}${mode}:${sessionId}`;
++    const key = (sessionId: string) => `${prefix}${sessionId}`;
+     const prune = (now: number) => {
+       const ages = Array.from(kv.list({ prefix }), ([name, value]) => {
+         const record = decodeRecord(value);

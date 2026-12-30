@@ -56,11 +56,22 @@
             "maxSize": 524288,
             "description": "Optional UTF-8 Markdown README extracted from the bundle at publish time."
           },
+          "preview": {
+            "type": "blob",
+            "accept": ["application/vnd.executor.preview+cbor"],
+            "maxSize": 8388608,
+            "description": "Optional offline preview built from a recorded build at publish time: deterministic DAG-CBOR {format: 'executor.preview/1', files: [{path, bytes}]} sorted by UTF-8 path, served sandboxed under its CID."
+          },
           "screenshots": {
             "type": "array",
             "maxLength": 5,
             "items": { "type": "ref", "ref": "#screenshot" },
             "description": "Optional visual screenshots extracted from the package at publish time."
+          },
+          "skills": {
+            "type": "array",
+            "items": { "type": "ref", "ref": "#skill" },
+            "description": "Optional index of static skills and their UTF-8 files in the signed bundle. Executor limits the UTF-8 JSON encoding of this array to 24 KiB."
           },
           "integrity": {
             "type": "string",
@@ -98,6 +109,23 @@
       "properties": {
         "width": { "type": "integer", "minimum": 1 },
         "height": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "skill": {
+      "type": "object",
+      "required": ["name", "description", "files"],
+      "properties": {
+        "name": { "type": "string" },
+        "description": {
+          "type": "string",
+          "description": "Explore's excerpt of the description in SKILL.md."
+        },
+        "files": {
+          "type": "array",
+          "minLength": 1,
+          "items": { "type": "string" },
+          "description": "Relative paths under skills/<name>, starting with SKILL.md."
+        }
       }
     },
     "screenshot": {

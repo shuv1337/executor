@@ -1,9 +1,12 @@
-import { Clock, Effect, Option, Redacted, Schema } from "effect";
+import { Clock, Effect, Option, Redacted, Result, Schema } from "effect";
 import {
+  isListingSkillName,
+  listingSkills,
   PackageName,
   packageLabel,
   packageScope,
   registryListingLookupNames,
+  SourceFilePath,
   type AppId,
   type OwnerId,
 } from "@executor-js/sdk/core";
@@ -17,11 +20,14 @@ import {
   iconMimeTypes,
   LabelRecord,
   maxIconBytes,
+  maxPreviewBytes,
   maxReadmeBytes,
   maxScreenshotBytes,
   maxScreenshots,
   PackageRecord,
+  previewMimeType,
   readmeMimeType,
+  RecordKey,
   VersionRecord,
   type AspectRatio,
   type BlobRef,
@@ -36,6 +42,8 @@ import {
 import {
   handleVerificationPath,
   PackageRegistryError,
+  previewPageUrl,
+  skillBaseUrl,
   type ActiveLabel,
   type BundleView,
   type DidDocument,
@@ -48,6 +56,7 @@ import {
   type ResolvedVersion,
   type ResolveQuery,
   type ScreenshotView,
+  type SkillView,
 } from "../contracts/registry.ts";
 import type {
   PackageRepository,
@@ -55,7 +64,14 @@ import type {
   StoredRecord,
 } from "../contracts/repository.ts";
 import { fromBase64, sha256, toBase32, utf8 } from "./bytes.ts";
-import { packBundle, verifyBundle, type BundleFile } from "./bundle.ts";
+import {
+  packBundle,
+  previewFormat,
+  readBundleFile,
+  unpackBundle,
+  verifyBundle,
+  type BundleFile,
+} from "./bundle.ts";
 import { Cid, cidFor } from "./cid.ts";
 import {
   documentFor,
@@ -84,6 +100,8 @@ import { compareVersions, parseRequest, parseVersion } from "./semver.ts";
 export const maxBundleBytes = 16 * 1024 * 1024;
 const maxListPages = 20;
 const maxRecordPage = 1024 * 1024;
+const maxVersionRecordBytes = 960 * 1024;
+const recordPageBudget = maxRecordPage - 64 * 1024;
 
 const fail = (reason: PackageFailure, dids?: { expectedDid?: string; actualDid?: string }) =>
   Effect.fail(new PackageRegistryError({ reason, ...dids }));
@@ -295,6 +313,7 @@ export interface PublishVersionInput {
   readonly manifest: VersionManifest;
   readonly files: ReadonlyArray<BundleFile>;
   readonly icon?: PublishIconInput;
+  readonly preview?: ReadonlyArray<BundleFile>;
   readonly commit?: string;
   readonly visibility: PackageVisibility;
 }
@@ -320,6 +339,8 @@ interface RepoView {
   ) => Effect.Effect<ReadonlyArray<Fetched>, PackageRegistryError>;
   readonly blob: (cid: Cid) => Effect.Effect<Uint8Array | null, PackageRegistryError>;
   readonly blobUrl: (cid: Cid) => string;
+  readonly previewUrl: (cid: Cid) => string;
+  readonly skillUrl: (versionRkey: string, skill: string) => string;
 }
 
 const atUri = (did: string, collection: Collection, rkey: string) =>
@@ -488,6 +509,8 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           Effect.map((blob) => blob?.bytes ?? null),
         ),
       blobUrl: (cid) => getBlobUrl(origin, identity.did, cid),
+      previewUrl: (cid) => previewPageUrl(origin, identity.did, cid.toString()),
+      skillUrl: (versionRkey, skill) => skillBaseUrl(origin, identity.did, versionRkey, skill),
     };
   };
 
@@ -550,6 +573,8 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
             Effect.map(Option.getOrNull),
           ),
         blobUrl: (cid) => getBlobUrl(pds, did, cid),
+        previewUrl: (cid) => previewPageUrl(pds, did, cid.toString()),
+        skillUrl: (versionRkey, skill) => skillBaseUrl(pds, did, versionRkey, skill),
       } satisfies RepoView;
     });
 
@@ -791,6 +816,17 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
       };
       const iconView = assetView(version.icon);
       const readmeView = assetView(version.readme);
+      const previewView = assetView(version.preview);
+      const previewCid =
+        version.preview === undefined ||
+        chosen.row.visibility !== "public" ||
+        yanked(chosen.row.cid)
+          ? undefined
+          : Cid.parse(version.preview.ref.$link);
+      const previewUrl =
+        previewCid !== undefined && previewCid.codec === "raw"
+          ? repo.previewUrl(previewCid)
+          : undefined;
       const screenshotViews = (version.screenshots ?? []).flatMap(
         (item: VersionScreenshot): ReadonlyArray<ScreenshotView> => {
           const view = assetView(item.image);
@@ -804,6 +840,18 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           ];
         },
       );
+      const skillViews: ReadonlyArray<SkillView> | undefined =
+        version.skills === undefined ||
+        version.skills.length === 0 ||
+        chosen.row.visibility !== "public" ||
+        yanked(chosen.row.cid)
+          ? undefined
+          : version.skills.map((skill) => ({
+              name: skill.name,
+              description: skill.description,
+              files: skill.files,
+              url: repo.skillUrl(rkeyOf(chosen.row.uri), skill.name),
+            }));
       const resolved: ResolvedVersion = {
         name: query.name,
         handle,
@@ -821,6 +869,9 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
         ...(iconView === undefined ? {} : { icon: iconView }),
         ...(readmeView === undefined ? {} : { readme: readmeView }),
         ...(screenshotViews.length === 0 ? {} : { screenshots: screenshotViews }),
+        ...(skillViews === undefined ? {} : { skills: skillViews }),
+        ...(previewView === undefined ? {} : { preview: previewView }),
+        ...(previewUrl === undefined ? {} : { previewUrl }),
         manifest: version.manifest,
         visibility: chosen.row.visibility,
         publishedAt: version.createdAt,
@@ -885,7 +936,7 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
       return { identity, key: yield* keyFor(identity) };
     });
 
-  const put = (input: {
+  const prepareRecord = (input: {
     readonly did: Did;
     readonly collection: Collection;
     readonly rkey: string;
@@ -899,7 +950,12 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
       const signed = yield* signRecord(input.key, input.record).pipe(
         Effect.mapError(() => new PackageRegistryError({ reason: "invalid-manifest" })),
       );
-      return yield* repository.putRecord({
+      if (
+        input.collection === collections.version &&
+        utf8(JSON.stringify(signed.value)).length > maxVersionRecordBytes
+      )
+        return yield* fail("version-record-too-large");
+      return {
         did: input.did,
         collection: input.collection,
         rkey: input.rkey,
@@ -908,8 +964,10 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
         visibility: input.visibility,
         owner: input.owner,
         app: input.app,
-      });
+      } satisfies StoredRecord;
     });
+  const put = (input: Parameters<typeof prepareRecord>[0]) =>
+    Effect.flatMap(prepareRecord(input), repository.putRecord);
 
   const decodeStored = <A>(row: StoredRecord, schema: Schema.Codec<A, unknown>) =>
     decodeRecord(row.bytes).pipe(
@@ -1003,6 +1061,25 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
         Effect.mapError(() => new PackageRegistryError({ reason: "invalid-source" })),
       );
       if (bundle.bytes.length > maxBundleBytes) return yield* fail("invalid-source");
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+      const skills = listingSkills(
+        input.files.flatMap((file) => {
+          if (!file.path.startsWith("skills/")) return [];
+          try {
+            return [
+              { path: file.path, content: decoder.decode(file.bytes), bytes: file.bytes.length },
+            ];
+          } catch {
+            return [];
+          }
+        }),
+      );
+      if (Result.isFailure(skills))
+        return yield* new PackageRegistryError({
+          reason: "skill-listing-limit",
+          skillLimit: skills.failure,
+        });
+      const skillAssets = skills.success;
       const iconAsset = yield* Effect.gen(function* () {
         if (input.icon === undefined) return undefined;
         if (
@@ -1066,6 +1143,13 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
         }
         return results;
       });
+      const previewAsset = yield* Effect.gen(function* () {
+        if (input.preview === undefined || input.preview.length === 0) return undefined;
+        if (!input.preview.some((file) => file.path === "index.html")) return undefined;
+        const packed = yield* packBundle(input.preview, previewFormat).pipe(Effect.option);
+        if (Option.isNone(packed) || packed.value.bytes.length > maxPreviewBytes) return undefined;
+        return packed.value;
+      });
       const identity = yield* writeWhileOwnerExists(
         input.owner,
         Effect.gen(function* () {
@@ -1078,7 +1162,7 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           );
           const packageRow =
             existingPackage ??
-            (yield* put({
+            (yield* prepareRecord({
               did: identity.did,
               collection: collections.package,
               rkey: label,
@@ -1099,7 +1183,7 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
                   : { license: input.manifest.license }),
                 createdAt,
               },
-            })).record;
+            }));
           if (packageRow.app !== null && packageRow.app !== input.app)
             return yield* fail("forbidden");
           if (packageRow.visibility !== input.visibility) return yield* fail("visibility-changed");
@@ -1112,6 +1196,88 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           const stored =
             existingVersion ??
             (yield* Effect.gen(function* () {
+              const versionPayload = {
+                $type: collections.version,
+                package: {
+                  uri: atUri(identity.did, collections.package, label),
+                  cid: packageRow.cid,
+                },
+                publisher: identity.did,
+                version,
+                manifest: input.manifest,
+                bundle: {
+                  $type: "blob" as const,
+                  ref: { $link: bundle.cid.toString() },
+                  mimeType: bundleMimeType,
+                  size: bundle.bytes.length,
+                },
+                ...(iconAsset === undefined
+                  ? {}
+                  : {
+                      icon: {
+                        $type: "blob" as const,
+                        ref: { $link: iconAsset.cid.toString() },
+                        mimeType: iconAsset.mimeType,
+                        size: iconAsset.bytes.length,
+                      },
+                    }),
+                ...(readmeAsset === undefined
+                  ? {}
+                  : {
+                      readme: {
+                        $type: "blob" as const,
+                        ref: { $link: readmeAsset.cid.toString() },
+                        mimeType: readmeAsset.mimeType,
+                        size: readmeAsset.bytes.length,
+                      },
+                    }),
+                ...(screenshotAssets.length === 0
+                  ? {}
+                  : {
+                      screenshots: screenshotAssets.map((shot) => ({
+                        image: {
+                          $type: "blob" as const,
+                          ref: { $link: shot.cid.toString() },
+                          mimeType: shot.mimeType,
+                          size: shot.bytes.length,
+                        },
+                        ...(shot.alt === undefined ? {} : { alt: shot.alt }),
+                        ...(shot.aspectRatio === undefined
+                          ? {}
+                          : { aspectRatio: shot.aspectRatio }),
+                      })),
+                    }),
+                ...(skillAssets.length === 0 ? {} : { skills: skillAssets }),
+                ...(previewAsset === undefined
+                  ? {}
+                  : {
+                      preview: {
+                        $type: "blob" as const,
+                        ref: { $link: previewAsset.cid.toString() },
+                        mimeType: previewMimeType,
+                        size: previewAsset.bytes.length,
+                      },
+                    }),
+                integrity: bundle.integrity,
+                ...(input.commit === undefined ? {} : { source: { commit: input.commit } }),
+                createdAt,
+              };
+              const validatedVersion = Schema.decodeUnknownOption(VersionRecord)({
+                ...versionPayload,
+                sig: { $bytes: "AA" },
+              });
+              if (Option.isNone(validatedVersion)) return yield* fail("invalid-source");
+              const prepared = yield* prepareRecord({
+                did: identity.did,
+                collection: collections.version,
+                rkey,
+                key,
+                visibility: input.visibility,
+                owner: input.owner,
+                app: null,
+                record: versionPayload,
+              });
+              if (existingPackage === null) yield* repository.putRecord(packageRow);
               yield* repository.putBlob({
                 did: identity.did,
                 cid: bundle.cid.toString(),
@@ -1140,6 +1306,16 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
                   owner: input.owner,
                 });
               }
+              if (previewAsset !== undefined) {
+                yield* repository.putBlob({
+                  did: identity.did,
+                  cid: previewAsset.cid.toString(),
+                  bytes: previewAsset.bytes,
+                  mimeType: previewMimeType,
+                  visibility: input.visibility,
+                  owner: input.owner,
+                });
+              }
               for (const shot of screenshotAssets) {
                 yield* repository.putBlob({
                   did: identity.did,
@@ -1150,70 +1326,7 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
                   owner: input.owner,
                 });
               }
-              const written = yield* put({
-                did: identity.did,
-                collection: collections.version,
-                rkey,
-                key,
-                visibility: input.visibility,
-                owner: input.owner,
-                app: null,
-                record: {
-                  $type: collections.version,
-                  package: {
-                    uri: atUri(identity.did, collections.package, label),
-                    cid: packageRow.cid,
-                  },
-                  publisher: identity.did,
-                  version,
-                  manifest: input.manifest,
-                  bundle: {
-                    $type: "blob",
-                    ref: { $link: bundle.cid.toString() },
-                    mimeType: bundleMimeType,
-                    size: bundle.bytes.length,
-                  },
-                  ...(iconAsset === undefined
-                    ? {}
-                    : {
-                        icon: {
-                          $type: "blob",
-                          ref: { $link: iconAsset.cid.toString() },
-                          mimeType: iconAsset.mimeType,
-                          size: iconAsset.bytes.length,
-                        },
-                      }),
-                  ...(readmeAsset === undefined
-                    ? {}
-                    : {
-                        readme: {
-                          $type: "blob",
-                          ref: { $link: readmeAsset.cid.toString() },
-                          mimeType: readmeAsset.mimeType,
-                          size: readmeAsset.bytes.length,
-                        },
-                      }),
-                  ...(screenshotAssets.length === 0
-                    ? {}
-                    : {
-                        screenshots: screenshotAssets.map((shot) => ({
-                          image: {
-                            $type: "blob" as const,
-                            ref: { $link: shot.cid.toString() },
-                            mimeType: shot.mimeType,
-                            size: shot.bytes.length,
-                          },
-                          ...(shot.alt === undefined ? {} : { alt: shot.alt }),
-                          ...(shot.aspectRatio === undefined
-                            ? {}
-                            : { aspectRatio: shot.aspectRatio }),
-                        })),
-                      }),
-                  integrity: bundle.integrity,
-                  ...(input.commit === undefined ? {} : { source: { commit: input.commit } }),
-                  createdAt,
-                },
-              });
+              const written = yield* repository.putRecord(prepared);
               return written.record;
             }));
           const kept = yield* decodeStored(stored, VersionRecord);
@@ -1497,6 +1610,23 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
             ];
           },
         );
+        const previewCid =
+          latest.record.preview === undefined
+            ? undefined
+            : Cid.parse(latest.record.preview.ref.$link);
+        const bundleCid = Cid.parse(latest.record.bundle.ref.$link);
+        const skills: ReadonlyArray<SkillView> | undefined =
+          bundleCid === undefined ||
+          bundleCid.codec !== "raw" ||
+          latest.record.skills === undefined ||
+          latest.record.skills.length === 0
+            ? undefined
+            : latest.record.skills.map((skill) => ({
+                name: skill.name,
+                description: skill.description,
+                files: skill.files,
+                url: skillBaseUrl(origin, row.did, latest.row.rkey, skill.name),
+              }));
         const title = latest.record.manifest.executor?.title;
         items.push({
           name: fullName,
@@ -1512,6 +1642,10 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           ...(icon === undefined ? {} : { icon }),
           ...(readme === undefined ? {} : { readme }),
           ...(screenshots.length === 0 ? {} : { screenshots }),
+          ...(skills === undefined ? {} : { skills }),
+          ...(previewCid === undefined || previewCid.codec !== "raw"
+            ? {}
+            : { previewUrl: previewPageUrl(origin, row.did, previewCid.toString()) }),
         });
       }
       return items.sort((left, right) =>
@@ -1528,6 +1662,107 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
       const stored = yield* repository.getBlob(did, parsed.toString());
       if (stored === null || !ensureVisible(viewer)(stored)) return yield* fail("not-found");
       return { bytes: stored.bytes, mimeType: stored.mimeType ?? null };
+    });
+
+  const previewFile = (did: Did, cid: string, path: string) =>
+    Effect.gen(function* () {
+      const parsed = Cid.parse(cid);
+      if (parsed === undefined || parsed.codec !== "raw" || !isLocalDid(did))
+        return yield* fail("not-found");
+      const live = yield* livePublisher(did);
+      if (live === null) return yield* fail("not-found");
+      const repo = localRepo(live.identity, null);
+      const versions = yield* repo.list(collections.version, "");
+      const showing = versions.flatMap((row) => {
+        const record = Schema.decodeUnknownOption(VersionRecord)(row.value);
+        return Option.isSome(record) &&
+          row.visibility === "public" &&
+          record.value.preview?.ref.$link === parsed.toString()
+          ? [row]
+          : [];
+      });
+      if (showing.length === 0) return yield* fail("not-found");
+      const labels = yield* repo.list(collections.label, "");
+      const decodedLabels = labels.flatMap((row) =>
+        Option.match(Schema.decodeUnknownOption(LabelRecord)(row.value), {
+          onNone: () => [],
+          onSome: (record) => [{ rkey: rkeyOf(row.uri), issuer: did, record }],
+        }),
+      );
+      const withdrawn = showing.every((row) =>
+        effectiveLabels(decodedLabels, row.cid).some((active) => active.val === "yanked"),
+      );
+      if (withdrawn) return yield* fail("not-found");
+      const bytes = yield* repo.blob(parsed);
+      if (bytes === null) return yield* fail("not-found");
+      const actual = yield* cidFor("raw", bytes);
+      if (!actual.equals(parsed)) return yield* fail("integrity-mismatch");
+      const files = yield* unpackBundle(bytes, previewFormat).pipe(
+        Effect.mapError(() => new PackageRegistryError({ reason: "invalid-response" })),
+      );
+      const file = files.find((entry) => entry.path === path);
+      if (file === undefined) return yield* fail("not-found");
+      return file.bytes;
+    });
+
+  const skillFile = (
+    did: Did,
+    versionRkey: string,
+    skillName: string,
+    path: string,
+    options?: { readonly ifNoneMatch?: string },
+  ) =>
+    Effect.gen(function* () {
+      if (
+        !isLocalDid(did) ||
+        !Schema.is(RecordKey)(versionRkey) ||
+        !isListingSkillName(skillName) ||
+        !Schema.is(SourceFilePath)(path)
+      )
+        return yield* fail("not-found");
+      const live = yield* livePublisher(did);
+      if (live === null) return yield* fail("not-found");
+      const repo = localRepo(live.identity, null);
+      const row = yield* repo.record(collections.version, versionRkey);
+      if (row === null || row.visibility !== "public") return yield* fail("not-found");
+      const record = Schema.decodeUnknownOption(VersionRecord)(row.value);
+      if (
+        Option.isNone(record) ||
+        !(record.value.skills ?? []).some(
+          (skill) => skill.name === skillName && skill.files.includes(path),
+        )
+      )
+        return yield* fail("not-found");
+      const labels = yield* repo.list(collections.label, `${versionRkey}:`);
+      const decodedLabels = labels.flatMap((labelRow) =>
+        Option.match(Schema.decodeUnknownOption(LabelRecord)(labelRow.value), {
+          onNone: () => [],
+          onSome: (labelRecord) => [
+            { rkey: rkeyOf(labelRow.uri), issuer: did, record: labelRecord },
+          ],
+        }),
+      );
+      if (effectiveLabels(decodedLabels, row.cid).some((active) => active.val === "yanked"))
+        return yield* fail("not-found");
+      const etag = `W/"${row.cid}"`;
+      if (
+        options?.ifNoneMatch !== undefined &&
+        options.ifNoneMatch
+          .split(",")
+          .some((token) => token.trim() === etag || token.trim() === "*")
+      )
+        return { _tag: "not-modified" as const, etag };
+      const bundleCid = Cid.parse(record.value.bundle.ref.$link);
+      if (bundleCid === undefined || bundleCid.codec !== "raw") return yield* fail("not-found");
+      const bytes = yield* repo.blob(bundleCid);
+      if (bytes === null) return yield* fail("not-found");
+      const actual = yield* cidFor("raw", bytes);
+      if (!actual.equals(bundleCid)) return yield* fail("integrity-mismatch");
+      const file = yield* readBundleFile(bytes, `skills/${skillName}/${path}`).pipe(
+        Effect.mapError(() => new PackageRegistryError({ reason: "invalid-response" })),
+      );
+      if (file === undefined) return yield* fail("not-found");
+      return { _tag: "ok" as const, etag, bytes: file };
     });
 
   const bundle = (did: Did, cid: string, viewer: OwnerId | null) =>
@@ -1584,6 +1819,8 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
     explore,
     owned,
     bundle,
+    previewFile,
+    skillFile,
     resolveHandle,
     publisherIdentity,
     claimHandle,
@@ -1613,13 +1850,28 @@ export const makePackageRegistry = (options: PackageRegistryOptions) => {
           ),
           Effect.map((rows) => {
             if (rows === null) return null;
-            const page = rows
-              .filter((row) => cursor === undefined || rkeyOf(row.uri) > cursor)
-              .slice(0, limit);
-            const last = page.at(-1);
+            const remaining = rows.filter(
+              (row) => cursor === undefined || rkeyOf(row.uri) > cursor,
+            );
+            const records: Array<{
+              readonly uri: string;
+              readonly cid: string;
+              readonly value: JsonValue;
+            }> = [];
+            let bytes = 64;
+            for (const row of remaining) {
+              if (records.length >= limit) break;
+              const item = { uri: row.uri, cid: row.cid, value: row.value };
+              const itemBytes = utf8(JSON.stringify(item)).length + 1;
+              if (records.length > 0 && bytes + itemBytes > recordPageBudget) break;
+              records.push(item);
+              bytes += itemBytes;
+            }
+            const last = records.at(-1);
+            const hasMore = records.length < remaining.length;
             return {
-              records: page.map((row) => ({ uri: row.uri, cid: row.cid, value: row.value })),
-              ...(last === undefined || page.length < limit ? {} : { cursor: rkeyOf(last.uri) }),
+              records,
+              ...(last === undefined || !hasMore ? {} : { cursor: rkeyOf(last.uri) }),
             };
           }),
         ),

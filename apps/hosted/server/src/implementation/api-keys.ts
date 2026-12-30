@@ -1,11 +1,12 @@
 import { apiKey } from "@better-auth/api-key";
 import type { GenericEndpointContext } from "@better-auth/core";
 import { fullAuthority } from "@executor-js/authorization";
-import { authCall } from "@executor-js/mcp-auth/oauth";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { authCall, runAuth } from "@executor-js/mcp-auth/oauth";
+import { APIError, getSessionFromCtx } from "better-auth/api";
 import { Effect, Option, Redacted, Schema } from "effect";
 import { ApiKeyId, ApiKeyMetadata, CreateApiKey, managedKeyName } from "../contracts/api-keys.ts";
 import { OrganizationId } from "../contracts/organization.ts";
+import { requireSessionOrganization } from "./session-organization.ts";
 
 export const apiKeys = apiKey({
   defaultPrefix: "exp_",
@@ -18,7 +19,7 @@ export const apiKeys = apiKey({
 });
 
 const KeyMetadata = Schema.NullOr(ApiKeyMetadata);
-export const apiKeyManagement = createAuthMiddleware(async (ctx) => {
+export const apiKeyManagement = async (ctx: GenericEndpointContext) => {
   if (!ctx.path?.startsWith("/api-key/") || ctx.request === undefined) return;
   if (ctx.headers?.has("authorization")) throw new APIError("FORBIDDEN");
   if (ctx.method !== "GET" && ctx.headers?.get("origin") !== new URL(ctx.context.baseURL).origin)
@@ -46,11 +47,12 @@ export const apiKeyManagement = createAuthMiddleware(async (ctx) => {
         throw new APIError("FORBIDDEN", {
           message: "You are not a member of that organization.",
         });
+      await runAuth(requireSessionOrganization(ctx, organization));
     }
   }
   if (!["/api-key/create", "/api-key/list", "/api-key/get", "/api-key/delete"].includes(ctx.path))
     throw new APIError("NOT_FOUND");
-});
+};
 
 const identity = (
   ctx: GenericEndpointContext,

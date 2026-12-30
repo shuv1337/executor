@@ -4,18 +4,19 @@
 export const executorSkillDigests: Readonly<Record<string, string>> = {
   "app-authoring/SKILL.md": "ed6db6523c64478fe18fa460f46d0f00718b75d2ed40baf9b1ba0bacf8b3f89e",
   "app-authoring/accounts.md": "7e06e78d4c8d1918a0c5bf5c224930a0eaefb60cad6833675c5feafffea4f230",
-  "app-authoring/deploy.md": "5fb3388b662cba0d520966577a27f51a208dcbffb2b5faff4f71add70a54190a",
+  "app-authoring/deploy.md": "1fa4a75d47788852bed52c61c746116a209f34739bc8078801a852e7161e2560",
   "app-authoring/events.md": "421c322f147a6da7a0bdc5513367e25b96667cf34f74b71918c84fdbe91727d1",
-  "app-authoring/integrations.md": "d9c080ac74cf1c1439e620b10b8355ae5cc82a2dc7f9e47d05755591cc32f0a2",
+  "app-authoring/integrations.md": "6642855cf50a2a12e6855205f6f34ea6ee1624b9800f0879352234708349c1c4",
   "app-authoring/starter.md": "382bd769d7b10e9c09eaa2367755f23153a31a484aaca9c449ab4aac7d61e224",
   "app-authoring/storage.md": "d2c2288c8a6dafa0a88f09e7e91409d9afc08158205ea6d25064d0dee67a33df",
-  "app-authoring/tools.md": "769e384ff6ef4c9a7c796da0ba96e8ca289faac746b3c069df5ace5ef8df63f7",
+  "app-authoring/tools.md": "dc73393af223f6580c64ad9264070c54612c12bbc8dd4489637342851d0a50c3",
   "app-authoring/ui.md": "c272d2aaf325aa6f02b95446f610dd7067f35f03d00e6e56b85d80ad586236e4",
   "app-authoring/upgrades/0.0.1-beta.38.md": "0e0e38e0334fbece5bdb8264a32be4f36cef9c51705e8f6b749dc0d3b86dcdb5",
   "app-authoring/upgrades/0.0.1-beta.90.md": "38c727888b2773efa1d83795e8704f7c38ad9ec27c62fcdd89b5177ec5e338c3",
   "app-authoring/webhooks.md": "8b6e4fa3fbc1641bfa741bc449d8ff1b1db7c7923c2ddec0a134be7a2f7de5d8",
   "app-authoring/workflows.md": "1496edbdb85e138715efa138c63068a11674e6188179f6ee0a92b81e6d9d63e2",
+  "app-publishing/SKILL.md": "6cac5d90ca82e2f5e83141ac39250051205317d2398af2658cf0a7eeab3ca87e",
   "code-mode/SKILL.md": "9dcffacd8e00fc33bc92cdfec12f710e716e81829770952f9779464b25c571c2",
-  "executor/SKILL.md": "faa5c5d647873aee2af939130d919fc68daa89be9448f4f9484836041cee0023",
+  "executor/SKILL.md": "a30f07c1d49cde4a811ead7832f51201bfd5a0630d136f82e49ca61ac650b1f3",
   "executor/feedback.md": "e7a448e274103a1c643e4fd0731c0582b48584983fe6cc8a5d9a9d0ee36c19a8"
 };

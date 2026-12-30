@@ -1,8 +1,9 @@
 diff --git a/packages/app-management/src/implementation/hosts.ts b/packages/app-management/src/implementation/hosts.ts
+index ffac728f0..6c06c827d 100644
 --- a/packages/app-management/src/implementation/hosts.ts
 +++ b/packages/app-management/src/implementation/hosts.ts
-@@ -90,7 +90,6 @@ export const toolsTarget = <E, R>(
-     const host = yield* namedHost(flag);
+@@ -135,7 +135,6 @@ export const toolsTarget = <E, R>(
+     const host = yield* targetHost(flag);
      if (Option.isNone(host)) {
        if (localServer === undefined) return yield* new ToolsSignInRequired({});
 -      if (Option.isSome(organization)) return yield* organizationRefused();

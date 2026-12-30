@@ -43,3 +43,24 @@ and their SQL unchanged.
 An old profile has no trustworthy identity timestamp; leave these null until
 a passing check supplies an identity. Older writers continue to use `info`.
 Preserve that ID and name on future syncs.
+
+The sync to upstream `7bfef1b16` adds no Cloud journal entries. Cloud upstream
+19–24 remain deferred, including the four new cleanup steps.
+
+| Upstream Cloud ID | Name                                |
+| ----------------- | ----------------------------------- |
+| 21                | `drop_setup_skip_assignments`       |
+| 22                | `drop_v1_session_handoff`           |
+| 23                | `drop_org_setup_edit_triggers`      |
+| 24                | `drop_org_setup_domain_and_applied` |
+
+Hosted keeps its issued IDs and the deferred gap at 14. The two new indexes
+are built concurrently on an existing Postgres database before the journal
+steps record them. A fresh database creates any missing indexes in the steps.
+
+| Upstream hosted ID | Fork ID | Name                                    | Status   |
+| ------------------ | ------- | --------------------------------------- | -------- |
+| 15                 |         | `drop_personal_accounts_backup`         | Deferred |
+| 16                 |         | `drop_dead_account_and_connection_cols` | Deferred |
+| 17                 | 16      | `tool_call_status_index`                | Included |
+| 18                 | 17      | `tool_call_app_index`                   | Included |

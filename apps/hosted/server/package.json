@@ -21,12 +21,12 @@
     "./events": "./src/implementation/events.ts",
     "./app-ui": "./src/app-ui.ts",
     "./app-ui/contracts": "./src/contracts/app-ui.ts",
+    "./mobile/contracts": "./src/contracts/mobile.ts",
     "./provisioning": "./src/implementation/provisioning.ts",
     "./migrations": "./src/implementation/migrations.ts",
     "./organization-icon": "./src/contracts/organization-icon.ts",
     "./setup": "./src/contracts/setup.ts",
     "./sign-in-origin": "./src/contracts/sign-in-origin.ts",
-    "./browser": "./src/browser.ts",
     "./browser/contracts": "./src/contracts/browser.ts",
     "./app-management": "./src/app-management.ts",
     "./document": "./src/implementation/document.ts",
@@ -38,7 +38,6 @@
   "dependencies": {
     "@better-auth/api-key": "1.7.20",
     "@better-auth/core": "1.7.20",
-    "@better-auth/oauth-provider": "1.7.20",
     "@executor-js/app-management": "workspace:*",
     "@executor-js/app-registry": "workspace:*",
     "@executor-js/app-templates": "workspace:*",
@@ -53,9 +52,10 @@
     "@executor-js/utils": "workspace:*",
     "apps": "workspace:*",
     "better-auth": "1.7.20",
-    "effect": "4.1.4"
+    "effect": "4.2.1"
   },
   "devDependencies": {
-    "@executor-js/lab": "workspace:*"
+    "@executor-js/lab": "workspace:*",
+    "fumadb-effect": "workspace:*"
   }
 }

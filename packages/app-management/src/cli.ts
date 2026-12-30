@@ -43,8 +43,6 @@ import {
   ToolListingTimedOut,
   ToolName,
   ToolResumeFailure,
-  wireRevision,
-  wireRevisionHeader,
   type App,
   type ToolCallResult,
 } from "@executor-js/sdk/core";
@@ -57,6 +55,7 @@ import {
   CallApprovalPending,
   CallInputRejected,
   CallReturnedError,
+  HeaderVariableUnset,
   HostRecovery,
   HostRequestFailed,
   KeyringLocked,
@@ -64,6 +63,7 @@ import {
   LoginFailed,
   SignInStateInvalid,
   SignOutUnconfirmed,
+  SourceOutputNotEmpty,
   SourceRejected,
   PageNotBuiltLocally,
   ToolCallRefused,
@@ -78,16 +78,27 @@ import {
   hostDiagnostic,
   readAnswer,
 } from "./implementation/host-diagnostic.ts";
-import { hostFlag, namedHost, type LocalServer } from "./implementation/hosts.ts";
+import {
+  credentials,
+  profileFlag,
+  targetFlags,
+  targetHost,
+  type LocalServer,
+  type TargetFlags,
+} from "./implementation/hosts.ts";
 import type { AppAccess, appManagementApi } from "./contracts/api.ts";
 import type { frameworkApi } from "./contracts/framework.ts";
 import {
   RegistryOrigin,
   appManagementSession,
   gitSession,
+  hostHeaders,
   sessionRefreshMarginMs,
   toolsLogin,
+  type HostHeaders,
 } from "./implementation/node-auth.ts";
+import { canParseUrl } from "@executor-js/utils/url";
+import { headerEnvSetting } from "./contracts/header-env.ts";
 
 export { credentialStoreCallRunning } from "./implementation/node-auth.ts";
 
@@ -123,7 +134,7 @@ const organization = Flag.String("organization").pipe(
   ),
   Flag.optional,
 );
-const connection = { host: hostFlag, organization };
+const connection = { host: targetFlags, organization };
 const app = Flag.String("app").pipe(
   Flag.withSchema(AppId),
   Flag.withDescription("App ID, such as app_…; executor apps list prints each app's id"),
@@ -169,54 +180,34 @@ export const loadModule = <M>(module: string, load: () => Promise<M>) =>
   });
 interface Host {
   readonly origin: string;
-  readonly local?: Redacted.Redacted<string>;
+  readonly source: Effect.Success<ReturnType<typeof credentials>>;
 }
-const access = ({ origin: host, local: localToken }: Host, organization: Option.Option<string>) =>
+const access = ({ origin: host, source }: Host, organization: Option.Option<string>) =>
   Effect.gen(function* () {
-    if (localToken !== undefined) {
+    if (source.kind === "token") {
+      if (Option.isNone(organization))
+        return yield* new AppClientError({ reason: "authentication" });
+      return { token: source.token, organization: organization.value };
+    }
+    if (source.kind === "local") {
       if (Option.isSome(organization))
         return yield* new AppClientError({ reason: "authentication" });
-      return { token: localToken, organization: undefined };
+      return { token: source.token, organization: undefined };
     }
-    yield* Schema.decodeUnknownEffect(RegistryOrigin)(host).pipe(
-      Effect.mapError(() => new LoginFailed({ reason: "host" })),
-    );
-    const token = yield* Config.Redacted("EXECUTOR_ACCESS_TOKEN").pipe(Config.option);
-    if (Option.isSome(token)) {
-      if (Option.isNone(organization))
-        return yield* new AppClientError({ reason: "authentication", host });
-      return { token: token.value, organization: organization.value };
-    }
-    const local = yield* Config.Redacted("EXECUTOR_API_KEY").pipe(Config.option);
-    if (
-      Option.isSome(local) &&
-      Option.isNone(organization) &&
-      ["127.0.0.1", "localhost", "[::1]"].includes(new URL(host).hostname)
-    )
-      return { token: local.value, organization: undefined };
-    const session = Redacted.value(
-      yield* appManagementSession(host).pipe(
-        Effect.mapError((error) =>
-          Schema.is(AppClientError)(error) && error.host === undefined
-            ? new AppClientError({ reason: error.reason, host })
-            : error,
-        ),
-      ),
-    );
-
+    const session = Redacted.value(yield* appManagementSession(host, source.key));
     return {
       token: Redacted.make(session.accessToken),
       organization: Option.getOrElse(organization, () => session.organization),
     };
   });
-const transport = (host: string, token: Redacted.Redacted<string>, path = (url: string) => url) =>
+const transport = (host: string, token: Redacted.Redacted<string>, headers: HostHeaders) =>
   Effect.map(HttpClient.HttpClient, (client) =>
     client.pipe(
       HttpClient.mapRequest((request) =>
         request.pipe(
-          HttpClientRequest.updateUrl((url) => host + path(url)),
+          HttpClientRequest.updateUrl((url) => host + url),
+          HttpClientRequest.setHeaders(headers(host)),
           HttpClientRequest.bearerToken(token),
-          HttpClientRequest.setHeader(wireRevisionHeader, String(wireRevision)),
         ),
       ),
       HttpClient.transform((response) =>
@@ -286,7 +277,7 @@ const hostFailure = (error: HttpClientError.HttpClientError | Schema.SchemaError
       return new HostRequestFailed({ reason: "response" });
     const request = {
       method: error.request.method,
-      ...(URL.canParse(error.request.url) ? { path: new URL(error.request.url).pathname } : {}),
+      ...(canParseUrl(error.request.url) ? { path: new URL(error.request.url).pathname } : {}),
     };
     const response = error.response;
     if (response === undefined) return new HostRequestFailed({ reason: "network", ...request });
@@ -380,7 +371,7 @@ const cleanDecodedToolFailure = (
 const connect = (host: Host, organization: Option.Option<string>) =>
   Effect.gen(function* () {
     const target = yield* access(host, organization);
-    const httpClient = yield* transport(host.origin, target.token);
+    const httpClient = yield* transport(host.origin, target.token, yield* hostHeaders(host.origin));
     const [{ HttpApiClient }, { AppAccess, appManagementApi }, { frameworkApi }] =
       yield* loadModule("the app management API", () =>
         Promise.all([
@@ -419,8 +410,10 @@ const connect = (host: Host, organization: Option.Option<string>) =>
       };
     }
     const prefix = `/api/organizations/${encodeURIComponent(target.organization)}`;
-    const sdkClient = yield* transport(host.origin, target.token, (url) =>
-      url.replace(/^\/v1\//, `${prefix}/`),
+    const sdkClient = httpClient.pipe(
+      HttpClient.mapRequest(
+        HttpClientRequest.updateUrl((url) => String(url).replace(/^\/v1\//, `${prefix}/`)),
+      ),
     );
     const client = yield* HttpApiClient.makeWith(hostedManagementApi, { httpClient });
     const management: Management = client.appManagement;
@@ -471,8 +464,15 @@ const print =
 const workingSource = (host: Host, organization: Option.Option<string>, app: AppId) =>
   manage(host, organization, (api, tenant) => api.source({ params: { ...tenant, app } }));
 
-const gitAuthorization = (host: Host, organization: Option.Option<string>) =>
-  access(host, organization).pipe(Effect.map(({ token }) => `Bearer ${Redacted.value(token)}`));
+const gitHeaders = (host: Host, organization: Option.Option<string>, url: string) =>
+  Effect.gen(function* () {
+    const { token } = yield* access(host, organization);
+    const headers = yield* hostHeaders(host.origin);
+    return Redacted.make({
+      ...headers(url),
+      authorization: `Bearer ${Redacted.value(token)}`,
+    });
+  });
 
 type WorkingSource = Effect.Success<ReturnType<typeof workingSource>>;
 
@@ -507,7 +507,7 @@ const saveSource = (input: {
       });
     const pushed = yield* pushSource({
       url: source.gitUrl,
-      authorization: yield* gitAuthorization(input.host, input.organization),
+      headers: yield* gitHeaders(input.host, input.organization, source.gitUrl),
       expected: input.expected,
       remote: source.files,
       files: input.files,
@@ -861,6 +861,12 @@ const describeLoaded = (
       message: `${error.detail} Nothing was uploaded.`,
       details: { reason: error.reason },
     };
+  if (Schema.is(SourceOutputNotEmpty)(error))
+    return {
+      code: "SourceRejected",
+      message: `${error.directory} is not empty.`,
+      details: { reason: "invalid", paths: [] },
+    };
   if (Schema.is(SourceRejected)(error))
     return {
       code: "SourceRejected",
@@ -922,7 +928,10 @@ const describeLoaded = (
     return {
       code: "NotSignedIn",
       ...(error.host === undefined ? {} : { status: 401 }),
-      message: toolsNotSignedIn(error.host),
+      message:
+        error.host !== undefined && error.profile !== undefined && error.profile !== "default"
+          ? `Profile ${error.profile} needs a new sign-in. Run executor login --host ${error.host} --profile ${error.profile}.`
+          : toolsNotSignedIn(error.host),
       ...(recovery === undefined ? {} : { recovery }),
     };
   }
@@ -942,7 +951,17 @@ const describeLoaded = (
   if (Schema.is(SignOutUnconfirmed)(error))
     return {
       code: "SignOutUnconfirmed",
-      message: `The CLI removed its saved sign-in for ${error.host}, but could not read the system credential store to confirm it holds none. Unlock the store (for example GNOME Keyring or KWallet), then run executor logout --host ${error.host} again.`,
+      message: `The CLI removed its saved sign-in for ${error.host}, but could not read the system credential store to confirm it holds none. Unlock the store (for example GNOME Keyring or KWallet), then run executor logout --host ${error.host} --profile ${error.profile} again.`,
+    };
+  if (Schema.is(HeaderVariableUnset)(error))
+    return {
+      code: "HeaderVariableUnset",
+      message: `The ${error.header} header for ${error.host} comes from the environment variable ${error.variable}, which is not set. Nothing was sent.`,
+      recovery: {
+        action: `Set ${error.variable}, then run the command again.`,
+        instructions: `--header-env, passed to this command or saved by executor login for this host, sends ${error.header} with every request to ${error.host}, valued from ${error.variable}. Export ${error.variable} in the environment that runs executor, or run executor login --host ${error.host} --header-env ${error.header}=<VARIABLE> to read it from another variable.`,
+      },
+      details: { host: error.host, header: error.header, variable: error.variable },
     };
   if (Schema.is(KeyringLocked)(error))
     return {
@@ -952,7 +971,7 @@ const describeLoaded = (
   if (Schema.is(SignInStateInvalid)(error))
     return {
       code: "SignInStateInvalid",
-      message: `${error.file} is not a record this CLI wrote. Run executor logout to clear it, or remove the file.`,
+      message: `${error.file} is not a record this CLI wrote. Check the saved sign-in data or restore this file from a backup.`,
     };
   if (isPlatformError(error)) return { code: "LocalFileError", message: error.message };
   const wire = Schema.encodeUnknownOption(Schema.toCodecJson(Schema.Union(packageOperationErrors)))(
@@ -1010,17 +1029,17 @@ export const encodeAppFailure = (failure: AppCommandFailure): string =>
 export const appsCommand = <E = never, R = never>(
   localServer?: Effect.Effect<LocalServer, E, R>,
 ) => {
-  const withHost = <A, E2, R2>(
-    flag: Option.Option<string>,
-    run: (host: Host) => Effect.Effect<A, E2, R2>,
-  ) =>
+  const withHost = <A, E2, R2>(flag: TargetFlags, run: (host: Host) => Effect.Effect<A, E2, R2>) =>
     Effect.gen(function* () {
-      const named = yield* namedHost(flag);
+      const named = yield* targetHost(flag);
       if (Option.isSome(named)) {
         const validHost = Schema.is(RegistryOrigin)(named.value) ? named.value : undefined;
-        return yield* run({ origin: named.value }).pipe(
+        if (validHost === undefined) return yield* new LoginFailed({ reason: "host" });
+        return yield* run({
+          origin: validHost,
+          source: yield* credentials(validHost, flag.profile),
+        }).pipe(
           Effect.mapError((error) => {
-            if (validHost === undefined) return error;
             if (Schema.is(AppClientError)(error) && error.host === undefined)
               return new AppClientError({ reason: error.reason, host: validHost });
             if (
@@ -1038,9 +1057,10 @@ export const appsCommand = <E = never, R = never>(
       }
       if (localServer === undefined) return yield* new AppClientError({ reason: "authentication" });
       const { url, token } = yield* localServer;
-      return yield* run({ origin: url, local: token });
+      return yield* run({ origin: url, source: { kind: "local", token } });
     });
   return Command.make("apps").pipe(
+    Command.withGlobalFlags([headerEnvSetting]),
     Command.withDescription(
       `Create, edit, deploy, share, and install apps. Output is JSON on stdout. A failure exits 1 (2 when executor apps call needs approval) and prints the error's message, code, HTTP status and recovery on stderr; when stdout is not a terminal it also prints them as {"error": {"code", "status", "message", "recovery", "details", "update"}} on stdout; "update" says when a newer CLI release exists. Commands use --host, then EXECUTOR_HOST, then the host you signed in to last, then the local background Executor; --organization defaults to the one you signed in to`,
     ),
@@ -1060,6 +1080,7 @@ export const appsCommand = <E = never, R = never>(
     ]),
     Command.withSubcommands([
       Command.make("login", {
+        profile: profileFlag,
         host: Flag.String("host").pipe(
           Flag.withFallbackConfig(Config.String("EXECUTOR_HOST")),
           Flag.withDefault(hostedExecutorOrigin),
@@ -1068,10 +1089,12 @@ export const appsCommand = <E = never, R = never>(
         Command.withDescription(
           "Sign in to hosted Executor with the same session as executor login",
         ),
-        Command.withHandler(({ host }) =>
-          toolsLogin(host, process.platform).pipe(
-            Effect.andThen(Console.log(`Connected to ${host}.`)),
-          ),
+        Command.withHandler(({ host, profile }) =>
+          toolsLogin(
+            host,
+            process.platform,
+            Option.getOrElse(profile, () => "default"),
+          ).pipe(Effect.andThen(Console.log(`Connected to ${host}.`))),
         ),
       ),
       Command.make("list", connection).pipe(
@@ -1137,7 +1160,7 @@ export const appsCommand = <E = never, R = never>(
               const source = yield* workingSource(host, args.organization, created.id);
               yield* pushSource({
                 url: source.gitUrl,
-                authorization: yield* gitAuthorization(host, args.organization),
+                headers: yield* gitHeaders(host, args.organization, source.gitUrl),
                 expected: source.revision.commit,
                 remote: source.files,
                 files: local,
@@ -1194,11 +1217,7 @@ export const appsCommand = <E = never, R = never>(
                   const fs = yield* FileSystem.FileSystem;
                   const path = yield* Path.Path;
                   if ((yield* fs.exists(out)) && (yield* fs.readDirectory(out)).length > 0)
-                    return yield* new SourceRejected({
-                      reason: "invalid",
-                      detail: `${out} is not empty.`,
-                      paths: [],
-                    });
+                    return yield* new SourceOutputNotEmpty({ directory: out });
                   const source = yield* workingSource(host, args.organization, args.app);
                   const write = (file: string, bytes: Uint8Array) =>
                     Effect.gen(function* () {
@@ -1219,7 +1238,7 @@ export const appsCommand = <E = never, R = never>(
                     );
                     yield* readCommitBlobs({
                       url: source.gitUrl,
-                      authorization: yield* gitAuthorization(host, args.organization),
+                      headers: yield* gitHeaders(host, args.organization, source.gitUrl),
                       commit: source.revision.commit,
                       objects: [...stored.keys()],
                       write: (object, bytes) =>
@@ -1257,7 +1276,7 @@ export const appsCommand = <E = never, R = never>(
       ),
       Command.make("git", { ...connection, app }).pipe(
         Command.withDescription(
-          "Print the app's Git remote URL. Configure executor apps credential as the Git credential helper",
+          "Print the app's Git remote URL. Configure executor apps credential as the Git credential helper. The helper uses saved --header-env settings when renewing your sign-in. For Git requests through a proxy, configure Git’s http.<url>.extraHeader separately for that remote",
         ),
         Command.withExamples([
           {
@@ -1551,6 +1570,7 @@ export const appsCommand = <E = never, R = never>(
       ),
 
       Command.make("credential", {
+        host: targetFlags,
         action: Argument.Literals("action", ["get", "store", "erase"]).pipe(
           Argument.withDescription(
             "Operation Git passes to the helper. get supplies EXECUTOR_ACCESS_TOKEN when it is set, otherwise the signed-in session for the remote's Git paths, including remotes on another origin than the host you signed in to; store and erase are ignored",
@@ -1560,7 +1580,7 @@ export const appsCommand = <E = never, R = never>(
         Command.withDescription(
           "Git credential helper; set credential.useHttpPath=true, after an empty credential.helper so other helpers do not keep its short-lived tokens",
         ),
-        Command.withHandler(({ action }) =>
+        Command.withHandler(({ action, host }) =>
           Effect.gen(function* () {
             if (action !== "get") return;
             const stdio = yield* Stdio.Stdio;
@@ -1582,7 +1602,7 @@ export const appsCommand = <E = never, R = never>(
               ).pipe(Stream.run(stdio.stdout()));
               return;
             }
-            const found = yield* gitSession(origin).pipe(
+            const found = yield* gitSession(origin, host.origin, host.profile).pipe(
               Effect.catch((error) =>
                 describeAppFailure(error).pipe(
                   Effect.flatMap((failure) =>

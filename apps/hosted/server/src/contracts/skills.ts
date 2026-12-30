@@ -1,8 +1,7 @@
 import { withLegacyKeys } from "@executor-js/utils/legacy-keys";
 import { RequiredAction } from "./authorization.ts";
 import { ConnectionAccountUnlinked } from "./app-accounts.ts";
-
-import { Schema } from "effect";
+import { Context, type Effect, Schema } from "effect";
 import { HttpApiEndpoint, HttpApiGroup } from "effect/http-api";
 import {
   AppId,
@@ -18,6 +17,20 @@ import {
 import { OrganizationReference, RequireOrganization } from "./organization.ts";
 
 const errors = [...AppSkillErrors, ConnectionAccountUnlinked] as const;
+export const sharedReadTriesMillis = [1_000, 500];
+export const connectionCheckMaxAgeMillis = 1_000;
+
+export class ReadSkillsAlone extends Schema.TaggedError<ReadSkillsAlone>()("ReadSkillsAlone", {}) {}
+
+export interface ListedConnection {
+  readonly unchangedNow: Effect.Effect<boolean>;
+  readonly unchangedLately: Effect.Effect<boolean>;
+}
+export const CurrentListedConnection = Context.Reference<ListedConnection | undefined>(
+  "hosted/CurrentListedConnection",
+  { defaultValue: () => undefined },
+);
+
 const app = { organization: OrganizationReference, app: AppId };
 const version = { version: SkillSelection.version, revision: SkillSelection.revision };
 const prefix = "/api/organizations/:organization/apps/:app/skills";

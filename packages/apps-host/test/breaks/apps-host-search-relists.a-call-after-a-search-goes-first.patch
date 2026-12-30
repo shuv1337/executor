@@ -1,0 +1,12 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -1760,7 +1760,7 @@
+         if (deployment.deploying) return yield* notServingFailure(deployment, deployingState);
+         if (deployment.needs_setup !== null)
+           return yield* notServingFailure(deployment, deployment.needs_setup);
+-        yield* plane.freshenInTurn(input.app, deployment);
++        yield* plane.freshenLater(input.app, deployment);
+         const member = yield* memberToolsFor(deployment, "in turn").pipe(
+           Effect.catch((error) =>
+             Effect.fail(

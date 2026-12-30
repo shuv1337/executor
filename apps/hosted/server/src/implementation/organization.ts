@@ -21,6 +21,7 @@ import {
 } from "@executor-js/authorization";
 import {
   AppId,
+  RequestInvalid,
   callerConnectionHeader,
   CurrentCaller,
   CurrentCallerConnectionRevision,
@@ -222,6 +223,19 @@ const scopedAuthority = (userId: string, organization: string, policy: Authoriza
       : yield* connectionAuthority(userId, organization, policy, header);
   });
 
+export const presentMembership = (
+  identity: typeof SessionAuthentication.Service,
+  principal: Principal,
+  organization: OrganizationId,
+) =>
+  Effect.all(
+    [
+      identity.membership(principal, organization).pipe(refusedAs("not_member")),
+      refuseRemoved(organization),
+    ],
+    { concurrency: 2 },
+  ).pipe(Effect.map(([membership]) => membership));
+
 export const withOrganizationRequest = <E, R>(
   response: (
     namespace: Effect.Effect<string, AuthenticationUnavailable | OrganizationForbidden>,
@@ -260,8 +274,7 @@ export const withOrganizationRequest = <E, R>(
         return yield* refuse("insufficient_scope", new OrganizationForbidden());
       if (params.app !== undefined) {
         const app = yield* Schema.decodeUnknownEffect(AppId)(params.app).pipe(
-          Effect.mapError(() => new OrganizationForbidden()),
-          refusedAs("insufficient_scope"),
+          Effect.mapError(() => new RequestInvalid({ part: "path" })),
         );
         if (!permitsApp(scoped.policy, app))
           return yield* refuse("insufficient_scope", new OrganizationForbidden());
@@ -310,13 +323,7 @@ export const withOrganizationRequest = <E, R>(
       .organization(reference)
       .pipe(refusedAs("organization_not_found"));
     const organization = resolved.id;
-    const [membership] = yield* Effect.all(
-      [
-        identity.membership(principal, organization).pipe(refusedAs("not_member")),
-        refuseRemoved(organization),
-      ],
-      { concurrency: 2 },
-    );
+    const membership = yield* presentMembership(identity, principal, organization);
     const routed = yield* routeOrganization(organization);
     if (routed !== undefined) return routed;
     yield* recordCaller(organization, principal.userId);

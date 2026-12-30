@@ -1,0 +1,11 @@
+diff --git a/packages/sdk/src/implementation/tools.ts b/packages/sdk/src/implementation/tools.ts
+--- a/packages/sdk/src/implementation/tools.ts
++++ b/packages/sdk/src/implementation/tools.ts
+@@ -1392,7 +1392,6 @@
+       if (
+         entry === undefined ||
+         entry.state.app.owner !== prefetched.owner ||
+-        entry.actor !== (yield* CurrentActor) ||
+         !(yield* sameConnection(entry.state))
+       )
+         return undefined;

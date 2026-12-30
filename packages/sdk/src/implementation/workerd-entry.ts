@@ -75,6 +75,7 @@ import {
   engineLateFor,
   type EngineFaultList,
 } from "../contracts/engine-faults.ts";
+import { parseUrl } from "@executor-js/utils/url";
 
 declare const WebSocketPair: { new (): { 0: NativeWebSocket; 1: NativeWebSocket } };
 
@@ -195,7 +196,7 @@ type OutboundProps = typeof OutboundProps.Type;
 const credentials = (env: Environment) => credentialKey(env.CREDENTIAL_SECRET);
 export class AppOutbound extends WorkerEntrypoint<Environment> {
   async fetch(request: Request): Promise<Response> {
-    const self = this.env.SELF === undefined ? undefined : URL.parse(this.env.SELF_ORIGIN)?.origin;
+    const self = this.env.SELF === undefined ? undefined : parseUrl(this.env.SELF_ORIGIN)?.origin;
     const props = Schema.decodeUnknownSync(OutboundProps)(this.ctx.props);
     return credentialFetch(request, {
       hostOrigins: this.env.HOST_ORIGINS,
@@ -438,6 +439,13 @@ class AppApi extends RpcTarget {
                 Schema.decodeUnknownSync(Schema.fromJsonString(LoadedWorkerBuild))(
                   await callbacks.load(),
                 ),
+              ...(invocation.command.operation === "skills"
+                ? {
+                    skillChunk: async (text: string) => {
+                      await callbacks.skillChunk(text);
+                    },
+                  }
+                : {}),
               elicit: elicitation
                 ? async (input) =>
                     Schema.decodeUnknownSync(encodedJson)(

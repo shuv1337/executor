@@ -1,0 +1,14 @@
+diff --git a/packages/apps-host/src/node/accounts.ts b/packages/apps-host/src/node/accounts.ts
+--- a/packages/apps-host/src/node/accounts.ts
++++ b/packages/apps-host/src/node/accounts.ts
+@@ -598,7 +598,9 @@
+       if (owner === undefined || active === undefined)
+         return failure("Unavailable", `App ${app} is not deployed`);
+       const declaration = declarationOf(active.description, ref.name);
+-      if (declaration === undefined || declaration.owner !== ref.owner.kind)
++      if (declaration === undefined)
++        return failure("Unavailable", `App ${app} is not deployed`);
++      if (declaration.owner !== ref.owner.kind)
+         return failure(
+           "NotDeclared",
+           `The app declares no ${ref.owner.kind} account "${ref.name}"`,

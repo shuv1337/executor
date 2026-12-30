@@ -1,4 +1,5 @@
-import { appListOf, declaredEventTypes } from "@executor-js/apps-host/portable";
+import { CurrentCallerReads } from "./shared-reads.ts";
+import { declaredEventTypes } from "@executor-js/apps-host/portable";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import {
   CurrentUsage,
@@ -6,12 +7,21 @@ import {
   traceProductRead,
 } from "../contracts/product-analytics.ts";
 import { McpSchema } from "effect/ai";
-import { authorizeApp, authorizeSavedTool, authorizeTool } from "./authorization.ts";
 import {
-  callerLinkedAccounts,
+  authorizeApp,
+  authorizeSavedTool,
+  authorizeTool,
+  userAccountIds,
+} from "./authorization.ts";
+import {
+  callerAccounts,
   hostSelectedAccounts,
-  linkedAccounts,
   requireConnectionAccounts,
+  callerLinkedAccounts,
+  linkedAccounts,
+  permittedLinks,
+  requiredAccounts,
+  type RequiredAccounts,
 } from "./app-accounts.ts";
 import { GrantForbidden, policyPins, untargetedLinkRefusal } from "@executor-js/mcp-auth";
 import {
@@ -25,19 +35,20 @@ import { CurrentUserId, CurrentUserProfile } from "../contracts/auth.ts";
 import {
   policyDatabase,
   resourceAuthorityForAppsWithLinks,
-  visibleAppAccesses,
+  visibleApps,
   requireAppAccess,
 } from "./resource-policy.ts";
-
 import {
+  AppAccountsChanged,
   CurrentMcpExecution,
+  CurrentUsedAccounts,
   ToolCallRecorded,
   type McpBackend,
   type McpTargetInput,
 } from "@executor-js/mcp";
-
 import {
   AccountRequired,
+  AppListHost,
   AppNotFound,
   ElicitationFailed,
   EventNotFound,
@@ -46,18 +57,25 @@ import {
   CurrentCallerConnectionRevision,
   linkedRequirements,
   PrefetchHost,
+  sameAccounts,
   SearchablePrefetch,
+  StorageError,
+  AccountId,
+  type AppAccounts,
   type AppId,
+  type ListedApp,
   type ToolCallResult,
   type ToolInvocationOptions,
+  type VersionId,
 } from "@executor-js/sdk/core";
 import { Array as Arr, Context, Effect, Exit, Option, Result, Schema } from "effect";
 import {
   checkedToolCall,
   currentOwner,
-  selectedActiveVersion,
+  pinnedActiveVersion,
   checkInvocationAccounts,
   selectedAppFrom,
+  usableAppWithLinks,
   FoldReadAhead,
   SelectionReadAhead,
 } from "./access.ts";
@@ -71,9 +89,11 @@ import {
 } from "../contracts/mcp.ts";
 import type { ToolCallCaller } from "../contracts/tool-call-log.ts";
 import { loggedToolCall, loggedToolResume, recordCallDetails } from "./tool-call-log.ts";
-import { patGrantOf } from "./mcp-oauth.ts";
+import { patGrantOf } from "./pat-grants.ts";
 import { listTools, searchableKept, searchableTools, searchTools } from "./tools.ts";
-import { bundleAppSkills, listAppSkills, readAppSkill } from "./skills.ts";
+import { listAppSkills, readAppSkill } from "./skills.ts";
+import { skillListings } from "./skill-listings.ts";
+import { CurrentListedConnection, ReadSkillsAlone } from "../contracts/skills.ts";
 
 const requestClient = Effect.map(Effect.serviceOption(McpSchema.McpRequestContext), (request) =>
   Option.flatMapNullishOr(request, (context) => context.clientInfo),
@@ -137,47 +157,90 @@ export const hostedMcpBackend = Effect.gen(function* () {
         Effect.provideContext(context),
       );
     });
-
-  const discoveryChecked = yield* Effect.cached(
-    Effect.flatMap(sdk, (executor) =>
-      appListOf(executor)({ ids: permittedAppIds(policy), owner: organization.owner }).pipe(
-        Effect.flatMap(visibleAppAccesses),
-      ),
-    ).pipe(Effect.provideContext(context)),
-  );
-  const discoveryApps = Effect.map(discoveryChecked, (checked) => checked.map(({ app }) => app));
-
+  const refusedElicitations = new Set<AppId>();
+  const appIds = permittedAppIds(policy);
   const toolAppIds = permittedToolAppIds(policy);
-  const discoveryToolApps = Effect.map(discoveryApps, (apps) =>
-    toolAppIds === undefined ? apps : apps.filter((app) => toolAppIds.includes(app.id)),
-  );
-
-  const checkedApp = (app: AppId) =>
-    Effect.map(discoveryChecked, (checked) => checked.find((entry) => entry.app.id === app));
-
-  const listedApp = (app: AppId) => Effect.orElseSucceed(checkedApp(app), () => undefined);
-
-  const discoveryAccounts = yield* Effect.cached(
-    Effect.flatMap(discoveryApps, (apps) => callerLinkedAccounts(apps.map((app) => app.id))).pipe(
-      Effect.provideContext(context),
-    ),
-  );
-  const discoveryAccess = yield* Effect.cached(
+  const sameAppIds =
+    appIds === toolAppIds ||
+    (appIds !== undefined &&
+      toolAppIds !== undefined &&
+      appIds.length === toolAppIds.length &&
+      appIds.every((id, index) => id === toolAppIds[index]));
+  const { share } = yield* CurrentCallerReads;
+  const sharedApps = (name: string, ids: typeof appIds) => {
+    const read = Effect.flatMap(sdk, (executor) =>
+      executor[AppListHost]
+        .list({ ids, owner: organization.owner })
+        .pipe(Effect.flatMap(visibleApps)),
+    ).pipe(Effect.provideContext(context));
+    return { read, cached: Effect.cached(share(name, read, read)) };
+  };
+  const { read: readApps, cached: cachedApps } = sharedApps("discoveryApps", appIds);
+  const discoveryApps = yield* cachedApps;
+  const discoveryToolApps = sameAppIds
+    ? discoveryApps
+    : yield* sharedApps("discoveryToolApps", toolAppIds).cached;
+  type RequirementsRead = Effect.Effect<ReadonlyMap<VersionId, RequiredAccounts>, StorageError>;
+  const requirementsByVersion = new Map<VersionId, RequirementsRead>();
+  const requirementsOf = (app: ListedApp, listed: ReadonlyArray<ListedApp>) =>
     Effect.gen(function* () {
-      const apps = (yield* discoveryApps).filter((app) => permitsApp(policy, app.id));
-      const ids = apps.map((app) => app.id);
+      const version = app.activeVersion;
+      if (version === null) return { accounts: {} };
+      if (!requirementsByVersion.has(version)) {
+        const asked = new Set<VersionId>();
+        const read: RequirementsRead = yield* Effect.cached(
+          Effect.suspend(() => requiredAccounts([...asked])).pipe(Effect.provideContext(context)),
+        );
+        for (const { activeVersion } of listed)
+          if (activeVersion !== null && !requirementsByVersion.has(activeVersion)) {
+            asked.add(activeVersion);
+            requirementsByVersion.set(activeVersion, read);
+          }
+      }
+      const requirements = (yield* requirementsByVersion.get(version) ?? new StorageError()).get(
+        version,
+      );
+      return requirements ?? (yield* new StorageError());
+    });
+  const activeRequirements = (input: Parameters<McpBackend<Error>["listAccounts"]>[0]) =>
+    Effect.gen(function* () {
+      const apps = yield* discoveryApps;
+      const app = apps.find((app) => app.id === input.app);
+      return app === undefined ||
+        (input.version !== undefined && input.version !== app.activeVersion)
+        ? undefined
+        : yield* requirementsOf(app, apps);
+    });
+  const accountsOf = (apps: typeof readApps) =>
+    Effect.flatMap(apps, (apps) => callerLinkedAccounts(apps.map((app) => app.id))).pipe(
+      Effect.provideContext(context),
+    );
+  const discoveryAccounts = yield* Effect.cached(
+    share("discoveryAccounts", accountsOf(discoveryApps), accountsOf(readApps)),
+  );
+  const accessOf = (apps: typeof readApps) =>
+    Effect.gen(function* () {
+      const permitted = (yield* apps).filter((app) => permitsApp(policy, app.id));
+      const ids = permitted.map((app) => app.id);
       if (!Arr.isReadonlyArrayNonEmpty(ids)) return undefined;
       const read = yield* resourceAuthorityForAppsWithLinks(organization.organization, user, ids);
-      return { ...read, apps };
+      return { ...read, apps: permitted };
     }).pipe(
       Effect.catch(() => Effect.succeed(undefined)),
       Effect.provideContext(context),
-    ),
+    );
+  const discoveryAccess = yield* Effect.cached(
+    share("discoveryAccess", accessOf(discoveryApps), accessOf(readApps)),
   );
-
-  const searchReadsFor = (batch: ReadonlySet<AppId>) =>
+  const accessFromDiscovery = (app: AppId) =>
+    Effect.map(discoveryAccess, (read) =>
+      read === undefined || !read.apps.some((listed) => listed.id === app)
+        ? undefined
+        : { access: read.access.find((policy) => policy.app === app), links: read.links.user },
+    );
+  const selectionsFor = (batch: ReadonlySet<AppId>, access = discoveryAccess) =>
     Effect.gen(function* () {
-      const read = yield* discoveryAccess;
+      const read = yield* access;
       if (read === undefined) return undefined;
       const selections = new Map(
         yield* Effect.forEach(
@@ -185,10 +248,12 @@ export const hostedMcpBackend = Effect.gen(function* () {
           (app) =>
             Effect.map(
               Effect.exit(
-                selectedAppFrom(
-                  app,
-                  read.access.find((policy) => policy.app === app.id),
-                  read.links,
+                Effect.flatMap(requirementsOf(app, read.apps), (requirements) =>
+                  selectedAppFrom(
+                    { ...app, requirements },
+                    read.access.find((policy) => policy.app === app.id),
+                    read.links,
+                  ),
                 ),
               ),
               (selected) => [app.id, selected] as const,
@@ -206,6 +271,13 @@ export const hostedMcpBackend = Effect.gen(function* () {
             ]
           : [],
       );
+      return { selections, targets };
+    }).pipe(Effect.provideContext(context));
+  const searchReadsFor = (batch: ReadonlySet<AppId>) =>
+    Effect.gen(function* () {
+      const selected = yield* selectionsFor(batch);
+      if (selected === undefined) return undefined;
+      const { selections, targets } = selected;
       const prefetched = yield* (yield* sdk)[PrefetchHost].searchable({
         owner: organization.owner,
         targets,
@@ -231,6 +303,23 @@ export const hostedMcpBackend = Effect.gen(function* () {
         }
       return yield* searchBatches.get(app) ?? reads;
     });
+  const targetsFor = (apps: ReadonlySet<AppId>, access?: typeof discoveryAccess) =>
+    Effect.flatMap(selectionsFor(apps, access), (chosen) =>
+      chosen === undefined ? Effect.fail(new StorageError()) : Effect.succeed(chosen.targets),
+    );
+  const targetsNow = (apps: ReadonlySet<AppId>) =>
+    targetsFor(
+      apps,
+      accessOf(Effect.map(discoveryApps, (listed) => listed.filter((app) => apps.has(app.id)))),
+    );
+  const listedSkills = skillListings({
+    targetsAsListed: (apps) => Effect.catch(targetsFor(apps), () => targetsNow(apps)),
+    targetsNow,
+    prefetch: (input) =>
+      Effect.flatMap(sdk, (executor) =>
+        executor[PrefetchHost].skills({ ...input, owner: organization.owner }),
+      ),
+  });
   const explained = (error: AccountRequired) =>
     Effect.gen(function* () {
       if (error.scope !== "user" || user === undefined) return error;
@@ -277,6 +366,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
     fold: Effect.Success<typeof FoldReadAhead>,
   ) =>
     Effect.gen(function* () {
+      if (refusedElicitations.has(app)) return yield* new AppNotFound({ app });
       if (
         read === undefined ||
         read.app !== app ||
@@ -293,19 +383,22 @@ export const hostedMcpBackend = Effect.gen(function* () {
       if (!fold.result.value.access.canUse) return yield* new AppNotFound({ app });
     });
 
-  const accountsOf = (input: McpTargetInput) =>
+  const accountsFor = (input: McpTargetInput) =>
     Effect.gen(function* () {
       yield* authorizeApp(input.app);
 
-      const app = (yield* checkedApp(input.app))?.app;
-      if (app === undefined) {
-        yield* requireAppAccess(input.app, "use");
-        return yield* new AppNotFound({ app: input.app });
-      }
+      yield* Effect.forkChild(Effect.ignore(activeRequirements(input)));
+      const apps = yield* discoveryApps;
+      const app = apps.find((app) => app.id === input.app);
+      const discovered = yield* accessFromDiscovery(input.app);
+      if (discovered === undefined) yield* requireAppAccess(input.app, "use");
+      else if (discovered.access === undefined || !discovered.access.canUse)
+        return yield* new OrganizationForbidden();
+      if (app === undefined) return yield* new AppNotFound({ app: input.app });
 
       const requirements =
         input.version === undefined || input.version === app.activeVersion
-          ? app.requirements
+          ? yield* requirementsOf(app, apps)
           : (yield* (yield* sdk).apps.version({
               owner: organization.owner,
               app: app.id,
@@ -315,7 +408,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
       const linked = Object.values(requirements.accounts).some(
         (required) => required.scope === "user",
       )
-        ? yield* discoveryAccounts
+        ? yield* discovered === undefined ? discoveryAccounts : permittedLinks(discovered.links)
         : [];
       const accounts = linkedRequirements(
         requirements.accounts,
@@ -328,6 +421,14 @@ export const hostedMcpBackend = Effect.gen(function* () {
       return accounts;
     });
 
+  const keepAccounts = (app: AppId, accounts: AppAccounts, same = sameAccounts) =>
+    Effect.gen(function* () {
+      const used = yield* CurrentUsedAccounts;
+      const first = used?.get(app) ?? { accounts, pinned: false };
+      const pinned = first.pinned || policyPins(policy, "", app) !== undefined;
+      used?.set(app, { accounts: first.accounts, pinned });
+      if (pinned && !same(first.accounts, accounts)) return yield* new AppAccountsChanged({ app });
+    });
   const startCall = (
     input: Parameters<McpBackend<Error>["callTool"]>[0],
     options?: ToolInvocationOptions,
@@ -343,6 +444,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
         (selected, described) => authorizeTool({ ...input, ...selected }, described),
         read,
       );
+      yield* keepAccounts(input.app, accounts);
       yield* recordCallDetails({ version, accounts, ...(kind === undefined ? {} : { kind }) });
       const call = executor.tools.call({ ...input, version, accounts, kind }, options);
       return yield* (yield* ConcurrentStatements) !== undefined
@@ -413,13 +515,21 @@ export const hostedMcpBackend = Effect.gen(function* () {
     listSkills: (input, options) =>
       observe("listSkills", grantRefusal(listAppSkills(input, options)), "read"),
     bundleSkills: (input, options) =>
-      observe("bundleSkills", grantRefusal(bundleAppSkills(input, options)), "read"),
+      observe("bundleSkills", grantRefusal(listedSkills.bundle(input, options)), "read"),
     readSkill: (input) => observe("readSkill", grantRefusal(readAppSkill(input)), "read"),
     authorizeElicitation: (input) =>
       Effect.gen(function* () {
         const owner = yield* currentOwner;
         const executor = yield* sdk;
-        const { version, accounts } = yield* selectedActiveVersion(executor, owner, input);
+        const { app, linked } = yield* usableAppWithLinks(executor, owner, input.app).pipe(
+          Effect.tapErrorTag(["OrganizationForbidden", "AppNotFound"], () =>
+            Effect.sync(() => refusedElicitations.add(input.app)),
+          ),
+        );
+        const { version, accounts } = yield* pinnedActiveVersion(
+          { app, accounts: yield* callerAccounts(app, linked) },
+          undefined,
+        );
         yield* authorizeTool({ ...input, version, accounts }).pipe(
           Effect.mapError(() => new ElicitationFailed({ reason: "forbidden" })),
         );
@@ -447,23 +557,17 @@ export const hostedMcpBackend = Effect.gen(function* () {
         }),
         (work) => observe("listApps", work, "read"),
       ),
-    listAccounts: (input) => observe("listAccounts", accountsOf(input), "read"),
+    listAccounts: (input) => observe("listAccounts", accountsFor(input), "read"),
     listAccountsEach: (input) =>
       observe(
         "listAccountsEach",
-        Effect.forEach(input.apps, (app) => Effect.result(accountsOf({ app })), {
+        Effect.forEach(input.apps, (app) => Effect.result(accountsFor({ app })), {
           concurrency: "unbounded",
         }),
         "read",
       ),
     listTools: (input, options) =>
-      observe(
-        "listTools",
-        grantRefusal(
-          Effect.flatMap(listedApp(input.app), (checked) => listTools(input, options, checked)),
-        ),
-        "read",
-      ),
+      observe("listTools", grantRefusal(listTools(input, options)), "read"),
     searchableTools: (input, options) =>
       Effect.gen(function* () {
         const reads = yield* searchReads(input.app, options?.searchBatch);
@@ -531,6 +635,7 @@ export const hostedMcpBackend = Effect.gen(function* () {
   return extension(backend, {
     executor: sdk,
     permitsEvent: (app, event) => Effect.succeed(permitsEvent(policy, app, event)),
+    owner: organization.owner,
     pins: (app) => Effect.succeed(policyPins(policy, grant ?? "", app)),
     caller: Effect.gen(function* () {
       if (user === undefined) return yield* new OrganizationForbidden();
@@ -553,6 +658,9 @@ export const hostedMcpBackend = Effect.gen(function* () {
     }),
     admit: (app) =>
       Effect.gen(function* () {
+        const listed = yield* CurrentListedConnection;
+        if (listed !== undefined && !(yield* listed.unchangedNow))
+          return yield* new ReadSkillsAlone();
         const read = yield* SelectionReadAhead;
         const fold = yield* FoldReadAhead;
         return yield* admitted(app, read, fold).pipe(Effect.provideContext(context));
@@ -566,15 +674,25 @@ export const hostedMcpBackend = Effect.gen(function* () {
           ? read.current.success.activeVersion === null
           : undefined,
       ),
-    authorizeCall: (app, tool) =>
-      authorizeTool(
-        {
-          app,
-          tool: tool.name,
-          accounts: hostSelectedAccounts(policy, app),
-        },
-        tool,
-      ).pipe(Effect.asVoid, Effect.provideContext(context)),
+    authorizeCall: (app, tool) => {
+      const accounts = hostSelectedAccounts(policy, app);
+      const pinned = (ids: ReadonlyArray<AccountId>): AppAccounts => ({
+        app: {},
+        user: { pinned: ids },
+      });
+      return authorizeTool({ app, tool: tool.name, accounts }, tool).pipe(
+        Effect.andThen(
+          keepAccounts(
+            app,
+            accounts,
+            (first, now) =>
+              sameAccounts(pinned(userAccountIds(first)), now) &&
+              userAccountIds(first).join() === userAccountIds(now).join(),
+          ),
+        ),
+        Effect.provideContext(context),
+      );
+    },
     recordCall: (input, work) => recordedCall(input, work),
     recordResume: (requestId, work) =>
       loggedToolResume(requestId, work).pipe(

@@ -1,0 +1,24 @@
+diff --git a/apps/hosted/server/src/implementation/resource-lifecycle.ts b/apps/hosted/server/src/implementation/resource-lifecycle.ts
+--- a/apps/hosted/server/src/implementation/resource-lifecycle.ts
++++ b/apps/hosted/server/src/implementation/resource-lifecycle.ts
+@@ -83,7 +83,7 @@
+         or (p.audience = 'groups' and (p.creator_id = m."userId" or m.role = 'owner'
+           or exists(select 1 from hosted_app_groups g
+             join hosted_group_members gm on gm.group_id = g.group_id
+-            where g.app_id = p.id and gm.member_id = m.id))))`;
++            where g.app_id = p.id))))`;
+ 
+ const appUse = (
+   sql: SqlClient.SqlClient,
+diff --git a/apps/hosted/server/src/implementation/resource-policy.ts b/apps/hosted/server/src/implementation/resource-policy.ts
+--- a/apps/hosted/server/src/implementation/resource-policy.ts
++++ b/apps/hosted/server/src/implementation/resource-policy.ts
+@@ -282,7 +282,7 @@
+       array(select g.group_id from hosted_app_groups g where g.app_id = p.id order by g.group_id)
+     end as groups,
+     exists(select 1 from hosted_app_groups g join hosted_group_members gm on gm.group_id = g.group_id
+-      where g.app_id = p.id and gm.member_id = m.id) as granted,
++      where g.app_id = p.id) as granted,
+     (select coalesce(json_agg(${sql.literal(linkedAccountJson)} order by l.created_at, a.id),
+       '[]'::json)::text from ${usableLinks(sql, { subject: user, apps: [app] })}) as "userLinks",
+     (select coalesce(json_agg(${checkedAppLinkJson(sql)} order by l.created_at, a.id),

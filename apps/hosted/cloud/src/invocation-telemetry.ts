@@ -3,12 +3,11 @@ import { Effect, Option } from "effect";
 import { InvocationTelemetry } from "./infrastructure/invocation-telemetry.ts";
 import {
   cloudTelemetry,
-  platformObservability,
+  tailObservability,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
 import { cloudHosts } from "./infrastructure/stage.ts";
 import { recordInvocations } from "./implementation/invocation-summary.ts";
-import { identityBindings } from "./infrastructure/release.ts";
 import { workerCode } from "./infrastructure/deploy-bundles.ts";
 
 export default InvocationTelemetry.make(
@@ -20,9 +19,8 @@ export default InvocationTelemetry.make(
       compatibility: { date: "2026-09-08", flags: ["nodejs_compat", "no_brotli_content_encoding"] },
       env: {
         ...(yield* telemetryBindings("InvocationTelemetry")),
-        ...(yield* identityBindings("InvocationTelemetry")),
       },
-      ...(yield* platformObservability),
+      ...(yield* tailObservability),
     };
   }),
   Effect.gen(function* () {

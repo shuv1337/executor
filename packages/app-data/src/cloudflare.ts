@@ -14,7 +14,7 @@ import { HostApiCheck } from "./contracts/host-api.ts";
 import { CacheCommand, CacheError, CacheReply } from "@executor-js/app-cache/contracts";
 import { holdLeases } from "@executor-js/app-cache";
 import { discardsEvaluated } from "@executor-js/app-cache/changes";
-import { sqliteCache } from "@executor-js/app-cache/sqlite";
+import { refusalOf, sqliteCache } from "@executor-js/app-cache/sqlite";
 import { evaluatedStore } from "./implementation/evaluated.ts";
 import type {
   EvaluatedChanged,
@@ -107,7 +107,7 @@ export default class extends workers.WorkerEntrypoint {
   compatibilityDate: "2026-07-30",
 };
 const Retirable = Schema.declare(
-  (value): value is { retire: () => Promise<unknown> } =>
+  (value): value is { retire: () => Promise<false | ReadableStream<Uint8Array>> } =>
     ((typeof value === "object" && value !== null) || typeof value === "function") &&
     "retire" in value &&
     typeof value.retire === "function",
@@ -120,11 +120,10 @@ export const unloadWorker = (loader: Pick<WorkerLoader, "get">, name: string) =>
 const unloadLoaded = async (loader: Pick<WorkerLoader, "get">, loaded: string) => {
   const worker = loader.get(loaded, async () => unloadedWorker);
   const entry = Schema.decodeUnknownSync(Retirable)(worker.getEntrypoint());
-  try {
-    return (await entry.retire()) !== false;
-  } catch {
-    return true;
-  }
+  const retirement = await entry.retire();
+  if (retirement === false) return false;
+  await retirement.pipeTo(new WritableStream());
+  return true;
 };
 export const failedColdStart = (cause: unknown) =>
   coldStartToken !== undefined && describe(cause).includes(coldStartToken);
@@ -250,13 +249,14 @@ export const makeFacetSupervisor = (
     const cached = sqliteCache(state.storage);
     const store = (namespace: string, command: unknown) =>
       cached(namespace, command).pipe(
-        Effect.tap(({ replaced }) =>
-          replaced || discardsEvaluated(command)
-            ? Clock.currentTimeMillis.pipe(
-                Effect.flatMap(evaluated.changed),
-                Effect.mapError(() => new CacheError({ reason: "storage" })),
-              )
-            : Effect.void,
+        Effect.tap(({ replaced, expiredReadableUntil }) =>
+          (replaced || discardsEvaluated(command)
+            ? Clock.currentTimeMillis
+            : Effect.succeed(expiredReadableUntil)
+          ).pipe(
+            Effect.flatMap((at) => (at === null ? Effect.void : evaluated.changed(at))),
+            Effect.mapError(() => new CacheError({ reason: "storage" })),
+          ),
         ),
         Effect.map(({ reply }) => reply),
       );
@@ -447,6 +447,7 @@ export const makeFacetSupervisor = (
       workflows: ((input: unknown) => Promise<unknown>) | null,
       waited: (ms: number) => void,
       starts: FacetStarts,
+      refusals: Set<string>,
     ) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -486,6 +487,9 @@ export const makeFacetSupervisor = (
                               Schema.decodeUnknownEffect(CacheCommand)(command).pipe(
                                 Effect.mapError(() => new CacheError({ reason: "invalid" })),
                                 Effect.flatMap(leases.transport),
+                                Effect.tapError((error) =>
+                                  Effect.sync(() => refusals.add(refusalOf(error))),
+                                ),
                                 Effect.tap(() =>
                                   Effect.sync(() => {
                                     if (!invocation.ephemeral && discardsEvaluated(command))
@@ -630,6 +634,7 @@ export const makeFacetSupervisor = (
                 const started = yield* Clock.currentTimeNanos;
                 let waitMs = 0;
                 const starts: FacetStarts = { facet: false, worker: false, recycled: false };
+                const refusals = new Set<string>();
                 const annotate = () =>
                   Effect.annotateCurrentSpan({
                     "executor.supervisor.cold": cold,
@@ -638,6 +643,9 @@ export const makeFacetSupervisor = (
                     "executor.facet.worker_cold": starts.worker,
                     "executor.facet.recycled": starts.recycled,
                     "executor.data.write": invocation.write,
+                    ...(refusals.size === 0
+                      ? {}
+                      : { "executor.cache.refused": [...refusals].sort().join(",") }),
                   });
                 const result = yield* Effect.raceFirst(
                   invoke(
@@ -649,6 +657,7 @@ export const makeFacetSupervisor = (
                       waitMs += ms;
                     },
                     starts,
+                    refusals,
                   ),
                   Deferred.await(handle.cancel).pipe(Effect.andThen(Effect.interrupt)),
                 ).pipe(Effect.ensuring(Effect.suspend(annotate)));

@@ -1,9 +1,7 @@
 diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cli.ts
 --- a/packages/app-management/src/cli.ts
 +++ b/packages/app-management/src/cli.ts
-@@ -379,9 +379,8 @@ const cleanDecodedToolFailure = (
-   return new CleanedToolFailure({
-     code,
+@@ -368,7 +368,6 @@
      ...(status === undefined ? {} : { status }),
      message,
      ...(recovery === undefined ? {} : { recovery }),
@@ -14,8 +12,8 @@ diff --git a/packages/app-management/src/cli.ts b/packages/app-management/src/cl
 diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -186,20 +186,6 @@ const toolFailure =
-       if (status === 401) return new ToolsSignInRequired({ host: target.host });
+@@ -187,20 +187,6 @@
+         return new ToolsSignInRequired({ host: target.host, profile: target.profile });
        const answer = answerOf(error);
        if (status === 403) return forbidden(target, { method: "POST", path }, answer);
 -      const tagged =

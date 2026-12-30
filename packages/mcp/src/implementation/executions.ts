@@ -7,6 +7,7 @@ import {
   ToolInputs,
   invocationAccounts,
   personalApproval,
+  type AppId,
   type ToolCallResult,
   type ToolPending,
 } from "@executor-js/sdk/core";
@@ -38,12 +39,14 @@ import {
   CurrentMcpCall,
   type McpApprovalMode,
   CurrentMcpExecution,
+  CurrentUsedAccounts,
   ExpectedAppSlug,
   ToolCallRecorded,
   mcpDiscoveryKeys,
   type McpBackend,
   type McpDiscoveryBackend,
   type McpCallOrigin,
+  type UsedAccounts,
 } from "../contracts/backend.ts";
 import {
   ApprovalUnavailable,
@@ -76,6 +79,9 @@ import type {
 import { CurrentRememberedApproval } from "../contracts/remembered-approvals.ts";
 import type { McpCallAudience } from "../contracts/mcp-apps.ts";
 import { programScheduler } from "./program-scheduler.ts";
+import type { HeldResults } from "./held-results.ts";
+import { makeResultRoom } from "./result-room.ts";
+import { makeResultTurns } from "./result-turns.ts";
 import { failureReference, reportFailure } from "./diagnostics.ts";
 import {
   callTools,
@@ -161,14 +167,19 @@ type Run = {
   readonly operations: Set<Operation>;
   readonly insisted: Set<string>;
   readonly forbidRemember: Set<string>;
+  readonly askedAccounts: Map<string, string>;
+  readonly usedAccounts: Map<AppId, UsedAccounts>;
   readonly progress: ExecutionProgress;
   readonly expired: Deferred.Deferred<void>;
   remainingMs: number;
   busy: boolean;
   closed: boolean;
+  resultBytes: number;
 };
 
-const live = { programs: 0 };
+const recordedHeldBytes = 1_000_000;
+const estimatedFrom = 8_000_000;
+const live = { programs: 0, calls: 0, resultBytes: 0, held: new Set<HeldResults>() };
 const unverified = { unverified: true } as const;
 type Authority = string | undefined | typeof unverified;
 const withDiscovery = (
@@ -207,6 +218,44 @@ const sameAuthority = (started: Run["authority"], now: Authority) => started ===
 const authorityChanged =
   "The access this program started with changed while it waited, such as an edit to its scoped connection, so Executor stopped it rather than continue with tools it found under the old access.";
 export const runningPrograms = () => live.programs;
+export const runningCalls = () => live.calls;
+export const unfinishedResultBytes = () => live.resultBytes;
+export const heldByPrograms = () => {
+  const held = { alive: 0, text: 0 };
+  if (live.resultBytes < estimatedFrom) return { ...held, alive: live.resultBytes };
+  for (const results of live.held) {
+    const { alive, text } = results.bytes();
+    held.alive += alive;
+    held.text += text;
+  }
+  return held;
+};
+
+const recordHeld = (results: HeldResults) =>
+  Effect.suspend(() => {
+    if (live.resultBytes < recordedHeldBytes) return Effect.void;
+    const received = { "executor.mcp.isolate.result_bytes": live.resultBytes };
+    if (live.resultBytes < estimatedFrom) return Effect.annotateCurrentSpan(received);
+    const { alive, text } = heldByPrograms();
+    const older = [...live.held].indexOf(results);
+    return Effect.annotateCurrentSpan({
+      ...received,
+      "executor.mcp.isolate.held_bytes": alive,
+      "executor.mcp.isolate.held_text_bytes": text,
+      ...(older === -1 ? {} : { "executor.execution.older_programs": older }),
+    });
+  });
+const countingCall = <A, E, R>(work: Effect.Effect<A, E, R>) =>
+  Effect.acquireUseRelease(
+    Effect.sync(() => {
+      live.calls += 1;
+    }),
+    () => work,
+    () =>
+      Effect.sync(() => {
+        live.calls -= 1;
+      }),
+  );
 
 export class ToolCallStarted extends Context.Service<ToolCallStarted, Deferred.Deferred<void>>()(
   "executor/mcp/ToolCallStarted",
@@ -234,7 +283,19 @@ export const makeExecutions = (
       Context.add(Scheduler.Scheduler, scheduler),
     );
     const runs = new Set<Run>();
+    const roomFor = makeResultRoom(limits.results);
+    const inTurn = makeResultTurns(limits.results, hostScope);
     const closing = new Set<Run>();
+    const received = (run: Run, bytes: number) => {
+      if (run.closed) return;
+      run.resultBytes += bytes;
+      live.resultBytes += bytes;
+    };
+    const accept = (run: Run, result: { readonly value: unknown }) =>
+      Effect.andThen(
+        roomFor(result, (bytes) => received(run, bytes)),
+        recordHeld(run.progress.held),
+      );
     const requests = new Map<InteractionId, Pending>();
 
     const browserApprovers = new Map<InteractionId, ApprovedBy>();
@@ -406,6 +467,9 @@ export const makeExecutions = (
       run.scheduling.resume();
       for (const pending of run.pending.values()) forget(pending, "ended", undefined, changed);
       runs.delete(run);
+      live.held.delete(run.progress.held);
+      live.resultBytes -= run.resultBytes;
+      run.resultBytes = 0;
       return true;
     };
     const stop = (run: Run) =>
@@ -527,6 +591,7 @@ export const makeExecutions = (
         run.operations.add(operation);
         yield* Effect.scoped(work(backend, operation)).pipe(
           Effect.provideService(CurrentMcpExecution, run.id),
+          Effect.provideService(CurrentUsedAccounts, run.usedAccounts),
           Effect.ensuring(
             Effect.sync(() => run.operations.delete(operation)).pipe(Effect.andThen(wake(run))),
           ),
@@ -562,9 +627,12 @@ export const makeExecutions = (
           rememberedGrantId === undefined
             ? (effect) => effect
             : Effect.provideService(CurrentRememberedApproval, rememberedGrantId),
+          countingCall,
           Effect.flatMap((result) =>
             Match.value(result).pipe(
-              Match.when({ status: "completed" }, (result) => Effect.succeed(result)),
+              Match.when({ status: "completed" }, (result) =>
+                Effect.as(accept(run, result), result),
+              ),
               Match.when({ status: "denied" }, () => Effect.fail(new ApprovalDenied())),
               Match.when({ status: "cancelled" }, () => Effect.fail(new ApprovalCancelled())),
               Match.when(
@@ -704,6 +772,9 @@ export const makeExecutions = (
                       forbidRemember: (requestId) => {
                         run.forbidRemember.add(requestId);
                       },
+                      askedWith: (requestId, accounts) => {
+                        run.askedAccounts.set(requestId, accounts);
+                      },
                       path: (call === undefined ? undefined : run.progress.calls[call]?.name) ?? "",
                       ask: (requestId, form, signal) =>
                         elicitation(
@@ -713,6 +784,16 @@ export const makeExecutions = (
                           requestId,
                         )(form, signal),
                     }),
+                    (work) =>
+                      inTurn(
+                        input,
+                        { scope: run.scope, answersWhole: run.origin !== "execute" },
+                        work,
+                      ),
+                    Effect.tap((result) =>
+                      result.status === "completed" ? accept(run, result) : Effect.void,
+                    ),
+                    countingCall,
                     toolCallSpan("mcp.tool.call", {
                       attributes: {
                         "executor.app.id": input.app,
@@ -879,6 +960,8 @@ export const makeExecutions = (
             return yield* stopChanged(pending.run, caller, id);
           return pending.request;
         }),
+      askedAccounts: (caller: string, id: InteractionId) =>
+        Effect.map(current(caller, id), (pending) => pending?.run.askedAccounts.get(id)),
       browserView: (caller: string, id: InteractionId): Effect.Effect<BrowserApprovalView> =>
         Effect.gen(function* () {
           const pending = yield* current(caller, id);
@@ -1052,24 +1135,28 @@ export const makeExecutions = (
             origin,
             audience,
             caller,
+            askedAccounts: new Map(),
             scheduling: programScheduler(scheduler),
             scope: yield* Scope.make(),
             events: yield* Queue.unbounded<Event>(),
             pending: new Map(),
             insisted: new Set(),
             forbidRemember: new Set(),
+            usedAccounts: new Map(),
             operations: new Set(),
             progress: executionProgress(yield* failureReference),
             expired: yield* Deferred.make<void>(),
             remainingMs: limits.timeoutMs,
             busy: false,
             closed: false,
+            resultBytes: 0,
           };
           if (!admitted()) {
             yield* Scope.close(run.scope, Exit.void);
             return { status: "capacity-exceeded" };
           }
           runs.add(run);
+          if (origin === "execute") live.held.add(run.progress.held);
           yield* Effect.annotateCurrentSpan("executor.execution.id", run.id);
           yield* Effect.withSpan(Effect.void, "mcp.execution.started", {
             attributes: {
@@ -1279,6 +1366,9 @@ export const makeExecutions = (
                       forbidRemember: (requestId) => {
                         run.forbidRemember.add(requestId);
                       },
+                      askedWith: (requestId, accounts) => {
+                        run.askedAccounts.set(requestId, accounts);
+                      },
                       path:
                         (pending.call === undefined
                           ? undefined
@@ -1295,6 +1385,10 @@ export const makeExecutions = (
                           requestId,
                         )(form, signal),
                     }),
+                    Effect.tap((result) =>
+                      result.status === "completed" ? accept(run, result) : Effect.void,
+                    ),
+                    countingCall,
                     toolCallSpan("mcp.tool.resume", {
                       attributes: {
                         "executor.app.id": pending.request.invocation.app,
@@ -1347,6 +1441,7 @@ export const makeExecutions = (
             ),
             Match.when({ kind: "input" }, (pending) =>
               backend.authorizeElicitation(pending.request.tool).pipe(
+                Effect.provideService(CurrentUsedAccounts, run.usedAccounts),
                 Effect.matchEffect({
                   onSuccess: () => {
                     if (pending.request.human === true && response.action === "accept")

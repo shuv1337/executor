@@ -1,6 +1,7 @@
 import { UserFacingError } from "@executor-js/utils/user-facing-error";
 import { ApiError } from "@executor-js/utils/api-error";
 import { RequiredAction } from "./authorization.ts";
+import type { CurrentOrganization } from "./current-organization.ts";
 import { CatalogEntry, CatalogQuery, CatalogUnavailable } from "@executor-js/catalog/contracts";
 import { Context, Effect, Schema } from "effect";
 import type { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -20,9 +21,10 @@ import {
   OwnerId,
   ProviderId,
   HttpUrl,
+  RequestInvalid,
   StorageError,
   publishingDomain,
-} from "@executor-js/sdk/core";
+} from "@executor-js/sdk/contracts";
 import {
   OrganizationIconUrl,
   OrganizationIconKey,
@@ -36,6 +38,8 @@ import {
   Unauthorized,
   RequireBrowserSession,
 } from "./auth.ts";
+
+export { CurrentOrganization } from "./current-organization.ts";
 
 export const OrganizationId = Schema.NonEmptyString.pipe(Schema.brand("OrganizationId"));
 export type OrganizationId = typeof OrganizationId.Type;
@@ -110,10 +114,6 @@ export const OrganizationForbidden = UserFacingError.define({
   },
 });
 export type OrganizationForbidden = typeof OrganizationForbidden.Type;
-export class CurrentOrganization extends Context.Service<
-  CurrentOrganization,
-  CurrentOrganizationAccess
->()("hosted/CurrentOrganization") {}
 export const publishingScope = (slug: string) => `${slug}.${publishingDomain}`;
 export const publishingSlug = (scope: string) =>
   scope.endsWith(`.${publishingDomain}`) ? scope.slice(0, -publishingDomain.length - 1) : undefined;
@@ -123,17 +123,20 @@ export class CurrentOrganizationNamespace extends Context.Service<
   Effect.Effect<string, AuthenticationUnavailable | OrganizationForbidden>
 >()("hosted/CurrentOrganizationNamespace") {}
 
+export const organizationRequestErrors = [
+  Unauthorized,
+  Forbidden,
+  AuthenticationUnavailable,
+  OrganizationForbidden,
+  RequestInvalid,
+  ConnectionKeyRefused,
+] as const;
+
 export class RequireOrganization extends HttpApiMiddleware.Service<
   RequireOrganization,
   { provides: CurrentOrganization | CurrentOrganizationNamespace }
 >()("hosted/RequireOrganization", {
-  error: [
-    Unauthorized,
-    Forbidden,
-    AuthenticationUnavailable,
-    OrganizationForbidden,
-    ConnectionKeyRefused,
-  ],
+  error: organizationRequestErrors,
 }) {}
 
 export type OrganizationRouting = (

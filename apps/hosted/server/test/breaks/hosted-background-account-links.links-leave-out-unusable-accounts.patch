@@ -1,0 +1,14 @@
+diff --git a/apps/hosted/server/src/implementation/resource-policy.ts b/apps/hosted/server/src/implementation/resource-policy.ts
+--- a/apps/hosted/server/src/implementation/resource-policy.ts
++++ b/apps/hosted/server/src/implementation/resource-policy.ts
+@@ -229,9 +229,7 @@
+         and target.organization_id = p.organization_id
+       left join member creator_member on creator_member."organizationId" = target.organization_id
+         and creator_member."userId" = target.creator_id
+-      where exists(select 1 from member owner_member
+-          where owner_member."organizationId" = p.organization_id
+-            and owner_member."userId" = p.personal_user_id)`;
++      where true`;
+ export const linkedAccountJson = `json_build_object('app', l.app, 'requirement', l.requirement,
+   'id', a.id, 'provider', a.provider, 'label', a.label, 'description', a.description)`;
+ 

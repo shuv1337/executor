@@ -11,7 +11,7 @@ diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/impleme
 -            ? explainEndpointDenial(input.redirectUri, options.urlPolicy)
 -            : undefined;
 -        if (denial === "http_origin_not_allowed" || denial === "loopback_http_disabled") {
--          const parsed = URL.parse(input.redirectUri ?? "");
+-          const parsed = parseUrl(input.redirectUri ?? "");
 -          yield* Effect.annotateCurrentSpan({
 -            "oauth.error.detail": "https_required",
 -            "oauth.url_policy.denial": denial,

@@ -28,6 +28,11 @@ export class HostRequestFailed extends Schema.TaggedError<HostRequestFailed>()(
   },
 ) {}
 
+export class SourceOutputNotEmpty extends Schema.TaggedError<SourceOutputNotEmpty>()(
+  "SourceOutputNotEmpty",
+  { directory: Schema.String },
+) {}
+
 export class SourceRejected extends Schema.TaggedError<SourceRejected>()("SourceRejected", {
   reason: Schema.Literals(["files", "bytes", "binary", "invalid"]),
   detail: Schema.String,
@@ -84,16 +89,21 @@ export class SignInStateInvalid extends Schema.TaggedError<SignInStateInvalid>()
 
 export class SignOutUnconfirmed extends Schema.TaggedError<SignOutUnconfirmed>()(
   "SignOutUnconfirmed",
-  { host: Schema.String },
+  { host: Schema.String, profile: Schema.optional(Schema.String) },
 ) {}
 
 export class KeyringLocked extends Schema.TaggedError<KeyringLocked>()("KeyringLocked", {}) {}
 export const keyringLockedMessage =
   "The system keyring is locked or did not answer within 10 seconds, so the CLI could not read or update your sign-in, and it used no other store instead. Unlock your login keyring (Default), for example by answering its unlock prompt or with gnome-keyring-daemon --unlock, then run the command again. If it then says you are not signed in, run executor login.";
 
+export class HeaderVariableUnset extends Schema.TaggedError<HeaderVariableUnset>()(
+  "HeaderVariableUnset",
+  { host: Schema.String, header: Schema.String, variable: Schema.String },
+) {}
+
 export class ToolsSignInRequired extends Schema.TaggedError<ToolsSignInRequired>()(
   "ToolsSignInRequired",
-  { host: Schema.optional(Schema.String) },
+  { host: Schema.optional(Schema.String), profile: Schema.optional(Schema.String) },
 ) {}
 
 export class ToolCallRefused extends Schema.TaggedError<ToolCallRefused>()("ToolCallRefused", {

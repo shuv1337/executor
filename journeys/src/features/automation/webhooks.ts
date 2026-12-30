@@ -86,7 +86,7 @@ export const feature: Feature = {
       id: "configure",
       outcome: "works",
       observed:
-        "Save webhook configuration stores a JSON object with one configuration per webhook name.",
+        "Configuration titles show the account and provider, adding the account ID when titles match. Save webhook configuration stores a JSON object with one configuration per webhook name.",
       proof: "The saved configuration is shown after a reload.",
       surfaces: ["local-web", "cloud-web", "self-host-web"],
     },
@@ -110,6 +110,20 @@ export const feature: Feature = {
       observed: "Retry webhook registers a subscription with the service again.",
       proof: "The subscription's state returns to working.",
       surfaces: ["local-web", "cloud-web", "self-host-web"],
+    },
+    {
+      id: "registration-handshake",
+      outcome: "works",
+      observed: "A service can verify a callback URL while the app is registering the webhook.",
+      proof: "The callback returns the X-Hook-Secret header the app echoes and drops Set-Cookie.",
+      surfaces: ["local-api"],
+    },
+    {
+      id: "setup-after-deletion",
+      outcome: "works",
+      observed: "Deleting an app during webhook setup leaves other apps able to register webhooks.",
+      proof: "A webhook source linked to another app after the deletion becomes ready.",
+      surfaces: ["local-api"],
     },
     {
       id: "api-subscribe",

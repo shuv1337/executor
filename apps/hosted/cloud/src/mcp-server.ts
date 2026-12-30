@@ -1,10 +1,9 @@
-import { AlchemyContext } from "alchemy";
 import * as Cloudflare from "alchemy/Cloudflare";
 import { Effect, Layer, Schema } from "effect";
 import { Api } from "./infrastructure/api-worker.ts";
 import { appDataSupervisors } from "./infrastructure/app-data.ts";
 import { cloudInvocationDatabase } from "./infrastructure/invocation-database.ts";
-import { McpSession, SessionNamespace } from "./infrastructure/mcp.ts";
+import { McpSession, SessionNamespace, sessionWorkerLimits } from "./infrastructure/mcp.ts";
 import { cloudMcpIdentity } from "./infrastructure/mcp-auth.ts";
 import { McpServer } from "./infrastructure/mcp-server-worker.ts";
 import { namedOrganizationsLive } from "./infrastructure/named-organizations.ts";
@@ -15,15 +14,14 @@ import { postHogBindings } from "./infrastructure/posthog.ts";
 import { sentryBindings } from "./infrastructure/sentry.ts";
 import { cloudServingProduct } from "./infrastructure/serving-product.ts";
 import {
-  cloudObservability,
   cloudTelemetry,
+  sampledCloudObservability,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
 import { frontsBuildAppsPlatform } from "./infrastructure/apps-platform-setting.ts";
 import { workerBuild } from "./infrastructure/worker-build.ts";
 import { coloBindings } from "./infrastructure/colo.ts";
 import { doLocationHintBinding } from "./infrastructure/location-hint.ts";
-import { identityBindings } from "./infrastructure/release.ts";
 import { workerCode } from "./infrastructure/deploy-bundles.ts";
 
 export const mcpSession = Effect.gen(function* () {
@@ -50,12 +48,12 @@ export default McpServer.make(
         "McpServer",
         import.meta.url,
         workerBuild("mcp-server", {
-          localTestHooks: (yield* AlchemyContext).dev,
           appsPlatform: yield* frontsBuildAppsPlatform.pipe(Effect.orDie),
         }),
       )),
-      ...(yield* cloudObservability),
+      ...(yield* sampledCloudObservability),
       workersDev: false,
+      limits: sessionWorkerLimits,
       compatibility: {
         date: "2026-09-08",
         flags: [
@@ -73,7 +71,6 @@ export default McpServer.make(
         }),
         ...(yield* telemetryBindings("McpServer")),
         ...(yield* sentryBindings("McpServer")).env,
-        ...(yield* identityBindings("McpServer")),
         ...(yield* coloBindings),
         ...(yield* doLocationHintBinding),
       },

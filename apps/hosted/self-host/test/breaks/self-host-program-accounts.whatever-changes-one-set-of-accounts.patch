@@ -1,0 +1,14 @@
+diff --git a/apps/hosted/server/src/implementation/mcp.ts b/apps/hosted/server/src/implementation/mcp.ts
+--- a/apps/hosted/server/src/implementation/mcp.ts
++++ b/apps/hosted/server/src/implementation/mcp.ts
+@@ -411,7 +411,9 @@
+       return accounts;
+     });
+ 
+-  const keepAccounts = (app: AppId, accounts: AppAccounts, same = sameAccounts) =>
++  const sharesOwn = (left: AppAccounts, right: AppAccounts) =>
++    sameAccounts({ ...left, app: {} }, { ...right, app: {} });
++  const keepAccounts = (app: AppId, accounts: AppAccounts, same = sharesOwn) =>
+     Effect.gen(function* () {
+       const used = yield* CurrentUsedAccounts;
+       const first = used?.get(app) ?? { accounts, pinned: false };

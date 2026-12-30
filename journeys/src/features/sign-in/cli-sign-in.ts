@@ -19,6 +19,11 @@ export const feature: Feature = {
       ["Run executor whoami or executor logout"],
       [cli("executor whoami"), cli("executor logout")],
     ),
+    reach(
+      "cli",
+      ["List saved sign-ins", "Choose which profile to use"],
+      [cli("executor profiles"), cli("executor switch")],
+    ),
     ...hosted(
       ["Open the link the CLI prints", "Enter the code shown on your device"],
       [route("/device")],
@@ -91,11 +96,20 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
-      id: "logout",
+      id: "profiles",
       outcome: "works",
       observed:
-        "executor logout removes the CLI's sign-ins for a host and stops using it by default.",
-      proof: "Later commands use the local Executor until the CLI signs in again.",
+        "One host can have several saved CLI profiles. A command can select a profile by flag or environment variable, or use the active profile.",
+      proof:
+        "Each profile renews its own sign-in. Switching changes the default and signing out of one profile leaves the others available only by explicit choice.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "logout",
+      outcome: "works",
+      observed: "executor logout removes only the selected profile on this host.",
+      proof:
+        "After the last profile signs out, later commands without a named host use the local Executor.",
       surfaces: ["cli"],
     },
     {
@@ -139,11 +153,47 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
-      id: "keyring-locked-concurrent",
-      outcome: "fails",
+      id: "locked-store",
+      outcome: "works",
       observed:
-        "On Linux, several CLI processes waiting behind a stuck keyring call all report the keyring-locked error.",
-      proof: "Once the keyring answers again, the next command works without executor login.",
+        "On Linux, when the system credential store is locked and no unlock prompt can be shown, executor login finishes and says it saved the session to a file only that person can read.",
+      proof:
+        "The login exits 0 and the next command works. Signing out removes the file and says the locked store could not be checked.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "headers-from-environment",
+      outcome: "works",
+      observed:
+        "executor login --header-env HEADER=VARIABLE, for a host behind an access proxy such as Cloudflare Access, saves which environment variable supplies each header, and later commands to that host send those headers.",
+      proof:
+        "The host behind the proxy answers executor login, executor whoami and executor apps list, and a command run after a variable changes sends its new value, so no value was saved.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "headers-stay-on-host",
+      outcome: "works",
+      observed:
+        "The CLI sends --header-env headers only to the selected Executor origin, even when the host names separate OAuth and MCP servers.",
+      proof:
+        "Login and whoami succeed when the Executor host requires the headers and the other server refuses them, including during sign-in renewal.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "headers-for-one-command",
+      outcome: "works",
+      observed:
+        "--header-env on a command other than executor login sends the headers for that run only, so a pasted EXECUTOR_ACCESS_TOKEN can reach a host behind an access proxy without signing in.",
+      proof:
+        "executor apps list reaches the host with --header-env and is refused by the proxy without it.",
+      surfaces: ["cli"],
+    },
+    {
+      id: "header-variable-unset",
+      outcome: "refuses",
+      observed:
+        "A command for a host whose header comes from an environment variable that is not set fails at once and names the header and the variable.",
+      proof: "The command exits 1 and the host receives no request.",
       surfaces: ["cli"],
     },
     {
@@ -153,6 +203,14 @@ export const feature: Feature = {
         "With a token, the context endpoint names the organization and role the token acts as.",
       proof: "The CLI shows that organization after signing in.",
       surfaces: ["cloud-api", "self-host-api"],
+    },
+    {
+      id: "keyring-locked-concurrent",
+      outcome: "fails",
+      observed:
+        "On Linux, several CLI processes waiting behind a stuck keyring call all report the keyring-locked error.",
+      proof: "Once the keyring answers again, the next command works without executor login.",
+      surfaces: ["cli"],
     },
   ],
 };

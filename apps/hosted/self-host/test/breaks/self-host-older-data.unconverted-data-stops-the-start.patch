@@ -1,0 +1,19 @@
+diff --git a/apps/hosted/self-host/src/implementation/database-schema.ts b/apps/hosted/self-host/src/implementation/database-schema.ts
+--- a/apps/hosted/self-host/src/implementation/database-schema.ts
++++ b/apps/hosted/self-host/src/implementation/database-schema.ts
+@@ -29,7 +29,6 @@
+     const db = yield* makeAuthDatabase;
+     const database = AuthDatabase.of({ db, type: "postgres", transaction: true });
+     const settings = yield* selfHostAuthSettings;
+-    yield* refuseUpdateThatLosesLinks;
+     const registry = yield* makeRegistryStorage(yield* organizationPublishers);
+     yield* migrateHostedSchemas(
+       {
+@@ -42,6 +41,7 @@
+         Effect.andThen(migrateSelfHostSteps),
+       ),
+     );
++    yield* refuseUpdateThatLosesLinks;
+     yield* pgliteUpkeep;
+     return database;
+   }),

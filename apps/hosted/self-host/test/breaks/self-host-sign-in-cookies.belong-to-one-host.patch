@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/self-host/src/implementation/auth-options.ts b/apps/hosted/self-host/src/implementation/auth-options.ts
+index f9dcaa1b3..1bd031b5e 100644
+--- a/apps/hosted/self-host/src/implementation/auth-options.ts
++++ b/apps/hosted/self-host/src/implementation/auth-options.ts
+@@ -131,8 +131,6 @@ export const selfHostAuthOptions = (
+     } satisfies BetterAuthOptions["user"],
+     advanced: {
+       ...base.advanced,
+-      cookiePrefix: hostOnlyCookiePrefix(settings.url, base.advanced.cookiePrefix),
+-      useSecureCookies: false,
+       defaultCookieAttributes: { secure: new URL(settings.url).protocol === "https:" },
+     },
+     emailAndPassword: { enabled: true, disableSignUp: true },

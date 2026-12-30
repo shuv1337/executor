@@ -49,8 +49,7 @@ import {
   openApi,
   openBrowser,
   openCli,
-  sides,
-  type Side,
+  evidenceSubdirectory,
   startLocal,
 } from "@executor-js/lab";
 import {
@@ -164,7 +163,6 @@ const recordedBodies = (path: string) =>
 const settings = Effect.gen(function* () {
   return {
     evidence: yield* Config.String("JOURNEY_EVIDENCE_DIR"),
-    side: yield* Config.Literals(sides, "JOURNEY_SIDE").pipe(Config.withDefault<Side>("after")),
     product: yield* Config.String("JOURNEY_PRODUCT").pipe(Config.withDefault(repository)),
     commit: yield* Config.String("JOURNEY_COMMIT"),
     dirty: yield* Config.Boolean("JOURNEY_DIRTY").pipe(Config.withDefault(false)),
@@ -210,8 +208,19 @@ export type JourneyServices =
 
 type CheckpointId<J extends Journey> = J["checkpoints"][number]["id"];
 
-export interface JourneyWeb<J extends Journey> extends Omit<BrowserDriver, "checkpoint"> {
+export interface JourneyWebView<J extends Journey> extends Omit<BrowserDriver, "checkpoint"> {
   readonly checkpoint: (id: CheckpointId<J>) => Effect.Effect<string, unknown>;
+}
+
+export interface WebViewOptions {
+  readonly name: string;
+  readonly hands: (url: URL) => boolean;
+}
+
+export interface JourneyWeb<J extends Journey> extends JourneyWebView<J> {
+  readonly webView: (
+    options: WebViewOptions,
+  ) => Effect.Effect<JourneyWebView<J>, JourneyStepFailed, Scope.Scope>;
 }
 
 export interface JourneyContext<J extends Journey> {
@@ -240,7 +249,6 @@ export interface JourneyContext<J extends Journey> {
     ? ApiDriver
     : undefined;
   readonly normaliser: Normaliser;
-  readonly side: Side;
 }
 
 const changedLines = (expected: string, received: string) =>
@@ -284,7 +292,7 @@ const run = <J extends Journey>(
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const config = yield* settings;
-    const directory = path.join(config.evidence, config.side, declaration.id);
+    const directory = path.join(config.evidence, evidenceSubdirectory, declaration.id);
     yield* fs.remove(directory, { recursive: true, force: true });
     yield* fs.makeDirectory(directory, { recursive: true });
     const started = yield* Clock.currentTimeMillis;
@@ -293,7 +301,6 @@ const run = <J extends Journey>(
     let failedAt: { at: string; kind: "tree" | "transcript" } | undefined;
     let networkChanged: Effect.Effect<ReadonlyArray<string>> = Effect.succeed([]);
     let recordingEnds: Effect.Effect<void> = Effect.void;
-    const asserting = config.side === "after";
     let paths: Record<string, string> = { [directory]: "<journey>" };
     let appsVersion: string | undefined;
     const normalising = () =>
@@ -724,7 +731,12 @@ const run = <J extends Journey>(
       });
       let loggedIn = false;
       const file = `journeys/test/${declaration.id.split(".")[0]}.journey.ts`;
-      const claim = path.join(config.evidence, config.side, "hosted", "cli-sign-in-cloud.txt");
+      const claim = path.join(
+        config.evidence,
+        evidenceSubdirectory,
+        "hosted",
+        "cli-sign-in-cloud.txt",
+      );
       const signs = (args: ReadonlyArray<string>) =>
         args[0] !== "login"
           ? Effect.void
@@ -758,7 +770,6 @@ const run = <J extends Journey>(
       const stamp = {
         commit: config.commit,
         dirty: config.dirty,
-        side: config.side,
         journey: declaration.id,
       };
       const web =
@@ -767,25 +778,26 @@ const run = <J extends Journey>(
         declaration.personIn !== undefined
           ? yield* Effect.gen(function* () {
               const browser = yield* launchBrowser;
+              const reachable = besideProvider.map((started) => started.origin);
               const driver = yield* openBrowser({
                 browser,
                 directory,
                 stamp,
                 normaliser,
-                reachable: besideProvider.map((started) => started.origin),
+                reachable,
                 ...(hosted === undefined || declaration.provider === undefined
                   ? {}
                   : { product: hosted.url }),
               });
-              networkChanged = driver.networkChanged;
-              const checkpoint = (id: string) =>
+              const views: Array<Effect.Effect<ReadonlyArray<string>>> = [];
+              const checkpointOn = (shownOn: BrowserDriver) => (id: string) =>
                 Effect.gen(function* () {
                   const declared = declaration.checkpoints.find((entry) => entry.id === id);
                   if (declared === undefined)
                     return yield* Effect.die(
                       new Error(`${declaration.id} declares no checkpoint ${id}`),
                     );
-                  const shown = yield* driver.checkpoint(
+                  const shown = yield* shownOn.checkpoint(
                     id,
                     declared.behavior,
                     declared.unordered?.items,
@@ -796,21 +808,55 @@ const run = <J extends Journey>(
                     return yield* Effect.die(
                       new Error(`${declaration.id} checkpoint ${id} ${unordered.join("; ")}`),
                     );
-                  if (asserting)
-                    yield* Effect.promise(() =>
-                      expect(`${shown.tree}\n`).toMatchFileSnapshot(
-                        recorded(declaration.id, `${id}.aria.yml`),
-                      ),
-                    ).pipe(
-                      Effect.tapDefect(() =>
-                        Effect.sync(() => {
-                          failedAt = { at: id, kind: "tree" };
-                        }),
-                      ),
-                    );
+                  yield* Effect.promise(() =>
+                    expect(`${shown.tree}\n`).toMatchFileSnapshot(
+                      recorded(declaration.id, `${id}.aria.yml`),
+                    ),
+                  ).pipe(
+                    Effect.tapDefect(() =>
+                      Effect.sync(() => {
+                        failedAt = { at: id, kind: "tree" };
+                      }),
+                    ),
+                  );
                   return shown.tree;
                 });
-              return { ...driver, checkpoint } satisfies JourneyWeb<J>;
+              const product = local?.url ?? hosted?.url;
+              const webView = (options: WebViewOptions) =>
+                Effect.gen(function* () {
+                  const view = yield* openBrowser({
+                    browser,
+                    directory: path.join(directory, "web-views", options.name),
+                    checkpoints: path.join(directory, evidenceFiles.checkpoints),
+                    stamp,
+                    normaliser,
+                    reachable,
+                    hands: options.hands,
+                    ...(product === undefined ? {} : { product }),
+                  });
+                  views.push(view.networkChanged);
+                  return {
+                    ...view,
+                    get page() {
+                      return view.page;
+                    },
+                    checkpoint: checkpointOn(view),
+                  } satisfies JourneyWebView<J>;
+                }).pipe(
+                  Effect.provideService(FileSystem.FileSystem, fs),
+                  Effect.provideService(Path.Path, path),
+                );
+              networkChanged = Effect.suspend(() =>
+                Effect.all([driver.networkChanged, ...views]).pipe(Effect.map((all) => all.flat())),
+              );
+              return {
+                ...driver,
+                get page() {
+                  return driver.page;
+                },
+                checkpoint: checkpointOn(driver),
+                webView,
+              } satisfies JourneyWeb<J>;
             })
           : undefined;
       const clientMcpUrl =
@@ -898,16 +944,15 @@ const run = <J extends Journey>(
         deliveries,
         api,
         normaliser,
-        side: config.side,
       } as unknown as JourneyContext<J>);
       const declared = declaration.checkpoints.map((entry) => entry.id);
-      if (asserting && declared.join(" ") !== captured.join(" "))
+      if (declared.join(" ") !== captured.join(" "))
         return yield* Effect.die(
           new Error(
             `${declaration.id} declares checkpoints [${declared.join(", ")}] but reached [${captured.join(", ")}]`,
           ),
         );
-      if (asserting && !isWebSurface(declaration.surface)) {
+      if (!isWebSurface(declaration.surface)) {
         const transcript = yield* (api ?? mcp ?? cli).transcript;
         yield* Effect.promise(() =>
           expect(transcript).toMatchFileSnapshot(
@@ -950,7 +995,6 @@ const run = <J extends Journey>(
           if (Exit.isSuccess(exit) && verdict.status === "failed") noVerdict = verdict.detail;
           const result: JourneyResult = {
             journey: declaration.id,
-            side: config.side,
             commit: config.commit,
             ...verdict,
             ...(changed.length === 0 ? {} : { abortedForNetworkChange: changed.length }),

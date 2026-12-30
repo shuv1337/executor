@@ -80,6 +80,19 @@ const knownDefects: Readonly<
       query: {},
     },
   },
+  "scheduled-runs-cursor-contract": {
+    answers: "schema-valid request refused as RequestInvalid",
+    applies: (route, { query }) =>
+      route === "GET /v1/scheduled-runs" &&
+      typeof query.cursor === "string" &&
+      !query.cursor.includes("~"),
+    smallest: {
+      endpoint: "schedules.runs",
+      change: "as generated",
+      params: {},
+      query: { cursor: "x" },
+    },
+  },
   "nul-in-stored-text-is-storage-error": {
     answers: "500 StorageError",
     applies: (_route, generated) => containsNul(generated),

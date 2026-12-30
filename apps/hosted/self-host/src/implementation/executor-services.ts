@@ -6,11 +6,15 @@ import { makeRegistryStorage, ownedRegistry } from "@executor-js/app-registry";
 import {
   expireIdleAgentGrants,
   runStartupDataSteps,
-  startupCatalogCopyRebuild,
+  startupAppsHostContractRebuild,
 } from "@executor-js/app-management/data-steps";
 import { SelfHostAuth, selfHostAuth } from "../auth.ts";
 import { SelfHostMemberDeparted, type MemberDeparted } from "./member-departure.ts";
-import { endLinksAfterDeparture, newFormatDeclared } from "@executor-js/apps-host/portable";
+import {
+  appsHostPlane,
+  endLinksAfterDeparture,
+  newFormatDeclared,
+} from "@executor-js/apps-host/portable";
 import type { HostEgress } from "@executor-js/utils/url-policy";
 import {
   createExecutor,
@@ -47,21 +51,19 @@ import {
   hostedOAuthClientName,
   withDeploySetupWake,
   withExecutorAnalytics,
-  executorDefaultRedeployed,
-  hostedAppCopies,
   pruneToolCallLog,
   revokeHostedRememberedApprovalsForMember,
 } from "@executor-js/hosted-server";
 import { hostedResourceLifecycle } from "@executor-js/hosted-server/resource-lifecycle";
 import { hostedEventAuthority, hostedEventStanding } from "@executor-js/hosted-server/events";
 import { singleResourceOrigin } from "@executor-js/mcp-auth/grants";
-import { deliverEvents } from "@executor-js/sdk/scheduling";
+import { deliverEvents, repeatEvery } from "@executor-js/sdk/scheduling";
 import { markdownRefusals } from "@executor-js/sdk/markdown";
 import { Digest, SecureRandom } from "effect/crypto";
 import { HostedAppRuntime } from "@executor-js/hosted-server/app-ui/contracts";
 import { workerdHostHandler, type RegistryRead } from "@executor-js/sdk/workerd";
 import type { AppRuntime, BlobStorage, WorkflowRuntime } from "@executor-js/sdk/core";
-import { Cause, Config, Effect, Layer, Option, Deferred, Schedule, Context, Scope } from "effect";
+import { Config, Effect, Layer, Option, Deferred, Context, Scope } from "effect";
 import { GroupDatabase } from "@executor-js/hosted-server/groups";
 import { SqlClient } from "effect/sql";
 
@@ -168,9 +170,6 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
                 clientMetadataRedirectUri: clientMetadata.value.redirectUri,
               }
             : {}),
-          ...(Option.isSome(accountCallback)
-            ? { savedClientCallbacks: [accountCallback.value] }
-            : {}),
           firstPartyClients,
         },
         cache: {
@@ -218,44 +217,34 @@ export const selfHostExecutorServices = <E, R, E1 = never, R1 = never, E2 = neve
       const auth = yield* selfHostAuth.pipe(
         Effect.provideService(SelfHostMemberDeparted, onMemberDeparted),
       );
-      const catalogCopyRebuild = yield* startupCatalogCopyRebuild;
+      const appsHostContractRebuild = yield* startupAppsHostContractRebuild(
+        appsHostPlane(executor),
+      );
       yield* runStartupDataSteps(
         {
           executor,
-          blobs,
-          agentGrants: auth.agentGrants,
-          executorAppRedeployed: executorDefaultRedeployed(Effect.void),
-          appCopies: hostedAppCopies(executor),
-          ...(catalogCopyRebuild === undefined ? {} : { catalogCopyRebuild }),
+          ...(appsHostContractRebuild === undefined ? {} : { appsHostContractRebuild }),
         },
         "private_hosted",
       );
       yield* Effect.forkScoped(
-        expireIdleAgentGrants(auth.agentGrants, "private_hosted").pipe(
-          Effect.catch(() => Effect.logWarning("Idle agent grant expiry failed")),
-          Effect.repeat(Schedule.spaced("1 day")),
+        expireIdleAgentGrants(auth.agentGrants).pipe(
+          repeatEvery("1 day", "Idle agent grant expiry failed"),
         ),
       );
       yield* Effect.forkScoped(
         executor[RepositoryHost].recover.pipe(
-          Effect.catch(() => Effect.logWarning("App repository recovery failed")),
-          Effect.repeat(Schedule.spaced("10 seconds")),
+          repeatEvery("10 seconds", "App repository recovery failed"),
         ),
       );
       yield* Effect.forkScoped(
         executor[WorkflowHost].reconcile.pipe(
-          Effect.catch(() => Effect.logWarning("Workflow queue reconciliation failed")),
-          Effect.repeat(Schedule.spaced("5 seconds")),
+          repeatEvery("5 seconds", "Workflow queue reconciliation failed"),
         ),
       );
       yield* Effect.forkScoped(
         pruneToolCallLog.pipe(
-          Effect.catchCause((cause) =>
-            Cause.hasInterrupts(cause)
-              ? Effect.interrupt
-              : Effect.logWarning("Tool call log pruning failed", cause),
-          ),
-          Effect.repeat(Schedule.spaced("5 minutes")),
+          repeatEvery("5 minutes", "Tool call log pruning failed", { logCause: true }),
         ),
       );
       const initialize = yield* organizationDefaults(executor, origin, api.document, false);

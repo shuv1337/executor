@@ -119,7 +119,7 @@ const inspect = async (
 
   let db: InstanceType<typeof PGlite>;
   try {
-    db = new PGlite({ loadDataDir: new Blob([archive]) });
+    db = new PGlite({ loadDataDir: new Blob([new Uint8Array(archive)]) });
     await db.waitReady;
   } catch {
     return unusable("archive cannot be loaded as a PGlite data directory");

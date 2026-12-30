@@ -1,0 +1,12 @@
+diff --git a/apps/hosted/server/src/implementation/mcp.ts b/apps/hosted/server/src/implementation/mcp.ts
+--- a/apps/hosted/server/src/implementation/mcp.ts
++++ b/apps/hosted/server/src/implementation/mcp.ts
+@@ -408,7 +408,7 @@
+       const linked = Object.values(requirements.accounts).some(
+         (required) => required.scope === "user",
+       )
+-        ? yield* discovered === undefined ? discoveryAccounts : permittedLinks(discovered.links)
++        ? yield* discovered === undefined ? Effect.succeed([]) : permittedLinks(discovered.links)
+         : [];
+       const accounts = linkedRequirements(
+         requirements.accounts,
