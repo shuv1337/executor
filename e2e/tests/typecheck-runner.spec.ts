@@ -4,7 +4,7 @@ import { Effect, FileSystem, Path, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 const lines = 10_000;
-const projects = 9;
+const projects = 11;
 
 const tsc = `#!/bin/sh
 echo "$*" >> "$FAKE_STATE/ran"
@@ -313,7 +313,9 @@ layer(NodeServices.layer, { excludeTestServices: true })("Parallel typecheck run
         expect(run.stdout).toMatch(/^ +1 {2}unknownRuleName +\(project options\) 1$/m);
         expect(run.stdout).toMatch(/^ +1 {2}TS6133 +c\.ts 1$/m);
         const summary = lines.find((line) => line.startsWith("Typechecked "));
-        expect(summary).toMatch(/^Typechecked 9 of 9 projects .* Failed: /);
+        expect(summary).toMatch(
+          new RegExp(`^Typechecked ${projects} of ${projects} projects .* Failed: `),
+        );
         expect(summary).toContain("tsc-rs -p apps/docs");
         expect(summary).toContain("tsc-rs -p apps/marketing");
       }
