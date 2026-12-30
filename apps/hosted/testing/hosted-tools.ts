@@ -14,6 +14,8 @@ const fixtures = [
   { role: "admin", name: "admin", displayName: "Jordan Lee" },
   { role: "owner", name: "agent", displayName: "Alex Morgan" },
 ] as const;
+const fixtureEmails = new Set(fixtures.map((fixture) => `agent-${fixture.name}@example.test`));
+const SignInBody = Schema.Struct({ email: Schema.optional(Schema.String) });
 export const hostedDevtools = (input: {
   readonly origin: string;
   readonly host: "cloud" | "self-host";
@@ -77,9 +79,23 @@ export const hostedDevtools = (input: {
       const request = yield* HttpServerRequest.HttpServerRequest;
       if (request.method !== "POST" || !allowed(request, true))
         return HttpServerResponse.empty({ status: 403 });
-      const login = yield* Effect.tryPromise(() =>
-        context.test.login({ userId: operator.id }),
-      ).pipe(Effect.map(Redacted.make));
+      const parsed = yield* request.json.pipe(
+        Effect.flatMap(Schema.decodeUnknownEffect(SignInBody)),
+        Effect.orElseSucceed(() => ({ email: undefined })),
+      );
+      if (parsed.email !== undefined && !fixtureEmails.has(parsed.email))
+        return HttpServerResponse.empty({ status: 403 });
+      const userId =
+        parsed.email === undefined
+          ? operator.id
+          : yield* Effect.tryPromise(async () => {
+              const found = await context.internalAdapter.findUserByEmail(parsed.email!);
+              if (found === null) throw new Error("Fixture user missing");
+              return found.user.id;
+            });
+      const login = yield* Effect.tryPromise(() => context.test.login({ userId })).pipe(
+        Effect.map(Redacted.make),
+      );
       const headers = new Headers();
       for (const cookie of Redacted.value(login).cookies)
         headers.append(

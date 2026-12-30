@@ -42,7 +42,7 @@ import { servedRequest } from "./infrastructure/served-request.ts";
 import { cloudServingProduct } from "./infrastructure/serving-product.ts";
 import { cloudHosts } from "./infrastructure/stage.ts";
 import {
-  cloudObservability,
+  sampledCloudObservability,
   cloudTelemetry,
   telemetryBindings,
 } from "./infrastructure/telemetry.ts";
@@ -125,7 +125,7 @@ export default AppsControl.make(
       build: workerBuild("apps-control", {
         appsPlatform: yield* appsPlatformEnabled.pipe(Effect.orDie),
       }),
-      ...(yield* cloudObservability),
+      ...(yield* sampledCloudObservability),
       workersDev: false,
       env: {
         ...(yield* appsControlBindings),
@@ -174,6 +174,12 @@ export default AppsControl.make(
         sql,
         addresses,
         addressStatusOf(sql),
+        () =>
+          Effect.die(
+            new Error(
+              "No app source in AppsControl, which serves apps and never builds their pages",
+            ),
+          ),
         made.options(executor),
         undefined,
         cloudPublicRateLimit(yield* rateLimits, admitPublicWrite(yield* bindings)),
@@ -234,6 +240,7 @@ export default AppsControl.make(
       const target = addresses.fromHost(host);
       if (target._tag === "None") return HttpServerResponse.jsonUnsafe({ format: null });
       const sql = yield* Effect.flatten(GroupDatabase);
+      const find = target.value.find;
       const rows = yield* sql<{
         readonly today: boolean;
         readonly hosted: boolean;
@@ -241,7 +248,7 @@ export default AppsControl.make(
           exists (select 1 from apps_host_active h where h.app = a.id) as hosted
         from executor_apps a
         join organization o on a.owner = o.id or a.owner = 'organization:' || o.id
-        where a.slug = ${target.value.find.slug} and o.slug = ${target.value.slug}`;
+        where ${"slug" in find ? sql`a.slug = ${find.slug}` : sql`a.id = ${find.ids[0]}`} and o.slug = ${target.value.slug}`;
       const row = rows[0];
       return HttpServerResponse.jsonUnsafe({
         format: row?.hosted === true ? "apps-host" : row?.today === true ? "today" : null,

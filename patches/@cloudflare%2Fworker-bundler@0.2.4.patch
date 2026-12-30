@@ -74,7 +74,7 @@ index 53dd55f4cd0292a11050505c4824afe0cac15d33..6a92f2a540a572827b25754f2d51db93
     * Include devDependencies (default: false)
     */
 diff --git a/dist/index.js b/dist/index.js
-index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88c889b73f 100644
+index 9ddcbac086bbd60fece6571299c86f92d33412a6..894dce4e8b893de5d82f6da15ca726cf95dec742 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -1,4 +1,5 @@
@@ -83,6 +83,15 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88
  import * as esbuild from "esbuild-wasm/lib/browser.js";
  import { parse } from "es-module-lexer/js";
  import * as resolveExports from "resolve.exports";
+@@ -66,7 +67,7 @@ function resolvePackage(specifier, files, conditions, extensions) {
+ 	}
+ 	const entrySubpath = subpath ? `./${subpath}` : ".";
+ 	try {
+-		const resolved = resolveExports.resolve(pkg, entrySubpath, { conditions });
++		const resolved = resolveExports.resolve(pkg, entrySubpath, { conditions, unsafe: true });
+ 		if (resolved && resolved.length > 0) {
+ 			const resolvedPath = resolved[0];
+ 			if (resolvedPath) {
 @@ -78,7 +79,7 @@ function resolvePackage(specifier, files, conditions, extensions) {
  			}
  		}
@@ -121,27 +130,38 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88
  	const { files, entryPoint, externals, target, minify, sourcemap, nodejsCompat, jsx, jsxImportSource, define, loader: loaderOverrides, conditions, virtualModules, plugins: extraPlugins = [] } = options;
  	await initializeEsbuild();
  	const virtualFsPlugin = {
-@@ -255,7 +277,7 @@ async function bundleWithEsbuild(options) {
+@@ -255,7 +277,8 @@ async function bundleWithEsbuild(options) {
  						external: true
  					};
  					try {
 -						const result = resolveModule(args.path, { files });
-+						const result = resolveModule(args.path, { files, conditions: args.kind === "import-rule" ? ["style", "browser"] : ["import", "browser"] });
++						const targetConditions = build.initialOptions.conditions ?? ["browser"];
++						const result = resolveModule(args.path, { files, conditions: [args.kind === "import-rule" ? "style" : "import", ...targetConditions] });
  						if (!result.external) return {
  							path: result.path,
  							namespace: "virtual"
-@@ -318,3 +340,3 @@ async function bundleWithEsbuild(options) {
+@@ -316,7 +339,7 @@ async function bundleWithEsbuild(options) {
+ 		if (!p || typeof p !== "object" || typeof p.name !== "string" || typeof p.setup !== "function") throw new TypeError(`__dangerouslyUseEsBuildPluginsDoNotUseOrYouWillBeFired[${i}] is not a valid esbuild plugin (expected an object with \`name: string\` and \`setup: (build) => void\`).`);
+ 	}
  	const userPlugins = extraPlugins;
 -	const result = await esbuild.build({
 +	const buildOptions = {
  		entryPoints: [entryPoint],
-@@ -337,3 +359,4 @@ async function bundleWithEsbuild(options) {
+ 		bundle: true,
+ 		write: false,
+@@ -335,7 +358,8 @@ async function bundleWithEsbuild(options) {
+ 		...jsxImportSource !== void 0 ? { jsxImportSource } : {},
+ 		...define !== void 0 ? { define } : {},
  		...conditions !== void 0 ? { conditions } : {}
 -	});
 +	};
 +	const result = options.signal ? await cancellableBuild(buildOptions, options.signal) : await esbuild.build(buildOptions);
  	const output = result.outputFiles?.[0];
-@@ -352,2 +375,15 @@ async function bundleWithEsbuild(options) {
+ 	if (!output) throw new Error(`esbuild produced no output for entry point "${entryPoint}". This usually means a custom plugin (\`__dangerouslyUseEsBuildPluginsDoNotUseOrYouWillBeFired\`) intercepted the entry without returning contents, or the entry resolved to an externalised module.`);
+ 	const modules = { "bundle.js": output.text };
+@@ -350,6 +374,19 @@ async function bundleWithEsbuild(options) {
+ 		modules
+ 	};
  }
 +async function cancellableBuild(options, signal) {
 +	signal.throwIfAborted();
@@ -157,7 +177,9 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88
 +	}
 +}
  /**
-@@ -857,7 +893,12 @@ var InMemoryFileSystem = class {
+ * Resolve a relative path against a directory within the virtual filesystem.
+ */
+@@ -857,7 +894,12 @@ var InMemoryFileSystem = class {
  		this.files = files instanceof Map ? files : new Map(Object.entries(files));
  	}
  	read(path) {
@@ -171,7 +193,7 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88
  	}
  	write(path, content) {
  		this.files.set(path, content);
-@@ -1516,7 +1557,7 @@ async function createApp(options) {
+@@ -1516,7 +1558,7 @@ async function createApp(options) {
  	const wranglerConfig = parseWranglerConfig(fileSystem);
  	const nodejsCompat = hasNodejsCompat(wranglerConfig);
  	const installWarnings = [];
@@ -180,19 +202,29 @@ index 9ddcbac086bbd60fece6571299c86f92d33412a6..bb4be70a8decd2bc56262c5e9ad95f88
  		const installResult = await installDependencies(fileSystem, { ...registry ? { registry } : {} });
  		installWarnings.push(...installResult.warnings);
  	}
-@@ -1528,2 +1569,3 @@ async function createApp(options) {
+@@ -1526,6 +1568,7 @@ async function createApp(options) {
+ 	for (const clientEntry of clientEntries) {
+ 		if (fileSystem.read(clientEntry) === null) throw new Error(`Client entry point "${clientEntry}" was not found in \`files\`. Available files: ${formatFileListForError(fileSystem)}.`);
  		const bundleModule = (await bundleWithEsbuild({
 +			signal: options.signal,
  			files: fileSystem,
-@@ -1560,2 +1602,3 @@ async function createApp(options) {
+ 			entryPoint: clientEntry,
+ 			externals,
+@@ -1558,6 +1601,7 @@ async function createApp(options) {
+ 	if (fileSystem.read(serverEntry) === null) throw new Error(`Server entry point "${serverEntry}" was not found in \`files\`. Available files: ${formatFileListForError(fileSystem)}.`);
+ 	let serverResult;
  	if (bundle) serverResult = await bundleWithEsbuild({
 +		signal: options.signal,
  		files: fileSystem,
+ 		entryPoint: serverEntry,
+ 		externals,
 diff --git a/dist/installer-DDvaMqav.js b/dist/installer-DDvaMqav.js
 index 5ed55da1726ab87d1c11932262f972cf39c3dd45..340e840b422f19b8a0f3b6f790c2c2b30e956c8f 100644
 --- a/dist/installer-DDvaMqav.js
 +++ b/dist/installer-DDvaMqav.js
-@@ -57,13 +57,62 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
+@@ -55,15 +55,64 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
+ 	try {
+ 		return await fetch(url, {
  			...options,
 -			signal: controller.signal
 +			signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal
@@ -337,7 +369,9 @@ index 5ed55da1726ab87d1c11932262f972cf39c3dd45..340e840b422f19b8a0f3b6f790c2c2b3
  	const result = {
  		installed: [],
  		warnings: []
-@@ -407,14 +525,28 @@ async function installDependencies(fileSystem, options = {}) {
+@@ -405,16 +523,30 @@ async function installDependencies(fileSystem, options = {}) {
+ 			...dev ? packageJson.devDependencies : {}
+ 		};
  		if (Object.keys(depsToInstall).length === 0) return result;
 +		if (Object.keys(depsToInstall).length > network.budget.limits.packages) {
 +			result.warnings.push(`the install needs more than ${network.budget.limits.packages} packages`);

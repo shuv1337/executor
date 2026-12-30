@@ -158,11 +158,13 @@ export const cloudProductServices = Effect.fn(function* (
             "Cloud's product services gave the app host no background work, so a call's answered record would end with its request",
           ),
         );
+      const repositories = sources(background);
       return yield* withCloudAppsHost(
         yield* bindings,
         sql,
         addresses,
         addressStatusOf(sql),
+        (code, object) => repositories.blob(code, object),
         made.options(executor),
         (work) => Effect.asVoid(background(work)),
         undefined,
@@ -222,6 +224,7 @@ export const cloudProductServices = Effect.fn(function* (
               recordResume: request.recordResume,
               pins: (app) => request.pins(AppId.make(app)),
               listing: "backend",
+              owner: request.owner,
               eventRelay: {
                 url: (subscription) => eventRelayUrl(relayOrigin, subscription),
                 admit: request.admit,

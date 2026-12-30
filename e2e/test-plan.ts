@@ -6950,66 +6950,6 @@ export const scenarios = plan({
       cloud: na("Local's owners are fixed; hosted removes an organization's owner in process."),
     },
   },
-  localOwnerMigration: {
-    legacyStorage: true,
-    serverEnvironment: { EXECUTOR_DATA_STEPS: "report" },
-    file: "local-owner-migration.spec.ts",
-    title:
-      "upgrading local moves apps, accounts and connections saved under other owners to local, where the dashboard lists them, their app opens and new connections stay local, and running the step again changes nothing",
-    targets: {
-      local: scheduled,
-      "self-host": na("Only local assigned owners agents named; hosted owners are organizations."),
-      cloud: na("Only local assigned owners agents named; hosted owners are organizations."),
-    },
-  },
-  localOwnerMigrationCollision: {
-    legacyStorage: true,
-    serverEnvironment: { EXECUTOR_DATA_STEPS: "report" },
-    file: "local-owner-migration.spec.ts",
-    title:
-      "upgrading local moves nothing while another owner's app shares a local app's name, names both in the log and on the dashboard, and moves everything once one is renamed",
-    targets: {
-      local: scheduled,
-      "self-host": na("Only local assigned owners agents named; hosted owners are organizations."),
-      cloud: na("Only local assigned owners agents named; hosted owners are organizations."),
-    },
-  },
-  localOwnerMigrationOAuth: {
-    legacyStorage: true,
-    serverEnvironment: { EXECUTOR_DATA_STEPS: "report" },
-    file: "local-owner-migration.spec.ts",
-    title:
-      "upgrading local moves an OAuth client, an account signed in with it, a pending sign-in and a pending approval saved under another owner, after which the sign-in completes, the approval runs, the account renews and local holds the client's credentials, and running the step again changes nothing",
-    targets: {
-      local: scheduled,
-      "self-host": na("Only local assigned owners agents named; hosted owners are organizations."),
-      cloud: na("Only local assigned owners agents named; hosted owners are organizations."),
-    },
-  },
-  localOwnerMigrationBlocked: {
-    legacyStorage: true,
-    serverEnvironment: { EXECUTOR_DATA_STEPS: "report" },
-    file: "local-owner-migration.spec.ts",
-    title:
-      "upgrading local moves nothing while a record it has to read does not decrypt, names it in the log and on the dashboard, never completes the step, and moves everything once the record is removed",
-    targets: {
-      local: scheduled,
-      "self-host": na("Only local assigned owners agents named; hosted owners are organizations."),
-      cloud: na("Only local assigned owners agents named; hosted owners are organizations."),
-    },
-  },
-  localOwnerMigrationMalformed: {
-    legacyStorage: true,
-    serverEnvironment: { EXECUTOR_DATA_STEPS: "report" },
-    file: "local-owner-migration.spec.ts",
-    title:
-      "upgrading local moves nothing while a registered client, a pending sign-in, a pending approval or a connection decrypts but would not be read back, names each with what to do in the log and on the dashboard, and changes no product row",
-    targets: {
-      local: scheduled,
-      "self-host": na("Only local assigned owners agents named; hosted owners are organizations."),
-      cloud: na("Only local assigned owners agents named; hosted owners are organizations."),
-    },
-  },
   localAccountDescriptions: {
     file: "local-account-descriptions.spec.ts",
     title:

@@ -1,0 +1,13 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -593,8 +593,7 @@
+     servedAsToday.set(listed, made);
+     return made;
+   };
+-  const isServed = (listed: RequestListing, app: string) =>
+-    !todayIn(listed).has(app) && listed.ids.get(app) !== undefined;
++  const isServed = (listed: RequestListing, app: string) => !todayIn(listed).has(app);
+   const ownedIds = (owner: OwnerId) =>
+     Effect.gen(function* () {
+       const { owned } = yield* listing;

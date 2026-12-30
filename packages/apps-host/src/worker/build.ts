@@ -3,7 +3,8 @@ import {
   createApp,
   registryDependencyProblem,
 } from "@cloudflare/worker-bundler";
-import { takesBuiltInBuild } from "../contracts/page-route.ts";
+import { packageImport, packageImports } from "@executor-js/sdk/package-imports";
+import { takesBuiltInBuild, takesPreview } from "../contracts/page-route.ts";
 import type { BuiltInPage, PageVendorSet } from "./page-built-in.ts";
 import type { BuildOutcome } from "../contracts/host-api.ts";
 import { defaultInstallLimits } from "../contracts/limits.ts";
@@ -12,12 +13,18 @@ import { codeTooLarge } from "./code-size.ts";
 import { CompiledFileTooLarge, compiledFileSize } from "./compiled-file-size.ts";
 import type { Plugin } from "esbuild";
 import satisfies from "semver/functions/satisfies.js";
+import { admitsEffect, servesAppsPin } from "./framework-pins.ts";
 import maxSatisfying from "semver/ranges/max-satisfying.js";
+import { CONTRACT_VERSION } from "../../../apps-next/src/contract.ts";
 import { entrySource } from "../../../apps-next/src/entry.ts";
 import { servedSourceFile } from "../../../apps-next/src/internal/source-rule.ts";
 import { VENDORED, buildVendor, externalsFor, vendorKeyFor, vendoredPackage } from "./vendor.ts";
+import type { BuiltPreview } from "./preview-build.ts";
+import { parseUrl } from "@executor-js/utils/url";
 
 export const ENTRY = "__executor_app.ts";
+
+const SERVER_CONDITIONS = ["workerd", "worker", "browser"];
 
 type Outcome = BuildOutcome;
 
@@ -329,7 +336,7 @@ const boundedText = async (
 
 // external: npm encodings differ for the same scoped package, so its path is decoded before it is a key.
 const packumentKey = (url: string) => {
-  const parsed = URL.parse(url);
+  const parsed = parseUrl(url);
   if (parsed === null) return url;
   let path = parsed.pathname;
   try {
@@ -349,7 +356,7 @@ interface Packuments {
 const servingWrappers = new WeakMap<typeof fetch, typeof fetch>();
 
 const packumentsFor = (registry: string): Packuments => {
-  const origin = URL.parse(registry)?.origin;
+  const origin = parseUrl(registry)?.origin;
   const texts = new Map<string, string>();
   const metadata = (url: URL) =>
     origin !== undefined && url.origin === origin && !url.pathname.includes("/-/");
@@ -375,7 +382,7 @@ const packumentsFor = (registry: string): Packuments => {
         if (!live) return outer(input, init);
         const request = input instanceof Request ? input : undefined;
         (init?.signal ?? request?.signal)?.throwIfAborted();
-        const url = URL.parse(request?.url ?? String(input));
+        const url = parseUrl(request?.url ?? String(input));
         const method = (init?.method ?? request?.method ?? "GET").toUpperCase();
         if (url !== null && method === "GET" && metadata(url)) {
           const text = texts.get(packumentKey(url.href));
@@ -430,7 +437,7 @@ const registryRead = async (
         return { answered: true, metadata: await boundedText(response, heard, spend) } as const;
       }
       await response.body?.cancel();
-      const next = URL.parse(location, current);
+      const next = parseUrl(location, current);
       if (next === null || next.origin !== origin)
         throw new Error(
           `it redirected a metadata read to ${next === null ? "an invalid address" : next.origin}, outside the registry's own origin`,
@@ -698,10 +705,12 @@ export const buildApp = async (
   const askedApps = dependencies.apps;
   const hostApps = appsManifest?.version;
   if (
-    typeof askedApps === "string" &&
-    typeof hostApps === "string" &&
-    !satisfies(hostApps, askedApps) &&
-    !sameAppsVersion(hostApps, askedApps)
+    !servesAppsPin(appsManifest, askedApps) &&
+    !(
+      typeof hostApps === "string" &&
+      typeof askedApps === "string" &&
+      sameAppsVersion(hostApps, askedApps)
+    )
   )
     return failed(
       `The app asks for apps ${askedApps}, and this host runs apps ${hostApps}. Set "apps": "${hostApps}" in package.json dependencies.`,
@@ -749,7 +758,17 @@ export const buildApp = async (
     const serverImports = new Set(
       Object.entries(files)
         .filter(([path]) => !path.startsWith("ui/") && /\.[cm]?[jt]sx?$/u.test(path))
-        .flatMap(([, code]) => importsOf(code))
+        .flatMap(([path, code]) =>
+          importsOf(code).map((specifier) => {
+            if (!specifier.startsWith("#")) return specifier;
+            const mapped = packageImport((file) => files[file] ?? null, path, specifier, [
+              "import",
+              "production",
+              ...SERVER_CONDITIONS,
+            ]);
+            return "target" in mapped ? mapped.target : specifier;
+          }),
+        )
         .map(packageOf),
     );
     for (const [name, version] of Object.entries(pageVendor.versions))
@@ -890,7 +909,7 @@ export const buildApp = async (
     if (typeof effectVersion !== "string")
       return failed('The app\'s "effect" dependency did not install.');
     const supported = record(appsManifest?.peerDependencies)?.effect;
-    if (typeof supported === "string" && !satisfies(effectVersion, supported))
+    if (!admitsEffect(appsManifest, effectVersion))
       return failed(
         `The app installs effect ${effectVersion}, but apps ${String(appsManifest?.version)} works with effect ${supported}. Set "effect" in package.json dependencies to a version in that range${locked.kind === "read" && locked.versions.effect === effectVersion ? `, and update ${locked.file}, which pins effect ${effectVersion}` : ""}.`,
       );
@@ -926,10 +945,11 @@ export const buildApp = async (
       files: fileSystem,
       installDependencies: false,
       server: ENTRY,
-      conditions: ["workerd", "worker", "browser"],
+      conditions: SERVER_CONDITIONS,
       loader: { ".md": "text", ".sql": "text" },
       __dangerouslyUseEsBuildPluginsDoNotUseOrYouWillBeFired: [
         ownFileSize.plugin,
+        packageImports((path) => fileSystem.read(path)),
         appSource,
         externalsFor(shared),
       ],
@@ -1004,6 +1024,11 @@ export const buildApp = async (
     const missing = unresolved.filter(
       (specifier) => vendoredPackage(specifier, shared) === undefined,
     );
+    const unmapped = missing.filter((specifier) => specifier.startsWith("#"));
+    if (unmapped.length > 0)
+      return failed(
+        `The build could not resolve ${unmapped.map((name) => `"${name}"`).join(", ")} through the imports of the package.json of the code that imports it.`,
+      );
     if (missing.length > 0)
       return failed(
         `The build could not resolve ${missing.map((name) => `"${name}"`).join(", ")}. Add each package the app imports to package.json dependencies.`,
@@ -1102,18 +1127,51 @@ export const buildApp = async (
         `page built in ${page.buildMs} ms: ${page.files.length} files; ${held(fileSystem)}; ${memory()}`,
       );
     }
+    let preview: BuiltPreview | undefined;
+    let previewWarning: string | undefined;
+    if (takesPage && takesPreview(files)) {
+      step("preview build began");
+      if (pageVendor === undefined)
+        previewWarning =
+          "The preview (preview.ts) was not built: this Executor ships no page vendor set to build it with.";
+      else
+        try {
+          const { buildPreview } = await import("./preview-build.ts");
+          preview = await buildPreview(fileSystem, files, {
+            vendor: pageVendor,
+            readChunk:
+              options.readPageChunk ??
+              ((path) =>
+                Promise.reject(
+                  new Error(
+                    `${path}: this host gives the preview build no way to read its page vendor set`,
+                  ),
+                )),
+          });
+          step(
+            `preview built in ${preview.buildMs} ms: ${preview.files.length} files; ${memory()}`,
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          step(`preview build failed: ${message}`);
+          previewWarning = `The preview (preview.ts) was not built, so the app's listing shows none: ${message}`;
+        }
+    }
     return {
       ok: true,
       value: {
         mainModule: built.mainModule,
         modules,
         vendor: key,
+        contractVersion: CONTRACT_VERSION,
         installMs,
         bundleMs: bundledMs,
         vendorMs,
         vendorCached: cached,
         elapsedMs: Date.now() - started,
         ...(page === undefined ? {} : { page }),
+        ...(preview === undefined ? {} : { preview }),
+        ...(previewWarning === undefined ? {} : { warnings: [previewWarning] }),
       },
     };
   } catch (error) {

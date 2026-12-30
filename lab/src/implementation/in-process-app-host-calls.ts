@@ -46,7 +46,6 @@ export const inProcessAppHostCalls = Effect.gen(function* () {
     source_commit: null,
     instructions: null,
     unavailable: null,
-    skills: [],
     mcp_path: "/mcp",
     public_paths: [],
     tools_ttl_ms: null,

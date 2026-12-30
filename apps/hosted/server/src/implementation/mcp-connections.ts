@@ -177,7 +177,8 @@ const validatePolicy = (executor: Executor, userId: string, apps: readonly Conne
       const invalidAccount = () => invalid(app.id, "account");
       for (const target of input.runsAs) {
         if (target.kind === "app") {
-          if (needs.length > 0) return yield* invalid(app.id, "target");
+          if (needs.some((need) => need.cardinality === "one"))
+            return yield* invalid(app.id, "target");
           continue;
         }
         if (declared && links === undefined)

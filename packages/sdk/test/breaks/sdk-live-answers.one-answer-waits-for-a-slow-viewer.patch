@@ -1,0 +1,22 @@
+diff --git a/packages/sdk/src/implementation/app-storage.ts b/packages/sdk/src/implementation/app-storage.ts
+index d609a0035..b33088632 100644
+--- a/packages/sdk/src/implementation/app-storage.ts
++++ b/packages/sdk/src/implementation/app-storage.ts
+@@ -38,8 +38,6 @@ const activeData = <S extends InvocationSnapshot>(input: AppDataInput, state: S)
+       )
+     : Effect.succeed(state);
+ 
+-// external: Effect's switchMap keeps 16 values ready by default.
+-const holdNoAnswers = { bufferSize: 0 };
+ 
+ export const makeAppData = (
+   storage: ExecutorDatabase,
+@@ -135,7 +133,7 @@ export const makeAppData = (
+                             ),
+                         }),
+                     );
+-                  }, holdNoAnswers),
++                  }),
+                   Stream.changesWith(Schema.toEquivalence(Json)),
+                   Stream.zipWithIndex,
+                   Stream.map(([value, revision]) => ({ value, revision })),

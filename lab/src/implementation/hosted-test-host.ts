@@ -1,4 +1,3 @@
-import { holdStarvation } from "./starvation.ts";
 import { randomBytes } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +32,7 @@ export const HostedTarget = Schema.Union([
   Schema.Struct({
     product: Schema.Literal("self-host"),
     image: Schema.String,
-    packed: Schema.String,
+    registry: Schema.String,
   }),
 ]);
 export type HostedTarget = typeof HostedTarget.Type;
@@ -87,7 +86,7 @@ const memberOf = (options: {
     return { api: member.api, http: member.http };
   });
 
-const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
+const makeHostedTestHost = Effect.fnUntraced(function* (options: { readonly buildsApps: boolean }) {
   const target = Schema.decodeUnknownSync(HostedTarget)(inject("labHosted"));
   const name = unique();
   if (target.product === "cloud") {
@@ -110,7 +109,6 @@ const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
             Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Delivered))),
           ),
     });
-    yield* holdStarvation;
     return {
       ...hostedHost({ product: "cloud", baseUrl: target.url, session }),
       member: memberOf({
@@ -120,6 +118,7 @@ const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
         join: (invitation, email) =>
           signInCloudInvitee({
             baseUrl: target.url,
+            from: newClientAddress("cloud"),
             email,
             invitation,
             accept: true,
@@ -143,11 +142,11 @@ const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
     image: target.image,
     trustLabAsProxy: true,
     logFile: join(tmpdir(), `executor-lab-self-host-${name}.log`),
-    ...(withApps
+    ...(options.buildsApps
       ? {
           npmRegistry: {
-            packed: target.packed,
-            evidence: join(tmpdir(), `executor-lab-self-host-${name}-npm`),
+            packed: target.registry,
+            evidence: join(tmpdir(), `executor-lab-npm-registry-${name}`),
           },
         }
       : {}),
@@ -159,7 +158,6 @@ const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
     password: Redacted.make(unique()),
     organization: "Lab",
   });
-  yield* holdStarvation;
   return {
     ...hostedHost({ product: "self-host", baseUrl: instance.url, session }),
     member: memberOf({
@@ -178,8 +176,10 @@ const makeHostedTestHost = Effect.fnUntraced(function* (withApps: boolean) {
   };
 });
 
-export const hostedTestHost = makeHostedTestHost(false);
-export const hostedTestHostWithApps = makeHostedTestHost(true);
+export const hostedTestHost = makeHostedTestHost({ buildsApps: false });
+
+export const hostedAppTestHost = makeHostedTestHost({ buildsApps: true });
+export const hostedTestHostWithApps = hostedAppTestHost;
 
 export interface HostedSignIns {
   readonly product: "cloud" | "self-host";

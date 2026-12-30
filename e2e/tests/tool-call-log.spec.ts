@@ -1563,7 +1563,7 @@ catch (error) { return { caught: { message: error.message, reference: typeof err
             "OAuthRenewalFailed",
             "ToolCallFailed",
           ],
-          "503": ["AuthenticationUnavailable"],
+          "503": ["AuthenticationUnavailable", "ToolListingBusy"],
           "504": ["ToolListingTimedOut"],
         };
         const Operation = Schema.Struct({
@@ -1619,8 +1619,8 @@ catch (error) { return { caught: { message: error.message, reference: typeof err
             "call",
             path.replace(app.id, "app_missing"),
             { tool: "echo", input: { text: "x" } },
-            403,
-            "OrganizationForbidden",
+            404,
+            "AppNotFound",
           ],
           ["run", path, { tool: "explode", input: { text: "x" } }, 403, "Forbidden", key.bearer],
         ];

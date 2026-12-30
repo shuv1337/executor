@@ -1,4 +1,5 @@
 /** Registry diagnostics shared by the build errors and the provisioning log. */
+import { parseUrl } from "@executor-js/utils/url";
 import { Schema } from "effect";
 
 const NpmPackageName = Schema.String.check(
@@ -21,7 +22,7 @@ export const safeExactSemver = (value: unknown) =>
 export const safeHttpStatus = (value: unknown) =>
   Schema.is(HttpStatus)(value) ? value : undefined;
 export const safeRegistryOrigin = (value: unknown) => {
-  const url = typeof value === "string" ? URL.parse(value) : null;
+  const url = typeof value === "string" ? parseUrl(value) : null;
   return url?.protocol === "http:" || url?.protocol === "https:" ? url.origin : undefined;
 };
 

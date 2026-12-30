@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Treating a missing account declaration as an absent deployment reports the wrong first refusal."
+}

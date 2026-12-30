@@ -24,7 +24,7 @@ const build = (host: string, requested: string, shipped: string) =>
       apps: {
         "package.json": JSON.stringify({
           version: host,
-          dependencies: { "@effect/sql-sqlite-do": effect },
+          peerDependencies: { effect },
         }),
       },
       vendor: {
@@ -35,7 +35,7 @@ const build = (host: string, requested: string, shipped: string) =>
             effect,
             key,
             entries: ["effect"],
-            versions: { effect, "@effect/sql-sqlite-do": effect },
+            versions: { effect },
           },
         ],
       },

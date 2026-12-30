@@ -1,6 +1,7 @@
 import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { derivePurposeKey, symmetricDecrypt } from "better-auth/crypto";
+import { redirectTarget } from "@executor-js/utils/redirect-target";
 
 const completionPaths = new Set(["/callback/:id/oauth-proxy", "/oauth-proxy-callback"]);
 
@@ -18,34 +19,26 @@ export const isProxyStatePackage = (value: unknown): boolean =>
   "stateCookie" in value &&
   Boolean(value.stateCookie);
 
-const redirectOrigin = (value: string, field: string): string | undefined => {
-  if (value.startsWith("/") && !value.startsWith("//") && !value.includes("\\")) return undefined;
-  const target = URL.parse(value);
-  if (target === null || (target.protocol !== "https:" && target.protocol !== "http:"))
-    throw badState(`OAuth proxy ${field} is not a usable redirect.`);
-  return target.origin;
+const usableTarget = (value: unknown, base: string, field: string): URL => {
+  const target = redirectTarget(value, base);
+  if (target === null) throw badState(`OAuth proxy ${field} is not a usable redirect.`);
+  return target;
 };
 
-export const proxyRedirectOrigins = (stateData: unknown): ReadonlyArray<string> => {
+export const proxyRedirectOrigins = (stateData: unknown, own: string): ReadonlyArray<string> => {
   if (typeof stateData !== "object" || stateData === null)
     throw badState("OAuth proxy state is missing its redirect.");
   const state = stateData as Record<string, unknown>;
-  if (typeof state["callbackURL"] !== "string" || state["callbackURL"].length === 0)
-    throw badState("OAuth proxy state is missing its redirect.");
+  const callback = usableTarget(state["callbackURL"], own, "callbackURL");
   const origins = new Set<string>();
   for (const field of redirectFields) {
     const value = state[field];
     if (value === undefined || value === null) continue;
-    if (typeof value !== "string" || value.length === 0)
-      throw badState(`OAuth proxy ${field} is not a usable redirect.`);
-    const origin = redirectOrigin(value, field);
-    if (origin !== undefined) origins.add(origin);
+    origins.add(usableTarget(value, own, field).origin);
   }
-  const nested = URL.parse(state["callbackURL"])?.searchParams.get("callbackURL");
-  if (nested !== null && nested !== undefined && nested.length > 0) {
-    const origin = redirectOrigin(nested, "nested callbackURL");
-    if (origin !== undefined) origins.add(origin);
-  }
+  const nested = callback.searchParams.get("callbackURL");
+  if (nested !== null && nested.length > 0)
+    origins.add(usableTarget(nested, callback.origin, "nested callbackURL").origin);
   return [...origins];
 };
 
@@ -57,13 +50,13 @@ const decryptJson = async (key: string, data: string): Promise<unknown> =>
 const proxiedRedirectOrigins = async (
   secret: string,
   state: unknown,
+  own: string,
 ): Promise<ReadonlyArray<string> | undefined> => {
-  if (typeof state !== "string" || state.length === 0) return undefined;
+  if (typeof state !== "string" || regularSignInState.test(state)) return undefined;
   let statePackage: unknown;
   try {
     statePackage = await decryptJson(derivePurposeKey(secret, "oauth-proxy-package"), state);
   } catch {
-    if (regularSignInState.test(state)) return undefined;
     throw badState("OAuth proxy state cannot be read.");
   }
   if (!isProxyStatePackage(statePackage)) throw badState("OAuth proxy state cannot be read.");
@@ -75,7 +68,7 @@ const proxiedRedirectOrigins = async (
   } catch {
     throw badState("OAuth proxy state cannot be read.");
   }
-  return proxyRedirectOrigins(stateData);
+  return proxyRedirectOrigins(stateData, own);
 };
 
 export const oauthProxyProductionGuard = (secret: string) =>
@@ -92,13 +85,15 @@ export const oauthProxyProductionGuard = (secret: string) =>
         {
           matcher: (context) => context.path === "/callback/:id",
           handler: createAuthMiddleware(async (context) => {
+            const own = new URL(context.context.baseURL).origin;
             const origins = await proxiedRedirectOrigins(
               secret,
               context.query?.state ?? context.body?.state,
+              own,
             );
             if (origins === undefined) return;
             for (const origin of origins)
-              if (!context.context.isTrustedOrigin(origin))
+              if (origin !== own && !context.context.isTrustedOrigin(origin))
                 throw new APIError("FORBIDDEN", {
                   message: "OAuth proxy redirect target is not a trusted origin.",
                 });
@@ -114,12 +109,19 @@ export const oauthProxyLocationGuard = () =>
     hooks: {
       after: [
         {
-          matcher: (context) => context.path === "/callback/:id",
+          matcher: (context) =>
+            context.path === "/callback/:id" ||
+            (context.path !== undefined && completionPaths.has(context.path)),
           handler: createAuthMiddleware(async (context) => {
             const location = context.context.responseHeaders?.get("location");
             if (location === null || location === undefined) return;
-            const target = URL.parse(location);
-            if (target === null || context.context.isTrustedOrigin(target.origin)) return;
+            const own = new URL(context.context.baseURL).origin;
+            const target = redirectTarget(location, own);
+            if (
+              target !== null &&
+              (target.origin === own || context.context.isTrustedOrigin(target.origin))
+            )
+              return;
             context.setHeader("location", "/");
             throw new APIError("FORBIDDEN", {
               message: "OAuth redirect target is not a trusted origin.",

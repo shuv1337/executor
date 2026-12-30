@@ -40,6 +40,7 @@ import {
   structuredHostAnswer,
 } from "./host-diagnostic.ts";
 import type { ToolsTarget } from "./hosts.ts";
+import { parseUrl } from "@executor-js/utils/url";
 
 const toolResponseTimeoutMs = 15 * 60_000;
 
@@ -75,6 +76,7 @@ const authorizedFetch =
       if (Exit.isFailure(token))
         throw new CredentialResolutionError(Option.getOrUndefined(Exit.findErrorOption(token)));
       const headers = new Headers(init?.headers);
+      for (const [name, value] of Object.entries(target.headers(input))) headers.set(name, value);
       const sent = Redacted.value(token.value);
       headers.set("authorization", `Bearer ${sent}`);
       if (target.organization !== undefined)
@@ -178,10 +180,11 @@ const toolFailure =
   (error: unknown) => {
     if (error instanceof CredentialResolutionError && error.failure !== undefined)
       return error.failure;
-    const path = URL.parse(target.url)?.pathname ?? "/mcp";
+    const path = parseUrl(target.url)?.pathname ?? "/mcp";
     const status = httpStatus(error);
     if (status !== undefined && status > 0) {
-      if (status === 401) return new ToolsSignInRequired({ host: target.host });
+      if (status === 401)
+        return new ToolsSignInRequired({ host: target.host, profile: target.profile });
       const answer = answerOf(error);
       if (status === 403) return forbidden(target, { method: "POST", path }, answer);
       const tagged =
@@ -281,7 +284,7 @@ export const callTool = <E>(
       return yield* new HostRequestFailed({
         reason: "response",
         method: "POST",
-        path: URL.parse(target.url)?.pathname ?? "/mcp",
+        path: parseUrl(target.url)?.pathname ?? "/mcp",
       });
     return { value: json.value, content, session: used };
   }).pipe(Effect.scoped);
@@ -306,6 +309,7 @@ export const whoami = <E>(target: ToolsTarget<E>) =>
     const token = yield* target.token;
     const response = yield* HttpClient.execute(
       HttpClientRequest.get(url).pipe(
+        HttpClientRequest.setHeaders(target.headers(url)),
         HttpClientRequest.bearerToken(token),
         target.organization === undefined
           ? (request) => request
@@ -319,7 +323,8 @@ export const whoami = <E>(target: ToolsTarget<E>) =>
       ),
     );
     if (response.status === 404) return yield* new WhoamiUnavailable({ host: target.host });
-    if (response.status === 401) return yield* new ToolsSignInRequired({ host: target.host });
+    if (response.status === 401)
+      return yield* new ToolsSignInRequired({ host: target.host, profile: target.profile });
     if (response.status === 403) {
       const body = yield* Effect.promise(() =>
         readAnswer(Option.getOrNull(HttpClientResponse.toWeb(response))?.body ?? null),
@@ -383,10 +388,16 @@ const InitializeResult = Schema.Struct({
 });
 const DiscoverResult = Schema.Struct({ instructions: Schema.optional(Schema.String) });
 
-const withRelayInstructions = (instructions: string | undefined) =>
-  instructions === undefined || instructions === ""
-    ? relayInstructions
-    : `${instructions}\n\n${relayInstructions}`;
+const withRelayInstructions = (instructions: string | undefined, profile: string | undefined) =>
+  [
+    instructions,
+    relayInstructions,
+    ...(profile === undefined
+      ? []
+      : [`Pass --profile ${profile} to these CLI commands to use this MCP server's sign-in.`]),
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 
 const Stateless = Schema.Struct({
   params: Schema.Struct({
@@ -421,9 +432,10 @@ const signInRefusal = (
   host: string | undefined,
   authKind: RelayIdentity["authKind"],
   lapsed: boolean,
+  profile?: string,
 ) => {
   const where = host === undefined ? "" : ` for ${host}`;
-  const login = `executor login${host === undefined ? "" : ` --host ${host}`}`;
+  const login = `executor login${host === undefined ? "" : ` --host ${host}`}${profile === undefined ? "" : ` --profile ${profile}`}`;
   if (authKind === "access-token")
     return {
       message: `EXECUTOR_ACCESS_TOKEN${where} was rejected (NotSignedIn, HTTP 401).`,
@@ -453,6 +465,7 @@ export const relayRefusal = (
       target?.host ?? failure.host,
       target?.authKind,
       lapsed,
+      failure.profile,
     );
     return `${message} ${action}`;
   }
@@ -598,7 +611,7 @@ export const relay = <E>(target: ToolsTarget<E>, options?: { readonly probe: Sig
                 ...message,
                 result: {
                   ...message.result,
-                  instructions: withRelayInstructions(instructions.value),
+                  instructions: withRelayInstructions(instructions.value, target.profile),
                 },
               };
           }

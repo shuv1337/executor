@@ -81,7 +81,7 @@ layer(HostedLive, { excludeTestServices: true })("CLI sign-in", (it) => {
           organization,
           access: { kind: "all" },
           mode: "model",
-          toolMode: "optimized",
+          toolMode: "legacy",
         });
 
         ran(

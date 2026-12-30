@@ -21,7 +21,6 @@ import {
   ConfigProvider,
   Effect,
   Exit,
-  FileSystem,
   Layer,
   Option,
   Path,
@@ -64,6 +63,7 @@ import {
   type RegistryRead,
 } from "./workerd-client.ts";
 import { workerdHostModules } from "./workerd-bundle.ts";
+import { withMemoryFlags } from "./workerd-flags.ts";
 import { appWorkerIdleSeconds, appWorkerLimit } from "./app-worker-residency.ts";
 import { EngineFaults } from "../contracts/engine-faults.ts";
 
@@ -136,7 +136,6 @@ export const workerdApps = (options: {
   readonly directory: string;
   readonly blobs: BlobStorage;
   readonly executor: Effect.Effect<Executor>;
-  readonly legacyDataDirectories?: readonly string[];
   readonly allowPrivateAppFetch?: boolean;
   readonly hostOrigins?: readonly string[];
   readonly selfOrigin?: { readonly origin: string; readonly address: string };
@@ -153,17 +152,12 @@ export const workerdApps = (options: {
     readonly declarations: DurableDeclarations;
     readonly readRegistry: RegistryRead;
   },
-  RuntimeBuildFailed | WorkerdMigrationRequired | WorkflowFailure,
+  RuntimeBuildFailed | WorkflowFailure,
   Scope.Scope
 > =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem,
-      path = yield* Path.Path,
+    const path = yield* Path.Path,
       http = yield* HttpClient.HttpClient;
-    for (const directory of options.legacyDataDirectories ?? []) {
-      if ((yield* fs.exists(directory)) && (yield* fs.readDirectory(directory)).length > 0)
-        return yield* new WorkerdMigrationRequired({ directory });
-    }
     const hostHandler = yield* workerdHostHandler(options);
     const framework = options.framework;
     const handler =
@@ -180,11 +174,6 @@ export const workerdApps = (options: {
               Effect.catch(() => Effect.succeed(HttpServerResponse.empty({ status: 503 }))),
             );
           });
-    const flags = (process.env.ALCHEMY_WORKERD_V8_FLAGS ?? "").split(/\s+/).filter(Boolean);
-    process.env.ALCHEMY_WORKERD_V8_FLAGS = [
-      ...flags,
-      ...["--expose-gc", "--no-flush-liftoff-code"].filter((flag) => !flags.includes(flag)),
-    ].join(" ");
     const runtimeContext = yield* Layer.build(
       layerLocalRuntime({ directory: options.directory }).pipe(
         Layer.provide(publicEgress),
@@ -301,7 +290,7 @@ export const workerdApps = (options: {
         logging: { onOutput: () => {} },
         onRestart: restarted,
       })
-      .pipe(Effect.provideContext(runtimeContext));
+      .pipe(withMemoryFlags, Effect.provideContext(runtimeContext));
     const headers = { authorization: `Bearer ${secret}` };
     const hops = runtimeHops({
       restarts: () => ({ count: restarts, lastAt: lastRestartAt }),
@@ -488,10 +477,6 @@ export const workerdApps = (options: {
     Effect.catchCause((cause) => {
       const error = Cause.squash(cause);
       if (Cause.hasInterrupts(cause)) return Effect.interrupt;
-      return Effect.fail(
-        Schema.is(WorkerdMigrationRequired)(error) || Schema.is(RuntimeBuildFailed)(error)
-          ? error
-          : engineFailure(),
-      );
+      return Effect.fail(Schema.is(RuntimeBuildFailed)(error) ? error : engineFailure());
     }),
   );

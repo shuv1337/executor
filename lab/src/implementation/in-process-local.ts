@@ -43,6 +43,7 @@ export interface LocalHostOptions {
   readonly gitPushBytes?: number;
   readonly npmRegistry?: string;
   readonly routerListingHold?: Effect.Effect<void>;
+  readonly browserOrigin?: string;
 }
 
 const configuration = (directory: string, options: LocalHostOptions = {}) =>
@@ -54,6 +55,9 @@ const configuration = (directory: string, options: LocalHostOptions = {}) =>
     ...(options.gitPushBytes === undefined
       ? {}
       : { EXECUTOR_GIT_MAX_PUSH_BYTES: String(options.gitPushBytes) }),
+    ...(options.browserOrigin === undefined
+      ? {}
+      : { EXECUTOR_BROWSER_ORIGIN: options.browserOrigin }),
     ...(options.registryUrl === undefined ? {} : { EXECUTOR_REGISTRY_URL: options.registryUrl }),
   });
 
@@ -146,17 +150,9 @@ const mcpSession = (
     };
   });
 
-export const localHostWith = (options: LocalHostOptions) =>
+const startLocalHost = (directory: string, options: LocalHostOptions) =>
   Effect.gen(function* () {
     const session = requireSession();
-    const directory = yield* Effect.acquireRelease(
-      Effect.promise(async () => {
-        const created = await mkdtemp(join(tmpdir(), "executor-lab-"));
-        await cp(session.templateDirectory, created, { recursive: true });
-        return created;
-      }),
-      (created) => Effect.promise(() => rm(created, { recursive: true, force: true })),
-    );
     const clock = yield* makeControlledClock(session.t0).pipe(Effect.orDie);
     const logs: Array<string> = [];
     const collect = Logger.make(({ message, logLevel }) => {
@@ -231,5 +227,21 @@ export const localHostWith = (options: LocalHostOptions) =>
     };
     return host;
   });
+
+export const localInstallation = Effect.gen(function* () {
+  const session = requireSession();
+  const directory = yield* Effect.acquireRelease(
+    Effect.promise(async () => {
+      const created = await mkdtemp(join(tmpdir(), "executor-lab-"));
+      await cp(session.templateDirectory, created, { recursive: true });
+      return created;
+    }),
+    (created) => Effect.promise(() => rm(created, { recursive: true, force: true })),
+  );
+  return (options: LocalHostOptions = {}) => startLocalHost(directory, options);
+});
+
+export const localHostWith = (options: LocalHostOptions) =>
+  Effect.flatMap(localInstallation, (start) => start(options));
 
 export const localHost = localHostWith({});

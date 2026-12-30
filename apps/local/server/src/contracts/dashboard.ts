@@ -1,8 +1,4 @@
 import {
-  blockedRecovery,
-  LocalOwnerMigration,
-} from "@executor-js/app-management/contracts/local-owners";
-import {
   VersionDisplay,
   SourceDisplayFile,
   SourceDisplayFileQuery,
@@ -45,6 +41,7 @@ import {
   AppNotDeployed,
   AppEvaluationFailed,
   ToolListingTimedOut,
+  ToolListingBusy,
   AppProviderFailed,
   AppId,
   AppName,
@@ -126,8 +123,6 @@ import {
   HttpApiSchema,
   OpenApi,
 } from "effect/http-api";
-
-export { blockedRecovery, LocalOwnerMigration };
 
 export const OAuthCallbackPath = "/api/oauth/callback";
 
@@ -476,6 +471,7 @@ const toolErrors = [
   VersionNotFound,
   AppEvaluationFailed,
   ToolListingTimedOut,
+  ToolListingBusy,
   AppProviderFailed,
   AccountNotFound,
   AccountRequired,
@@ -533,11 +529,6 @@ const dashboardApi = HttpApi.make("local-dashboard").add(
       HttpApiEndpoint.get("overview", "/dashboard/api/overview", {
         success: DashboardOverview,
         error: StorageError,
-      }),
-    )
-    .add(
-      HttpApiEndpoint.get("ownerMigration", "/dashboard/api/owner-migration", {
-        success: Schema.NullOr(LocalOwnerMigration),
       }),
     )
     .add(

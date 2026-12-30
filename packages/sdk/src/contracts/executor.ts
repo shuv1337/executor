@@ -1,10 +1,6 @@
 import { WorkflowHost, type WorkflowRuntime } from "./workflow-runtime.ts";
-import {
-  UnremovableWebhooksHost,
-  WebhookSourceHost,
-  type UnremovableWebhooks,
-  type WebhookSourceDispatcher,
-} from "./webhooks.ts";
+import type { PinnedWorkflowRun, WorkflowRunId } from "./workflows.ts";
+import { WebhookSourceHost, type WebhookSourceDispatcher } from "./webhooks.ts";
 /** The shared Executor interface and remote client options; projected from ExecutorApi. */
 import {
   Context,
@@ -21,8 +17,7 @@ import type { ExecutorApi } from "./http.ts";
 import type { LegacyVersionEndpoints } from "./apps.ts";
 import { StorageHost, type Credentials } from "./storage.ts";
 import { PrefetchHost } from "./tools.ts";
-import { SavedOAuthClientsHost } from "./oauth-clients.ts";
-import { OwnerMovesHost } from "./owner.ts";
+import { AppListHost } from "./apps.ts";
 import type { ExecutorDatabase } from "../implementation/storage.ts";
 import type { AppRuntime } from "../implementation/runtime.ts";
 import type { OAuthOptions } from "./oauth.ts";
@@ -64,6 +59,7 @@ import type {
   ApprovalRequestId,
   JsonObject,
   OwnerId,
+  ProviderId,
   StorageError,
   VersionId,
 } from "./shared.ts";
@@ -73,7 +69,11 @@ import type { Caller } from "apps/contracts";
 import type { MarkdownReader, MarkdownUnavailable } from "./markdown.ts";
 
 import { RepositoryHost, type RepositoryBackend, type SourceFiles } from "./source.ts";
-import { PublicListingIconsHost, type RegistryOptions } from "./registry.ts";
+import {
+  PublicListingIconsHost,
+  type PublicListingIcons,
+  type RegistryOptions,
+} from "./registry.ts";
 import type { CatalogReadOptions } from "./declarations.ts";
 
 /**
@@ -108,6 +108,8 @@ export interface AppAccountUse {
 export interface AccountLinkRecord {
   readonly requirement: string;
   readonly account: AccountId;
+  /** The provider the account was connected to, which may not be the one the app requires now. */
+  readonly provider: ProviderId;
 }
 
 /** The connection being completed, with what the product needs to recheck without reading SDK tables. */
@@ -294,19 +296,6 @@ export interface ResourceLifecycle {
   readonly oauthClientResolving?: (
     client: import("./oauth-clients.ts").OAuthClient,
   ) => Effect.Effect<boolean, StorageError>;
-  /**
-   * Called when clients of one owner that hold the same credentials for one authorization server
-   * become one (data step `8_oauth_clients_by_issuer`): `merged` are removed and `survivor` keeps
-   * their credentials. A product that decides who may use clients lets everyone who could use any
-   * of them use the survivor, and returns false when it cannot, which leaves every one of them as
-   * it was. With `apply` false it only answers whether it could; with `apply` true it records the
-   * survivor's access in the step's transaction, before the merged clients are removed.
-   */
-  readonly oauthClientsMerging?: (input: {
-    readonly survivor: import("./oauth-clients.ts").OAuthClient;
-    readonly merged: ReadonlyArray<import("./oauth-clients.ts").OAuthClient>;
-    readonly apply: boolean;
-  }) => Effect.Effect<boolean, StorageError>;
 }
 
 /** Evaluated declarations and tool listings: where they are kept and how long they are trusted. */
@@ -493,6 +482,7 @@ export type Executor = Omit<
     readonly publishChecked: <E>(
       input: Parameters<FlatExecutor["publications"]["publish"]>[0],
       beforeWrite: (app: AppBeforeWrite) => Effect.Effect<void, E>,
+      options?: { readonly resolvePreview?: PublicListingIcons["resolvePreview"] },
     ) => Effect.Effect<
       Effect.Success<ReturnType<FlatExecutor["publications"]["publish"]>>,
       Effect.Error<ReturnType<FlatExecutor["publications"]["publish"]>> | E
@@ -542,7 +532,12 @@ export type Executor = Omit<
      * Host-only: rank the tools of listings `searchable` returned with BM25. Hosts narrow each
      * target's scopes to the tools the caller may discover; the SDK never widens them.
      */
-    readonly search: (input: ToolSearchInput) => Effect.Effect<ToolSearchPage, StorageError>;
+    readonly search: (
+      input: ToolSearchInput & {
+        /** The caller reads no output schemas, about half of a page's size, so they may be left out. */
+        readonly omitOutput?: boolean | undefined;
+      },
+    ) => Effect.Effect<ToolSearchPage, StorageError>;
   };
   readonly apps: Omit<FlatExecutor["apps"], (typeof LegacyVersionEndpoints)[number] | "get"> & {
     /** One app as today's path reads it, which never names an app host's deployment. */
@@ -551,6 +546,19 @@ export type Executor = Omit<
     ) => Effect.Effect<PlainApp, Effect.Error<ReturnType<FlatExecutor["apps"]["get"]>>>;
     readonly workflows: FlatExecutor["appWorkflows"];
     readonly workflowRuns: FlatExecutor["appWorkflowRuns"];
+    /**
+     * Host-only: `workflowRuns.pinned` for a page of one app's runs, in the order given, reading
+     * them together. Fails as `pinned` would for any one of them, so a page is never authorized
+     * in part.
+     */
+    readonly pinnedWorkflowRuns: (input: {
+      readonly owner?: OwnerId | undefined;
+      readonly app: AppId;
+      readonly runs: ReadonlyArray<WorkflowRunId>;
+    }) => Effect.Effect<
+      ReadonlyArray<PinnedWorkflowRun>,
+      Effect.Error<ReturnType<FlatExecutor["appWorkflowRuns"]["pinned"]>>
+    >;
     /**
      * Host-only: `copy` under an app ID the host reserved, such as one a storage migration
      * planned for a copy and parked state under. `save` saves the source without deploying it,
@@ -643,10 +651,7 @@ export type Executor = Omit<
   readonly [RepositoryHost]: RepositoryHost;
   readonly [StorageHost]: StorageHost;
   readonly [PrefetchHost]: PrefetchHost;
-  readonly [SavedOAuthClientsHost]: import("./oauth-clients.ts").SavedOAuthClients;
-  readonly [OwnerMovesHost]: import("./owner.ts").OwnerMoves;
-  /** Host-only: data step 11's repair of registrations no removal can finish. */
-  readonly [UnremovableWebhooksHost]: UnremovableWebhooks;
+  readonly [AppListHost]: AppListHost;
   /** Host-only: data step 14's backfill of listings published without their app's icon. */
   readonly [PublicListingIconsHost]: import("./registry.ts").PublicListingIcons;
   readonly scheduler: import("./scheduler.ts").ScheduleDispatcher;
@@ -674,9 +679,7 @@ export type PromiseExecutor = Promisify<
     | typeof RepositoryHost
     | typeof StorageHost
     | typeof PrefetchHost
-    | typeof SavedOAuthClientsHost
-    | typeof OwnerMovesHost
-    | typeof UnremovableWebhooksHost
+    | typeof AppListHost
     | typeof PublicListingIconsHost
     | "scheduler"
     | "events"
@@ -695,7 +698,13 @@ export type PromiseExecutor = Promisify<
     readonly publications: Omit<Executor["publications"], "publishChecked">;
     readonly apps: Omit<
       Executor["apps"],
-      "copyAs" | "build" | "deployReplacing" | "deployChecked" | "removeChecked" | "copyChecked"
+      | "copyAs"
+      | "build"
+      | "deployReplacing"
+      | "deployChecked"
+      | "removeChecked"
+      | "copyChecked"
+      | "pinnedWorkflowRuns"
     >;
   }
 >;

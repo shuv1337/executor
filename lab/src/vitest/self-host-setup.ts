@@ -36,7 +36,7 @@ export default async function setup(project: TestProject) {
         out: resolve(scratch, "npm-registry"),
       }).pipe(Effect.provide(NodeServices.layer)),
     );
-    project.provide("labHosted", { product: "self-host", image, packed: packed.directory });
+    project.provide("labHosted", { product: "self-host", image, registry: packed.directory });
     return cleanup;
   } catch (error) {
     await cleanup();

@@ -1,0 +1,22 @@
+diff --git a/packages/sdk/src/implementation/background-accounts.ts b/packages/sdk/src/implementation/background-accounts.ts
+--- a/packages/sdk/src/implementation/background-accounts.ts
++++ b/packages/sdk/src/implementation/background-accounts.ts
+@@ -10,7 +10,7 @@
+ } from "../contracts/shared.ts";
+ import { query, type Query } from "./database.ts";
+ import { fittingAccounts, plainAccount } from "./linked-accounts.ts";
+-import { ownedVersion } from "./tools.ts";
++import { storedApp, storedVersion } from "./stored-apps.ts";
+ 
+ const LinkedAccount = Schema.Struct({ id: AccountId, provider: ProviderId });
+ 
+@@ -47,7 +47,8 @@
+   },
+ ) =>
+   Effect.gen(function* () {
+-    const { app, version } = yield* ownedVersion(db, { app: input.app, version: input.version });
++    const app = yield* storedApp(db, { app: input.app });
++    const version = yield* storedVersion(db, app, input.version);
+     const requirements = Object.entries(version.requirements.accounts);
+     const required = (scope: "app" | "user") =>
+       requirements.filter(([, requirement]) => requirement.scope === scope);

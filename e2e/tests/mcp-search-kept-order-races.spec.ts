@@ -13,9 +13,6 @@ import { scenarios } from "../test-plan.ts";
 const holdPath = "/api/devtools/statement-hold";
 const clockPath = "/api/devtools/monotonic-clock";
 const Held = Schema.Struct({ held: Schema.Boolean });
-const Users = Schema.Struct({
-  users: Schema.Array(Schema.Struct({ id: Schema.String, email: Schema.String })),
-});
 const Organizations = Schema.Array(Schema.Struct({ id: Schema.String }));
 const Token = Schema.Struct({ key: Schema.RedactedFromValue(Schema.String), id: Schema.String });
 const Ran = Schema.Struct({
@@ -74,11 +71,7 @@ const raceFixture = Effect.gen(function* () {
           Effect.sync(() => expect(response.status, `${method} ${path}`).toBe(200)),
         ),
       );
-  yield* send("POST", "/api/devtools/operator", {});
-  const directory = yield* body(Users, yield* send("GET", "/api/auth/admin/list-users"));
-  const developer = directory.users.find((user) => user.email === "agent-agent@example.test");
-  if (developer === undefined) return yield* Effect.die("Development owner is missing");
-  yield* send("POST", "/api/auth/admin/impersonate-user", { userId: developer.id });
+  yield* send("POST", "/api/devtools/operator", { email: "agent-agent@example.test" });
   const [org] = yield* body(Organizations, yield* send("GET", "/api/auth/organization/list"));
   if (org === undefined) return yield* Effect.die("Development organization is missing");
   const prefix = `/api/organizations/${org.id}`;

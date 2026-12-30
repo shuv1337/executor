@@ -99,8 +99,8 @@ function fixture(root: string) {
 }
 
 function checkDeclarations() {
-  assert.equal(expected[hosted].length, 14);
-  assert.deepEqual(expected[hosted].at(-1), [15, "remembered_approvals"]);
+  assert.equal(expected[hosted].length, 16);
+  assert.deepEqual(expected[hosted].at(-1), [17, "tool_call_app_index"]);
   assert(!expected[hosted].some(([id]) => id === 14));
   assert.equal(expected[apps].length, 29);
   assert.deepEqual(expected[apps].at(-1), [30, "account_identity"]);
@@ -131,7 +131,8 @@ async function recovery(root: string) {
   const db = new DatabaseSync(writer);
   try {
     db.exec("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; PRAGMA synchronous=OFF; BEGIN");
-    const pg = await PGlite.create({ fs: filesystem(db) });
+    const fs = filesystem(db);
+    const pg = await PGlite.create({ fs });
     try {
       const insert = async (table: typeof hosted | typeof apps, newer: boolean) => {
         for (const pair of expected[table]) {
@@ -211,6 +212,7 @@ async function recovery(root: string) {
       writeFileSync(main + "-wal", wal);
       assert.deepEqual(inspect(3), { status: "inconclusive" });
       await pg.exec("CHECKPOINT");
+      await fs.closeFs();
       assert.notDeepEqual(heap(), before);
       db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
       rmSync(main + "-wal");

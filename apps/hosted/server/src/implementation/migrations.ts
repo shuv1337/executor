@@ -1,7 +1,11 @@
 import type { BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { createDataStepJournal } from "@executor-js/app-management/data-steps";
-import { makeExecutorStorage, StorageMigrationFailed } from "@executor-js/sdk/core";
+import {
+  makeExecutorStorage,
+  ownedReadIndexes,
+  StorageMigrationFailed,
+} from "@executor-js/sdk/core";
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import * as Migrator from "effect/sql/Migrator";
@@ -13,12 +17,11 @@ import { migrateOrganizationRemovals } from "./organization-removal-schema.ts";
 import { migrateApiKeyMemberships } from "./api-key-membership-schema.ts";
 import { queueExecutorAppUpgrades } from "./executor-app-upgrades.ts";
 import { migrateAppAccountLinks } from "./app-account-schema.ts";
+import { toolCallLogIndexes } from "./tool-call-log-indexes.ts";
 import { migrateToolCallLog } from "./tool-call-log-migration.ts";
 import { migratePersonalAccounts } from "./personal-account-schema.ts";
-import {
-  buildOAuthTokenIndexesConcurrently,
-  migrateOAuthTokenIndexes,
-} from "./oauth-token-indexes.ts";
+import { buildConcurrently, createMissingIndexes } from "./concurrent-indexes.ts";
+import { migrateOAuthTokenIndexes, oauthTokenIndexes } from "./oauth-token-indexes.ts";
 import { migrateRememberedApprovals } from "./remembered-approvals.ts";
 
 export class HostedMigrationFailed extends Schema.TaggedError<HostedMigrationFailed>()(
@@ -110,6 +113,8 @@ const hostedProductMigrations = migrateProductSteps("private_hosted_migrations",
   "12_personal_accounts": migratePersonalAccounts,
   "13_oauth_token_indexes": migrateOAuthTokenIndexes,
   "15_remembered_approvals": migrateRememberedApprovals,
+  "16_tool_call_status_index": createMissingIndexes(toolCallLogIndexes),
+  "17_tool_call_app_index": createMissingIndexes(toolCallLogIndexes),
 });
 
 const migrationLock = 641028113;
@@ -124,7 +129,13 @@ const buildIndexesConcurrently = Effect.gen(function* () {
     () =>
       run(`set lock_timeout = '1min'`).pipe(
         Effect.andThen(run(`set statement_timeout = 0`)),
-        Effect.andThen(buildOAuthTokenIndexesConcurrently(connection)),
+        Effect.andThen(
+          buildConcurrently(connection, [
+            ...oauthTokenIndexes,
+            ...ownedReadIndexes,
+            ...toolCallLogIndexes,
+          ]),
+        ),
       ),
     () =>
       run(`reset lock_timeout`).pipe(

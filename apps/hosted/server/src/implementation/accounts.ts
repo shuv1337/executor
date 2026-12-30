@@ -5,6 +5,8 @@ import { CurrentPolicy } from "../contracts/authorization.ts";
 import { permittedAppIds } from "@executor-js/authorization";
 import { appsHostAgentAccounts, withLinkedCheckable } from "@executor-js/apps-host/portable";
 import { OrganizationForbidden } from "../contracts/organization.ts";
+import { OrganizationTombstones } from "../contracts/organization-removal.ts";
+import { presentMembership } from "./organization.ts";
 import {
   recordConnection,
   checkConnection,
@@ -413,6 +415,7 @@ export const hostedOAuthCallbackHandlers = HttpApiBuilder.group(
   (handlers) =>
     Effect.gen(function* () {
       const auth = yield* SessionAuthentication;
+      const tombstones = yield* OrganizationTombstones;
       return handlers.handle("resolve", ({ payload }) =>
         Effect.gen(function* () {
           const principal = yield* CurrentPrincipal;
@@ -424,7 +427,9 @@ export const hostedOAuthCallbackHandlers = HttpApiBuilder.group(
           );
           if (organizationOwner(organization) !== connection.owner)
             return yield* new OrganizationForbidden();
-          yield* auth.membership(principal, organization);
+          yield* presentMembership(auth, principal, organization).pipe(
+            Effect.provideService(OrganizationTombstones, tombstones),
+          );
           const request = yield* HttpServerRequest.HttpServerRequest;
           const organizationSlug = yield* auth
             .organizationSlug(new Headers(request.headers), organization)

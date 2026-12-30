@@ -1,13 +1,13 @@
 {
   "api": {
-    "bytes": 5534869,
-    "staticBytes": 3993010,
-    "why": "Add explicit 30-minute per-tool remembered browser approval endpoints, eager revocation hooks, and 15_remembered_approvals migration."
+    "bytes": 5489159,
+    "staticBytes": 3998247,
+    "why": "Keep signed legacy handoff and fork account policy alongside the verified caller and browser approval APIs."
   },
   "api-apps": {
-    "bytes": 5922407,
-    "staticBytes": 4379565,
-    "why": "Recover bounded, sanitized JSON Schema field paths when a host build returns bare HostInputInvalid."
+    "bytes": 5876066,
+    "staticBytes": 4384193,
+    "why": "Keep signed legacy handoff and fork account policy alongside the verified caller and browser approval APIs."
   },
   "app-cards": {
     "bytes": 713080,
@@ -15,24 +15,24 @@
     "why": "Draws the preview card image for a public app page"
   },
   "app-data": {
-    "bytes": 675393,
-    "staticBytes": 675393,
-    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+    "bytes": 644275,
+    "staticBytes": 644275,
+    "why": "Smaller than before: error reporting reads the current organization from a module of its own, so this Worker no longer bundles the organization, catalog and sign-in contracts"
   },
   "app-pages": {
-    "bytes": 2465777,
-    "staticBytes": 2272124,
-    "why": "Keep app-page approvals and the fork’s verified caller and account authorization when serving warm app pages."
+    "bytes": 2598907,
+    "staticBytes": 2407086,
+    "why": "Serve Contract 2 app pages with app-grant sign-in, verified callers and person-only approvals."
   },
   "app-pages-apps": {
-    "bytes": 2467773,
-    "staticBytes": 2273965,
-    "why": "Keep app-page approvals and the fork’s verified caller and account authorization when serving warm app pages."
+    "bytes": 2600912,
+    "staticBytes": 2408935,
+    "why": "Serve Contract 2 app pages with app-grant sign-in, verified callers and person-only approvals."
   },
   "authoring": {
-    "bytes": 888562,
-    "staticBytes": 888562,
-    "why": "Serves authoring reference including the new-format framework reference (executor-authoring-apps.json), measured as production deploys it"
+    "bytes": 960775,
+    "staticBytes": 960775,
+    "why": "Ship the Contract 2 framework reference and build diagnostics for app authors."
   },
   "compiler": {
     "bytes": 1578832,
@@ -40,9 +40,9 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "dashboard": {
-    "bytes": 3911991,
-    "staticBytes": 396132,
-    "why": "Keep fork approval and account checks alongside the synced dashboard routes and credentials flow."
+    "bytes": 3974283,
+    "staticBytes": 421175,
+    "why": "Serve current app identity and browser approval controls while retaining fork organization policy."
   },
   "edge": {
     "bytes": 257893,
@@ -55,18 +55,18 @@
     "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
   },
   "marketing": {
-    "bytes": 263255,
-    "staticBytes": 263255,
-    "why": "Size when sizes began to be recorded in the repository; no growth allowed since."
+    "bytes": 313342,
+    "staticBytes": 313342,
+    "why": "Effect 4.1.4 to 4.2.1: the Effect modules the marketing Worker bundles grew with the release, as they did in every Worker; it is 50,087 bytes past its record, and taking the upgrade is worth about 2 ms of its cold start."
   },
   "mcp-server": {
-    "bytes": 2691930,
-    "staticBytes": 2572175,
-    "why": "Add 12-field bound 30-minute remembered browser approval matching, single-flight minting, and fail-closed enforcement on browser MCP approvals."
+    "bytes": 2864974,
+    "staticBytes": 2747049,
+    "why": "Serve stateless ToolSource, event streams and verified, revision-scoped tool calls alongside legacy forwarding."
   },
   "mcp-server-apps": {
-    "bytes": 2971326,
-    "staticBytes": 2832981,
-    "why": "Add 12-field bound 30-minute remembered browser approval matching (v1 + Apps v2 memberLinks), single-flight minting, and fail-closed enforcement on browser MCP approvals."
+    "bytes": 3155870,
+    "staticBytes": 3019319,
+    "why": "Serve stateless ToolSource, event streams and verified, revision-scoped tool calls alongside legacy forwarding."
   }
 }

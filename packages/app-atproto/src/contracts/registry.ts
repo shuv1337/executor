@@ -1,6 +1,14 @@
 import { Schema } from "effect";
 import { ApiError } from "@executor-js/utils/api-error";
-import { PackageName, SourceCommit } from "@executor-js/sdk/core";
+import {
+  isListingSkillName,
+  ListingSkillLimit,
+  listingSkillLimitMessage,
+  listingSkillLimits,
+  PackageName,
+  SourceCommit,
+  SourceFilePath,
+} from "@executor-js/sdk/core";
 import {
   AdvisorySeverity,
   AspectRatio,
@@ -47,6 +55,14 @@ export const ScreenshotView = Schema.Struct({
 });
 export type ScreenshotView = typeof ScreenshotView.Type;
 
+export const SkillView = Schema.Struct({
+  name: Schema.String.check(Schema.makeFilter(isListingSkillName)),
+  description: Schema.String.check(Schema.isMaxLength(listingSkillLimits.descriptionChars)),
+  files: Schema.Array(SourceFilePath).check(Schema.isMinLength(1)),
+  url: Schema.String,
+});
+export type SkillView = typeof SkillView.Type;
+
 /**
  * A version the registry resolved and verified: the publisher's DID document key signed the
  * version and package records, the bundle's bytes hash to its CID and integrity, and the handle
@@ -64,6 +80,9 @@ export const ResolvedVersion = Schema.Struct({
   icon: Schema.optional(BundleView),
   readme: Schema.optional(BundleView),
   screenshots: Schema.optional(Schema.Array(ScreenshotView)),
+  skills: Schema.optional(Schema.Array(SkillView)),
+  preview: Schema.optional(BundleView),
+  previewUrl: Schema.optional(Schema.String),
   manifest: VersionManifest,
   visibility: PackageVisibility,
   publishedAt: Schema.String,
@@ -124,12 +143,15 @@ export const ExploreListing = Schema.Struct({
   icon: Schema.optional(BundleView),
   readme: Schema.optional(BundleView),
   screenshots: Schema.optional(Schema.Array(ScreenshotView)),
+  skills: Schema.optional(Schema.Array(SkillView)),
+  previewUrl: Schema.optional(Schema.String),
   catalog: Schema.optional(ExploreCatalogTemplate),
 });
 export type ExploreListing = typeof ExploreListing.Type;
 
 export const ExploreQuery = Schema.Struct({
   name: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  handle: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
 });
 export type ExploreQuery = typeof ExploreQuery.Type;
 
@@ -164,6 +186,20 @@ export type LabelPayload = typeof LabelPayload.Type;
 
 export const BundleQuery = Schema.Struct({ did: Did, cid: CidString });
 
+/** Where a version's preview is served: `<prefix><did>/<preview cid>/<file>`, sandboxed. */
+export const previewPathPrefix = "/api/registry/preview/";
+
+/** The address of a preview's page under `origin`. */
+export const previewPageUrl = (origin: string, did: string, cid: string) =>
+  `${origin.replace(/\/$/u, "")}${previewPathPrefix}${encodeURIComponent(did)}/${cid}/index.html`;
+
+/** Where a version's static skill files are served: `<prefix><did>/<version rkey>/<skill>/<file>`. */
+export const skillPathPrefix = "/api/registry/skill/";
+
+/** The base address for one skill's files under `origin` (ends with `/`). */
+export const skillBaseUrl = (origin: string, did: string, versionRkey: string, skill: string) =>
+  `${origin.replace(/\/$/u, "")}${skillPathPrefix}${encodeURIComponent(did)}/${encodeURIComponent(versionRkey)}/${encodeURIComponent(skill)}/`;
+
 /** The path a domain serves its ATProto DID at, as text/plain: https://atproto.com/specs/handle */
 export const handleVerificationPath = "/.well-known/atproto-did";
 
@@ -195,6 +231,9 @@ const packageFailures = {
   "invalid-manifest":
     "package.json needs a name in the publisher's scope and a semantic version, such as 1.0.0.",
   "invalid-source": "The source at this commit cannot be packed as a bundle.",
+  "skill-listing-limit": "Reduce the size of the skills shown on Explore.",
+  "version-record-too-large":
+    "The signed version metadata is too large. Reduce the metadata in package.json and publish again.",
   yanked:
     "This version is yanked. It is never selected for new installs; pin its DID and integrity to fetch it.",
   "identity-changed":
@@ -219,8 +258,12 @@ export const PackageRegistryError = ApiError.define({
     reason: Schema.Literals(Object.keys(packageFailures) as Array<keyof typeof packageFailures>),
     expectedDid: Schema.optional(Schema.String),
     actualDid: Schema.optional(Schema.String),
+    skillLimit: Schema.optional(ListingSkillLimit),
   },
-  message: ({ reason }) => packageFailures[reason],
+  message: ({ reason, skillLimit }) =>
+    reason === "skill-listing-limit" && skillLimit !== undefined
+      ? listingSkillLimitMessage(skillLimit)
+      : packageFailures[reason],
 });
 export type PackageRegistryError = typeof PackageRegistryError.Type;
 export type PackageFailure = keyof typeof packageFailures;

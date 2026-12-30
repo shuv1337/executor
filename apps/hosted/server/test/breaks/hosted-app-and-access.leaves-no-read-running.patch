@@ -1,0 +1,21 @@
+diff --git a/apps/hosted/server/src/implementation/access.ts b/apps/hosted/server/src/implementation/access.ts
+--- a/apps/hosted/server/src/implementation/access.ts
++++ b/apps/hosted/server/src/implementation/access.ts
+@@ -30,7 +30,7 @@
+ } from "@executor-js/sdk/core";
+ import type { ToolIdentity } from "@executor-js/authorization";
+ import type { ToolAuthorization } from "./authorization.ts";
+-import { Context, Effect, type Exit, Result } from "effect";
++import { Context, Effect, type Exit, Fiber, Result } from "effect";
+ import { HttpServerRequest } from "effect/http";
+ import {
+   BearerAuthentication,
+@@ -195,7 +195,7 @@
+                       })),
+                     ),
+                   )
+-                : resourceAuthorityForLinks(organization, user, app),
++                : Effect.flatMap(Effect.forkDetach(resourceAuthorityForLinks(organization, user, app)), Fiber.join),
+         ),
+       ],
+       { concurrency: "unbounded" },

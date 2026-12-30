@@ -304,6 +304,7 @@ export const selfHostMcpExtension =
               recordResume: request.recordResume,
               pins: (app) => request.pins(AppId.make(app)),
               listing: "backend",
+              owner: request.owner,
               eventRelay: {
                 url: (subscription) => eventRelayUrl(origin, subscription),
                 admit: request.admit,

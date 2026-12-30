@@ -9,6 +9,7 @@ import {
 } from "@executor-js/sdk/core";
 import { Effect, Exit, Schedule, Schema } from "effect";
 import { SqlClient } from "effect/sql";
+import { organizationPresent } from "./organization-removals.ts";
 import { traceFailure } from "@executor-js/telemetry/failed-span";
 import { OrganizationId } from "../contracts/organization.ts";
 import {
@@ -166,6 +167,7 @@ const managers = (organization: OrganizationId, requireVerifiedEmail: boolean, u
     const sql = yield* SqlClient.SqlClient;
     return yield* sql`select "user".id as "userId", "user".name from member join "user" on "user".id = member."userId"
       where member."organizationId" = ${organization}
+      and ${organizationPresent(sql, organization)}
       and (${user ?? null}::text is null or member."userId" = ${user ?? null}::text)
       and member.role in ('owner', 'admin', 'member') and (${requireVerifiedEmail} = false or "user"."emailVerified" = true)`.pipe(
       Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(Manager))),
@@ -174,6 +176,9 @@ const managers = (organization: OrganizationId, requireVerifiedEmail: boolean, u
 
 const installTeam = (organization: OrganizationId, requireVerifiedEmail: boolean, id: string) =>
   Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const present = yield* sql`select 1 where ${organizationPresent(sql, organization)}`;
+    if (present.length === 0) return;
     const initialize = yield* OrganizationDefaults;
     yield* initialize(organization);
     for (const member of yield* managers(organization, requireVerifiedEmail))

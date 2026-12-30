@@ -5,6 +5,7 @@ import {
   type CredentialIssuance,
 } from "@executor-js/sdk/workerd/broker-credentials";
 import type { BrokeredCredential } from "@executor-js/sdk/core";
+import { parseUrl } from "@executor-js/utils/url";
 import { Effect } from "effect";
 import type { AccountCredential, Result } from "../../../apps-next/src/contract.ts";
 
@@ -31,7 +32,7 @@ export const executorCredential = (
         [method.discover, method.tokenUrl, method.authorizationUrl].some(
           (url) =>
             typeof url === "string" &&
-            origins.some((origin) => URL.parse(url)?.origin === origin.origin),
+            origins.some((origin) => parseUrl(url)?.origin === origin.origin),
         ),
     ) ||
     provider.hosts?.some((pattern) =>

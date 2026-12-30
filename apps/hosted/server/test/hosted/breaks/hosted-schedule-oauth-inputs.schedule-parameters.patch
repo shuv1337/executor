@@ -1,0 +1,13 @@
+diff --git a/apps/hosted/server/src/contracts/schedules.ts b/apps/hosted/server/src/contracts/schedules.ts
+index d6d273d14..73950e882 100644
+--- a/apps/hosted/server/src/contracts/schedules.ts
++++ b/apps/hosted/server/src/contracts/schedules.ts
+@@ -38,7 +38,7 @@ export class ScheduleWakeup extends Context.Service<ScheduleWakeup, Effect.Effec
+ ) {}
+ const organization = { organization: OrganizationReference };
+ const app = { ...organization, app: AppId };
+-const schedule = { ...app, name: ScheduleName };
++const schedule = { ...app, name: Schema.NonEmptyString };
+ const copy = { ...schedule, copy: ScheduleId };
+ const prefix = "/api/organizations/:organization";
+ const errors = [

@@ -1,0 +1,27 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+index a8f8fd6af..a2afb10e2 100644
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -1085,6 +1085,13 @@ export const appsHostBackend = <E extends Error>(
+       const now = yield* settledAfter(first);
+       return now === undefined || now.id === first.id ? catalog : yield* catalogFrom(now, wanted);
+     });
++  const packagedByApp = new Map<string, ReadonlyArray<StoredSkill> | undefined>();
++  const packagedOf = (deployment: ActiveDeployment) =>
++    packagedByApp.has(deployment.app)
++      ? Effect.succeed(packagedByApp.get(deployment.app))
++      : Effect.tap(plane.skills(deployment), (read) =>
++          Effect.sync(() => packagedByApp.set(deployment.app, read)),
++        );
+   const catalogFrom = (deployment: ActiveDeployment, wanted: SkillFiles) =>
+     Effect.gen(function* () {
+       const member = yield* memberToolsFor(deployment).pipe(
+@@ -1100,7 +1107,7 @@ export const appsHostBackend = <E extends Error>(
+       );
+       const instructions = member === undefined ? deployment.instructions : member.instructions;
+       const [packaged, catalog] = yield* Effect.all(
+-        [plane.skills(deployment), catalogSkills(deployment, wanted)],
++        [packagedOf(deployment), catalogSkills(deployment, wanted)],
+         { concurrency: 2 },
+       );
+       const app = yield* skillApp(deployment);

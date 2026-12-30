@@ -38,6 +38,9 @@ const activeData = <S extends InvocationSnapshot>(input: AppDataInput, state: S)
       )
     : Effect.succeed(state);
 
+// external: Effect's switchMap keeps 16 values ready by default.
+const holdNoAnswers = { bufferSize: 0 };
+
 export const makeAppData = (
   storage: ExecutorDatabase,
   resolveAccount: ReturnType<typeof makeOAuth>["resolveSelected"],
@@ -132,7 +135,7 @@ export const makeAppData = (
                             ),
                         }),
                     );
-                  }),
+                  }, holdNoAnswers),
                   Stream.changesWith(Schema.toEquivalence(Json)),
                   Stream.zipWithIndex,
                   Stream.map(([value, revision]) => ({ value, revision })),

@@ -1,5 +1,6 @@
 import { Clock, Effect, Option, Redacted, Result, Schema, type Scope, type Stream } from "effect";
-import { makeTelemetryForwarder, TelemetryBatch, traceHeaders } from "@executor-js/telemetry";
+import { TelemetryBatch, traceHeaders } from "@executor-js/telemetry";
+import { makeAppTelemetryForwarder } from "@executor-js/telemetry/app-forwarder";
 import { recordAs } from "@executor-js/utils/recorded-message";
 import {
   AccountCheckResult,
@@ -41,6 +42,7 @@ import {
   type Runtime,
   type RuntimeBuildUnavailable,
 } from "../contracts/runtime.ts";
+import { skillReplyLimits } from "../contracts/workerd-host.ts";
 import type { HostApiCheck } from "../contracts/host-api.ts";
 import { CachePrefetchCalls, type CachePrefetchCall } from "../contracts/cache-prefetch.ts";
 import { Json, type BuildId } from "../contracts/shared.ts";
@@ -151,9 +153,62 @@ export interface AppRuntimeHost {
   readonly changes: (app: string) => Stream.Stream<number, RuntimeProtocolFailed>;
 }
 
+const SkillLengths = Schema.Array(
+  Schema.Struct({
+    files: Schema.Array(
+      Schema.Struct({ content: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)) }),
+    ),
+  }),
+);
+const SkillEnvelope = Schema.Struct({
+  value: Schema.Union([SkillLengths, Schema.Struct({ skills: SkillLengths })]),
+});
+
+const skillTransfer = () => {
+  const chunks: string[] = [];
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  return {
+    receive: async (text: string) => {
+      if (
+        typeof text !== "string" ||
+        text.length === 0 ||
+        text.length > skillReplyLimits.chunkChars
+      )
+        throw new RuntimeProtocolFailed({ reason: "invalid-reply" });
+      bytes += encoder.encode(text).byteLength;
+      if (bytes > skillReplyLimits.totalBytes)
+        throw new RuntimeProtocolFailed({ reason: "too-large" });
+      chunks.push(text);
+    },
+    finish: (result: unknown) =>
+      Effect.gen(function* () {
+        if (chunks.length === 0) return result;
+        if (!Schema.is(SkillEnvelope)(result))
+          return yield* new RuntimeProtocolFailed({ reason: "invalid-reply" });
+        const { value } = result;
+        const entries = "skills" in value ? value.skills : value;
+        const text = chunks.join("");
+        chunks.length = 0;
+        let offset = 0;
+        const skills = entries.map((skill) => ({
+          ...skill,
+          files: skill.files.map((file) => {
+            const start = offset;
+            offset += file.content;
+            return { ...file, content: text.slice(start, offset) };
+          }),
+        }));
+        if (offset !== text.length)
+          return yield* new RuntimeProtocolFailed({ reason: "invalid-reply" });
+        return { ...result, value: "skills" in value ? { ...value, skills } : skills };
+      }),
+  };
+};
+
 export const appRuntime = (host: AppRuntimeHost) =>
   Effect.gen(function* () {
-    const forward = yield* makeTelemetryForwarder;
+    const forward = yield* makeAppTelemetryForwarder;
     const dispatch = <A, E>(
       input: {
         readonly app: string;
@@ -198,6 +253,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
             ...(input.approvedBy === undefined ? {} : { approvedBy: input.approvedBy }),
             ...(input.replay === undefined ? {} : { replay: input.replay }),
             ...(input.deadline === undefined ? {} : { deadline: input.deadline }),
+            ...(input.callerSession === undefined ? {} : { callerSession: input.callerSession }),
             ...(run === undefined ? {} : { run }),
           };
           const loader = yield* invocationBuildLoader(invocation, host.loadBuild(build));
@@ -208,7 +264,9 @@ export const appRuntime = (host: AppRuntimeHost) =>
             command.operation !== "call"
               ? {}
               : prefetchCall;
+          const transfer = command.operation === "skills" ? skillTransfer() : undefined;
           const capabilities: AppCapabilities = {
+            ...(transfer === undefined ? {} : { skillChunk: transfer.receive }),
             ...prefetched,
             load: loader.load,
             elicit:
@@ -223,7 +281,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
           };
           const from = yield* Clock.currentTimeNanos;
           (yield* AppCodeEntered).entered();
-          const body = yield* loader.refused(host.invoke(invocation, capabilities)).pipe(
+          const result = yield* loader.refused(host.invoke(invocation, capabilities)).pipe(
             Effect.ensuring(
               Effect.flatMap(Clock.currentTimeNanos, (to) =>
                 Effect.sync(() => {
@@ -232,6 +290,7 @@ export const appRuntime = (host: AppRuntimeHost) =>
               ),
             ),
           );
+          const body = transfer === undefined ? result : yield* transfer.finish(result);
           const collected = yield* Schema.decodeUnknownEffect(
             Schema.Struct({
               telemetry: Schema.optional(TelemetryBatch),

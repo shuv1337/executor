@@ -439,6 +439,7 @@ export const withLocalAppsHost =
           selfOrigin: dashboard,
           selfAddress: `127.0.0.1:${config.port}`,
           hostOrigins: [`http://localhost:${config.port}`, `http://127.0.0.1:${config.port}`],
+          allowProcesses: true,
           directory: path.join(directory, "apps-host"),
           npmRegistry: Option.getOrUndefined(registry),
           fileLimits: {

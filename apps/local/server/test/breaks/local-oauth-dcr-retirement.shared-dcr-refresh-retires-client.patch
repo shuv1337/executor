@@ -1,7 +1,7 @@
 diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
 --- a/packages/sdk/src/implementation/oauth.ts
 +++ b/packages/sdk/src/implementation/oauth.ts
-@@ -2815,13 +2815,6 @@ export const makeOAuth = (
+@@ -2909,13 +2909,6 @@
                recorded.lost = exceeded === undefined ? cause : "tokens";
                return undefined;
              }
@@ -12,6 +12,6 @@ diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/impleme
 -              grant.connectionClient === undefined
 -            )
 -              yield* retireGrantStoredClient(account, grant);
+             yield* settleKept;
              if (outcome === "reconnect")
                return yield* reconnect(abandoned ? "renewal_interrupted" : "renewal_refused", cause);
-             if (

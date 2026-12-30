@@ -404,9 +404,10 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                 unauthorized,
               ],
               [
-                "session expired",
+                "session expired, without offline access",
                 oauthCase(
                   (ids) => [
+                    ...tokenUpdate(`scopes = '["mcp"]'::jsonb`)(ids),
                     {
                       sql: `update session set "expiresAt" = now() - interval '1 second' where id =
                         (select "sessionId" from "oauthAccessToken" where token = $1)`,
@@ -416,6 +417,52 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                   { session: true },
                 ).pipe(Effect.orDie),
                 unauthorized,
+              ],
+              [
+                "session cut short",
+                oauthCase(
+                  (ids) => [
+                    {
+                      sql: `update session set "expiresAt" = now() - interval '1 second',
+                        "updatedAt" = greatest(now(), (select "createdAt" + interval '1 second'
+                          from "oauthAccessToken" where token = $1))
+                        where id = (select "sessionId" from "oauthAccessToken" where token = $1)`,
+                      params: [ids.token],
+                    },
+                  ],
+                  { session: true },
+                ).pipe(Effect.orDie),
+                unauthorized,
+              ],
+              [
+                "session of another user",
+                oauthCase(
+                  (ids) => [
+                    {
+                      sql: `update session set "userId" = $2 where id =
+                        (select "sessionId" from "oauthAccessToken" where token = $1)`,
+                      params: [ids.token, memberId],
+                    },
+                  ],
+                  { session: true },
+                ).pipe(Effect.orDie),
+                unauthorized,
+              ],
+              [
+                "session expired, with offline access",
+                oauthCase(
+                  (ids) => [
+                    {
+                      sql: `update session set "expiresAt" = now() - interval '1 second',
+                        "updatedAt" = least("updatedAt", (select "createdAt"
+                          from "oauthAccessToken" where token = $1))
+                        where id = (select "sessionId" from "oauthAccessToken" where token = $1)`,
+                      params: [ids.token],
+                    },
+                  ],
+                  { session: true },
+                ).pipe(Effect.orDie),
+                accepted,
               ],
               [
                 "sender-constrained (cnf)",
@@ -519,16 +566,15 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
         yield* evidence.step(
           "A client whose last refresh named an expired session recovers on its next refresh",
           Effect.gen(function* () {
-            const expiredGrant = (scopes: ReadonlyArray<string>) =>
+            const expiredGrant = (
+              scopes: ReadonlyArray<string>,
+              sessionState: "expired" | "cutShort" = "expired",
+            ) =>
               Effect.gen(function* () {
                 const refresh = unique("synthetic-refresh-");
                 const created = yield* oauthCase(
                   (ids) => [
-                    {
-                      sql: `update session set "expiresAt" = now() - interval '1 second' where id =
-                        (select "sessionId" from "oauthAccessToken" where token = $1)`,
-                      params: [ids.token],
-                    },
+                    ...tokenUpdate(`scopes = $2::jsonb`, JSON.stringify(scopes))(ids),
                     {
                       sql: `insert into "oauthRefreshToken" select (jsonb_populate_record(
                           null::"oauthRefreshToken", to_jsonb(r) || jsonb_build_object(
@@ -545,6 +591,21 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                         source.grant,
                       ],
                     },
+                    sessionState === "cutShort"
+                      ? {
+                          sql: `update session set "expiresAt" = now() - interval '1 second',
+                            "updatedAt" = greatest(now(), (select "createdAt" + interval '1 second'
+                              from "oauthAccessToken" where token = $1))
+                            where id = (select "sessionId" from "oauthAccessToken" where token = $1)`,
+                          params: [ids.token],
+                        }
+                      : {
+                          sql: `update session set "expiresAt" = now() - interval '1 second',
+                            "updatedAt" = least("updatedAt", (select "createdAt"
+                              from "oauthAccessToken" where token = $1))
+                            where id = (select "sessionId" from "oauthAccessToken" where token = $1)`,
+                          params: [ids.token],
+                        },
                   ],
                   { session: true },
                 ).pipe(Effect.orDie);
@@ -561,9 +622,9 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                   },
                 };
               });
-            const broken = yield* expiredGrant(["mcp", "offline_access"]);
+            const broken = yield* expiredGrant(["mcp", "offline_access"], "cutShort");
             yield* expectStatus(
-              "access token naming the expired session",
+              "access token naming the cut-short expired session",
               yield* status(broken.path, broken.token),
               unauthorized,
             );
@@ -583,7 +644,24 @@ layer(HostedLive, { excludeTestServices: true })("Bearer authentication refusals
                 accepted,
               );
             }
-            const narrowed = yield* expiredGrant(["mcp"]);
+            const outlasting = yield* expiredGrant(["mcp", "offline_access"], "expired");
+            yield* expectStatus(
+              "offline access token naming a naturally expired session",
+              yield* status(outlasting.path, outlasting.token),
+              accepted,
+            );
+            const outlastingRefreshed = yield* oauth.refresh(outlasting.grant).pipe(Effect.option);
+            yield* expectStatus(
+              "refresh after a natural session expiry",
+              outlastingRefreshed._tag === "Some" ? 200 : 400,
+              accepted,
+            );
+            const narrowed = yield* expiredGrant(["mcp"], "expired");
+            yield* expectStatus(
+              "access token without offline access after its session expired",
+              yield* status(narrowed.path, narrowed.token),
+              unauthorized,
+            );
             yield* expectStatus(
               "refresh token without offline access after its session expired",
               yield* oauth.refreshStatus(narrowed.grant),

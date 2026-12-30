@@ -1,0 +1,12 @@
+diff --git a/apps/hosted/server/src/contracts/skills.ts b/apps/hosted/server/src/contracts/skills.ts
+--- a/apps/hosted/server/src/contracts/skills.ts
++++ b/apps/hosted/server/src/contracts/skills.ts
+@@ -17,7 +17,7 @@
+ import { OrganizationReference, RequireOrganization } from "./organization.ts";
+ 
+ const errors = [...AppSkillErrors, ConnectionAccountUnlinked] as const;
+-export const sharedReadTriesMillis = [1_000, 500];
++export const sharedReadTriesMillis = [500, 1_000];
+ export const connectionCheckMaxAgeMillis = 1_000;
+ 
+ export class ReadSkillsAlone extends Schema.TaggedError<ReadSkillsAlone>()("ReadSkillsAlone", {}) {}

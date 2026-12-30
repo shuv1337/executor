@@ -114,6 +114,11 @@ export default {
             "Reading or answering a scheduled run's approval with the API key always answers an empty 403 that neither endpoint declares.",
           smallest: "GET /v1/scheduled-runs/x/approval",
         },
+        "scheduled-runs-cursor-contract": {
+          defect:
+            "The scheduled runs query schema accepts arbitrary nonempty cursors, including values without a position separator that the SDK rejects.",
+          smallest: "GET /v1/scheduled-runs?cursor=x",
+        },
         "nul-in-stored-text-is-storage-error": {
           defect:
             "A NUL character in an id, name or owner that reaches storage answers 500 StorageError, which tells the caller to try again.",

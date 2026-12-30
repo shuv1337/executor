@@ -1,0 +1,13 @@
+diff --git a/packages/sdk/src/contracts/schedules.ts b/packages/sdk/src/contracts/schedules.ts
+index 05e8259b4..d0391e4fe 100644
+--- a/packages/sdk/src/contracts/schedules.ts
++++ b/packages/sdk/src/contracts/schedules.ts
+@@ -201,7 +201,7 @@ export const ScheduleScopeRequired = ApiError.define({
+ });
+ export type ScheduleScopeRequired = typeof ScheduleScopeRequired.Type;
+ 
+-const actor = Schema.optional(NonEmptyTextInput);
++const actor = Schema.optional(Schema.NonEmptyString);
+ const scheduleParams = { app: AppId, name: ScheduleName };
+ const copyParams = { ...scheduleParams, copy: ScheduleId };
+ const app = {

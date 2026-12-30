@@ -125,7 +125,7 @@ const setupLinkedAccount = (oauth?: {
         cardinality: "one",
       } as const;
       brokered = makeOAuth(
-        storage.orm("4.0.17"),
+        storage.orm("4.0.21"),
         credentials,
         crypto,
         { httpClient: oauth.client, urlPolicy: defaultUrlPolicy, clientName: "fixture" },

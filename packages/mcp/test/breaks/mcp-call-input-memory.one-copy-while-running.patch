@@ -1,0 +1,19 @@
+diff --git a/packages/mcp/src/implementation/server.ts b/packages/mcp/src/implementation/server.ts
+--- a/packages/mcp/src/implementation/server.ts
++++ b/packages/mcp/src/implementation/server.ts
+@@ -122,7 +122,6 @@
+       get: () =>
+         Effect.suspend(() => {
+           const text = held;
+-          held = undefined;
+           return text === undefined
+             ? Effect.die(new Error("The MCP request body was already read"))
+             : Effect.succeed(text);
+@@ -781,6 +780,7 @@
+             );
+             if (prepared === undefined) return mcpRequestTooLarge();
+             if ("events" in prepared) return yield* streamEvents(request, prepared.events);
++            yield* Effect.addFinalizer(() => Effect.sync(() => { prepared.parsed; }));
+             const answered = Effect.provideService(
+               surfaced,
+               HttpServerRequest.HttpServerRequest,

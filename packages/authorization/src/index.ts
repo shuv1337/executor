@@ -32,4 +32,5 @@ export {
   isToolSelectionSubset,
   permittedAppIds,
   permittedToolAppIds,
+  hintsDirectCall,
 } from "./contracts/policy.ts";

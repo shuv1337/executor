@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { AccountRequired, type AppAccounts } from "../contracts/apps.ts";
-import type { ResourceLifecycle } from "../contracts/executor.ts";
+import type { AccountLinkRecord, ResourceLifecycle } from "../contracts/executor.ts";
 import {
   AccountId,
   ProviderId,
@@ -8,9 +8,9 @@ import {
   type AppId,
   type VersionId,
 } from "../contracts/shared.ts";
-import { storedApp, storedVersion } from "./apps.ts";
 import { query, type Query } from "./database.ts";
-import { plainAccount } from "./linked-accounts.ts";
+import { fittingAccounts, plainAccount } from "./linked-accounts.ts";
+import { ownedVersion } from "./tools.ts";
 
 const LinkedAccount = Schema.Struct({ id: AccountId, provider: ProviderId });
 
@@ -31,6 +31,11 @@ const readAccounts = (db: Query, ids: readonly AccountId[]) =>
     return ids.flatMap((id) => found.filter((account) => account.id === id));
   });
 
+const linkedTo = (slot: string, links: ReadonlyArray<AccountLinkRecord>) =>
+  links
+    .filter((link) => link.requirement === slot)
+    .map((link) => ({ id: link.account, provider: link.provider }));
+
 export const backgroundAccounts = (
   db: Query,
   lifecycle: ResourceLifecycle | undefined,
@@ -42,8 +47,7 @@ export const backgroundAccounts = (
   },
 ) =>
   Effect.gen(function* () {
-    const app = yield* storedApp(db, { app: input.app });
-    const version = yield* storedVersion(db, app, input.version);
+    const { app, version } = yield* ownedVersion(db, { app: input.app, version: input.version });
     const requirements = Object.entries(version.requirements.accounts);
     const required = (scope: "app" | "user") =>
       requirements.filter(([, requirement]) => requirement.scope === scope);
@@ -70,9 +74,11 @@ export const backgroundAccounts = (
         ),
       );
       for (const [slot, requirement] of appRequirements) {
-        const linked = links
-          .filter((link) => link.requirement === slot && existing.has(link.account))
-          .map((link) => link.account);
+        const linked = fittingAccounts(
+          requirement,
+          linkedTo(slot, links).filter((account) => existing.has(account.id)),
+          input.source,
+        ).map((account) => account.id);
         if (requirement.cardinality === "many") {
           resolved.app[slot] = linked;
           continue;
@@ -107,13 +113,10 @@ export const backgroundAccounts = (
         account: input.source,
         actor: input.actor,
       });
-    const accounts = yield* readAccounts(db, [...new Set(links.map((link) => link.account))]);
-    const found = new Map(accounts.map((account) => [account.id, account]));
     for (const [slot, requirement] of userRequirements) {
-      const candidates = links.flatMap((link) => {
-        const account = link.requirement === slot ? found.get(link.account) : undefined;
-        return account === undefined ? [] : [account.id];
-      });
+      const candidates = fittingAccounts(requirement, linkedTo(slot, links), input.source).map(
+        (account) => account.id,
+      );
       if (requirement.cardinality === "many") {
         resolved.user[slot] = candidates;
         continue;

@@ -46,6 +46,13 @@ export interface AppsHost {
     build: string,
     stored: StoredBuild,
   ) => Effect.Effect<void, AppsHostUnavailable>;
+  readonly storePreview: (
+    build: string,
+    preview: StoredPreview,
+  ) => Effect.Effect<void, AppsHostUnavailable>;
+  readonly preview: (
+    build: string,
+  ) => Effect.Effect<Option.Option<StoredPreview>, AppsHostUnavailable>;
   readonly describe: (
     app: string,
     build: string,
@@ -125,6 +132,7 @@ export interface CallSource {
   readonly build?: string | undefined;
   readonly revision?: string | undefined;
   readonly pins?: CallPins | undefined;
+  readonly callerSession?: string | undefined;
 }
 
 const describeCall = (request: Request, source: CallSource): Pick<CallContext, "kind" | "name"> => {
@@ -216,6 +224,16 @@ const VENDOR_GRACE_MS = 10 * 60_000;
 const CHANGES_HEARTBEAT_MS = 25_000;
 const TRACE_HEADERS = ["traceparent", "tracestate", "b3"] as const;
 const StoredBuildJson = Schema.fromJsonString(Schema.Unknown);
+
+export const StoredPreview = Schema.Struct({
+  files: Schema.Array(Schema.Struct({ path: Schema.String, base64: Schema.String })),
+  buildMs: Schema.Number,
+});
+export type StoredPreview = typeof StoredPreview.Type;
+
+const StoredPreviewJson = Schema.fromJsonString(StoredPreview);
+
+export const previewBuildName = (build: string) => `${build}.preview`;
 
 const recordOf = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value)
@@ -414,6 +432,10 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
       ...(described.kind === "tool" && source.revision !== undefined
         ? { revision: source.revision }
         : {}),
+      ...((described.kind === "tool" || described.kind === "mcp") &&
+      source.callerSession !== undefined
+        ? { callerSession: source.callerSession }
+        : {}),
       ...(described.name === "tools/list" ? { readsUnavailableParts: true } : {}),
     };
     forwarded.set(CALL_HEADER, JSON.stringify(call));
@@ -489,6 +511,22 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
         Effect.flatMap((content) => stores.builds.put(build, content)),
         Effect.mapError(unavailable),
       ),
+    storePreview: (build, preview) =>
+      Schema.encodeEffect(StoredPreviewJson)(preview).pipe(
+        Effect.flatMap((content) => stores.builds.put(previewBuildName(build), content)),
+        Effect.mapError(unavailable),
+      ),
+    preview: (build) =>
+      stores.builds.get(previewBuildName(build)).pipe(
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeedNone,
+            onSome: (content) =>
+              Effect.map(Schema.decodeUnknownEffect(StoredPreviewJson)(content), Option.some),
+          }),
+        ),
+        Effect.mapError(unavailable),
+      ),
     describe: (app, build) => post<Result<AppDescription>>(HostPaths.describe(app), { build }),
     deploy: (app, build, owner) =>
       post<Result<PreparedBuild>>(HostPaths.deploy(app), { build, owner }),
@@ -551,7 +589,12 @@ export const makeAppsHost = (transport: HostTransport, stores: HostStores): Apps
       }).pipe(Effect.mapError(unavailable)),
     pruneBuilds: (builds, graceMs) =>
       Effect.gen(function* () {
-        const keep = new Set(builds.map((build) => stores.builds.nameOf(build)));
+        const keep = new Set(
+          builds.flatMap((build) => [
+            stores.builds.nameOf(build),
+            stores.builds.nameOf(previewBuildName(build)),
+          ]),
+        );
         const now = Date.now();
         let removed = 0;
         let removedBytes = 0;

@@ -1,4 +1,4 @@
-# The 41 typed endpoints of the dashboard API group served by the local server on its product host.
+# The 40 typed endpoints of the dashboard API group served by the local server on its product host.
 # Each line is `METHOD PATH  fact`: parameters, body, responses and declared errors, read from the
 # endpoint's OpenAPI description. Schemas without a name are expanded inline; named ones are in schemas.txt.
 DELETE /dashboard/api/accounts/:account  200 Success
@@ -1265,7 +1265,7 @@ GET /dashboard/api/apps/:app/tools  error 409: AccountRequired | AppLinkCreatorN
 GET /dashboard/api/apps/:app/tools  error 422: AccountSelectionInvalid
 GET /dashboard/api/apps/:app/tools  error 500: CredentialsError | StorageError
 GET /dashboard/api/apps/:app/tools  error 502: AppEvaluationFailed | AppProviderFailed | OAuthRenewalFailed
-GET /dashboard/api/apps/:app/tools  error 503: AuthStorageError
+GET /dashboard/api/apps/:app/tools  error 503: AuthStorageError | ToolListingBusy
 GET /dashboard/api/apps/:app/tools  error 504: ToolDiscoveryTimedOut | ToolListingTimedOut
 GET /dashboard/api/apps/:app/tools  path app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 GET /dashboard/api/apps/:app/tools  path app: string (pattern "^app_[\\s\\S]+$")
@@ -1319,7 +1319,7 @@ GET /dashboard/api/apps/:app/tools/:tool  error 409: AccountRequired | AppLinkCr
 GET /dashboard/api/apps/:app/tools/:tool  error 422: AccountSelectionInvalid
 GET /dashboard/api/apps/:app/tools/:tool  error 500: CredentialsError | StorageError
 GET /dashboard/api/apps/:app/tools/:tool  error 502: AppEvaluationFailed | AppProviderFailed | OAuthRenewalFailed
-GET /dashboard/api/apps/:app/tools/:tool  error 503: AuthStorageError
+GET /dashboard/api/apps/:app/tools/:tool  error 503: AuthStorageError | ToolListingBusy
 GET /dashboard/api/apps/:app/tools/:tool  error 504: ToolDiscoveryTimedOut | ToolListingTimedOut
 GET /dashboard/api/apps/:app/tools/:tool  path app description: App ID, such as app_…, from the app's `id`. An app's slug or name is not accepted.
 GET /dashboard/api/apps/:app/tools/:tool  path app: string (pattern "^app_[\\s\\S]+$")
@@ -2045,32 +2045,6 @@ GET /dashboard/api/overview  error 401: DashboardUnauthorized
 GET /dashboard/api/overview  error 403: DashboardForbidden
 GET /dashboard/api/overview  error 500: StorageError
 GET /dashboard/api/overview  error 503: AuthStorageError
-GET /dashboard/api/owner-migration  200 Success
-GET /dashboard/api/owner-migration  200 application/json: closed object | null
-GET /dashboard/api/owner-migration  200 application/json|1.blocked: Array<closed object>
-GET /dashboard/api/owner-migration  200 application/json|1.blocked[].id: string
-GET /dashboard/api/owner-migration  200 application/json|1.blocked[].kind: "oauth_client" | "oauth_grant" | "oauth_sign_in" | "tool_approval" | "account_connection"
-GET /dashboard/api/owner-migration  200 application/json|1.blocked[].owner?: string (minLength 1)
-GET /dashboard/api/owner-migration  200 application/json|1.blocked[]: closed object
-GET /dashboard/api/owner-migration  200 application/json|1.collisions: Array<closed object>
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].key: string
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].kind: "app_name" | "app_slug" | "oauth_client_credentials"
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].records: Array<closed object>
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].records[].id: string
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].records[].owner: string (minLength 1)
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[].records[]: closed object
-GET /dashboard/api/owner-migration  200 application/json|1.collisions[]: closed object
-GET /dashboard/api/owner-migration  200 application/json|1.owners: Array<string (minLength 1)>
-GET /dashboard/api/owner-migration  200 application/json|1.status: "pending" | "collision" | "blocked"
-GET /dashboard/api/owner-migration  200 application/json|1.to: string (minLength 1)
-GET /dashboard/api/owner-migration  200 application/json|1: closed object
-GET /dashboard/api/owner-migration  api middleware DashboardAccess
-GET /dashboard/api/owner-migration  api middleware executor/RequestRejection
-GET /dashboard/api/owner-migration  endpoint dashboard.ownerMigration
-GET /dashboard/api/owner-migration  error 400: RequestInvalid
-GET /dashboard/api/owner-migration  error 401: DashboardUnauthorized
-GET /dashboard/api/owner-migration  error 403: DashboardForbidden
-GET /dashboard/api/owner-migration  error 503: AuthStorageError
 PATCH /dashboard/api/accounts/:account  200 Success
 PATCH /dashboard/api/accounts/:account  200 application/json.createdAt: string
 PATCH /dashboard/api/accounts/:account  200 application/json.description: string | null
@@ -2596,7 +2570,7 @@ POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body 
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|1: closed object
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|2.automatic: true
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|2: closed object
-POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|3.clientId: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|3.clientId: string (pattern "^[^\\u0000]*$", minLength 1)
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|3.clientSecret?: string (minLength 1) | null
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.client?|3: closed object
 POST /dashboard/api/apps/:app/accounts/app/:requirement/connections/oauth  body application/json.label?: string (minLength 1) | null
@@ -2684,7 +2658,7 @@ POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|1: closed object
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|2.automatic: true
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|2: closed object
-POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|3.clientId: string (minLength 1)
+POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|3.clientId: string (pattern "^[^\\u0000]*$", minLength 1)
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|3.clientSecret?: string (minLength 1) | null
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.client?|3: closed object
 POST /dashboard/api/apps/:app/accounts/user/:requirement/connections/oauth  body application/json.label?: string (minLength 1) | null

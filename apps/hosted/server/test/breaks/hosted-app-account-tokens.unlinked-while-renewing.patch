@@ -1,0 +1,11 @@
+diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
+--- a/packages/sdk/src/implementation/oauth.ts
++++ b/packages/sdk/src/implementation/oauth.ts
+@@ -3454,7 +3454,6 @@
+         rejected === undefined ? undefined : { ...rejected, windowed: true },
+         input.readOnly,
+       );
+-      if (resolution.contested) yield* linked;
+       const bound = invocationAccount(
+         account,
+         definition ?? provider.definition,

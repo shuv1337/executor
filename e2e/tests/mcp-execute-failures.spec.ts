@@ -374,10 +374,6 @@ const afterTheApp = {
       actual: "query",
     },
   },
-  InputInvalid: {
-    status: 422,
-    reply: { _tag: "HostInputInvalid", problems: ["name: Expected string, got undefined"] },
-  },
   ToolBlocked: { status: 403, reply: { _tag: "HostToolBlocked" } },
   ToolApprovalRequired: { status: 409 },
   ToolPolicyFailed: { status: 500, reply: { _tag: "HostToolPolicyFailed" } },
@@ -385,6 +381,7 @@ const afterTheApp = {
 
 const beforeTheApp = [
   "RequestInvalid",
+  "InputInvalid",
   "Unauthorized",
   "Forbidden",
   "OrganizationForbidden",
@@ -402,6 +399,7 @@ const beforeTheApp = [
   "OAuthReconnectRequired",
   "OAuthRenewalFailed",
   "ToolCallVersionChanged",
+  "ToolListingBusy",
   "ToolListingTimedOut",
 ];
 

@@ -1,8 +1,7 @@
-diff --git a/packages/app-management/src/implementation/tools-client.ts b/packages/app-management/src/implementation/tools-client.ts
 --- a/packages/app-management/src/implementation/tools-client.ts
 +++ b/packages/app-management/src/implementation/tools-client.ts
-@@ -67,8 +67,6 @@
-       const headers = new Headers(init?.headers);
+@@ -79,8 +79,6 @@
+       for (const [name, value] of Object.entries(target.headers(input))) headers.set(name, value);
        const sent = Redacted.value(token.value);
        headers.set("authorization", `Bearer ${sent}`);
 -      if (target.organization !== undefined)

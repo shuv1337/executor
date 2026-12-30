@@ -28,6 +28,11 @@ import { cloudSso, ssoVerifiedEmail } from "./sso.ts";
 import { chatGptSettings, chatGptSignIn } from "./chatgpt-sign-in.ts";
 import { cloudMemberLimit } from "./member-limit.ts";
 import { v1HandoffSessions } from "./v1-session-handoff.ts";
+import {
+  organizationRoutesAuth,
+  unknownStanding,
+  type OrganizationStanding,
+} from "./organization-routes-auth.ts";
 
 const emailCodeSignInPath = "/sign-in/email-otp";
 
@@ -150,6 +155,7 @@ export const cloudAuthOptions = (
   settings: Effect.Success<typeof cloudAuthSettings> & { readonly rateLimitEnabled: boolean },
   ipAddressHeaders: string[],
   send: SendAuthEmail,
+  standing: OrganizationStanding = unknownStanding,
   billing?: CloudBillingHooks,
   onSignup?: (userId: string) => Promise<void>,
   onLogin?: (userId: string) => Promise<void>,
@@ -157,7 +163,7 @@ export const cloudAuthOptions = (
   grants?: GrantObservers,
   onProviderPhoto?: (refresh: ProviderPhotoRefresh) => void,
 ) => {
-  const base = authOptions(settings, ipAddressHeaders, grants);
+  const base = authOptions({ ...settings, impersonation: "operators" }, ipAddressHeaders, grants);
   const proxiedElsewhere = Option.exists(
     settings.oauthProxy,
     (proxy) => proxy.productionUrl !== settings.callbackOrigin,
@@ -168,6 +174,8 @@ export const cloudAuthOptions = (
       : { redirectURI: `${settings.callbackOrigin}/api/auth/callback/${provider}` };
   return {
     ...base,
+    // external: SSO connections return to their own address, never to the library's shared one.
+    disabledPaths: ["/sso/callback"],
     rateLimit: { ...base.rateLimit, enabled: settings.rateLimitEnabled },
     account: { ...base.account, storeStateStrategy: "database" as const },
     advanced: {
@@ -346,6 +354,7 @@ export const cloudAuthOptions = (
         },
         onNone: () => [],
       }),
+      organizationRoutesAuth(standing),
       ...base.plugins,
       organization({
         ...(billing === undefined
@@ -369,7 +378,7 @@ export const cloudAuthOptions = (
       }),
       ...(billing === undefined ? [] : [cloudMemberLimit(billing)]),
       v1HandoffSessions(),
-      cloudSso(billing),
+      cloudSso(standing, billing),
       emailOTP({
         storeOTP: "hashed",
         expiresIn: emailCodeExpiresIn,

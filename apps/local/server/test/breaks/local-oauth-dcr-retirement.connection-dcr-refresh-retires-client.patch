@@ -1,10 +1,10 @@
 diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
 --- a/packages/sdk/src/implementation/oauth.ts
 +++ b/packages/sdk/src/implementation/oauth.ts
-@@ -2735,11 +2735,7 @@ export const makeOAuth = (
+@@ -2833,11 +2833,7 @@
              const { outcome, invalidClient, cause, retry, exceeded } = result.failure;
              yield* Effect.annotateCurrentSpan("oauth.renewal.outcome", outcome);
-             const released = `ready_${yield* nextId}`;
+             const released = `${renewal.kept?.outcomeUnknown() === true ? unresolvedStatus : "ready_"}${yield* nextId}`;
 -            const retireConnectionClientOnSettle =
 -              invalidClient &&
 -              !isFirstPartyGrant(grant) &&

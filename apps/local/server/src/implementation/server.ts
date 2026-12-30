@@ -1,4 +1,9 @@
-import { newFormatDeclared, withRequestLookups } from "@executor-js/apps-host/portable";
+import { requestBodyLimits, withRequestBodyLimit } from "@executor-js/utils/request-body";
+import {
+  appsHostPlane,
+  newFormatDeclared,
+  withRequestLookups,
+} from "@executor-js/apps-host/portable";
 import { localSourceFormatter } from "@executor-js/app-management/source-format";
 import { mcpWhoamiPath } from "@executor-js/mcp-auth";
 import {
@@ -16,6 +21,7 @@ import {
   ScheduleObservation,
   ScheduleTickTrack,
   deliverEvents,
+  repeatEvery,
 } from "@executor-js/sdk/scheduling";
 import { localScheduleHandlers } from "./schedules.ts";
 import {
@@ -37,7 +43,7 @@ import { localAppManagement } from "./app-management.ts";
 import {
   expireIdleAgentGrants,
   runStartupDataSteps,
-  type LocalOwnerMigration,
+  startupAppsHostContractRebuild,
 } from "@executor-js/app-management/data-steps";
 import { SqlClient } from "effect/sql";
 
@@ -76,11 +82,9 @@ import {
   Layer,
   Option,
   Path,
-  Ref,
   Schema,
   Result,
   Deferred,
-  Schedule,
   Scope,
   Stream,
 } from "effect";
@@ -113,7 +117,7 @@ import { localWebhookSetupHandlers } from "./webhook-setup.ts";
 import { DesktopReturnApi } from "../contracts/desktop-return.ts";
 import { makeDesktopReturns } from "./desktop-return.ts";
 import { accountConnectHandlers, connectForApp } from "./account-connections.ts";
-import { localOwner, localOwners } from "./owners.ts";
+import { localOwner } from "./owners.ts";
 import { appUi } from "./app-ui.ts";
 import { appAuthentication, appRequest } from "./app-auth.ts";
 import { appFromHost } from "../contracts/app-ui.ts";
@@ -148,13 +152,7 @@ import { feedbackDisabled } from "@executor-js/telemetry/product-analytics";
 import { LocalFeedbackApi } from "../contracts/feedback.ts";
 import type { Caller } from "apps/contracts";
 import { localAnalytics, observeLocalExecutor, scheduleAnalytics } from "./product-analytics.ts";
-import {
-  linkedOperation,
-  localActor,
-  localAppCopies,
-  localResourceLifecycle,
-} from "./app-accounts.ts";
-import { profileAccounts } from "./mcp-auth-profiles.ts";
+import { linkedOperation, localActor, localResourceLifecycle } from "./app-accounts.ts";
 import { localApiAccounts } from "./new-format-app-accounts.ts";
 import {
   localAppAddress,
@@ -277,10 +275,6 @@ export const localApi = (
             directory: path.join(directory, "workerd"),
             blobs,
             executor: Deferred.await(ready),
-            legacyDataDirectories: [
-              path.join(directory, "app-data"),
-              path.join(directory, "workflow-engine"),
-            ],
             allowPrivateAppFetch: true,
             hostOrigins: localHostOrigins(config.port, config.browserOrigin),
             encryptionKey: config.encryptionKey,
@@ -293,12 +287,8 @@ export const localApi = (
               onSome: (registry) => ({ npmRegistry: registry }),
             }),
           }).pipe(startupPhase("runtime")),
-          oauth: makeLocalMcpOAuth(
-            config,
-            auth,
-            crypto,
-            profileAccounts.pipe(Effect.provideService(SqlClient.SqlClient, sql)),
-            (grantId) => revokeLocalRememberedApprovalsForGrant(sql, grantId, "grant_revoked"),
+          oauth: makeLocalMcpOAuth(config, auth, crypto, (grantId) =>
+            revokeLocalRememberedApprovalsForGrant(sql, grantId, "grant_revoked"),
           ),
           analytics: localAnalytics({
             directory,
@@ -369,39 +359,29 @@ export const localApi = (
       yield* Deferred.succeed(ready, executor);
       const observed = (source: "mcp" | "api" | "dashboard" | "app_ui") =>
         observeLocalExecutor(executor, analytics, source);
-      const ownerMigration = yield* Ref.make<LocalOwnerMigration | null>(null);
+      const appsHostContractRebuild = yield* startupAppsHostContractRebuild(
+        appsHostPlane(executor),
+      );
       yield* runStartupDataSteps(
         {
           executor,
-          blobs,
-          agentGrants: oauth.agentGrants,
-          appCopies: localAppCopies(sql, executor),
-          localOwners: {
-            owner: localOwner,
-            kept: localOwners,
-            storage: storage.version,
-            status: (status) => Ref.set(ownerMigration, status),
-          },
+          ...(appsHostContractRebuild === undefined ? {} : { appsHostContractRebuild }),
         },
         "private_local",
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql), startupPhase("data-steps"));
       yield* Effect.forkScoped(
-        expireIdleAgentGrants(oauth.agentGrants, "private_local").pipe(
-          Effect.provideService(SqlClient.SqlClient, sql),
-          Effect.catch(() => Effect.logWarning("Idle agent grant expiry failed")),
-          Effect.repeat(Schedule.spaced("1 day")),
+        expireIdleAgentGrants(oauth.agentGrants).pipe(
+          repeatEvery("1 day", "Idle agent grant expiry failed"),
         ),
       );
       yield* Effect.forkScoped(
         executor[RepositoryHost].recover.pipe(
-          Effect.catch(() => Effect.logWarning("App repository recovery failed")),
-          Effect.repeat(Schedule.spaced("10 seconds")),
+          repeatEvery("10 seconds", "App repository recovery failed"),
         ),
       );
       yield* Effect.forkScoped(
         executor[WorkflowHost].reconcile.pipe(
-          Effect.catch(() => Effect.logWarning("Workflow queue reconciliation failed")),
-          Effect.repeat(Schedule.spaced("5 seconds")),
+          repeatEvery("5 seconds", "Workflow queue reconciliation failed"),
         ),
       );
       const scheduleConcurrency = yield* Config.Number("EXECUTOR_SCHEDULE_CONCURRENCY").pipe(
@@ -440,34 +420,26 @@ export const localApi = (
           const target = pathname.success.replace(/\/$/, "");
           if (/^\/v1\/scheduled-runs\/[^/]+\/approval$/.test(target))
             return HttpServerResponse.empty({ status: 403 });
-          if (request.method !== "GET" && request.method !== "HEAD") {
-            if (
-              (request.method === "DELETE" && target === `/v1/apps/${managed.app}`) ||
-              (request.method === "PATCH" && target === `/v1/apps/${managed.app}/name`)
-            )
-              return HttpServerResponse.empty({ status: 403 });
-            if (
-              target === `/v1/accounts/${managed.account}` ||
-              target.startsWith(`/v1/accounts/${managed.account}/`)
-            )
-              return HttpServerResponse.empty({ status: 403 });
-          }
+          if (
+            (request.method === "DELETE" && target === `/v1/apps/${managed.app}`) ||
+            (request.method === "PATCH" && target === `/v1/apps/${managed.app}/name`) ||
+            ((request.method === "DELETE" || request.method === "PATCH") &&
+              target === `/v1/accounts/${managed.account}`)
+          )
+            return HttpServerResponse.empty({ status: 403 });
           return yield* httpEffect;
         }),
       );
       yield* Deferred.succeed(grants, oauth);
       yield* Effect.forkScoped(deliverEvents(executor));
-      const toolCallLog = localToolCallLog(sql, () => Effect.succeed(undefined));
+      const toolCallLog = localToolCallLog(sql, () => Effect.succeed(undefined), server);
       const agentLookup = oauthAgentLookup(oauth);
       const agentToolCallLog = (grant: string) =>
         Effect.map(Effect.cached(agentLookup(grant)), (agent) =>
-          localToolCallLog(sql, () => agent),
+          localToolCallLog(sql, () => agent, server),
         );
       yield* Effect.forkScoped(
-        toolCallLog.prune.pipe(
-          Effect.catch(() => Effect.logWarning("Tool call log pruning failed")),
-          Effect.repeat(Schedule.spaced("1 day")),
-        ),
+        toolCallLog.prune.pipe(repeatEvery("1 day", "Tool call log pruning failed")),
       );
       const mcp = yield* localMcp(
         sql,
@@ -666,7 +638,6 @@ export const localApi = (
           catalogFeedUrl: booted.catalogFeedUrl,
           managedApp: managed.app,
           managedAccount: managed.account,
-          ownerMigration: Ref.get(ownerMigration),
           wakeWebhookSources,
           toolCallLog,
           ...(newFormat === undefined
@@ -817,8 +788,8 @@ export const localApi = (
             );
           }).pipe(
             appsPlatform ? withRequestLookups : (effect) => effect,
+            withRequestBodyLimit(requestBodyLimits.toolInput),
             recordRequestRejections,
-
             Effect.provideService(CurrentActor, localActor),
           ),
         ),

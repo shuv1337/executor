@@ -1,0 +1,12 @@
+diff --git a/packages/sdk/src/implementation/oauth.ts b/packages/sdk/src/implementation/oauth.ts
+--- a/packages/sdk/src/implementation/oauth.ts
++++ b/packages/sdk/src/implementation/oauth.ts
+@@ -3053,7 +3053,7 @@
+             const current = yield* query(() =>
+               db.findFirst("oauthGrants", { where: (b) => b("id", "=", account.id) }),
+             );
+-            return current?.status === claim ? "claimed" : "lost";
++            return "claimed" as const;
+           });
+         const renewed = yield* Effect.uninterruptible(
+           Effect.gen(function* () {

@@ -6,7 +6,6 @@ import {
   SourceDisplayFileQuery,
 } from "./source-display.ts";
 import { ApiError } from "@executor-js/utils/api-error";
-import { UserFacingError } from "@executor-js/utils/user-facing-error";
 import { Context, Schema } from "effect";
 import {
   AppNameTaken,
@@ -44,36 +43,22 @@ import {
 import { HttpApiSchema } from "effect/http-api";
 export * from "./framework.ts";
 
+const accessDenials = {
+  authentication: "This request is not authenticated for app management.",
+  forbidden: "This caller may not perform this app operation, or cannot access this app.",
+  "admin-required":
+    "Only organization owners and admins can publish a package version. Ask one of them to publish this app.",
+} as const;
 export const AppAccessDenied = ApiError.define({
   tag: "AppAccessDenied",
   status: 403,
-  fields: { reason: Schema.Literals(["authentication", "forbidden"]) },
-  message: ({ reason }) =>
-    reason === "authentication"
-      ? "This request is not authenticated for app management."
-      : "This caller may not perform this app operation, or cannot access this app.",
-  recorded: ({ reason }) =>
-    reason === "authentication"
-      ? "This request is not authenticated for app management."
-      : "This caller may not perform this app operation, or cannot access this app.",
+  fields: {
+    reason: Schema.Literals(Object.keys(accessDenials) as Array<keyof typeof accessDenials>),
+  },
+  message: ({ reason }) => accessDenials[reason],
+  recorded: ({ reason }) => accessDenials[reason],
 });
 export type AppAccessDenied = typeof AppAccessDenied.Type;
-export const FullListingNameRequired = UserFacingError.define({
-  tag: "FullListingNameRequired",
-  status: 400,
-  fields: { name: PackageName, fullName: PackageName },
-  recorded: () =>
-    "A client without a wire revision asked to remove a public listing by its short name.",
-  presentation: ({ name, fullName }) => ({
-    title: "Remove this listing by its full name",
-    description: `${name} is the short form of a public listing's name. It selects whichever listing holds that name when the request arrives, which may not be the one that was listed, so nothing was removed.`,
-    recovery: {
-      action: `Remove ${fullName} instead. Releases up to 2.0.0-beta.15 cannot send that name: install the current release first with npm i -g executor@beta --include=optional.`,
-      instructions: `The request stated no executor-wire-revision header, so the host lists public packages to this client by short names such as ${name} and removes none by them. Run executor apps unpublish --package ${fullName}. If the CLI rejects that name, update it first with npm i -g executor@beta --include=optional. API callers send executor-wire-revision: 1.`,
-    },
-  }),
-});
-export type FullListingNameRequired = typeof FullListingNameRequired.Type;
 export const appOperationErrors = [
   StorageError,
   ...sourceErrors,
@@ -150,6 +135,7 @@ export class AppIdentity extends Context.Service<
     readonly scope: string;
     readonly namespace: string | null;
     readonly canWrite: boolean;
+    readonly canPublishVersions: boolean;
     readonly appIds?: ReadonlyArray<AppId> | undefined;
     readonly protectedApps: ReadonlyArray<AppId>;
     readonly actor?: string | undefined;
@@ -289,7 +275,7 @@ export const appManagementApi = <I extends HttpApiMiddleware.AnyId, S>(
           error: packageOperationErrors,
         }).annotate(
           OpenApi.Description,
-          "Publish this Git commit as an immutable, signed package version. package.json supplies the name under one of the organization's handles, such as @acme.executor.community/notes or, after claiming a custom domain, @rhys.dev/notes, and a semantic version. The source is packed into a content-addressed bundle and signed with the organization's DID key; publishing the same version with different contents is refused. Private packages are only visible to this organization.",
+          "Publish this Git commit as an immutable, signed package version. package.json supplies the name under one of the organization's handles, such as @acme.executor.community/notes or, after claiming a custom domain, @rhys.dev/notes, and a semantic version. The source is packed into a content-addressed bundle and signed with the organization's DID key; publishing the same version with different contents is refused. Private packages are only visible to this organization. Organization admins only.",
         ),
         HttpApiEndpoint.post("labelPackageVersion", "/app-packages/labels", {
           params: tenant,
@@ -383,7 +369,7 @@ export const appManagementApi = <I extends HttpApiMiddleware.AnyId, S>(
           params: tenant,
           payload: Schema.Struct({ package: PackageName }),
           success: Schema.Struct({ name: PackageName }),
-          error: [...appOperationErrors, FullListingNameRequired],
+          error: appOperationErrors,
         }).annotate(
           OpenApi.Description,
           "Remove a registry listing. Existing installed copies remain independent and usable.",

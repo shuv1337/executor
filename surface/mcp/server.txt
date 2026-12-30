@@ -15,7 +15,7 @@ capability logging: {}
 capability resources: {"subscribe":false,"listChanged":true}  [not at 2026-07-28]
 capability resources: {"subscribe":true,"listChanged":true}  [only at 2026-07-28]
 capability tools: {"listChanged":true}
-initialize fails: {"code":-32022,"message":"Unsupported protocol version '2026-07-28'. Supported versions: 2025-11-25, 2025-06-18","data":{"supported":["2025-11-25","2025-06-18"],"requested":"2026-07-28"}}  [only native at 2026-07-28]
+initialize fails: {"code":-32022,"message":"Unsupported protocol version '2026-07-28'; supported versions: 2025-11-25, 2025-06-18","data":{"supported":["2025-11-25","2025-06-18"],"requested":"2026-07-28"}}  [only native at 2026-07-28]
 instructions 001: # Executor
 instructions 002: 
 instructions 003: ## What Executor is
@@ -32,26 +32,26 @@ instructions 013: ## Find and call tools
 instructions 014: 
 instructions 015: `search({ query: "..." })` returns each tool's exact `path`, such as
 instructions 016: `tools.<slug>.<tool>`, and input type; `describe({ paths })` returns full
-instructions 017: signatures. Never guess argument names.
-instructions 018: 
-instructions 019: For a few independent calls, use `call({ calls: { path, input } })`; an array
-instructions 020: of calls runs concurrently. Each result has `ok` and its `value` or `error`.
-instructions 021: 
-instructions 022: Write a JavaScript program for `execute` when one call's result feeds another,
-instructions 023: or a large result should be filtered before it reaches you. Inside it, the same
-instructions 024: paths are async functions, and `tools.search` and `tools.search.describe` work
-instructions 025: as above. Return only the data you need. For depth, read the `code-mode` skill;
-instructions 026: it says how to see images, hear audio and read files tools return, not base64.
-instructions 027: When `call` or `execute` pauses for approval or input, show the request to the
-instructions 028: user and resume it; never repeat the call or run the program again.
-instructions 029: 
-instructions 030: ## Build an app
-instructions 031: 
-instructions 032: Build an app when no existing app provides the tools, data, UI or automation
-instructions 033: the user needs. For a known service, search the catalog first:
-instructions 034: `organization.catalog({ query: { search: "gmail", limit: "20" } })`, then
-instructions 035: `apps.install` a match or `apps.importCustom` a remote MCP URL. With a shell,
-instructions 036: use the `executor apps` CLI, else `execute`; read the `app-authoring` skill first.
+instructions 017: signatures. Never guess argument names. For a few independent calls, use
+instructions 018: `call({ calls: { path, input } })`; an array of calls runs concurrently. Each
+instructions 019: result has `ok` and its `value` or `error`.
+instructions 020: 
+instructions 021: Write a JavaScript program for `execute` when one call's result feeds another,
+instructions 022: or a large result should be filtered before it reaches you. Inside it, the same
+instructions 023: paths are async functions, and `tools.search` and `tools.search.describe` work
+instructions 024: as above. Return only the data you need. For depth, read the `code-mode` skill;
+instructions 025: it says how to see images, hear audio and read files tools return, not base64.
+instructions 026: When `call` or `execute` pauses for approval or input, show the request to the
+instructions 027: user and resume it; never repeat the call or run the program again.
+instructions 028: 
+instructions 029: ## Build an app
+instructions 030: 
+instructions 031: Try the catalog before building. In the Local dashboard, open Apps → Add app
+instructions 032: and choose Browse app catalog or From an MCP server. On Cloud and Self-host only,
+instructions 033: use `organization.catalog({ query: { search: "gmail", limit: "20" } })`, then
+instructions 034: `apps.install` a match or `apps.importCustom` a remote MCP URL. With a shell,
+instructions 035: use the `executor apps` CLI, else `execute`; read the `app-authoring` skill
+instructions 036: first, and `app-publishing` before you polish or publish an app for Explore.
 instructions 037: 
 instructions 038: ## Optional feedback
 instructions 039: 
@@ -218,6 +218,7 @@ tool call  output|5.invocation.owner: string (minLength 1)  [only at 2026-07-28]
 tool call  output|5.invocation.tool: string (minLength 1)  [only at 2026-07-28]
 tool call  output|5.invocation.version?: string (pattern "^dpl_[\\s\\S]+$")  [only at 2026-07-28]
 tool call  output|5.invocation: object  [only at 2026-07-28]
+tool call  output|5.next?: string  [only browser at 2026-07-28]
 tool call  output|5.requestId: string (pattern "^apr_[\\s\\S]+$")  [only at 2026-07-28]
 tool call  output|5.status: "approval-required"  [only at 2026-07-28]
 tool call  output|5: object  [only at 2026-07-28]
@@ -299,6 +300,7 @@ tool call  output|6.elicitation.requestedSchema: object  [only at 2026-07-28]
 tool call  output|6.elicitation: object  [only at 2026-07-28]
 tool call  output|6.expiresAt: number | "Infinity" | "-Infinity" | "NaN"  [only at 2026-07-28]
 tool call  output|6.human?: true  [only at 2026-07-28]
+tool call  output|6.next?: string  [only browser at 2026-07-28]
 tool call  output|6.requestId: string (pattern "^elc_[\\s\\S]+$")  [only at 2026-07-28]
 tool call  output|6.status: "input-required"  [only at 2026-07-28]
 tool call  output|6.tool.accounts?.app: object  [only at 2026-07-28]
@@ -329,9 +331,16 @@ tool describe  output.missing[]: object  [not model at 2025-03-26; browser at 20
 tool describe  output.namespaces: Array<object>  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output.namespaces[].accounts?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output.namespaces[].app: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.namespaces[].description?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output.namespaces[].path: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output.namespaces[].router?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output.namespaces[]: object  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?: Array<object>  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?[].app: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?[].name: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?[].reason: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?[].router?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool describe  output.unavailableApps?[]: object  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool describe  output: object  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool execute
 tool execute  annotation destructiveHint: true
@@ -474,6 +483,7 @@ tool execute  output|5.invocation.owner: string (minLength 1)  [only at 2026-07-
 tool execute  output|5.invocation.tool: string (minLength 1)  [only at 2026-07-28]
 tool execute  output|5.invocation.version?: string (pattern "^dpl_[\\s\\S]+$")  [only at 2026-07-28]
 tool execute  output|5.invocation: object  [only at 2026-07-28]
+tool execute  output|5.next?: string  [only browser at 2026-07-28]
 tool execute  output|5.requestId: string (pattern "^apr_[\\s\\S]+$")  [only at 2026-07-28]
 tool execute  output|5.status: "approval-required"  [only at 2026-07-28]
 tool execute  output|5: object  [only at 2026-07-28]
@@ -555,6 +565,7 @@ tool execute  output|6.elicitation.requestedSchema: object  [only at 2026-07-28]
 tool execute  output|6.elicitation: object  [only at 2026-07-28]
 tool execute  output|6.expiresAt: number | "Infinity" | "-Infinity" | "NaN"  [only at 2026-07-28]
 tool execute  output|6.human?: true  [only at 2026-07-28]
+tool execute  output|6.next?: string  [only browser at 2026-07-28]
 tool execute  output|6.requestId: string (pattern "^elc_[\\s\\S]+$")  [only at 2026-07-28]
 tool execute  output|6.status: "input-required"  [only at 2026-07-28]
 tool execute  output|6.tool.accounts?.app: object  [only at 2026-07-28]
@@ -573,14 +584,15 @@ tool resume  annotation readOnlyHint: false  [not native]
 tool resume  description 001: Collect the answer submitted through approvalUrl and continue the same program. Pass only requestId. This waits briefly for the browser; if the same pending request returns, wait and call resume again. Show any new approvalUrl to the user. Do not invent a response or rerun execute. Unavailable means expired, consumed or lost; earlier effects may have completed.  [only browser]
 tool resume  description 001: Continue a paused execute program using its pending requestId and the user's MCP elicitation response: {action: 'accept', content: {...}}, {action: 'decline'}, or {action: 'cancel'}. Ask the user before approving. Return the user's form fields in content on accept. Returns the next pending interaction or the completed program result. An approved call that fails reports its own error. Unavailable carries a reason (answered, expired, ended, lost, malformed or not-found), what to do and the caller's open requests in pending; do not rerun the whole program because earlier calls may have completed. Busy means another resume is advancing this program; wait for that response. Results are not replayed.  [not native, browser]
 tool resume  input.requestId: string  [not native]
-tool resume  input.response: object | object  [not native, browser]
-tool resume  input.response|1._meta?: object | null  [not native, browser]
-tool resume  input.response|1.action: "accept"  [not native, browser]
-tool resume  input.response|1.content?: Record<string, string | number | boolean | Array<string>>  [not native, browser]
-tool resume  input.response|1: object  [not native, browser]
-tool resume  input.response|2._meta?: object | null  [not native, browser]
-tool resume  input.response|2.action: "cancel" | "decline"  [not native, browser]
-tool resume  input.response|2: object  [not native, browser]
+tool resume  input.response? description: The user's answer. Always pass it, unless the pending result has an approvalUrl: the user answers there, so pass only requestId.  [not native, browser]
+tool resume  input.response?: object | object  [not native, browser]
+tool resume  input.response?|1._meta?: object | null  [not native, browser]
+tool resume  input.response?|1.action: "accept"  [not native, browser]
+tool resume  input.response?|1.content?: Record<string, string | number | boolean | Array<string>>  [not native, browser]
+tool resume  input.response?|1: object  [not native, browser]
+tool resume  input.response?|2._meta?: object | null  [not native, browser]
+tool resume  input.response?|2.action: "cancel" | "decline"  [not native, browser]
+tool resume  input.response?|2: object  [not native, browser]
 tool resume  input: object  [not native]
 tool resume  meta anthropic/maxResultSizeChars: 500000  [not model at 2025-03-26; native; browser at 2025-03-26; automatic at 2025-03-26]
 tool resume  output: object | object | object | object | object | object  [only at 2026-07-28]
@@ -713,6 +725,7 @@ tool resume  output|5.invocation.owner: string (minLength 1)  [only at 2026-07-2
 tool resume  output|5.invocation.tool: string (minLength 1)  [only at 2026-07-28]
 tool resume  output|5.invocation.version?: string (pattern "^dpl_[\\s\\S]+$")  [only at 2026-07-28]
 tool resume  output|5.invocation: object  [only at 2026-07-28]
+tool resume  output|5.next?: string  [only browser at 2026-07-28]
 tool resume  output|5.requestId: string (pattern "^apr_[\\s\\S]+$")  [only at 2026-07-28]
 tool resume  output|5.status: "approval-required"  [only at 2026-07-28]
 tool resume  output|5: object  [only at 2026-07-28]
@@ -794,6 +807,7 @@ tool resume  output|6.elicitation.requestedSchema: object  [only at 2026-07-28]
 tool resume  output|6.elicitation: object  [only at 2026-07-28]
 tool resume  output|6.expiresAt: number | "Infinity" | "-Infinity" | "NaN"  [only at 2026-07-28]
 tool resume  output|6.human?: true  [only at 2026-07-28]
+tool resume  output|6.next?: string  [only browser at 2026-07-28]
 tool resume  output|6.requestId: string (pattern "^elc_[\\s\\S]+$")  [only at 2026-07-28]
 tool resume  output|6.status: "input-required"  [only at 2026-07-28]
 tool resume  output|6.tool.accounts?.app: object  [only at 2026-07-28]
@@ -817,7 +831,7 @@ tool search  input.namespace?: string
 tool search  input.offset?: integer (minimum 0, maximum 9007199254740991)
 tool search  input.query? description: Words matched against tool paths, descriptions, input names, and app, account and router labels. Omit it to list a namespace.
 tool search  input.query?: string
-tool search  input: object
+tool search  input: closed object
 tool search  output.items: Array<object>  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.items[].description: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.items[].input: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
@@ -827,6 +841,7 @@ tool search  output.items[]: object  [not model at 2025-03-26; browser at 2025-0
 tool search  output.namespaces: Array<object>  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.namespaces[].accounts?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.namespaces[].app: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
+tool search  output.namespaces[].description?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.namespaces[].path: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.namespaces[].router?: string  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]
 tool search  output.namespaces[]: object  [not model at 2025-03-26; browser at 2025-03-26; automatic at 2025-03-26]

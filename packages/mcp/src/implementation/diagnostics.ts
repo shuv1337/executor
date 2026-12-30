@@ -8,11 +8,13 @@ import {
   hostObservedEvaluation,
   isNewFormatFailure,
   ToolCallFailed,
+  ToolListingBusy,
   ToolListingTimedOut,
   ToolSearchStale,
   ToolSearchUnavailable,
 } from "@executor-js/sdk/core";
 import { UserFacingError } from "@executor-js/utils/user-facing-error";
+import { truncateWholeCharacters as bounded } from "./truncate.ts";
 import { maxApiErrorInstructionsLength, maxApiErrorMessageLength } from "apps/contracts";
 import type { CodeMode } from "@opencode-ai/codemode";
 import {
@@ -23,9 +25,6 @@ import {
 } from "../contracts/execute.ts";
 
 const encodeResponse = Schema.encodeSync(Schema.fromJsonString(McpErrorResponse));
-
-const bounded = (text: string, maximum: number) =>
-  text.length <= maximum ? text : `${text.slice(0, maximum - 1)}…`;
 
 const stated = (error: Error) => {
   const delivery = UserFacingError.is(error) ? error.delivery : undefined;
@@ -80,6 +79,7 @@ const presentation = (error: Error): Option.Option<McpErrorResponse> => {
 export interface FailureSite {
   readonly operation: "discover" | "call";
   readonly reference: string | undefined;
+  readonly othersMayHaveRun?: boolean;
 }
 export const failureReference: Effect.Effect<string | undefined> = Effect.option(
   Effect.currentSpan,
@@ -94,6 +94,7 @@ const phaseOf = (error: Error, operation: FailureSite["operation"]): McpFailureP
   if (Schema.is(AppEvaluationFailed)(error) && hostObservedEvaluation(error)) return "evaluate";
   if (
     Schema.is(ToolListingTimedOut)(error) ||
+    Schema.is(ToolListingBusy)(error) ||
     Schema.is(AppDiscoveryTimedOut)(error) ||
     Schema.is(ToolSearchUnavailable)(error) ||
     Schema.is(ToolSearchStale)(error)
@@ -101,10 +102,14 @@ const phaseOf = (error: Error, operation: FailureSite["operation"]): McpFailureP
     return "discover";
   return operation;
 };
+const withoutRetry = ({ recovery: _recovery, ...response }: McpErrorResponse) => ({
+  ...response,
+  retryable: false,
+});
 const located = (error: Error, site: FailureSite): Option.Option<McpErrorResponse> =>
   presentation(error).pipe(
     Option.map((response) => ({
-      ...response,
+      ...(site.othersMayHaveRun === true ? withoutRetry(response) : response),
       ...(site.operation === "discover" ? { delivery: "not_sent" as const } : {}),
       phase: phaseOf(error, site.operation),
       ...(site.reference === undefined ? {} : { reference: site.reference }),

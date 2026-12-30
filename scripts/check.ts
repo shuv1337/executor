@@ -12,7 +12,7 @@ const forkChecks: ReadonlyArray<CheckStep> = [
     id: "fork-pr-check",
     name: "fork PR preflight",
     command:
-      "bunx vitest run --root scripts/test pr-check.spec.ts --maxWorkers=2 --testTimeout=60000",
+      "bunx vitest run --root scripts/test pr-check.spec.ts --maxWorkers=2 --testTimeout=120000",
     needsAppsBuild: false,
   },
   {

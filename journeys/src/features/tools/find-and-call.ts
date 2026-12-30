@@ -131,10 +131,18 @@ export const feature: Feature = {
       surfaces: ["self-host-api"],
     },
     {
+      id: "local-stdio",
+      outcome: "works",
+      observed: "A local app can list and call the tools of a command it starts over MCP stdio.",
+      proof:
+        "The app lists a prefixed tool and returns the child process's answer to a call, while a host without process access refuses to start it.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "search-by-words",
       outcome: "works",
       observed:
-        "search returns matching tools with exact paths, one-line descriptions and input types, listing each app and its linked accounts once.",
+        "search returns matching tools with exact paths, one-line descriptions and input types, listing each app and its linked accounts once. Router namespaces include the title and first line of the description when provided.",
       proof: "A tool listed on an app's Tools tab is found by a word from its description.",
       surfaces: ["mcp", "cli"],
     },
@@ -150,9 +158,18 @@ export const feature: Feature = {
       id: "describe",
       outcome: "works",
       observed:
-        "describe returns the whole description and TypeScript signature of tools at exact paths.",
-      proof: "The signature's input matches the inputs shown on the Tools tab.",
+        "describe returns the whole description and TypeScript signature of tools at exact paths. It shows the type encoded by JSON string inputs and the same router summaries as search.",
+      proof:
+        "The signature matches the Tools tab and preserves nested choices. Optional and defaulted strings can be omitted and accept a string when supplied.",
       surfaces: ["mcp", "cli"],
+    },
+    {
+      id: "app-tool-inputs",
+      outcome: "works",
+      observed:
+        "When a connection gives each app its own tool, that tool names its operations' fields. For an app that takes an account on each call, it says where the account goes and lists the linked accounts.",
+      proof: "A call built only from the listed tool runs without a refused attempt first.",
+      surfaces: ["mcp"],
     },
     {
       id: "describe-unknown-path",
@@ -269,13 +286,39 @@ export const feature: Feature = {
       surfaces: ["cli"],
     },
     {
-      id: "access-token-organization-required",
+      id: "call-rejected-input",
       outcome: "refuses",
       observed:
-        "Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.",
+        "A call rejected by the tool’s input schema explains how to correct the input, including when the tool can write.",
       proof:
-        "The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.",
-      surfaces: ["cli"],
+        "A rejected query and mutation both identify the missing field. A mutation with invalid output still warns against repeating the change.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "call-failed-read",
+      outcome: "fails",
+      observed:
+        "When a query fails, the error gives the advice for a read. It does not say the call may have changed data, even when the call names only the app and tool.",
+      proof: "A failed query is not told to avoid repeating it, while a failed mutation still is.",
+      surfaces: ["local-api"],
+    },
+    {
+      id: "call-service-refusal",
+      outcome: "fails",
+      observed:
+        "When a service refuses a call with a 403, or another 4xx its OpenAPI document does not describe, the error quotes the message the service stated in its JSON body. This holds for imported OpenAPI tools and for apps that read the answer with decodeJson.",
+      proof:
+        "An undeclared 400 and a 403 show the service's own message, and nothing else from the body.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "call-result-undefined",
+      outcome: "works",
+      observed:
+        "Tool results omit undefined properties and return null for undefined or missing array elements.",
+      proof:
+        "A mutation that returns an undefined property completes and records exactly one write.",
+      surfaces: ["local-api"],
     },
     {
       id: "call-needs-approval",
@@ -289,8 +332,25 @@ export const feature: Feature = {
       outcome: "fails",
       observed:
         "search reports apps that cannot list tools right now, such as one whose account needs reconnecting.",
-      proof: "The reported app's tools are absent from the results rather than stale.",
+      proof:
+        "The app's tools are absent, and a failed OpenAPI download identifies the source origin and HTTP status when available.",
       surfaces: ["mcp"],
+    },
+    {
+      id: "request-too-large",
+      outcome: "refuses",
+      observed:
+        "A request larger than one MCP request may carry, such as a call with very large input, is refused with a message giving the limit, saying nothing was done and to send less in one call.",
+      proof: "The refusal comes before any tool runs, and a call within the limit still answers.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "outbound-websocket",
+      outcome: "works",
+      observed: "A tool running on Cloud can exchange WebSocket messages with an upstream service.",
+      proof:
+        "The tool returns the service’s replies through a WebSocket constructor, a fetch upgrade, and an upgrade authenticated with a linked account.",
+      surfaces: ["cloud-api"],
     },
     {
       id: "api-call",
@@ -333,6 +393,15 @@ export const feature: Feature = {
       proof:
         "Both wire versions refuse the stale build without resending. MCP and the CLI explain that a fresh call is safe, an explicit retry within the same MCP program uses the new build, and the approval cannot run against it. A resumed write whose step after its question is refused reports that it may have written, and is not sent as a first call again.",
       surfaces: ["self-host-api", "mcp", "cli"],
+    },
+    {
+      id: "access-token-organization-required",
+      outcome: "refuses",
+      observed:
+        "Without --organization, a full-account access token is refused with Executor's reason and a hint to pass --organization. An organization the account is not in, or --organization with the local server's API key, is refused too.",
+      proof:
+        "The command exits 1 with McpForbidden (HTTP 403), the host's message and recovery and the hint, and the token never appears in the output.",
+      surfaces: ["cli"],
     },
   ],
 };

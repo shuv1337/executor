@@ -1,3 +1,4 @@
+import type { PagingStalled } from "@executor-js/utils/paging";
 import { withRequestLookups } from "@executor-js/apps-host/portable";
 import { CurrentPolicy } from "../contracts/authorization.ts";
 import { CurrentUsage } from "../contracts/product-analytics.ts";
@@ -35,6 +36,7 @@ import {
   type McpAddress,
   type ToolMode,
 } from "@executor-js/mcp-auth";
+import { hintsDirectCall } from "@executor-js/authorization";
 import {
   defaultMcpLimits,
   ExpectedAppSlug,
@@ -48,7 +50,19 @@ import {
 
 type NativeAppsOf = NonNullable<McpBackend<Error>["nativeApps"]>;
 import { annotateSkillRead, executorIntro } from "@executor-js/app-templates/executor";
-import { Cause, Context, Deferred, Effect, Exit, Option, Ref, Result, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Data,
+  Deferred,
+  Effect,
+  Exit,
+  Option,
+  Ref,
+  Result,
+  Schema,
+} from "effect";
 import {
   CacheHintBook,
   CachePrefetcher,
@@ -69,6 +83,7 @@ import {
   CurrentMcpSession,
   McpAuthentication,
   McpBackendExtension,
+  type McpBackendExtender,
   McpAccess,
   McpOAuthServer,
   McpUnauthorized,
@@ -85,10 +100,24 @@ import {
   statementGroup,
   type CallState,
 } from "../contracts/executor.ts";
+import {
+  connectionCheckMaxAgeMillis,
+  CurrentListedConnection,
+  type ListedConnection,
+  sharedReadTriesMillis,
+} from "../contracts/skills.ts";
+import { within } from "@executor-js/utils/within";
 import { FoldReadAhead, readSelection, SelectionReadAhead } from "./access.ts";
 import { callerAccounts } from "./app-accounts.ts";
 import { resourceAuthorityForLinks } from "./resource-policy.ts";
-import { BearerHashes } from "./bearer-access.ts";
+import {
+  callerReads,
+  CurrentCallerReads,
+  SharedCallReads,
+  SharedListReads,
+  sharingServedApps,
+} from "./shared-reads.ts";
+import { BearerHashes, SharedOAuthRows, type OAuthRows } from "./bearer-access.ts";
 import { hostedMcpBackend } from "./mcp.ts";
 import { patGrantOf } from "./pat-grants.ts";
 import { matchHostedRememberedApproval } from "./remembered-approvals.ts";
@@ -97,6 +126,7 @@ import { CurrentToolCallLogBatch, makeToolCallLogBatch } from "./tool-call-log.t
 type HostedBackend = Effect.Success<typeof hostedMcpBackend>;
 type RequestError =
   | GrantForbidden
+  | PagingStalled
   | SlugHintStale
   | Effect.Error<ReturnType<HostedBackend[keyof HostedBackend]>>
   | Effect.Error<ReturnType<McpAuthentication["Service"]["authenticate"]>>;
@@ -109,6 +139,15 @@ const accountsKey = (accounts: AppAccounts | undefined) => [
     .map(([slot, ids]) => [slot, [...new Set(ids)].sort()] as const)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0)),
 ];
+const unreadFold = (fold: Effect.Success<typeof FoldReadAhead>) =>
+  fold !== undefined &&
+  Exit.isFailure(fold.result) &&
+  Cause.findErrorOption(fold.result.cause).pipe(
+    Option.exists((error) => error._tag === "StorageError"),
+  );
+class ReadUnanswered<Sent> extends Data.TaggedError("ReadUnanswered")<{
+  readonly sent: Sent;
+}> {}
 const RequestCaller = Context.Reference<string | undefined>("hosted/McpRequestCaller", {
   defaultValue: () => undefined,
 });
@@ -117,6 +156,9 @@ const requestCaller = Effect.flatMap(RequestCaller, (caller) =>
     ? Effect.die("MCP request has no authenticated caller")
     : Effect.succeed(caller),
 );
+const RequestPolicy = Context.Reference<unknown>("hosted/McpRequestPolicy", {
+  defaultValue: () => undefined,
+});
 const RequestBackend = Context.Reference<McpBackend<RequestError>>("hosted/McpRequestBackend", {
   defaultValue: () => ({
     startDiscovery: unavailable,
@@ -353,6 +395,7 @@ export const makeHostedMcp = (
     ...(maxSessions === undefined ? {} : { maxSessions }),
     eventStreams,
     caller: requestCaller,
+    permissions: Effect.map(RequestPolicy, (policy) => JSON.stringify(policy)),
     mode: requestMode,
     toolMode: requestToolMode,
     ...(appsHost ? { partition: requestPartition } : {}),
@@ -433,6 +476,12 @@ const authenticateMcpAddress = (
 export const mcpSessionKey = ({ userId, clientId, access, grant }: McpAccess) =>
   JSON.stringify([userId, clientId, access.organization, grant.id]);
 
+const requestedBackend: Effect.Effect<
+  McpBackend<RequestError>,
+  Effect.Error<typeof hostedMcpBackend>,
+  Effect.Services<typeof hostedMcpBackend>
+> = hostedMcpBackend;
+
 export const dispatchHostedMcp = <E, R>(
   access: McpAccess,
   address: McpAddress,
@@ -440,15 +489,40 @@ export const dispatchHostedMcp = <E, R>(
   appsHost: boolean,
 ) =>
   Effect.gen(function* () {
+    const began = yield* Clock.currentTimeMillis;
+    const sessionKey = mcpSessionKey(access);
+    const grantPolicy = grantAuthorization(access.grant.policy);
     const authentication = yield* McpAuthentication;
     const speculation = yield* CurrentSpeculation;
     const request = yield* HttpServerRequest.HttpServerRequest;
     const session = request.headers["mcp-session-id"];
+    const shared = yield* SharedListReads;
+    const versioned = new Set<AppId>();
+    const notingVersions =
+      (extend: McpBackendExtender | undefined): McpBackendExtender =>
+      (stored, request) => {
+        const noted = {
+          ...stored,
+          listApps: (input: Parameters<typeof stored.listApps>[0]) =>
+            stored.listApps(input).pipe(
+              Effect.tap((apps) =>
+                Effect.sync(() => {
+                  for (const app of apps)
+                    if (app.activeVersion === null) versioned.delete(app.id);
+                    else versioned.add(app.id);
+                }),
+              ),
+            ),
+        };
+        return extend === undefined ? noted : extend(noted, request);
+      };
     const scoped = (fresh: McpAccess) =>
       Effect.gen(function* () {
         const refusal = mcpAccessRefusal(fresh, address);
         if (refusal !== undefined) return yield* new GrantForbidden({ refusal });
-        const backend = yield* hostedMcpBackend.pipe(
+        const reads =
+          shared === undefined ? yield* CurrentCallerReads : callerReads(shared, fresh, address);
+        const backend = yield* sharingServedApps(requestedBackend, reads).pipe(
           Effect.provideService(CurrentOrganization, fresh.access),
           Effect.provideService(CurrentPolicy, grantAuthorization(fresh.grant.policy)),
           Effect.provideService(CurrentUserId, fresh.userId),
@@ -457,6 +531,7 @@ export const dispatchHostedMcp = <E, R>(
           Effect.provideService(CurrentCallerConnectionRevision, fresh.connectionRevision),
           Effect.provideService(CurrentMcpGrant, fresh.grant.id),
           Effect.provideService(CurrentMcpSession, session),
+          Effect.provideService(McpBackendExtension, notingVersions(yield* McpBackendExtension)),
         );
         const restricted = restrictMcpBackend<RequestError, never>(
           backend,
@@ -513,12 +588,14 @@ export const dispatchHostedMcp = <E, R>(
         address,
         access.access.organization,
       );
-    const authenticate = verify.pipe(
+    const authenticated = verify.pipe(
       Effect.annotateSpans(caller),
       Effect.filterOrFail(
         (fresh) => mcpSessionKey(fresh) === mcpSessionKey(access),
         () => new McpUnauthorized(),
       ),
+    );
+    const authenticate = authenticated.pipe(
       Effect.flatMap(scoped),
       Effect.provideContext(services),
     );
@@ -533,6 +610,31 @@ export const dispatchHostedMcp = <E, R>(
       ),
     );
     const freshBackend = Ref.set(firstUse, undefined).pipe(Effect.andThen(authenticate));
+    let checked: { readonly at: number; readonly unchanged: Effect.Effect<boolean | undefined> } = {
+      at: began,
+      unchanged: Effect.succeed(true),
+    };
+    const unchangedNow = Effect.gen(function* () {
+      const at = yield* Clock.currentTimeMillis;
+      const unchanged = yield* Effect.match(authenticated, {
+        onSuccess: (fresh) => sameAccess(fresh, access),
+        onFailure: () => false,
+      });
+      checked = { at, unchanged: Effect.succeed(unchanged) };
+      return unchanged;
+    });
+    const listed: ListedConnection = {
+      unchangedNow,
+      unchangedLately: Effect.gen(function* () {
+        const at = yield* Clock.currentTimeMillis;
+        if (at - checked.at >= connectionCheckMaxAgeMillis)
+          checked = {
+            at,
+            unchanged: yield* Effect.cached(within(unchangedNow, sharedReadTriesMillis)),
+          };
+        return (yield* checked.unchanged) === true;
+      }),
+    };
     const gate =
       speculation === undefined
         ? undefined
@@ -548,6 +650,9 @@ export const dispatchHostedMcp = <E, R>(
         Effect.exit,
         Effect.map((read) => (Exit.isSuccess(read) ? read.value : undefined)),
       );
+    const readsOwnToken = Option.isSome(patGrantOf(access.grant.id));
+    let callerKey: string | undefined;
+    const checkedAgain = Effect.andThen(Ref.set(firstUse, undefined), authenticate);
     const batchedCall = (
       batch: NonNullable<Effect.Success<typeof StatementBatch>>,
       cache: NonNullable<Effect.Success<typeof CallStateCache>>,
@@ -561,41 +666,75 @@ export const dispatchHostedMcp = <E, R>(
         const owner = access.access.owner;
         const organization = access.access.organization;
         const key = JSON.stringify([mcpSessionKey(access), input.app, accountsKey(input.accounts)]);
-        let recheck: Exit.Exit<
-          Effect.Success<typeof current>,
-          Effect.Error<typeof current>
-        > = Exit.die("unreachable");
-        let fold: Effect.Success<typeof FoldReadAhead>;
-        const round = (known: CallState | undefined, first: boolean) =>
-          Effect.gen(function* () {
-            const sdk = executor[PrefetchHost].invocation({ app: input.app, owner, known });
-            const leaves: Array<Effect.Effect<unknown>> = [
-              ...(first
-                ? [
-                    Effect.exit(current).pipe(
-                      Effect.map((exit) => {
-                        recheck = exit;
-                      }),
-                    ),
-                  ]
-                : []),
-              ...sdk.leaves.map((leaf) =>
-                Effect.provideService(leaf, CurrentUserId, access.userId),
-              ),
-            ];
-            if (first)
-              leaves.push(
-                Effect.exit(resourceAuthorityForLinks(organization, access.userId, input.app)).pipe(
-                  Effect.map((result) => {
-                    fold = { organization, user: access.userId, app: input.app, result };
-                  }),
-                  Effect.provideContext(services),
+        const shared = yield* SharedCallReads;
+        const round = (known: CallState | undefined, first: boolean) => {
+          const sdk = executor[PrefetchHost].invocation({ app: input.app, owner, known });
+          const send = (signIn: typeof current, rows?: OAuthRows) =>
+            Effect.gen(function* () {
+              let recheck: Exit.Exit<
+                Effect.Success<typeof current>,
+                Effect.Error<typeof current>
+              > = Exit.die("unreachable");
+              let fold: Effect.Success<typeof FoldReadAhead>;
+              const leaves: Array<Effect.Effect<unknown>> = [
+                ...(first
+                  ? [
+                      Effect.exit(signIn).pipe(
+                        Effect.provideService(SharedOAuthRows, rows),
+                        Effect.map((exit) => {
+                          recheck = exit;
+                        }),
+                      ),
+                    ]
+                  : []),
+                ...sdk.leaves.map((leaf) =>
+                  Effect.provideService(leaf, CurrentUserId, access.userId),
                 ),
-              );
-            yield* batch(leaves, { outside: 0 });
-            return yield* sdk.take;
-          });
-        const resolvedAccounts = (read: Effect.Success<ReturnType<typeof round>>) =>
+              ];
+              if (first)
+                leaves.push(
+                  Effect.exit(
+                    resourceAuthorityForLinks(organization, access.userId, input.app),
+                  ).pipe(
+                    Effect.map((result) => {
+                      fold = { organization, user: access.userId, app: input.app, result };
+                    }),
+                    Effect.provideContext(services),
+                  ),
+                );
+              yield* batch(leaves, { outside: 0 });
+              return { sdk, rows, recheck, fold, read: yield* sdk.take };
+            });
+          if (shared === undefined || readsOwnToken) return send(current);
+          const together = Effect.suspend(() => send(checkedAgain, new Map())).pipe(
+            Effect.filterOrFail(
+              ({ fold, read }) =>
+                !read.failed &&
+                read.app !== undefined &&
+                (!first || (fold !== undefined && !unreadFold(fold))),
+              (sent) => new ReadUnanswered({ sent }),
+            ),
+          );
+          callerKey ??= JSON.stringify([access, address, session ?? null]);
+          const asked = JSON.stringify([input.version, input.accounts, first, sdk.key]);
+          return shared.share(`${callerKey}\n${asked}`, send(current), together).pipe(
+            Effect.catchTag("ReadUnanswered", ({ sent }) => Effect.succeed(sent)),
+            Effect.flatMap((sent) =>
+              sent.sdk === sdk
+                ? Effect.succeed(sent)
+                : Effect.gen(function* () {
+                    const recheck = first
+                      ? yield* Effect.exit(checkedAgain).pipe(
+                          Effect.provideService(SharedOAuthRows, sent.rows),
+                        )
+                      : sent.recheck;
+                    return { ...sent, recheck, read: yield* sent.sdk.take };
+                  }),
+            ),
+          );
+        };
+        type Read = Effect.Success<ReturnType<typeof round>>["read"];
+        const resolvedAccounts = (read: Read) =>
           read.app === undefined ||
           Result.isFailure(read.app) ||
           fold === undefined ||
@@ -633,16 +772,12 @@ export const dispatchHostedMcp = <E, R>(
                   .prefetch(input.app, rememberedCache.namespace, rememberedCache)
                   .pipe(Effect.withSpan("sdk.cache.prefetch")),
               );
-        let read = yield* round(known, true);
+        const { fold, recheck, ...checks } = yield* round(known, true);
+        let { read } = checks;
         let rounds = 1;
         const authorized = yield* recheck;
-        const failed =
-          read.failed ||
-          (fold !== undefined &&
-            Exit.isFailure(fold.result) &&
-            Cause.findErrorOption(fold.result.cause).pipe(
-              Option.exists((error) => error._tag === "StorageError"),
-            ));
+        const foldUnread = unreadFold(fold);
+        const failed = read.failed || foldUnread;
         const hasValidSlug = (target: typeof read, targetFailed: boolean) =>
           !targetFailed &&
           target.app !== undefined &&
@@ -652,26 +787,32 @@ export const dispatchHostedMcp = <E, R>(
           fold !== undefined &&
           Exit.isSuccess(fold.result) &&
           fold.result.value.access.canUse;
-        if (expectedSlug !== undefined && !hasValidSlug(read, failed)) {
-          if (slugKey !== undefined) slugHints?.delete(slugKey);
-          return yield* new SlugHintStale({ slug: expectedSlug });
-        }
+        const staleSlug = (slug: string, target: typeof read, targetFailed: boolean) =>
+          Effect.gen(function* () {
+            const unread =
+              fold === undefined ||
+              foldUnread ||
+              target.app === undefined ||
+              (Result.isFailure(target.app) && target.app.failure._tag === "StorageError");
+            if (!unread && slugKey !== undefined && slugHints?.get(slugKey)?.id === input.app)
+              slugHints.delete(slugKey);
+            yield* Effect.annotateCurrentSpan({
+              "executor.mcp.slug_hint": "stale",
+              "executor.mcp.call.batches": rounds,
+              "executor.mcp.call.batch_discarded": targetFailed,
+            });
+            return yield* new SlugHintStale({ slug });
+          });
+        if (expectedSlug !== undefined && !hasValidSlug(read, failed))
+          return yield* staleSlug(expectedSlug, read, failed);
         const live = yield* resolvedAccounts(read);
         if (live !== undefined && (known === undefined || !sameAccounts(known.accounts, live))) {
-          read = yield* round({ accounts: live, hint: read.hint }, false);
+          ({ read } = yield* round({ accounts: live, hint: read.hint }, false));
           rounds = 2;
         }
-        const secondFailed =
-          read.failed ||
-          (fold !== undefined &&
-            Exit.isFailure(fold.result) &&
-            Cause.findErrorOption(fold.result.cause).pipe(
-              Option.exists((error) => error._tag === "StorageError"),
-            ));
-        if (expectedSlug !== undefined && rounds === 2 && !hasValidSlug(read, secondFailed)) {
-          if (slugKey !== undefined) slugHints?.delete(slugKey);
-          return yield* new SlugHintStale({ slug: expectedSlug });
-        }
+        const secondFailed = read.failed || foldUnread;
+        if (expectedSlug !== undefined && rounds === 2 && !hasValidSlug(read, secondFailed))
+          return yield* staleSlug(expectedSlug, read, secondFailed);
         if (!secondFailed) {
           cache.delete(key);
           if (live !== undefined) {
@@ -698,6 +839,7 @@ export const dispatchHostedMcp = <E, R>(
           }
         }
         yield* Effect.annotateCurrentSpan({
+          "executor.mcp.slug_hint": expectedSlug === undefined ? "none" : "hit",
           "executor.mcp.call.batches": rounds,
           "executor.mcp.call.batch_discarded": secondFailed,
         });
@@ -738,10 +880,58 @@ export const dispatchHostedMcp = <E, R>(
     const authorized: McpBackend<RequestError> = {
       ...backend,
       ...metadataBackend(live, appsHost),
+      listApps: (input) =>
+        live.pipe(
+          Effect.flatMap((fresh) => fresh.listApps(input)),
+          Effect.tap((listed) =>
+            Effect.gen(function* () {
+              if (input?.ids !== undefined) return;
+              const slugHints = yield* SlugHintCache;
+              if (slugHints === undefined) return;
+              const counts = new Map<string, number>();
+              for (const app of listed) counts.set(app.slug, (counts.get(app.slug) ?? 0) + 1);
+              for (const app of listed) {
+                const k = JSON.stringify([sessionKey, app.slug]);
+                slugHints.delete(k);
+                if (
+                  counts.get(app.slug) === 1 &&
+                  versioned.has(app.id) &&
+                  hintsDirectCall(grantPolicy, app.id)
+                ) {
+                  slugHints.set(k, {
+                    id: app.id,
+                    name: app.name,
+                    slug: app.slug,
+                    activeVersion: app.activeVersion,
+                  });
+                  if (slugHints.size > callStateLimit)
+                    slugHints.delete(slugHints.keys().next().value!);
+                }
+              }
+            }),
+          ),
+        ),
+      hintAppBySlug: (slug) =>
+        Effect.gen(function* () {
+          const slugHints = yield* SlugHintCache;
+          const batch = yield* StatementBatch;
+          const cache = yield* CallStateCache;
+          if (slugHints === undefined || batch === undefined || cache === undefined)
+            return undefined;
+          const hint = slugHints.get(JSON.stringify([sessionKey, slug]));
+          return hint !== undefined && hintsDirectCall(grantPolicy, hint.id) ? hint : undefined;
+        }),
       listSkills: (input, options) =>
         current.pipe(Effect.flatMap((fresh) => fresh.listSkills(input, options))),
       bundleSkills: (input, options) =>
-        current.pipe(Effect.flatMap((fresh) => fresh.bundleSkills(input, options))),
+        options?.listedTogether === undefined || speculation !== undefined
+          ? current.pipe(Effect.flatMap((fresh) => fresh.bundleSkills(input, options)))
+          : backend.bundleSkills(input, options).pipe(
+              Effect.provideService(CurrentListedConnection, listed),
+              Effect.catchTag("ReadSkillsAlone", () =>
+                Effect.flatMap(authenticate, (fresh) => fresh.bundleSkills(input, options)),
+              ),
+            ),
       readSkill: (input) => current.pipe(Effect.flatMap((fresh) => fresh.readSkill(input))),
       resumeLostQuestion: (caller, requestId) =>
         Effect.gen(function* () {
@@ -829,6 +1019,7 @@ export const dispatchHostedMcp = <E, R>(
         ),
       ),
       Effect.provideService(RequestCaller, mcpSessionKey(access)),
+      Effect.provideService(RequestPolicy, access.grant.policy),
       Effect.provideService(RequestPartition, access.access.organization),
       Effect.provideService(
         RequestMode,
@@ -848,13 +1039,37 @@ export const mcpChallenge = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const address = requestedMcpAddress(new URL(request.url, auth.origin));
   if (address === undefined) return invalidAddress;
-  return HttpServerResponse.empty({
-    status: 401,
-    headers: {
-      "www-authenticate": `Bearer resource_metadata="${mcpResourceMetadataUrl(requestResourceOrigin(auth.resourceOrigins.mcp, request.headers.host), address)}", scope="mcp offline_access"`,
-    },
-  });
+  const headers = {
+    "www-authenticate": `Bearer resource_metadata="${mcpResourceMetadataUrl(requestResourceOrigin(auth.resourceOrigins.mcp, request.headers.host), address)}", scope="mcp offline_access"`,
+  };
+  return openedInBrowser(request)
+    ? HttpServerResponse.text(browserVisitPage(auth.origin), {
+        status: 401,
+        contentType: "text/html; charset=utf-8",
+        headers: {
+          ...headers,
+          "content-security-policy":
+            "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'",
+        },
+      })
+    : HttpServerResponse.empty({ status: 401, headers });
 });
+
+const openedInBrowser = (request: HttpServerRequest.HttpServerRequest) =>
+  request.method === "GET" &&
+  request.headers.authorization === undefined &&
+  (request.headers.accept ?? "").includes("text/html");
+
+const browserVisitPage = (origin: string) => `<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="robots" content="noindex"><title>Executor MCP address</title></head>
+<body style="font-family: system-ui, sans-serif; max-width: 32rem; margin: 4rem auto; padding: 0 1rem; line-height: 1.5">
+<h1 style="font-size: 1.25rem">This address is for AI assistants</h1>
+<p>Add it to an assistant such as Claude or ChatGPT to connect Executor. It does not open in a browser.</p>
+<p>To sign in, manage your apps or see how to connect an assistant, <a href="${origin}">open Executor</a>.</p>
+</body>
+</html>
+`;
 
 const invalidAddress = HttpServerResponse.jsonUnsafe(
   { error: "Unsupported elicitation_mode, connection or tool_mode." },

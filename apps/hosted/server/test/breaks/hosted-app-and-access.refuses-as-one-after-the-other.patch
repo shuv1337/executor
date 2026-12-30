@@ -1,0 +1,12 @@
+diff --git a/apps/hosted/server/src/implementation/access.ts b/apps/hosted/server/src/implementation/access.ts
+--- a/apps/hosted/server/src/implementation/access.ts
++++ b/apps/hosted/server/src/implementation/access.ts
+@@ -173,7 +173,7 @@
+     const [current, authority] = yield* Effect.all(
+       [
+         ahead === undefined
+-          ? Effect.result(executor.apps.get({ owner, app }))
++          ? Effect.map(executor.apps.get({ owner, app }), Result.succeed)
+           : Effect.succeed(ahead),
+         Effect.exit(
+           fold !== undefined &&

@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "Rejecting readable proxy state before checking its redirect origins prevents a sign-in from returning to a trusted preview deployment."
+}

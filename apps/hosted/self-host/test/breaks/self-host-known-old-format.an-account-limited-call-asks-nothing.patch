@@ -1,0 +1,13 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+index a8f8fd6af..96e6317f2 100644
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -2291,7 +2291,7 @@ export const appsHostBackend = <E extends Error>(
+   };
+   return withRequestOperations<McpBackend<E | Error>>({
+     ...backend,
+-    hostPicksAccounts: (app) => hostedUnlessVersioned(app).pipe(Effect.orElseSucceed(() => false)),
++    hostPicksAccounts: (app) => hostedOrToday(app).pipe(Effect.orElseSucceed(() => false)),
+     ...(relayed === undefined
+       ? {
+           eventDefinitions: () =>

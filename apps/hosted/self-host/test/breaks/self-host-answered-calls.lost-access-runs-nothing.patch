@@ -1,0 +1,11 @@
+diff --git a/packages/apps-host/src/node/gateway.ts b/packages/apps-host/src/node/gateway.ts
+--- a/packages/apps-host/src/node/gateway.ts
++++ b/packages/apps-host/src/node/gateway.ts
+@@ -2601,7 +2601,6 @@
+           const stored = yield* plane.approvals.read(request.requestId);
+           if (stored === undefined)
+             return yield* backend.resumeInvocation(request, response, resumeOptions);
+-          if (options.admit !== undefined) yield* options.admit(stored.app);
+           const work = restricted.resumeInvocation(request, response, resumeOptions);
+           return yield* options.recordResume === undefined
+             ? work

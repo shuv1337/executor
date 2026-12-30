@@ -95,7 +95,7 @@ const LinkRecord = Schema.Struct({
 });
 type LinkRecord = typeof LinkRecord.Type;
 
-const signIn = (executor: Executor, owner: OwnerId, account: AccountId) =>
+export const accountSignIn = (executor: Executor, owner: OwnerId, account: AccountId) =>
   executor.accounts
     .signIn({ owner, account })
     .pipe(
@@ -136,7 +136,7 @@ const linkViews = (
       present,
       ({ record, account }) => {
         const checks = health.get(account.id);
-        return signIn(executor, owner, account.id).pipe(
+        return accountSignIn(executor, owner, account.id).pipe(
           Effect.map((state): AppAccountLink[] => [
             {
               requirement: record.requirement,

@@ -7,6 +7,7 @@
     "./random-uuid": "./src/random-uuid.ts",
     "./url-policy": "./src/url-policy.ts",
     "./safe-fetch": "./src/safe-fetch.ts",
+    "./delivery": "./src/contracts/delivery.ts",
     "./user-facing-error": "./src/user-facing-error.ts",
     "./api-error": "./src/api-error.ts",
     "./recorded-message": "./src/recorded-message.ts",
@@ -16,11 +17,16 @@
     "./release-notes": "./src/release-notes.ts",
     "./legacy-keys": "./src/legacy-keys.ts",
     "./schema-definitions": "./src/schema-definitions.ts",
-    "./server-identity": "./src/server-identity.ts"
+    "./server-identity": "./src/server-identity.ts",
+    "./url": "./src/url.ts",
+    "./redirect-target": "./src/redirect-target.ts",
+    "./paging": "./src/paging.ts",
+    "./request-body": "./src/request-body.ts",
+    "./within": "./src/within.ts"
   },
   "dependencies": {
-    "@effect/platform-node": "4.1.4",
-    "effect": "4.1.4",
+    "@effect/platform-node": "4.2.1",
+    "effect": "4.2.1",
     "ipaddr.js": "2.5.0"
   },
   "devDependencies": {

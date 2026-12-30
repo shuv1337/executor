@@ -1,0 +1,13 @@
+diff --git a/packages/mcp/src/implementation/skill-catalog.ts b/packages/mcp/src/implementation/skill-catalog.ts
+index 4d01215ab..85fa2ea12 100644
+--- a/packages/mcp/src/implementation/skill-catalog.ts
++++ b/packages/mcp/src/implementation/skill-catalog.ts
+@@ -127,7 +127,7 @@ export const skillCatalog = <E extends Error>(
+           Effect.flatMap(Clock.currentTimeMillis, (startedAt) => {
+             admittedAt = startedAt;
+             loads.missed.delete(appKey);
+-            return bundle(app, { refreshStale: false, listedTogether }).pipe(
++            return bundle(app, { refreshStale: false }).pipe(
+               Effect.flatMap(({ skills }) =>
+                 Effect.forEach(skills, (skill) => McpServer.checkSkill(toOptions(app, skill))),
+               ),

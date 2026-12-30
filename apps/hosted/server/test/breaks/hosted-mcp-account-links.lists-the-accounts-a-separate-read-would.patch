@@ -1,0 +1,12 @@
+diff --git a/apps/hosted/server/src/implementation/mcp.ts b/apps/hosted/server/src/implementation/mcp.ts
+--- a/apps/hosted/server/src/implementation/mcp.ts
++++ b/apps/hosted/server/src/implementation/mcp.ts
+@@ -236,7 +236,7 @@
+     Effect.map(discoveryAccess, (read) =>
+       read === undefined || !read.apps.some((listed) => listed.id === app)
+         ? undefined
+-        : { access: read.access.find((policy) => policy.app === app), links: read.links.user },
++        : { access: read.access.find((policy) => policy.app === app), links: [...read.links.user, ...read.links.app] },
+     );
+   const selectionsFor = (batch: ReadonlySet<AppId>, access = discoveryAccess) =>
+     Effect.gen(function* () {

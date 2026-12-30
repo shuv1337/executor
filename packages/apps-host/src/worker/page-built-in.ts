@@ -4,9 +4,10 @@ import {
   type installDependencies,
   InMemoryFileSystem,
 } from "@cloudflare/worker-bundler";
+import { packageImports } from "@executor-js/sdk/package-imports";
 import { compileUiTailwind, type UiBuildFile } from "@executor-js/sdk/ui-build";
 import { Effect } from "effect";
-import type { Plugin } from "esbuild";
+import type { Plugin, PluginBuild } from "esbuild";
 import { CompiledFileTooLarge, compiledFileSize } from "./compiled-file-size.ts";
 import { parse, serialize, type DefaultTreeAdapterMap } from "parse5";
 import tailwind from "tailwindcss/package.json" with { type: "json" };
@@ -96,12 +97,12 @@ const AUTHORED_SCAN = "\0authored/";
 
 export { takesBuiltInBuild } from "../contracts/page-route.ts";
 
-const elements = (node: DefaultTreeAdapterMap["node"]): Array<Element> => [
+export const elements = (node: DefaultTreeAdapterMap["node"]): Array<Element> => [
   ...("tagName" in node ? [node] : []),
   ...("childNodes" in node ? node.childNodes.flatMap(elements) : []),
 ];
 
-const attribute = (element: Element, name: string) =>
+export const attribute = (element: Element, name: string) =>
   element.attrs.find((each) => each.name === name)?.value;
 
 const local = (value: string) => !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/iu.test(value);
@@ -135,7 +136,7 @@ const textOf = (element: Element) =>
     .map((node) => ("value" in node && typeof node.value === "string" ? node.value : ""))
     .join("");
 
-const plan = (files: Readonly<Record<string, string>>) => {
+export const plan = (files: Readonly<Record<string, string>>) => {
   const planned: Array<Planned> = [];
   for (const document of DOCUMENTS) {
     const html = files[`ui/${document}`];
@@ -270,6 +271,70 @@ const shippedFiles = (packages: PageVendorSet["packages"]) => {
   };
 };
 
+export const pageManifests =
+  (files: InMemoryFileSystem, vendor: PageVendorSet | undefined) =>
+  (path: string): string | null => {
+    const name = /^node_modules\/((?:@[^/]+\/)?[^/]+)\/package\.json$/u.exec(path)?.[1];
+    const shipped =
+      name === undefined || vendor === undefined || !Object.hasOwn(vendor.packages, name)
+        ? undefined
+        : vendor.packages[name]?.manifest;
+    return shipped === undefined ? files.read(path) : JSON.stringify(shipped);
+  };
+
+export const resolveFromPageVendor = (
+  build: PluginBuild,
+  vendor: PageVendorSet,
+  readChunk: (path: string) => Promise<string>,
+) => {
+  const shipped = shippedFiles(vendor.packages);
+  const loader = (path: string) =>
+    path.endsWith(".css")
+      ? ("css" as const)
+      : path.endsWith(".json")
+        ? ("json" as const)
+        : ("js" as const);
+  const shippedPath = (path: string) => shipped.files.has(path);
+  build.onResolve({ filter: /^[^./]/ }, (args) => {
+    if (!shipped.owns(args.path)) return undefined;
+    const path = shipped.bare(
+      args.path,
+      args.kind === "import-rule" ? ["style", "browser"] : ["import", "browser"],
+    );
+    if (path === undefined)
+      return {
+        errors: [
+          { text: `${args.path} is not a file of the page vendor set this Executor ships.` },
+        ],
+      };
+    return { path, namespace: "virtual" };
+  });
+  build.onResolve({ filter: /^\.\.?\//, namespace: "virtual" }, (args) => {
+    if (!shippedPath(args.importer)) return undefined;
+    const docs = joined(args.resolveDir, args.path);
+    if (PAGE_API_DOCS.includes(docs)) return { path: docs, namespace: "page-api-docs" };
+    const path = shipped.existing(docs);
+    if (path === undefined)
+      return {
+        errors: [{ text: `${args.path} from ${args.importer} is not in the page vendor set.` }],
+      };
+    return { path, namespace: "virtual" };
+  });
+  build.onLoad({ filter: /.*/, namespace: "page-api-docs" }, () => ({
+    contents: "export {};\n",
+    loader: "js",
+  }));
+  build.onLoad({ filter: /.*/, namespace: "virtual" }, async (args) => {
+    if (!shippedPath(args.path)) return undefined;
+    const slash = args.path.lastIndexOf("/");
+    return {
+      contents: await readChunk(args.path),
+      loader: loader(args.path),
+      resolveDir: slash >= 0 ? args.path.slice(0, slash) : "",
+    };
+  });
+};
+
 const browserPlugin = (
   vendor: PageVendorSet | undefined,
   surface: PageSurface | undefined,
@@ -354,54 +419,7 @@ const browserPlugin = (
         contents: surfaceFacade(surface, args.path),
         loader: "js",
       }));
-    } else if (vendor !== undefined) {
-      const shipped = shippedFiles(vendor.packages);
-      const loader = (path: string) =>
-        path.endsWith(".css")
-          ? ("css" as const)
-          : path.endsWith(".json")
-            ? ("json" as const)
-            : ("js" as const);
-      const shippedPath = (path: string) => shipped.files.has(path);
-      build.onResolve({ filter: /^[^./]/ }, (args) => {
-        if (!shipped.owns(args.path)) return undefined;
-        const path = shipped.bare(
-          args.path,
-          args.kind === "import-rule" ? ["style", "browser"] : ["import", "browser"],
-        );
-        if (path === undefined)
-          return {
-            errors: [
-              { text: `${args.path} is not a file of the page vendor set this Executor ships.` },
-            ],
-          };
-        return { path, namespace: "virtual" };
-      });
-      build.onResolve({ filter: /^\.\.?\//, namespace: "virtual" }, (args) => {
-        if (!shippedPath(args.importer)) return undefined;
-        const docs = joined(args.resolveDir, args.path);
-        if (PAGE_API_DOCS.includes(docs)) return { path: docs, namespace: "page-api-docs" };
-        const path = shipped.existing(docs);
-        if (path === undefined)
-          return {
-            errors: [{ text: `${args.path} from ${args.importer} is not in the page vendor set.` }],
-          };
-        return { path, namespace: "virtual" };
-      });
-      build.onLoad({ filter: /.*/, namespace: "page-api-docs" }, () => ({
-        contents: "export {};\n",
-        loader: "js",
-      }));
-      build.onLoad({ filter: /.*/, namespace: "virtual" }, async (args) => {
-        if (!shippedPath(args.path)) return undefined;
-        const slash = args.path.lastIndexOf("/");
-        return {
-          contents: await readChunk(args.path),
-          loader: loader(args.path),
-          resolveDir: slash >= 0 ? args.path.slice(0, slash) : "",
-        };
-      });
-    }
+    } else if (vendor !== undefined) resolveFromPageVendor(build, vendor, readChunk);
     build.onResolve({ filter: /^tailwindcss(?:\/|$)/ }, async (args) => {
       if (args.kind === "import-rule") await withTailwind();
       return undefined;
@@ -460,7 +478,7 @@ const browserPlugin = (
   },
 });
 
-const contentTypeOf = (path: string) =>
+export const contentTypeOf = (path: string) =>
   path.endsWith(".js")
     ? "text/javascript"
     : path.endsWith(".css")
@@ -469,7 +487,7 @@ const contentTypeOf = (path: string) =>
         ? "text/html"
         : "application/octet-stream";
 
-const base64 = (bytes: Uint8Array) => {
+export const base64 = (bytes: Uint8Array) => {
   let text = "";
   for (let at = 0; at < bytes.length; at += 0x8000)
     text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -562,6 +580,7 @@ export const buildBuiltInPage = async (
         minify: true,
         __dangerouslyUseEsBuildPluginsDoNotUseOrYouWillBeFired: [
           ownFileSize.plugin,
+          packageImports(pageManifests(page, surfaceInUse === undefined ? vendor : undefined)),
           browserPlugin(
             vendor,
             surfaceInUse,
