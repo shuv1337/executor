@@ -121,6 +121,9 @@ func runShutdownChild(role, name, journal, socket, edgeAddress string) {
 		}
 	}
 	notify("term")
+	if role == "fails" {
+		os.Exit(7)
+	}
 	if role == "stubborn" || role == "stalled" {
 		for range signals {
 		}
@@ -190,6 +193,8 @@ type observedChild struct {
 
 func (p *observedChild) hold() {}
 
+func (p *observedChild) stopName() string { return p.name }
+
 func (p *observedChild) stop(grace time.Duration, deadline <-chan struct{}) error {
 	if p.name == "product" {
 		return p.process.stop(grace, deadline)
@@ -207,8 +212,10 @@ type shutdownFixture struct {
 	stalled              chan error
 	timers               manualTimers
 	log                  bytes.Buffer
+	logWriter            io.Writer
 	journal, socket, url string
 	draining             chan struct{}
+	now                  func() time.Time
 	children             []*observedChild
 }
 
@@ -312,9 +319,16 @@ func (f *shutdownFixture) start() <-chan error {
 			f.parts.collector = child
 		}
 	}
+	log := io.Writer(&f.log)
+	if f.logWriter != nil {
+		log = f.logWriter
+	}
 	result := make(chan error, 1)
 	go func() {
-		result <- shutdown(f.parts, shutdownPlan{testDrain, workerdGrace, collectorGrace, f.timers.after, &f.log})
+		result <- shutdown(f.parts, shutdownPlan{
+			drain: testDrain, workerd: workerdGrace, collector: collectorGrace,
+			after: f.timers.after, log: log, now: f.now,
+		})
 	}()
 	return result
 }
@@ -818,6 +832,8 @@ type modelChild struct {
 
 func (c *modelChild) hold() { c.log("hold " + c.name) }
 
+func (c *modelChild) stopName() string { return c.name }
+
 func (c *modelChild) stop(grace time.Duration, deadline <-chan struct{}) error {
 	defer c.log("reap " + c.name)
 	select {
@@ -897,7 +913,7 @@ func checkShutdownOrder(t *testing.T, drain string, order [3]string, collectorTi
 				}
 			},
 			closeBridge: func() { log("close bridge") },
-		}, shutdownPlan{testDrain, workerdGrace, collectorGrace, timers.after, io.Discard})
+		}, shutdownPlan{drain: testDrain, workerd: workerdGrace, collector: collectorGrace, after: timers.after, log: io.Discard})
 	}()
 
 	// Check exact effects after each event, once shutdown and all children have
