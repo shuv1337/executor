@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If a remembered router alias dispatches without checking that its app is still in the caller's current grant, a revoked app's previously advertised router still runs."
+}

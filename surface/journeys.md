@@ -12,7 +12,7 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 | `self-host-api` | 49        | 20             | 13      | 16      |
 | `desktop`       | 39        | 0              | 5       | 34      |
 | `cli`           | 94        | 59             | 16      | 19      |
-| `mcp`           | 76        | 26             | 11      | 39      |
+| `mcp`           | 78        | 26             | 11      | 41      |
 | `docs`          | 4         | 0              | 0       | 4       |
 | `marketing`     | 7         | 0              | 0       | 7       |
 
@@ -962,6 +962,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/router-listing-no-wait` (works): none
 - `tools.find-and-call/router-listing-pages` (works): none
 - `tools.find-and-call/router-live-without-revision` (works): none
+- `tools.find-and-call/router-tool-after-surface-shift` (works): none
+- `tools.find-and-call/router-tool-out-of-scope` (refuses): none
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-unknown-app-closest` (refuses): none

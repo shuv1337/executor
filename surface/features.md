@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 479
+- behaviors: 481
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2957,6 +2957,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
 - behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.
 - behavior `router-access-changed` only on: `mcp`
+- behavior `router-tool-after-surface-shift` works: An MCP session that was given an app's router tool can still call it while that app remains visible and authorized after the routed surface changes and the advertised tool name moves.
+- behavior `router-tool-after-surface-shift` proof: After the app's advertised router name changes, the previously advertised router name calls the same app's operation.
+- behavior `router-tool-after-surface-shift` only on: `mcp`
+- behavior `router-tool-out-of-scope` refuses: An MCP app router tool is refused as not found when its app is no longer in the caller's grant, even if it was advertised earlier in the session, and when no connected app has that router name.
+- behavior `router-tool-out-of-scope` proof: Calling a remembered router tool after its app leaves the grant, a foreign app router, or an unknown router name fails as not found and runs no tool.
+- behavior `router-tool-out-of-scope` only on: `mcp`
 - behavior `router-live-without-revision` works: An MCP agent whose access has no listing revision still gets app routers, account labels and operation hints, read live from its current access.
 - behavior `router-live-without-revision` proof: The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.
 - behavior `router-live-without-revision` only on: `mcp`

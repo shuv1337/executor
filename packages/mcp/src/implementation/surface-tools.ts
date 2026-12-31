@@ -2,7 +2,7 @@ import { Cause, Context, Effect, ErrorReporter, Result, Schema } from "effect";
 import { McpSchema, McpServer } from "effect/ai";
 import type { HttpServerRequest } from "effect/http";
 import { ElicitationResponseInvalid } from "../contracts/interactions.ts";
-import type { McpBackend } from "../contracts/backend.ts";
+import { CurrentCallerSession, type McpBackend } from "../contracts/backend.ts";
 import { BrowserExecutionResult } from "../contracts/browser-tools.ts";
 import { NativeElicitationFailed } from "../contracts/elicitation.ts";
 import {
@@ -140,21 +140,70 @@ const toolResult = <R>(
 
 const ownsName = (name: string) => !name.includes(".") && !builtinToolNames.includes(name);
 
-const resolveExposed = <E extends Error>(backend: McpBackend<E>, name: string) =>
+const rememberedSurfaceAliases = () => {
+  const sessions = new Map<string, Map<string, SurfaceApp>>();
+  const forSession = (session: string) => {
+    const existing = sessions.get(session);
+    if (existing !== undefined) {
+      sessions.delete(session);
+      sessions.set(session, existing);
+      return existing;
+    }
+    const made = new Map<string, SurfaceApp>();
+    sessions.set(session, made);
+    if (sessions.size > surfaceLimits.rememberedSessions)
+      sessions.delete(sessions.keys().next().value!);
+    return made;
+  };
+  return {
+    remember: (session: string, apps: ReadonlyArray<SurfaceApp>) => {
+      if (apps.length === 0) return;
+      const aliases = forSession(session);
+      for (const app of apps) {
+        aliases.delete(app.router);
+        aliases.set(app.router, app);
+      }
+      while (aliases.size > surfaceLimits.rememberedAliases)
+        aliases.delete(aliases.keys().next().value!);
+    },
+    lookup: (session: string, name: string) => sessions.get(session)?.get(name),
+  };
+};
+
+const resolveExposed = <E extends Error>(
+  backend: McpBackend<E>,
+  name: string,
+  remembered: (name: string) => SurfaceApp | undefined,
+) =>
   Effect.gen(function* () {
     const state = yield* CurrentSurfaceRequest;
     const surface = yield* surfaceOf(state);
     if (surface === undefined) return undefined;
-    const resolved =
-      surface.toolMode === "all-tools"
-        ? yield* resolveDirect(backend, surface.read, surface.apps, name)
-        : resolveRouter(surface.apps, name);
-    return resolved !== undefined && exposes(surface.layout, resolved) ? resolved : undefined;
+    if (surface.toolMode === "all-tools") {
+      const resolved = yield* resolveDirect(backend, surface.read, surface.apps, name);
+      return resolved !== undefined && exposes(surface.layout, resolved) ? resolved : undefined;
+    }
+    if (surface.layout.kind !== "routers") return undefined;
+    const current = resolveRouter(surface.apps, name);
+    if (current !== undefined) return current;
+    const alias = remembered(name);
+    if (alias === undefined) return undefined;
+    const index = surface.apps.findIndex((app) => app.id === alias.id);
+    const app = surface.apps[index];
+    return app === undefined
+      ? undefined
+      : { kind: "router" as const, name: app.router, app, index, count: surface.apps.length };
   }).pipe(Effect.orElseSucceed(() => undefined));
+
+const currentSession = Effect.map(CurrentCallerSession, (session) => session ?? "");
 
 const invalidCursor = Effect.fail(new McpSchema.InvalidParams({ message: "Invalid cursor" }));
 
-const listPage = <E extends Error>(backend: McpBackend<E>, cursor: string | undefined) =>
+const listPage = <E extends Error>(
+  backend: McpBackend<E>,
+  cursor: string | undefined,
+  aliases: ReturnType<typeof rememberedSurfaceAliases>,
+) =>
   Effect.gen(function* () {
     const state = yield* CurrentSurfaceRequest;
     const decoded = cursor === undefined ? undefined : decodeDirectCursor(cursor);
@@ -184,6 +233,7 @@ const listPage = <E extends Error>(backend: McpBackend<E>, cursor: string | unde
         (yield* snapshot.verify("routers")) !== snapshot.authority
       )
         return { tools: [] };
+      aliases.remember(yield* currentSession, routed);
       return { tools: routed.map((app) => routerTool(app, details.get(app.id))) };
     }
     const page = yield* directPage(backend, surface.read, surface.apps, decoded);
@@ -192,12 +242,16 @@ const listPage = <E extends Error>(backend: McpBackend<E>, cursor: string | unde
 
 export const internalSurfaceTool = "__executor_surface_call";
 
-export const surfaceSource = <E extends Error>(backend: McpBackend<E>, dispatch: SurfaceDispatch) =>
-  McpServer.toolSource({
+export const surfaceSource = <E extends Error>(
+  backend: McpBackend<E>,
+  dispatch: SurfaceDispatch,
+) => {
+  const aliases = rememberedSurfaceAliases();
+  return McpServer.toolSource({
     owns: ownsName,
     listFirst: true,
     listPage: (cursor) =>
-      listPage(backend, cursor).pipe(
+      listPage(backend, cursor, aliases).pipe(
         Effect.mapError((error) =>
           error instanceof McpSchema.InvalidParams
             ? error
@@ -206,7 +260,10 @@ export const surfaceSource = <E extends Error>(backend: McpBackend<E>, dispatch:
       ),
     call: (name, payload) =>
       Effect.gen(function* () {
-        const resolved = yield* resolveExposed(backend, name);
+        const session = yield* currentSession;
+        const resolved = yield* resolveExposed(backend, name, (alias) =>
+          aliases.lookup(session, alias),
+        );
         if (resolved === undefined) return yield* new Cause.NoSuchElementError();
         const input = yield* decodeInput(payload).pipe(
           Effect.mapError((error) => new McpSchema.InvalidParams({ message: error.message })),
@@ -214,6 +271,7 @@ export const surfaceSource = <E extends Error>(backend: McpBackend<E>, dispatch:
         return yield* toolResult(dispatch(resolved, input));
       }),
   });
+};
 
 export const describeIndexed = (tool: McpSchema.Tool) =>
   Effect.map(

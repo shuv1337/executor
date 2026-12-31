@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If an MCP session forgets the router names it advertised, an app router tool whose advertised name moves is rejected as not found instead of reaching the still authorized app."
+}

@@ -55,6 +55,8 @@ export const surfaceLimits = {
   detailWait: "4 seconds",
   backgroundStarts: 2,
   outlineTargets: 50,
+  rememberedSessions: 512,
+  rememberedAliases: 1_024,
 } as const;
 
 export type CatalogRead = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;

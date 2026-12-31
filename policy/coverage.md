@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 71        | 6    | 48           | 8         | 9       |
 | `publishing`    | 19        | 0    | 10           | 1         | 8       |
 | `accounts`      | 51        | 0    | 31           | 5         | 15      |
-| `tools`         | 71        | 3    | 25           | 35        | 8       |
+| `tools`         | 73        | 3    | 25           | 37        | 8       |
 | `skills`        | 12        | 2    | 9            | 0         | 1       |
 | `automation`    | 39        | 0    | 22           | 13        | 4       |
 | `approvals`     | 18        | 0    | 11           | 4         | 3       |
 | `connections`   | 26        | 1    | 16           | 4         | 5       |
 | `activity`      | 9         | 0    | 7            | 0         | 2       |
 | `desktop`       | 37        | 0    | 0            | 0         | 37      |
-| all             | 479       | 14   | 248          | 81        | 136     |
+| all             | 481       | 14   | 248          | 83        | 136     |
 
 ## Entrypoints
 
@@ -1290,6 +1290,8 @@ The green result stands on 9 known defects. A test answers each one's smallest c
 - `tools.find-and-call/search-unknown-app-closest` (refuses; mcp): test `mcp-unknown-tool.search-notice-closest-apps`
 - `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
+- `tools.find-and-call/router-tool-after-surface-shift` (works; mcp): test `mcp-stale-router-tool.remembered-router-tool`
+- `tools.find-and-call/router-tool-out-of-scope` (refuses; mcp): test `mcp-stale-router-tool.refused-router-tool`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`
 - `tools.find-and-call/local-router-grant-edit` (refuses; mcp): test `local-mcp-connection.router-grant-edit`
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither

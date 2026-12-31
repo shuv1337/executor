@@ -1,12 +1,12 @@
 diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
 --- a/packages/mcp/src/implementation/surface-tools.ts
 +++ b/packages/mcp/src/implementation/surface-tools.ts
-@@ -194,7 +194,7 @@
- 
- export const surfaceSource = <E extends Error>(backend: McpBackend<E>, dispatch: SurfaceDispatch) =>
-   McpServer.toolSource({
+@@ -248,7 +248,7 @@
+ ) => {
+   const aliases = rememberedSurfaceAliases();
+   return McpServer.toolSource({
 -    owns: ownsName,
 +    owns: () => false,
      listFirst: true,
      listPage: (cursor) =>
-       listPage(backend, cursor).pipe(
+       listPage(backend, cursor, aliases).pipe(

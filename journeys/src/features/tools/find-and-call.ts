@@ -105,6 +105,24 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "router-tool-after-surface-shift",
+      outcome: "works",
+      observed:
+        "An MCP session that was given an app's router tool can still call it while that app remains visible and authorized after the routed surface changes and the advertised tool name moves.",
+      proof:
+        "After the app's advertised router name changes, the previously advertised router name calls the same app's operation.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "router-tool-out-of-scope",
+      outcome: "refuses",
+      observed:
+        "An MCP app router tool is refused as not found when its app is no longer in the caller's grant, even if it was advertised earlier in the session, and when no connected app has that router name.",
+      proof:
+        "Calling a remembered router tool after its app leaves the grant, a foreign app router, or an unknown router name fails as not found and runs no tool.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-live-without-revision",
       outcome: "works",
       observed:

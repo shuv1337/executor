@@ -465,6 +465,8 @@ export const behaviorIds = [
   "tools.find-and-call/router-listing-no-wait",
   "tools.find-and-call/router-listing-pages",
   "tools.find-and-call/router-live-without-revision",
+  "tools.find-and-call/router-tool-after-surface-shift",
+  "tools.find-and-call/router-tool-out-of-scope",
   "tools.find-and-call/search-by-words",
   "tools.find-and-call/search-pages",
   "tools.find-and-call/search-unknown-app-closest",
