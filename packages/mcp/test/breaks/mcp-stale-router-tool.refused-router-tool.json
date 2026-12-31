@@ -1,4 +1,4 @@
 {
   "fails": "assertion",
-  "why": "If a remembered router alias dispatches without checking that its app is still in the caller's current grant, a revoked app's previously advertised router still runs."
+  "why": "If an unknown or out-of-scope router name resolves to an arbitrary visible app, it executes instead of returning Tool not found."
 }

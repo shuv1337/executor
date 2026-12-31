@@ -962,8 +962,8 @@ Generated from `journeys/src/journeys` and the feature map by `bun run features`
 - `tools.find-and-call/router-listing-no-wait` (works): none
 - `tools.find-and-call/router-listing-pages` (works): none
 - `tools.find-and-call/router-live-without-revision` (works): none
-- `tools.find-and-call/router-tool-after-surface-shift` (works): none
 - `tools.find-and-call/router-tool-out-of-scope` (refuses): none
+- `tools.find-and-call/router-tool-visible-dispatch` (works): none
 - `tools.find-and-call/search-by-words` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-pages` (works): journey `find-and-call.search-mcp`
 - `tools.find-and-call/search-unknown-app-closest` (refuses): none

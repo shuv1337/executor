@@ -4022,6 +4022,13 @@ export const invariants = {
       "The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.",
     imports: ["../src/index.ts", "@executor-js/sdk/core"],
   },
+  "mcp-router-dispatch-past-routed-slice": {
+    file: "packages/mcp/test/router-outside-slice.test.ts",
+    rule: "A router-mode MCP call dispatches a resolved router tool for an app in the caller's current authorized surface even when the layout's routed count would not advertise it, while direct tools still require a direct layout, legacy layouts dispatch no routers, and unknown names resolve to nothing.",
+    whyNoSurface:
+      "Every connected app is currently routed and a capped routed slice is itself a proven break in the tool-surface test, so no public MCP request can produce a layout whose routed slice excludes an otherwise authorized app.",
+    imports: ["../src/implementation/tool-surface.ts"],
+  },
   "declaration-startup-cancellation": {
     file: "packages/sdk/test/compile-startup.test.ts",
     rule: "A compile deadline during declaration cancels the pending worker startup RPC before module initialization finishes.",

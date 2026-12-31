@@ -55,8 +55,6 @@ export const surfaceLimits = {
   detailWait: "4 seconds",
   backgroundStarts: 2,
   outlineTargets: 50,
-  rememberedSessions: 512,
-  rememberedAliases: 1_024,
 } as const;
 
 export type CatalogRead = <A, E, R>(read: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
@@ -118,6 +116,20 @@ export const exposes = (layout: Layout, resolved: Resolved) =>
   resolved.kind === "router"
     ? layout.kind === "routers" && resolved.index < layout.routed
     : layout.kind === "direct";
+
+export const dispatchable = (
+  layout: Layout,
+  resolved: Resolved | undefined,
+): Resolved | undefined => {
+  if (resolved === undefined) return undefined;
+  return resolved.kind === "router"
+    ? layout.kind === "routers"
+      ? resolved
+      : undefined
+    : exposes(layout, resolved)
+      ? resolved
+      : undefined;
+};
 
 const sanitized = (text: string) => text.replace(/[^a-zA-Z0-9_]/gu, "_");
 

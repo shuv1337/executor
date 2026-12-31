@@ -7,12 +7,12 @@ export default {
   tests: {
     "remembered-router-tool": {
       title:
-        "an app router tool advertised earlier in an MCP session still dispatches after the routed surface shifts it out while the app stays visible and authorized",
-      verifies: ["tools.find-and-call/router-tool-after-surface-shift"],
+        "an authorized app router tool dispatches its operation through the shared call pipeline for each app in the caller's current surface",
+      verifies: ["tools.find-and-call/router-tool-visible-dispatch"],
     },
     "refused-router-tool": {
       title:
-        "an app router tool that was never advertised or belongs to an app outside the current grant is still refused as not found",
+        "calling a router tool for an app outside the current grant, a foreign app router, or an unknown router name returns the exact Tool not found error and runs no tool",
       verifies: ["tools.find-and-call/router-tool-out-of-scope"],
     },
   },

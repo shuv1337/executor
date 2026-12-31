@@ -1,0 +1,4 @@
+{
+  "fails": "assertion",
+  "why": "If dispatchable again requires a router tool to be inside the advertised routed slice, an authorized app router resolved past that slice is refused instead of dispatched."
+}

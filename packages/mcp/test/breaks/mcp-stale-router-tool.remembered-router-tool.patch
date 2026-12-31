@@ -1,20 +1,12 @@
 diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
 --- a/packages/mcp/src/implementation/surface-tools.ts
 +++ b/packages/mcp/src/implementation/surface-tools.ts
-@@ -184,15 +184,7 @@
-       return resolved !== undefined && exposes(surface.layout, resolved) ? resolved : undefined;
-     }
-     if (surface.layout.kind !== "routers") return undefined;
--    const current = resolveRouter(surface.apps, name);
--    if (current !== undefined) return current;
--    const alias = remembered(name);
--    if (alias === undefined) return undefined;
--    const index = surface.apps.findIndex((app) => app.id === alias.id);
--    const app = surface.apps[index];
--    return app === undefined
--      ? undefined
--      : { kind: "router" as const, name: app.router, app, index, count: surface.apps.length };
-+    return resolveRouter(surface.apps, name);
+@@ -149,7 +149,7 @@
+       surface.toolMode === "all-tools"
+         ? yield* resolveDirect(backend, surface.read, surface.apps, name)
+         : resolveRouter(surface.apps, name);
+-    return dispatchable(surface.layout, resolved);
++    return resolved?.kind === "router" ? undefined : dispatchable(surface.layout, resolved);
    }).pipe(Effect.orElseSucceed(() => undefined));
  
- const currentSession = Effect.map(CurrentCallerSession, (session) => session ?? "");
+ const invalidCursor = Effect.fail(new McpSchema.InvalidParams({ message: "Invalid cursor" }));

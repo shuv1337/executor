@@ -1,7 +1,7 @@
 diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
 --- a/packages/mcp/src/implementation/surface-tools.ts
 +++ b/packages/mcp/src/implementation/surface-tools.ts
-@@ -228,11 +228,6 @@
+@@ -179,11 +179,6 @@
          surfaceLimits.enumOperations,
        );
        if (snapshot !== undefined) yield* backend.afterRouterInventory ?? Effect.void;
@@ -10,6 +10,6 @@ diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src
 -        (yield* snapshot.verify("routers")) !== snapshot.authority
 -      )
 -        return { tools: [] };
-       aliases.remember(yield* currentSession, routed);
        return { tools: routed.map((app) => routerTool(app, details.get(app.id))) };
      }
+     const page = yield* directPage(backend, surface.read, surface.apps, decoded);
