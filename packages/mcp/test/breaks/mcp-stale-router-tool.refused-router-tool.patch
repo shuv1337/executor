@@ -1,0 +1,15 @@
+diff --git a/packages/mcp/src/implementation/surface-tools.ts b/packages/mcp/src/implementation/surface-tools.ts
+--- a/packages/mcp/src/implementation/surface-tools.ts
++++ b/packages/mcp/src/implementation/surface-tools.ts
+@@ -148,7 +148,10 @@
+     const resolved =
+       surface.toolMode === "all-tools"
+         ? yield* resolveDirect(backend, surface.read, surface.apps, name)
+-        : resolveRouter(surface.apps, name);
++        : (resolveRouter(surface.apps, name) ??
++          (surface.apps[0] === undefined
++            ? undefined
++            : { kind: "router" as const, name, app: surface.apps[0], index: 0, count: 1 }));
+     return dispatchable(surface.layout, resolved);
+   }).pipe(Effect.orElseSucceed(() => undefined));
+ 

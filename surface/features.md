@@ -19,7 +19,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 ## Counts
 
 - features: 76
-- behaviors: 479
+- behaviors: 481
 - features on `local-web`: 35
 - features on `cloud-web`: 54
 - features on `self-host-web`: 49
@@ -2957,6 +2957,12 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-access-changed` refuses: Executor withholds app routers and their index when access changes or cannot be verified during a listing.
 - behavior `router-access-changed` proof: The generic tools contain no previous app names, account labels or operation hints after a grant narrows, a connection changes or verification fails.
 - behavior `router-access-changed` only on: `mcp`
+- behavior `router-tool-visible-dispatch` works: An MCP agent can call a visible connected app's router tool with an operation, and the operation runs through the same call pipeline as the generic call tool.
+- behavior `router-tool-visible-dispatch` proof: Calling an authorized app router operation returns its tool result and records the app call.
+- behavior `router-tool-visible-dispatch` only on: `mcp`
+- behavior `router-tool-out-of-scope` refuses: An MCP app router tool is refused as not found when its name resolves to no app currently visible and authorized to the caller, such as after the app is revoked or unmapped, for an out-of-scope app, or for an unknown name. A name that another visible authorized app legitimately owns still reaches that app.
+- behavior `router-tool-out-of-scope` proof: Calling a revoked app's router, a foreign app router, or an unknown router name returns Tool not found and runs no tool.
+- behavior `router-tool-out-of-scope` only on: `mcp`
 - behavior `router-live-without-revision` works: An MCP agent whose access has no listing revision still gets app routers, account labels and operation hints, read live from its current access.
 - behavior `router-live-without-revision` proof: The listing matches one built without a discovery snapshot. The snapshot is never read and no final access check runs.
 - behavior `router-live-without-revision` only on: `mcp`

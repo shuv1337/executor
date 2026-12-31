@@ -157,7 +157,8 @@ export const inProcessMcp = (
       Effect.flatMap(Schema.decodeUnknownEffect(listing)),
       Effect.map(({ result }) => result),
     );
-    return { call, listTools, send, exchange, hold, programs: host.programs };
+    const request = (body: object) => post(body);
+    return { call, listTools, send, exchange, hold, request, programs: host.programs };
   });
 
 export const approvalBackend = Effect.gen(function* () {

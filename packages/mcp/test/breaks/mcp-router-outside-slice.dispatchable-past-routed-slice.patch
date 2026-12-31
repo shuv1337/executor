@@ -1,0 +1,12 @@
+diff --git a/packages/mcp/src/implementation/tool-surface.ts b/packages/mcp/src/implementation/tool-surface.ts
+--- a/packages/mcp/src/implementation/tool-surface.ts
++++ b/packages/mcp/src/implementation/tool-surface.ts
+@@ -123,7 +123,7 @@
+ ): Resolved | undefined => {
+   if (resolved === undefined) return undefined;
+   return resolved.kind === "router"
+-    ? layout.kind === "routers"
++    ? layout.kind === "routers" && resolved.index < layout.routed
+       ? resolved
+       : undefined
+     : exposes(layout, resolved)

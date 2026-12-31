@@ -105,6 +105,24 @@ export const feature: Feature = {
       surfaces: ["mcp"],
     },
     {
+      id: "router-tool-visible-dispatch",
+      outcome: "works",
+      observed:
+        "An MCP agent can call a visible connected app's router tool with an operation, and the operation runs through the same call pipeline as the generic call tool.",
+      proof:
+        "Calling an authorized app router operation returns its tool result and records the app call.",
+      surfaces: ["mcp"],
+    },
+    {
+      id: "router-tool-out-of-scope",
+      outcome: "refuses",
+      observed:
+        "An MCP app router tool is refused as not found when its name resolves to no app currently visible and authorized to the caller, such as after the app is revoked or unmapped, for an out-of-scope app, or for an unknown name. A name that another visible authorized app legitimately owns still reaches that app.",
+      proof:
+        "Calling a revoked app's router, a foreign app router, or an unknown router name returns Tool not found and runs no tool.",
+      surfaces: ["mcp"],
+    },
+    {
       id: "router-live-without-revision",
       outcome: "works",
       observed:

@@ -117,6 +117,20 @@ export const exposes = (layout: Layout, resolved: Resolved) =>
     ? layout.kind === "routers" && resolved.index < layout.routed
     : layout.kind === "direct";
 
+export const dispatchable = (
+  layout: Layout,
+  resolved: Resolved | undefined,
+): Resolved | undefined => {
+  if (resolved === undefined) return undefined;
+  return resolved.kind === "router"
+    ? layout.kind === "routers"
+      ? resolved
+      : undefined
+    : exposes(layout, resolved)
+      ? resolved
+      : undefined;
+};
+
 const sanitized = (text: string) => text.replace(/[^a-zA-Z0-9_]/gu, "_");
 
 const shortHash = (input: string) => {

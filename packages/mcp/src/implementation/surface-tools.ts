@@ -19,7 +19,7 @@ import {
   decodeDirectCursor,
   directPage,
   directTool,
-  exposes,
+  dispatchable,
   indexDescription,
   instructionsFor,
   layoutOf,
@@ -149,7 +149,7 @@ const resolveExposed = <E extends Error>(backend: McpBackend<E>, name: string) =
       surface.toolMode === "all-tools"
         ? yield* resolveDirect(backend, surface.read, surface.apps, name)
         : resolveRouter(surface.apps, name);
-    return resolved !== undefined && exposes(surface.layout, resolved) ? resolved : undefined;
+    return dispatchable(surface.layout, resolved);
   }).pipe(Effect.orElseSucceed(() => undefined));
 
 const invalidCursor = Effect.fail(new McpSchema.InvalidParams({ message: "Invalid cursor" }));

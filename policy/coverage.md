@@ -17,14 +17,14 @@ A behavior counts for a journey when a journey proves it, and for a test when an
 | `apps`          | 71        | 6    | 48           | 8         | 9       |
 | `publishing`    | 19        | 0    | 10           | 1         | 8       |
 | `accounts`      | 51        | 0    | 31           | 5         | 15      |
-| `tools`         | 71        | 3    | 25           | 35        | 8       |
+| `tools`         | 73        | 3    | 25           | 37        | 8       |
 | `skills`        | 12        | 2    | 9            | 0         | 1       |
 | `automation`    | 39        | 0    | 22           | 13        | 4       |
 | `approvals`     | 18        | 0    | 11           | 4         | 3       |
 | `connections`   | 26        | 1    | 16           | 4         | 5       |
 | `activity`      | 9         | 0    | 7            | 0         | 2       |
 | `desktop`       | 37        | 0    | 0            | 0         | 37      |
-| all             | 479       | 14   | 248          | 81        | 136     |
+| all             | 481       | 14   | 248          | 83        | 136     |
 
 ## Entrypoints
 
@@ -525,6 +525,7 @@ The only tests that reach code without a public surface. Each states a rule over
 - `mcp-all-tools-list-loads-failing-apps-live` in `packages/mcp/test/all-tools-list.test.ts`: An All tools list, and a call that finds its tool by the listed name, wait for a live answer from an app that failed before. They never pass the wait bound with which a search takes a remembered failure, because a client may keep the list for a whole chat. No surface shows it: The same tools are listed either way unless an app was repaired within the last seconds. The test records how the list asks for each app.
 - `mcp-all-tools-list-reads-shared-and-bounded` in `packages/mcp/test/all-tools-list.test.ts`: When nothing fails or waits too long, an All tools list opens every app with the same batch, which holds the apps from its cursor onward, and has at most two reads of 100 tools in flight. It never reads the same tools twice, and the last read of a page cut at 2,500 tools asks only for the ones that still fit. Beyond what the page needs it opens at most seven later apps and makes at most one read. No surface shows it: Reads and how many run at once are not visible from any product surface. More at once hold up the other statements of the same session.
 - `mcp-tool-surface-follows-grant` in `packages/mcp/test/tool-surface.test.ts`: Two grants sharing one MCP server each see only their own authorized apps in tools/list, InitializeResult.instructions, and tools/call, and a surfaced tool listed earlier in a session is refused once the grant no longer includes its app. No surface shows it: The full product of mode, client family, app count, and naming collisions cannot be sampled by a few journey requests, and the shipped hosts have no apps to show it with.
+- `mcp-router-dispatch-past-routed-slice` in `packages/mcp/test/router-outside-slice.test.ts`: A router-mode MCP call dispatches a resolved router tool for an app in the caller's current authorized surface even when the layout's routed count would not advertise it, while direct tools still require a direct layout, legacy layouts dispatch no routers, and unknown names resolve to nothing. No surface shows it: Every connected app is currently routed and a capped routed slice is itself a proven break in the tool-surface test, so no public MCP request can produce a layout whose routed slice excludes an otherwise authorized app.
 - `declaration-startup-cancellation` in `packages/sdk/test/compile-startup.test.ts`: A compile deadline during declaration cancels the pending worker startup RPC before module initialization finishes. No surface shows it: Deploy reports a timeout whether or not the worker stopped. The test stands in for workerd's cancellable RPC promise and holds module initialization pending.
 - `page-pnpm-workspaces` in `packages/apps-host/test/install-inputs.test.ts`: Bun never discovers an additional workspace through pnpm-workspace.yaml. No surface shows it: The deploy result does not report a registry request made by a child package during workspace discovery.
 - `page-foreign-locks` in `packages/apps-host/test/install-inputs.test.ts`: Bun does not migrate a pnpm or Yarn lockfile and resolves the page manifest at the configured registry. No surface shows it: The deploy result does not reveal which files the builder staged or which registry served an install.
@@ -1290,6 +1291,8 @@ The green result stands on 9 known defects. A test answers each one's smallest c
 - `tools.find-and-call/search-unknown-app-closest` (refuses; mcp): test `mcp-unknown-tool.search-notice-closest-apps`
 - `tools.find-and-call/router-listing-no-wait` (works; mcp): test `mcp-router-inventory.listing-concurrent-dedup`, `mcp-router-inventory.listing-no-wait`, `mcp-router-inventory.listing-pauses-failed`, `mcp-router-inventory.listing-pauses-partial`, `mcp-router-inventory.listing-renewal-budget`
 - `tools.find-and-call/router-access-changed` (refuses; mcp): test `mcp-router-inventory.blank-authority`, `mcp-router-inventory.live-check`
+- `tools.find-and-call/router-tool-visible-dispatch` (works; mcp): test `mcp-stale-router-tool.remembered-router-tool`
+- `tools.find-and-call/router-tool-out-of-scope` (refuses; mcp): test `mcp-stale-router-tool.refused-router-tool`
 - `tools.find-and-call/router-live-without-revision` (works; mcp): test `mcp-router-inventory.unrevisioned-live`
 - `tools.find-and-call/local-router-grant-edit` (refuses; mcp): test `local-mcp-connection.router-grant-edit`
 - `tools.find-and-call/worker-restart` (works; self-host-api): neither
