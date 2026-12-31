@@ -373,13 +373,14 @@ func stopChildren(grace time.Duration, after func(time.Duration) <-chan time.Tim
 	return stopChildrenLogged(nil, grace, after, children...)
 }
 
+type stopResult struct {
+	child stopper
+	err   error
+}
+
 func stopChildrenLogged(log io.Writer, grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) error {
 	deadline := make(chan struct{})
 	timer := after(grace)
-	type stopResult struct {
-		child stopper
-		err   error
-	}
 	results := make(chan stopResult, len(children))
 	pending := 0
 	for _, child := range children {
@@ -388,19 +389,23 @@ func stopChildrenLogged(log io.Writer, grace time.Duration, after func(time.Dura
 			go func(child stopper) { results <- stopResult{child, child.stop(grace, deadline)} }(child)
 		}
 	}
-	var result error
+	outcomes := make([]stopResult, 0, pending)
 	for pending > 0 {
 		select {
 		case outcome := <-results:
-			if log != nil {
-				logStoppedChild(log, stopperName(outcome.child), outcome.err)
-			}
-			result = errors.Join(result, outcome.err)
+			outcomes = append(outcomes, outcome)
 			pending--
 		case <-timer:
 			close(deadline)
 			timer = nil
 		}
+	}
+	var result error
+	for _, outcome := range outcomes {
+		if log != nil {
+			logStoppedChild(log, outcome.child, outcome.err)
+		}
+		result = errors.Join(result, outcome.err)
 	}
 	return result
 }
@@ -416,17 +421,52 @@ func stopperName(child stopper) string {
 	return "child"
 }
 
-func logStoppedChild(log io.Writer, name string, err error) {
+type stopState uint8
+
+const (
+	stopCleanly stopState = iota
+	stopWithError
+	stopKilled
+	stopNotRunning
+)
+
+type childStopOutcome struct {
+	state stopState
+	err   error
+}
+
+func logStoppedChild(log io.Writer, child stopper, err error) {
+	if supervisor, ok := child.(*supervisor); ok {
+		logChildStopOutcome(log, supervisor.name, supervisor.stopOutcome)
+		return
+	}
+	name := stopperName(child)
+	var killed *killedChildError
 	switch {
 	case err == nil:
-		fmt.Fprintf(log, "Executor shutdown: child %s exited cleanly\n", name)
+		logChildStopOutcome(log, name, childStopOutcome{state: stopCleanly})
+	case errors.As(err, &killed):
+		logChildStopOutcome(log, name, childStopOutcome{state: stopKilled, err: err})
 	default:
+		logChildStopOutcome(log, name, childStopOutcome{state: stopWithError, err: err})
+	}
+}
+
+func logChildStopOutcome(log io.Writer, name string, outcome childStopOutcome) {
+	switch outcome.state {
+	case stopCleanly:
+		fmt.Fprintf(log, "Executor shutdown: child %s exited cleanly\n", name)
+	case stopWithError:
+		fmt.Fprintf(log, "Executor shutdown: child %s exited with error: %v\n", name, outcome.err)
+	case stopKilled:
 		var killed *killedChildError
-		if errors.As(err, &killed) {
+		if errors.As(outcome.err, &killed) {
 			fmt.Fprintf(log, "Executor shutdown: child %s did not stop within %s; killed\n", name, killed.grace)
 		} else {
-			fmt.Fprintf(log, "Executor shutdown: child %s exited with error: %v\n", name, err)
+			fmt.Fprintf(log, "Executor shutdown: child %s killed\n", name)
 		}
+	case stopNotRunning:
+		fmt.Fprintf(log, "Executor shutdown: child %s not running\n", name)
 	}
 }
 
@@ -439,14 +479,15 @@ const (
 )
 
 type supervisor struct {
-	name     string
-	mu       sync.Mutex
-	state    childState
-	current  *process
-	held     chan struct{}
-	finished chan struct{}
-	stopOnce sync.Once
-	stopErr  error
+	name        string
+	mu          sync.Mutex
+	state       childState
+	current     *process
+	held        chan struct{}
+	finished    chan struct{}
+	stopOnce    sync.Once
+	stopErr     error
+	stopOutcome childStopOutcome
 }
 
 // startSupervisor restarts an auxiliary process after an exit, backing off from minDelay
@@ -518,8 +559,17 @@ func (s *supervisor) stop(grace time.Duration, deadline <-chan struct{}) error {
 		s.state = stopping
 		p := s.current
 		s.mu.Unlock()
-		if stopProcess(p, deadline) {
+		switch {
+		case stopProcess(p, deadline):
 			s.stopErr = killedChild(s.name, grace)
+			s.stopOutcome = childStopOutcome{state: stopKilled, err: s.stopErr}
+		case p == nil:
+			s.stopOutcome = childStopOutcome{state: stopNotRunning}
+		case p.err != nil:
+			// A supervisor child's non-zero exit stays a logged outcome, not a host failure.
+			s.stopOutcome = childStopOutcome{state: stopWithError, err: p.err}
+		default:
+			s.stopOutcome = childStopOutcome{state: stopCleanly}
 		}
 		<-s.finished
 	})

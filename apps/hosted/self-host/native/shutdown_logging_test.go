@@ -2,13 +2,18 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"io"
 	"net/http"
+	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -145,4 +150,129 @@ func TestShutdownLogsWorkerdGraceDeadlineKills(t *testing.T) {
 		"Executor shutdown: child collector exited cleanly\n",
 		"Executor shutdown: phases: draining=0s cut=1s stoppingWorkerd=10s stoppingCollector=1s total=12s\n",
 	)
+}
+
+func TestShutdownLogsNonDeadlineChildExitError(t *testing.T) {
+	f := newShutdownFixture(t)
+	product := f.child("dead", "product")
+	f.child("quick", "apps")
+	f.child("quick", "collector")
+	await(t, product.exited)
+
+	err := await(t, f.start())
+	var exited *exec.ExitError
+	if !errors.As(err, &exited) || exited.ExitCode() != 42 {
+		t.Fatalf("want product exit 42, got %v", err)
+	}
+	assertLogContains(t, f.log.String(),
+		"Executor shutdown: child product exited with error: exit status 42\n",
+		"Executor shutdown: child apps exited cleanly\n",
+		"Executor shutdown: child collector exited cleanly\n",
+	)
+}
+
+func TestSupervisorStopLogsNotRunning(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing-child")
+	backoff := make(chan struct{})
+	var once sync.Once
+	after := func(delay time.Duration) <-chan time.Time {
+		if delay == time.Second {
+			once.Do(func() { close(backoff) })
+		}
+		return make(chan time.Time)
+	}
+	s := startSupervisor("Aux process", func() *exec.Cmd { return exec.Command(missing) }, time.Second, time.Second, after)
+	await(t, backoff)
+
+	var log bytes.Buffer
+	never := func(time.Duration) <-chan time.Time { return make(chan time.Time) }
+	if err := stopChildrenLogged(&log, workerdGrace, never, s); err != nil {
+		t.Fatalf("stopping a supervisor with no current child must not fail: %v", err)
+	}
+	if got, want := log.String(), "Executor shutdown: child Aux process not running\n"; got != want {
+		t.Fatalf("stop log = %q; want %q", got, want)
+	}
+}
+
+func TestSupervisorStopLogsNonZeroExitWithoutFailingHost(t *testing.T) {
+	journal := filepath.Join(t.TempDir(), "journal")
+	ready := make(chan struct{}, 1)
+	s := startSupervisor("Aux process", func() *exec.Cmd {
+		cmd := testChildCommand("fails", "Aux", journal, "", "")
+		cmd.Stdout = readyWriter{ready}
+		return cmd
+	}, time.Second, time.Second, time.After)
+	t.Cleanup(func() { _ = stopChildren(time.Second, time.After, s) })
+	await(t, ready)
+
+	var log bytes.Buffer
+	if err := stopChildrenLogged(&log, workerdGrace, time.After, s); err != nil {
+		t.Fatalf("a supervisor child's non-zero exit must not fail shutdown: %v", err)
+	}
+	if got, want := log.String(), "Executor shutdown: child Aux process exited with error: exit status 7\n"; got != want {
+		t.Fatalf("stop log = %q; want %q", got, want)
+	}
+}
+
+type logWriterFunc func([]byte) (int, error)
+
+func (f logWriterFunc) Write(p []byte) (int, error) { return f(p) }
+
+type testStopper struct {
+	name   string
+	stopFn func() error
+}
+
+func (s *testStopper) stop(time.Duration, <-chan struct{}) error { return s.stopFn() }
+
+func (s *testStopper) stopName() string { return s.name }
+
+func TestStopChildrenCollectsAllOutcomesBeforeLogging(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var completed []string
+		var writeSnapshots []int
+		writer := logWriterFunc(func(p []byte) (int, error) {
+			mu.Lock()
+			writeSnapshots = append(writeSnapshots, len(completed))
+			mu.Unlock()
+			return len(p), nil
+		})
+		releaseSlow := make(chan struct{})
+		fast := &testStopper{name: "fast", stopFn: func() error {
+			mu.Lock()
+			completed = append(completed, "fast")
+			mu.Unlock()
+			return nil
+		}}
+		slow := &testStopper{name: "slow", stopFn: func() error {
+			<-releaseSlow
+			mu.Lock()
+			completed = append(completed, "slow")
+			mu.Unlock()
+			return nil
+		}}
+		never := func(time.Duration) <-chan time.Time { return make(chan time.Time) }
+		done := make(chan error, 1)
+		go func() { done <- stopChildrenLogged(writer, workerdGrace, never, fast, slow) }()
+
+		synctest.Wait()
+		mu.Lock()
+		if len(writeSnapshots) != 0 {
+			mu.Unlock()
+			t.Fatalf("logged %d outcomes before every child stopped", len(writeSnapshots))
+		}
+		mu.Unlock()
+
+		close(releaseSlow)
+		synctest.Wait()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !slices.Equal(writeSnapshots, []int{2, 2}) {
+			t.Fatalf("write snapshots = %v; want [2 2]", writeSnapshots)
+		}
+	})
 }

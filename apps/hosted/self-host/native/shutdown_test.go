@@ -121,6 +121,9 @@ func runShutdownChild(role, name, journal, socket, edgeAddress string) {
 		}
 	}
 	notify("term")
+	if role == "fails" {
+		os.Exit(7)
+	}
 	if role == "stubborn" || role == "stalled" {
 		for range signals {
 		}
