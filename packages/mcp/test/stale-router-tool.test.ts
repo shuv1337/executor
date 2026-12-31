@@ -57,10 +57,15 @@ const surface = Effect.gen(function* () {
 
 const decodeJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
-const refusalOf = (client: Effect.Success<typeof surface>["client"], name: string, args: object) =>
+const refusalOf = (
+  client: Effect.Success<typeof surface>["client"],
+  id: number,
+  name: string,
+  args: object,
+) =>
   Effect.gen(function* () {
     const text = yield* client.request({
-      id: 1,
+      id,
       method: "tools/call",
       params: { name, arguments: args },
     });
@@ -70,7 +75,7 @@ const refusalOf = (client: Effect.Success<typeof surface>["client"], name: strin
     const value = decoded.value;
     expect(value).toEqual({
       jsonrpc: "2.0",
-      id: 1,
+      id,
       error: { code: -32602, message: `Tool '${name}' not found` },
     });
   });
@@ -103,9 +108,12 @@ tests(declarations, {
         expect.arrayContaining(["quickbooks_online_api", "dc1_canvas"]),
       );
       yield* allow(["quickbooks-online-api"]);
-      yield* refusalOf(client, "dc1_canvas", { operation: "read", input: {} });
-      yield* refusalOf(client, "quickbooks_online_api_extra", { operation: "read", input: {} });
-      yield* refusalOf(client, "missing_app", {});
+      yield* refusalOf(client, 2, "dc1_canvas", { operation: "read", input: {} });
+      yield* refusalOf(client, 3, "quickbooks_online_api_extra", {
+        operation: "read",
+        input: {},
+      });
+      yield* refusalOf(client, 4, "missing_app", {});
       expect(calls).toEqual([]);
     }),
 });

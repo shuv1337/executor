@@ -2960,7 +2960,7 @@ Generated from the feature map in `journeys/src/features` by `bun run features`.
 - behavior `router-tool-visible-dispatch` works: An MCP agent can call a visible connected app's router tool with an operation, and the operation runs through the same call pipeline as the generic call tool.
 - behavior `router-tool-visible-dispatch` proof: Calling an authorized app router operation returns its tool result and records the app call.
 - behavior `router-tool-visible-dispatch` only on: `mcp`
-- behavior `router-tool-out-of-scope` refuses: An MCP app router tool is refused as not found when its app is not in the caller's current grant and when no connected app has that router name.
+- behavior `router-tool-out-of-scope` refuses: An MCP app router tool is refused as not found when its name resolves to no app currently visible and authorized to the caller, such as after the app is revoked or unmapped, for an out-of-scope app, or for an unknown name. A name that another visible authorized app legitimately owns still reaches that app.
 - behavior `router-tool-out-of-scope` proof: Calling a revoked app's router, a foreign app router, or an unknown router name returns Tool not found and runs no tool.
 - behavior `router-tool-out-of-scope` only on: `mcp`
 - behavior `router-live-without-revision` works: An MCP agent whose access has no listing revision still gets app routers, account labels and operation hints, read live from its current access.

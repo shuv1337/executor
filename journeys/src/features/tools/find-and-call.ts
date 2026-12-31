@@ -117,7 +117,7 @@ export const feature: Feature = {
       id: "router-tool-out-of-scope",
       outcome: "refuses",
       observed:
-        "An MCP app router tool is refused as not found when its app is not in the caller's current grant and when no connected app has that router name.",
+        "An MCP app router tool is refused as not found when its name resolves to no app currently visible and authorized to the caller, such as after the app is revoked or unmapped, for an out-of-scope app, or for an unknown name. A name that another visible authorized app legitimately owns still reaches that app.",
       proof:
         "Calling a revoked app's router, a foreign app router, or an unknown router name returns Tool not found and runs no tool.",
       surfaces: ["mcp"],
