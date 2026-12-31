@@ -212,6 +212,7 @@ type shutdownFixture struct {
 	stalled              chan error
 	timers               manualTimers
 	log                  bytes.Buffer
+	logWriter            io.Writer
 	journal, socket, url string
 	draining             chan struct{}
 	now                  func() time.Time
@@ -318,11 +319,15 @@ func (f *shutdownFixture) start() <-chan error {
 			f.parts.collector = child
 		}
 	}
+	log := io.Writer(&f.log)
+	if f.logWriter != nil {
+		log = f.logWriter
+	}
 	result := make(chan error, 1)
 	go func() {
 		result <- shutdown(f.parts, shutdownPlan{
 			drain: testDrain, workerd: workerdGrace, collector: collectorGrace,
-			after: f.timers.after, log: &f.log, now: f.now,
+			after: f.timers.after, log: log, now: f.now,
 		})
 	}()
 	return result

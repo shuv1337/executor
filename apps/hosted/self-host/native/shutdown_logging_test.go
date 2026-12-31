@@ -223,6 +223,8 @@ type testStopper struct {
 	stopFn func() error
 }
 
+func (s *testStopper) hold() {}
+
 func (s *testStopper) stop(time.Duration, <-chan struct{}) error { return s.stopFn() }
 
 func (s *testStopper) stopName() string { return s.name }
@@ -275,4 +277,69 @@ func TestStopChildrenCollectsAllOutcomesBeforeLogging(t *testing.T) {
 			t.Fatalf("write snapshots = %v; want [2 2]", writeSnapshots)
 		}
 	})
+}
+
+func TestShutdownLogsChildOutcomesOnlyAfterCollectorStops(t *testing.T) {
+	f := newShutdownFixture(t)
+	f.child("quick", "product")
+	f.child("quick", "apps")
+	collectorStopped := make(chan struct{})
+	f.parts.collector = &testStopper{name: "collector", stopFn: func() error {
+		close(collectorStopped)
+		return nil
+	}}
+	var buf bytes.Buffer
+	premature := false
+	f.logWriter = logWriterFunc(func(p []byte) (int, error) {
+		if bytes.HasPrefix(p, []byte("Executor shutdown: child ")) {
+			select {
+			case <-collectorStopped:
+			default:
+				premature = true
+			}
+		}
+		return buf.Write(p)
+	})
+	result := f.start()
+	f.signals <- syscall.SIGTERM
+	f.clean(result)
+	if premature {
+		t.Fatal("logged a child outcome before the collector stopped")
+	}
+	assertLogContains(t, buf.String(),
+		"Executor shutdown: child product exited cleanly\n",
+		"Executor shutdown: child apps exited cleanly\n",
+		"Executor shutdown: child collector exited cleanly\n",
+	)
+}
+
+func TestSupervisorStopLogsHeldChildExitStatus(t *testing.T) {
+	for _, tc := range []struct{ code, want string }{
+		{"0", "Executor shutdown: child Held process exited cleanly\n"},
+		{"7", "Executor shutdown: child Held process exited with error: exit status 7\n"},
+	} {
+		t.Run("exit="+tc.code, func(t *testing.T) {
+			ready := make(chan struct{}, 1)
+			cmd := exec.Command("sh", "-c", "echo ready; cat >/dev/null; exit "+tc.code)
+			stdin, err := cmd.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Stdout = readyWriter{ready}
+			s := startSupervisor("Held process", func() *exec.Cmd { return cmd }, time.Second, time.Second, time.After)
+			await(t, ready)
+			s.hold()
+			if err := stdin.Close(); err != nil {
+				t.Fatal(err)
+			}
+			await(t, s.finished)
+			var log bytes.Buffer
+			if err := stopChildrenLogged(&log, workerdGrace, time.After, s); err != nil {
+				t.Fatalf("held child exit must not fail shutdown: %v", err)
+			}
+			if got := log.String(); got != tc.want {
+				t.Fatalf("stop log = %q; want %q", got, tc.want)
+			}
+		})
+	}
 }

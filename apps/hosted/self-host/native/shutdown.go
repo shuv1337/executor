@@ -351,14 +351,24 @@ func shutdown(parts shutdownParts, plan shutdownPlan) error {
 
 	// Stopping workerd. Both processes share one deadline; neither waits on the
 	// other to receive SIGTERM. Keep the bridge and collector alive for both.
-	err := errors.Join(reason, stopChildrenLogged(plan.log, grace, plan.after, parts.product, parts.apps))
+	workerdErr, workerdOutcomes := stopChildrenCollect(grace, plan.after, parts.product, parts.apps)
+	err := errors.Join(reason, workerdErr)
 	parts.closeBridge()
 	parts.joinWatching()
 	collectorStarted := clock()
 
-	// Stopping collector, then stopped.
-	collectorErr := stopChildrenLogged(plan.log, plan.collector, plan.after, parts.collector)
+	// Stopping collector, then logged and stopped. Child outcome logs wait until
+	// here so blocked log output cannot delay either stop deadline.
+	collectorErr, collectorOutcomes := stopChildrenCollect(plan.collector, plan.after, parts.collector)
 	finished := clock()
+	if plan.log != nil {
+		for _, outcome := range workerdOutcomes {
+			logStoppedChild(plan.log, outcome.child, outcome.err)
+		}
+		for _, outcome := range collectorOutcomes {
+			logStoppedChild(plan.log, outcome.child, outcome.err)
+		}
+	}
 	logShutdownTimings(plan.log, shutdownTimings{
 		draining:          cutStarted.Sub(started),
 		cut:               workerdStarted.Sub(cutStarted),
@@ -370,7 +380,8 @@ func shutdown(parts shutdownParts, plan shutdownPlan) error {
 }
 
 func stopChildren(grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) error {
-	return stopChildrenLogged(nil, grace, after, children...)
+	result, _ := stopChildrenCollect(grace, after, children...)
+	return result
 }
 
 type stopResult struct {
@@ -379,6 +390,16 @@ type stopResult struct {
 }
 
 func stopChildrenLogged(log io.Writer, grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) error {
+	result, outcomes := stopChildrenCollect(grace, after, children...)
+	if log != nil {
+		for _, outcome := range outcomes {
+			logStoppedChild(log, outcome.child, outcome.err)
+		}
+	}
+	return result
+}
+
+func stopChildrenCollect(grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) (error, []stopResult) {
 	deadline := make(chan struct{})
 	timer := after(grace)
 	results := make(chan stopResult, len(children))
@@ -402,12 +423,9 @@ func stopChildrenLogged(log io.Writer, grace time.Duration, after func(time.Dura
 	}
 	var result error
 	for _, outcome := range outcomes {
-		if log != nil {
-			logStoppedChild(log, outcome.child, outcome.err)
-		}
 		result = errors.Join(result, outcome.err)
 	}
-	return result
+	return result, outcomes
 }
 
 type namedStopper interface {
@@ -483,6 +501,8 @@ type supervisor struct {
 	mu          sync.Mutex
 	state       childState
 	current     *process
+	lastExit    bool
+	lastExitErr error
 	held        chan struct{}
 	finished    chan struct{}
 	stopOnce    sync.Once
@@ -522,6 +542,10 @@ func (s *supervisor) run(newCommand func() *exec.Cmd, minDelay, maxDelay time.Du
 			<-p.exited
 			s.mu.Lock()
 			s.current = nil
+			if s.state != running {
+				s.lastExit = true
+				s.lastExitErr = p.err
+			}
 			retry := s.state == running
 			s.mu.Unlock()
 			if !retry {
@@ -558,11 +582,16 @@ func (s *supervisor) stop(grace time.Duration, deadline <-chan struct{}) error {
 		s.mu.Lock()
 		s.state = stopping
 		p := s.current
+		lastExit, lastExitErr := s.lastExit, s.lastExitErr
 		s.mu.Unlock()
 		switch {
 		case stopProcess(p, deadline):
 			s.stopErr = killedChild(s.name, grace)
 			s.stopOutcome = childStopOutcome{state: stopKilled, err: s.stopErr}
+		case p == nil && lastExit && lastExitErr != nil:
+			s.stopOutcome = childStopOutcome{state: stopWithError, err: lastExitErr}
+		case p == nil && lastExit:
+			s.stopOutcome = childStopOutcome{state: stopCleanly}
 		case p == nil:
 			s.stopOutcome = childStopOutcome{state: stopNotRunning}
 		case p.err != nil:
