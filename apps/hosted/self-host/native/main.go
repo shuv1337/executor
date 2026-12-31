@@ -1041,7 +1041,7 @@ func serve(mode string, originalStderr io.Writer, bounds []string) error {
 	if apps != nil {
 		parts.apps = apps
 	}
-	return shutdown(parts, shutdownPlan{drainGrace, workerdGrace, collectorGrace, time.After, os.Stderr})
+	return shutdown(parts, shutdownPlan{drain: drainGrace, workerd: workerdGrace, collector: collectorGrace, after: time.After, log: os.Stderr})
 }
 
 // These defaults and ranges mirror packages/telemetry/collector/src/args.rs.

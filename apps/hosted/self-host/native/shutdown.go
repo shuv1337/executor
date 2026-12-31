@@ -215,8 +215,19 @@ func (p *process) stop(grace time.Duration, deadline <-chan struct{}) error {
 	return p.err
 }
 
+func (p *process) stopName() string { return p.name }
+
+type killedChildError struct {
+	name  string
+	grace time.Duration
+}
+
+func (e *killedChildError) Error() string {
+	return fmt.Sprintf("%s did not stop within %s; killed", e.name, e.grace)
+}
+
 func killedChild(name string, grace time.Duration) error {
-	return fmt.Errorf("%s did not stop within %s; killed", name, grace)
+	return &killedChildError{name: name, grace: grace}
 }
 
 type shutdownParts struct {
@@ -248,11 +259,34 @@ type shutdownPlan struct {
 	drain, workerd, collector time.Duration
 	after                     func(time.Duration) <-chan time.Time
 	log                       io.Writer
+	now                       func() time.Time
+}
+
+func (plan shutdownPlan) clock() func() time.Time {
+	if plan.now != nil {
+		return plan.now
+	}
+	return time.Now
+}
+
+type shutdownTimings struct {
+	draining, cut, stoppingWorkerd, stoppingCollector, total time.Duration
+}
+
+func logShutdownTimings(log io.Writer, timings shutdownTimings) {
+	if log == nil {
+		return
+	}
+	fmt.Fprintf(log, "Executor shutdown: phases: draining=%s cut=%s stoppingWorkerd=%s stoppingCollector=%s total=%s\n",
+		timings.draining.Round(time.Millisecond), timings.cut.Round(time.Millisecond),
+		timings.stoppingWorkerd.Round(time.Millisecond), timings.stoppingCollector.Round(time.Millisecond),
+		timings.total.Round(time.Millisecond))
 }
 
 // shutdown owns the host lifecycle. Its phases only move forward:
 // serving -> draining -> stoppingWorkerd -> stoppingCollector -> stopped.
 func shutdown(parts shutdownParts, plan shutdownPlan) error {
+	clock := plan.clock()
 	// Serving. Only this select can act on a product watchdog report.
 	var reason error
 	skipDrain := false
@@ -270,6 +304,7 @@ func shutdown(parts shutdownParts, plan shutdownPlan) error {
 		skipDrain = true
 		grace = stallGrace
 	}
+	started := clock()
 
 	// Draining. Stop creating upstream work before waiting on existing requests.
 	parts.endWatching()
@@ -295,6 +330,7 @@ func shutdown(parts shutdownParts, plan shutdownPlan) error {
 		case <-parts.productExited:
 		}
 	}
+	cutStarted := clock()
 	idle := parts.edge.cutRequests(plan.log)
 	parts.closeIdle()
 	cutDeadline := plan.after(cutGrace)
@@ -311,33 +347,55 @@ func shutdown(parts shutdownParts, plan shutdownPlan) error {
 	parts.closeIdle()
 	cancel()
 	<-drained
+	workerdStarted := clock()
 
 	// Stopping workerd. Both processes share one deadline; neither waits on the
 	// other to receive SIGTERM. Keep the bridge and collector alive for both.
-	err := errors.Join(reason, stopChildren(grace, plan.after, parts.product, parts.apps))
+	err := errors.Join(reason, stopChildrenLogged(plan.log, grace, plan.after, parts.product, parts.apps))
 	parts.closeBridge()
 	parts.joinWatching()
+	collectorStarted := clock()
 
 	// Stopping collector, then stopped.
-	return errors.Join(err, stopChildren(plan.collector, plan.after, parts.collector))
+	collectorErr := stopChildrenLogged(plan.log, plan.collector, plan.after, parts.collector)
+	finished := clock()
+	logShutdownTimings(plan.log, shutdownTimings{
+		draining:          cutStarted.Sub(started),
+		cut:               workerdStarted.Sub(cutStarted),
+		stoppingWorkerd:   collectorStarted.Sub(workerdStarted),
+		stoppingCollector: finished.Sub(collectorStarted),
+		total:             finished.Sub(started),
+	})
+	return errors.Join(err, collectorErr)
 }
 
 func stopChildren(grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) error {
+	return stopChildrenLogged(nil, grace, after, children...)
+}
+
+func stopChildrenLogged(log io.Writer, grace time.Duration, after func(time.Duration) <-chan time.Time, children ...stopper) error {
 	deadline := make(chan struct{})
 	timer := after(grace)
-	results := make(chan error, len(children))
+	type stopResult struct {
+		child stopper
+		err   error
+	}
+	results := make(chan stopResult, len(children))
 	pending := 0
 	for _, child := range children {
 		if child != nil {
 			pending++
-			go func() { results <- child.stop(grace, deadline) }()
+			go func(child stopper) { results <- stopResult{child, child.stop(grace, deadline)} }(child)
 		}
 	}
 	var result error
 	for pending > 0 {
 		select {
-		case err := <-results:
-			result = errors.Join(result, err)
+		case outcome := <-results:
+			if log != nil {
+				logStoppedChild(log, stopperName(outcome.child), outcome.err)
+			}
+			result = errors.Join(result, outcome.err)
 			pending--
 		case <-timer:
 			close(deadline)
@@ -345,6 +403,31 @@ func stopChildren(grace time.Duration, after func(time.Duration) <-chan time.Tim
 		}
 	}
 	return result
+}
+
+type namedStopper interface {
+	stopName() string
+}
+
+func stopperName(child stopper) string {
+	if named, ok := child.(namedStopper); ok {
+		return named.stopName()
+	}
+	return "child"
+}
+
+func logStoppedChild(log io.Writer, name string, err error) {
+	switch {
+	case err == nil:
+		fmt.Fprintf(log, "Executor shutdown: child %s exited cleanly\n", name)
+	default:
+		var killed *killedChildError
+		if errors.As(err, &killed) {
+			fmt.Fprintf(log, "Executor shutdown: child %s did not stop within %s; killed\n", name, killed.grace)
+		} else {
+			fmt.Fprintf(log, "Executor shutdown: child %s exited with error: %v\n", name, err)
+		}
+	}
 }
 
 type childState uint8
@@ -425,6 +508,8 @@ func (s *supervisor) hold() {
 		close(s.held)
 	}
 }
+
+func (s *supervisor) stopName() string { return s.name }
 
 func (s *supervisor) stop(grace time.Duration, deadline <-chan struct{}) error {
 	s.stopOnce.Do(func() {
