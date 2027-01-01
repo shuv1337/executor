@@ -85,12 +85,16 @@ below on PRs targeting `v2`:
   separately under an outer gate without nesting across `bun run`, run
   `shuvdev-cargo-gate --wait 1800 --timeout 900 -- env EXECUTOR_CARGO_GATE=0 bun run collector:build`
   followed by `bun run e2e:prepare --skip collector:build`.
-- Pull requests: `fork-ci/check` runs `bun run check` and the self-contained E2E
-  suites, `fork-ci/native` runs the Go tests, `fork-ci/local-journeys` runs every
-  journey on the `local-api` surface, `fork-ci/security-e2e` runs the
-  fork's self-host and local security scenarios, and `fork-ci/cloud-security-e2e`
-  runs the managed Cloud security scenarios in parallel. Rely on those jobs
-  instead of a local full suite.
+- Pull requests targeting `v2`: `fork-ci/check` runs `bun run check` and the
+  self-contained E2E suites, `fork-ci/native` runs the Go tests,
+  `fork-ci/local-journeys` runs every journey on the `local-api` surface, and
+  `fork-ci/security-e2e` runs the fork's self-host and local security scenarios.
+  Non-product docs-only changes (`notes/**`, `plans/**`, `.agents/**`, and root
+  markdown docs such as `README.md` / `AGENTS.md`) skip these via `paths-ignore`,
+  while product skills, site docs, and snapshot markdown still run CI.
+  `fork-ci/cloud-security-e2e` runs the managed Cloud security scenarios nightly
+  on the `schedule` trigger and on `workflow_dispatch`, not on pull requests.
+  Rely on those jobs instead of a local full suite.
 - A journey recording shows the version in `packages/apps/package.json` as `<apps-version>`,
   so a bump of the `apps` version alone changes no recording; any other version is recorded
   as it is. A build made before the bump still reports its old version, which fails the
