@@ -89,7 +89,9 @@ below on PRs targeting `v2`:
   self-contained E2E suites, `fork-ci/native` runs the Go tests,
   `fork-ci/local-journeys` runs every journey on the `local-api` surface, and
   `fork-ci/security-e2e` runs the fork's self-host and local security scenarios.
-  Docs-only changes (`**/*.md`, `docs/**`) skip these via `paths-ignore`.
+  Non-product docs-only changes (`notes/**`, `plans/**`, `.agents/**`, and root
+  markdown docs such as `README.md` / `AGENTS.md`) skip these via `paths-ignore`,
+  while product skills, site docs, and snapshot markdown still run CI.
   `fork-ci/cloud-security-e2e` runs the managed Cloud security scenarios nightly
   on the `schedule` trigger and on `workflow_dispatch`, not on pull requests.
   Rely on those jobs instead of a local full suite.
