@@ -3,16 +3,20 @@
 name: fork-ci
 
 on:
-  push:
-    branches: [v2]
   pull_request:
     branches: [v2]
+    paths-ignore:
+      - "**/*.md"
+      - "docs/**"
+  # Nightly v2 trunk check at 01:17 PST (09:17 UTC), away from the 01:00 PST backup window.
+  schedule:
+    - cron: "17 9 * * *"
   # Run by hand: GitHub silently disables workflows on an inactive fork (Actions page banner), and only the repo owner can re-enable them.
   workflow_dispatch:
 
 concurrency:
   group: fork-ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -46,10 +50,27 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock', 'packages/apps-next/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.4.4-
       - run: bun install --frozen-lockfile
       - run: bun install --cwd packages/apps-next --frozen-lockfile
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package.json', 'bun.lock') }}
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       - run: sudo scripts/no-network/netns.sh up
       # format, lint (deny warnings), typecheck and the repo's structural checks
       - run: sudo -E env "PATH=$PATH" "HOME=$HOME" scripts/no-network/netns.sh exec -- bun run check
@@ -96,9 +117,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock', 'packages/apps-next/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.4.4-
       - run: bun install --frozen-lockfile
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package.json', 'bun.lock') }}
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       # journeys:build builds the collector too, but stops when its pinned Rust toolchain is missing.
       - name: Build the Linux x64 telemetry collector
         run: node packages/telemetry/scripts/build-collector.ts --target linux-x64 --install-toolchain build
@@ -138,9 +176,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock', 'packages/apps-next/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.4.4-
       - run: bun install --frozen-lockfile
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package.json', 'bun.lock') }}
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       # Upstream CI downloads a separately built collector after prepare; this fork
       # has no such artifact job. Build and qualify the exact pinned crate here.
       - name: Build and verify the Linux x64 telemetry collector
@@ -234,8 +289,9 @@ jobs:
       - name: CodeMode walk cache and comparator sort scenarios
         run: bun run e2e:self-host --test-name '^Hosted MCP execute isolates walk budgets' --workers 1
 
-  # Managed Cloud security scenarios run in parallel with security-e2e (#169).
+  # Managed Cloud security scenarios run nightly and on manual dispatch (#169).
   cloud-security-e2e:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -248,9 +304,26 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
+      - name: Cache Bun packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.4-${{ hashFiles('bun.lock', 'packages/apps-next/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.4.4-
       - run: bun install --frozen-lockfile
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package.json', 'bun.lock') }}
       - name: Install Playwright Chromium
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
         run: bunx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: bunx playwright install-deps chromium
       # Upstream CI downloads a separately built collector after prepare; this fork
       # has no such artifact job. Build and qualify the exact pinned crate here.
       - name: Build and verify the Linux x64 telemetry collector
