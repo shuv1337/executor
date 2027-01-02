@@ -106,9 +106,11 @@ export const forkCiPathsIgnore = (workflowYaml: string): ReadonlyArray<string> =
   return Option.isSome(decoded) ? (decoded.value.on?.pull_request?.["paths-ignore"] ?? []) : [];
 };
 
-// external: GitHub Actions filter patterns treat ?, +, and [...] differently from standard globs and only evaluate paths-ignore up to 300 changed files.
+// external: GitHub Actions filter patterns treat ?, +, [...], and embedded ** differently from standard globs and only evaluate paths-ignore up to 300 changed files.
 const unsupportedWorkflowGlob = /[?+[\]]/u;
 const githubPathsIgnoreFileLimit = 300;
+const hasEmbeddedGlobstar = (glob: string) =>
+  glob.split("/").some((segment) => segment.includes("**") && segment !== "**");
 
 const workflowGlobPattern = (pattern: string) => {
   let regex = "^";
@@ -133,12 +135,13 @@ const workflowGlobPattern = (pattern: string) => {
 export const allPathsIgnored = (files: ReadonlyArray<string>, patterns: ReadonlyArray<string>) => {
   if (files.length === 0 || files.length > githubPathsIgnoreFileLimit || patterns.length === 0)
     return false;
-  if (patterns.some((pattern) => unsupportedWorkflowGlob.test(pattern))) return false;
-  const rules = patterns.map((pattern) =>
-    pattern.startsWith("!")
-      ? { negated: true, match: workflowGlobPattern(pattern.slice(1)) }
-      : { negated: false, match: workflowGlobPattern(pattern) },
-  );
+  const rules: Array<{ readonly negated: boolean; readonly match: RegExp }> = [];
+  for (const pattern of patterns) {
+    const negated = pattern.startsWith("!");
+    const glob = negated ? pattern.slice(1) : pattern;
+    if (unsupportedWorkflowGlob.test(glob) || hasEmbeddedGlobstar(glob)) return false;
+    rules.push({ negated, match: workflowGlobPattern(glob) });
+  }
   return files.every((file) => {
     let ignored = false;
     for (const rule of rules) {
@@ -148,7 +151,7 @@ export const allPathsIgnored = (files: ReadonlyArray<string>, patterns: Readonly
   });
 };
 
-const forkCiPathsIgnoredForHead = (baseRef: string | undefined, head: string) =>
+const forkCiPathsIgnoredForHead = (baseSha: string | undefined, head: string) =>
   Effect.gen(function* () {
     const workflow = yield* run(
       "git",
@@ -158,17 +161,25 @@ const forkCiPathsIgnoredForHead = (baseRef: string | undefined, head: string) =>
     if (workflow.exitCode !== 0) return false;
     const patterns = forkCiPathsIgnore(workflow.output);
     if (patterns.length === 0) return false;
-    let resolvedBase = baseRef;
+    let resolvedBase = baseSha;
     if (resolvedBase === undefined) {
       const fetched = yield* run("git", [
         "fetch",
         "--quiet",
+        "--no-tags",
         "--refmap=",
         "origin",
-        "+refs/heads/v2:refs/pr-check/fork-v2",
+        "refs/heads/v2",
       ]).pipe(Effect.orElseSucceed(() => ({ output: "", exitCode: 1 })));
       if (fetched.exitCode !== 0) return false;
-      resolvedBase = "refs/pr-check/fork-v2";
+      const fetchedHead = yield* run(
+        "git",
+        ["rev-parse", "--verify", "FETCH_HEAD^{commit}"],
+        true,
+      ).pipe(Effect.orElseSucceed(() => ({ output: "", exitCode: 1 })));
+      if (fetchedHead.exitCode !== 0) return false;
+      resolvedBase = fetchedHead.output.trim();
+      if (resolvedBase === "") return false;
     }
     const diff = yield* run(
       "git",
@@ -198,7 +209,7 @@ export const recentForkCiFilter = (now: DateTime.Utc) => [
 
 const checkForkCi = (
   pullRequest: typeof PullRequest.Type | undefined,
-  baseRef: string | undefined,
+  baseSha: string | undefined,
 ) =>
   Effect.gen(function* () {
     const openHead =
@@ -206,7 +217,7 @@ const checkForkCi = (
         ? pullRequest.headRefOid
         : undefined;
     const head =
-      openHead !== undefined && (yield* forkCiPathsIgnoredForHead(baseRef, openHead))
+      openHead !== undefined && (yield* forkCiPathsIgnoredForHead(baseSha, openHead))
         ? undefined
         : openHead;
     const filter =
@@ -362,8 +373,9 @@ const program = Effect.gen(function* () {
     ),
   );
   const tip = yield* read("git", ["rev-parse", "refs/pr-check/trunk"]);
+  const baseSha = yield* read("git", ["rev-parse", "refs/pr-check/base"]);
   yield* read("git", ["merge-base", "HEAD", tip]);
-  const layerBase = yield* read("git", ["merge-base", "HEAD", "refs/pr-check/base"]);
+  const layerBase = yield* read("git", ["merge-base", "HEAD", baseSha]);
 
   const work = path.resolve(".local", "pr-check");
   yield* fs.makeDirectory(work, { recursive: true });
@@ -523,13 +535,8 @@ const program = Effect.gen(function* () {
       .join("\n")}`,
   );
   if (fork) {
-    const forkBase =
-      baseBranch === "v2"
-        ? "refs/pr-check/base"
-        : trunk === "v2"
-          ? "refs/pr-check/trunk"
-          : undefined;
-    yield* checkForkCi(pullRequest, forkBase);
+    const forkBaseSha = baseBranch === "v2" ? baseSha : trunk === "v2" ? tip : undefined;
+    yield* checkForkCi(pullRequest, forkBaseSha);
   }
   if (failed.length > 0) {
     yield* Console.log(`\n${failed.length} of ${outcomes.length} checks failed.`);

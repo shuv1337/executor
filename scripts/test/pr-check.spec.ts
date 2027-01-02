@@ -570,10 +570,15 @@ it("parses fork-ci paths-ignore patterns and matches changed paths", () => {
   expect(allPathsIgnored(["notes-extra/foo.md"], realPatterns)).toBe(false);
   expect(allPathsIgnored(["notes/foo.md"], ["notes/**", "!notes/foo.md"])).toBe(false);
   expect(allPathsIgnored(["notes/bar.md"], ["notes/**", "!notes/foo.md"])).toBe(true);
+  expect(allPathsIgnored(["notes/foo.md"], ["notes/**", "!**/foo.md"])).toBe(false);
+  expect(allPathsIgnored(["foobar.md"], ["foo**/bar.md"])).toBe(false);
+  expect(allPathsIgnored(["foo/bar.md"], ["foo**/bar.md"])).toBe(false);
+  expect(allPathsIgnored(["ab"], ["a**b"])).toBe(false);
   for (const unsupported of [
-    ["notes/a?.md"],
-    ["notes/a+.md"],
-    ["notes/[a-z].md"],
+    ["README.m?"],
+    ["README.md?"],
+    ["README.m+d"],
+    ["README.[m]d"],
     ["README.md", "notes/[a-z].md"],
   ])
     expect(allPathsIgnored(["README.md"], unsupported)).toBe(false);
