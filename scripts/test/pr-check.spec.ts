@@ -22,7 +22,12 @@ import {
 import { broadChanges } from "../../e2e/narrowing.ts";
 import { resolveTrunk } from "../../e2e/preflight.ts";
 import { scenarios } from "../../e2e/test-plan.ts";
-import { appsCommands, recentForkCiFilter } from "../pr-check.ts";
+import {
+  allPathsIgnored,
+  appsCommands,
+  forkCiPathsIgnore,
+  recentForkCiFilter,
+} from "../pr-check.ts";
 
 const block = (text: string) => ["```e2e", text, "```"].join("\n");
 const root = resolve(import.meta.dirname, "../..");
@@ -516,4 +521,149 @@ it("warns only for missing fork-ci runs on the published PR head", ({ onTestFini
   const invalid = check("invalid JSON");
   expect(invalid).toContain("Unable to query fork-ci");
   expect(invalid).not.toContain("checks have not started");
+});
+
+const forkCiWithPathsIgnore = `name: fork-ci
+on:
+  pull_request:
+    branches: [v2]
+    paths-ignore:
+      - "notes/**"
+      - "plans/**"
+      - ".agents/**"
+      - "README.md"
+      - "AGENTS.md"
+`;
+
+it("parses fork-ci paths-ignore patterns and matches changed paths", () => {
+  const realPatterns = forkCiPathsIgnore(
+    readFileSync(join(root, ".github/workflows/fork-ci.yml"), "utf8"),
+  );
+  expect(realPatterns).toContain("notes/**");
+  expect(realPatterns).toContain(".agents/**");
+  expect(realPatterns).toContain("README.md");
+
+  expect(forkCiPathsIgnore("name: fork-ci\n")).toEqual([]);
+  expect(forkCiPathsIgnore("on:\n  pull_request:\n")).toEqual([]);
+  expect(forkCiPathsIgnore("on: [push, pull_request]\n")).toEqual([]);
+  expect(forkCiPathsIgnore(":::\n\t[\n")).toEqual([]);
+
+  expect(
+    allPathsIgnored(
+      ["README.md", "notes/foo.md", "notes/nested/.hidden.md", ".agents/skills/x/SKILL.md"],
+      realPatterns,
+    ),
+  ).toBe(true);
+  expect(allPathsIgnored([], realPatterns)).toBe(false);
+  expect(allPathsIgnored(["README.md"], [])).toBe(false);
+  expect(
+    allPathsIgnored(["packages/app-templates/executor/skills/executor/SKILL.md"], realPatterns),
+  ).toBe(false);
+  expect(allPathsIgnored(["README.md", "scripts/pr-check.ts"], realPatterns)).toBe(false);
+  expect(allPathsIgnored(["docs/README.md"], realPatterns)).toBe(false);
+  expect(allPathsIgnored(["notes-extra/foo.md"], realPatterns)).toBe(false);
+  expect(allPathsIgnored(["notes/foo.md"], ["notes/**", "!notes/foo.md"])).toBe(false);
+  expect(allPathsIgnored(["notes/bar.md"], ["notes/**", "!notes/foo.md"])).toBe(true);
+});
+
+it("does not warn for missing fork-ci head runs when all published PR files match paths-ignore", ({
+  onTestFinished,
+}) => {
+  const { cwd, write, commit, git, run } = fixture(onTestFinished);
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
+  const baseSha = git("rev-parse", "v2");
+  mkdirSync(join(cwd, "notes"), { recursive: true });
+  commit("README.md", "Update readme");
+  commit("notes/foo.md", "Add note");
+  const head = git("rev-parse", "HEAD");
+  write(
+    "pr",
+    JSON.stringify({
+      number: 4,
+      title: "Docs only",
+      baseRefName: "v2",
+      state: "OPEN",
+      headRefOid: head,
+      body: block("none"),
+    }),
+  );
+  commit("product.ts", "Unpushed code change");
+
+  write("runs", JSON.stringify([{ headSha: baseSha }]));
+  const withRecent = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  const query = readFileSync(join(cwd, "run-query"), "utf8");
+  expect(query).toContain("--created >=");
+  expect(query).not.toContain("--commit");
+  expect(withRecent).not.toMatch(/WARNING|Unable to query/);
+
+  write("runs", "[]");
+  const withoutRecent = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  expect(withoutRecent).not.toContain(
+    `WARNING: fork-ci checks have not started for PR head ${head}`,
+  );
+  expect(withoutRecent).toContain(
+    "WARNING: No fork-ci runs on shuv1337/executor in the last 7 days.",
+  );
+});
+
+for (const [label, files] of [
+  ["a product skill file", ["packages/app-templates/executor/skills/executor/SKILL.md"]],
+  ["a mix of ignored docs and code", ["README.md", "src/feature.ts"]],
+] as const)
+  it(`still warns for missing fork-ci head runs when the PR touches ${label}`, ({
+    onTestFinished,
+  }) => {
+    const { cwd, write, commit, git, run } = fixture(onTestFinished);
+    symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+    write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
+    for (const file of files) {
+      mkdirSync(join(cwd, file, ".."), { recursive: true });
+      commit(file, `Touch ${file}`);
+    }
+    const head = git("rev-parse", "HEAD");
+    write(
+      "pr",
+      JSON.stringify({
+        number: 5,
+        title: "Non-ignored change",
+        baseRefName: "v2",
+        state: "OPEN",
+        headRefOid: head,
+        body: block("all: tests"),
+      }),
+    );
+    write("runs", "[]");
+
+    const log = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+    const query = readFileSync(join(cwd, "run-query"), "utf8");
+    expect(query).toContain(`--commit ${head}`);
+    expect(log).toContain(`WARNING: fork-ci checks have not started for PR head ${head}`);
+  });
+
+it("preserves missing-head warning when the published PR head commit is not local", ({
+  onTestFinished,
+}) => {
+  const { cwd, write, commit, run } = fixture(onTestFinished);
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
+  commit("README.md", "Local docs change");
+  const missingHead = "0123456789abcdef0123456789abcdef01234567";
+  write(
+    "pr",
+    JSON.stringify({
+      number: 6,
+      title: "Unfetched head",
+      baseRefName: "v2",
+      state: "OPEN",
+      headRefOid: missingHead,
+      body: block("none"),
+    }),
+  );
+  write("runs", "[]");
+
+  const log = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  const query = readFileSync(join(cwd, "run-query"), "utf8");
+  expect(query).toContain(`--commit ${missingHead}`);
+  expect(log).toContain(`WARNING: fork-ci checks have not started for PR head ${missingHead}`);
 });
