@@ -3,11 +3,12 @@ import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Schema, Scope } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { HostReport } from "../../../contracts/surface.ts";
 import { recordConfigReads } from "../config-recorder.ts";
 import { readDatabaseSchema } from "../database-catalog.ts";
+import { bootHangAfter, makeSurfaceClock } from "../probe-clock.ts";
 import { recordRoutes } from "../route-recorder.ts";
 import { describeServedHost } from "../served-http.ts";
 import { servedHostArguments } from "./arguments.ts";
@@ -39,32 +40,58 @@ const { selfHostConfiguration } =
 const dashboardDocument = Effect.succeed(HttpServerResponse.empty({ status: 200 }));
 
 const served = Effect.gen(function* () {
-  const configuration = yield* selfHostConfiguration;
+  const clock = makeSurfaceClock(yield* Effect.clockWith(Effect.succeed));
+  const hostScope = yield* Scope.make();
   return yield* Effect.gen(function* () {
-    const skills = executorSkillFiles({
-      ...Object.fromEntries(yield* readExecutorSkillDocuments),
-      "framework-reference.json": readFileSync(reference, "utf8"),
-    });
-    const policy = yield* urlPolicyConfig;
-    const egress = { policy, client: yield* safeHttpClient(policy) };
-    const executorServices = Layer.succeedContext(
-      yield* Layer.build(selfHostExecutor(egress, false)),
+    const { configuration, baseServices, handler } = yield* clock.bound(
+      Effect.gen(function* () {
+        const configuration = yield* selfHostConfiguration;
+        const baseServices = yield* Layer.build(
+          Layer.mergeAll(selfHostDatabase, nativeMcpStorage, BunHttpServer.layerHttpServices),
+        ).pipe(
+          Effect.provideService(Clock.Clock, clock.clock),
+          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+        );
+        const handler = yield* Effect.gen(function* () {
+          const skills = executorSkillFiles({
+            ...Object.fromEntries(yield* readExecutorSkillDocuments),
+            "framework-reference.json": readFileSync(reference, "utf8"),
+          });
+          const policy = yield* urlPolicyConfig;
+          const egress = { policy, client: yield* safeHttpClient(policy) };
+          const executorServices = Layer.succeedContext(
+            yield* Layer.build(selfHostExecutor(egress, false)),
+          );
+          const routes = yield* selfHostRouteMap({
+            skills,
+            egress,
+            executorServices,
+            dashboard: dashboardDocument,
+            updateCheckStore: {
+              location: join(directory, "update-check.json"),
+              read: Effect.succeedNone,
+              write: () => Effect.void,
+            },
+          });
+          return yield* HttpRouter.toHttpEffect(routes);
+        }).pipe(
+          Effect.provideService(Clock.Clock, clock.clock),
+          Effect.provideService(ScheduleHostReady, Effect.never),
+          Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+          Effect.provideContext(baseServices),
+        );
+        return { configuration, baseServices, handler };
+      }).pipe(Scope.provide(hostScope)),
+      "The self-host boot",
+      bootHangAfter,
     );
-    const routes = yield* selfHostRouteMap({
-      skills,
-      egress,
-      executorServices,
-      dashboard: dashboardDocument,
-      updateCheckStore: {
-        location: join(directory, "update-check.json"),
-        read: Effect.succeedNone,
-        write: () => Effect.void,
-      },
-    }).pipe(Effect.provideService(ScheduleHostReady, Effect.void));
-    const handler = yield* HttpRouter.toHttpEffect(routes);
     return yield* describeServedHost({
       recorder,
-      handler,
+      clock,
+      handler: handler.pipe(
+        Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+        Effect.provideContext(baseServices),
+      ),
       longPolls: [],
       hosts: [
         { label: "product", host: dashboardOrigin },
@@ -130,11 +157,13 @@ const served = Effect.gen(function* () {
         }),
     });
   }).pipe(
-    Effect.provide(Layer.merge(selfHostDatabase, nativeMcpStorage)),
-    Effect.provide(BunHttpServer.layerHttpServices),
-    Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+    Effect.onExit((exit) =>
+      Effect.sync(clock.release).pipe(
+        Effect.andThen(clock.bound(Scope.close(hostScope, exit), "The self-host shutdown")),
+      ),
+    ),
   );
-}).pipe(Effect.scoped);
+});
 
 const program = Effect.gen(function* () {
   const http = yield* served;
