@@ -768,9 +768,21 @@ return { first, second };`,
             { top: "Claude’s Add custom connector dialog", beneath: "Connect Full access" },
           ),
         );
-        yield* browser.use("Close the full-size screenshot", (page) =>
-          page.keyboard.press("Escape"),
-        );
+        yield* browser.use("Close the full-size screenshot", (page) => {
+          const screenshot = page.getByRole("dialog", {
+            name: "Claude’s Add custom connector dialog",
+            exact: true,
+          });
+          return screenshot
+            .getByRole("button", { name: "Close", exact: true })
+            .click()
+            .then(() => screenshot.waitFor({ state: "detached" }))
+            .then(() =>
+              page
+                .getByRole("dialog", { name: "Connect Full access", exact: true })
+                .waitFor({ state: "visible" }),
+            );
+        });
         yield* browser.use("Choose Grok Bot setup", (page) =>
           page.getByRole("button", { name: "Grok Bot", exact: true }).click(),
         );
@@ -800,7 +812,13 @@ return { first, second };`,
               ),
           ),
         ).toBe(`/account/tokens?organization=${actors.organization.slug}`);
-        yield* browser.use("Close the full-access setup", (page) => page.keyboard.press("Escape"));
+        yield* browser.use("Close the full-access setup", (page) =>
+          page
+            .getByRole("dialog", { name: "Connect Full access", exact: true })
+            .waitFor({ state: "visible" })
+            .then(() => page.keyboard.press("Escape"))
+            .then(() => page.getByRole("dialog").waitFor({ state: "detached" })),
+        );
         yield* browser.use("Start a new connection", (page) =>
           page.getByRole("link", { name: "New connection", exact: true }).click(),
         );
@@ -858,7 +876,13 @@ return { first, second };`,
           `codex mcp add executor --url '${targetHosts(target).mcp}/mcp?connection=${saved?.id}'`,
         );
         yield* browser.checkpoint("Saved connection with its MCP URL");
-        yield* browser.use("Close the connection's setup", (page) => page.keyboard.press("Escape"));
+        yield* browser.use("Close the connection's setup", (page) =>
+          page
+            .getByRole("dialog", { name: "Connect Support assistant", exact: true })
+            .waitFor({ state: "visible" })
+            .then(() => page.keyboard.press("Escape"))
+            .then(() => page.getByRole("dialog").waitFor({ state: "detached" })),
+        );
         yield* browser.use("Return to the connection list", (page) =>
           page
             .getByRole("navigation")
