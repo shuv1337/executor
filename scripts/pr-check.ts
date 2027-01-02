@@ -106,6 +106,10 @@ export const forkCiPathsIgnore = (workflowYaml: string): ReadonlyArray<string> =
   return Option.isSome(decoded) ? (decoded.value.on?.pull_request?.["paths-ignore"] ?? []) : [];
 };
 
+// external: GitHub Actions filter patterns treat ?, +, and [...] differently from standard globs and only evaluate paths-ignore up to 300 changed files.
+const unsupportedWorkflowGlob = /[?+[\]]/u;
+const githubPathsIgnoreFileLimit = 300;
+
 const workflowGlobPattern = (pattern: string) => {
   let regex = "^";
   for (let index = 0; index < pattern.length;) {
@@ -118,11 +122,8 @@ const workflowGlobPattern = (pattern: string) => {
     } else if (pattern[index] === "*") {
       regex += "[^/]*";
       index += 1;
-    } else if (pattern[index] === "?") {
-      regex += "[^/]";
-      index += 1;
     } else {
-      regex += pattern[index]!.replace(/[.+^$()|[\]\\{}]/u, "\\$&");
+      regex += pattern[index]!.replace(/[.+^$()|[\]\\{}?]/u, "\\$&");
       index += 1;
     }
   }
@@ -130,7 +131,9 @@ const workflowGlobPattern = (pattern: string) => {
 };
 
 export const allPathsIgnored = (files: ReadonlyArray<string>, patterns: ReadonlyArray<string>) => {
-  if (files.length === 0 || patterns.length === 0) return false;
+  if (files.length === 0 || files.length > githubPathsIgnoreFileLimit || patterns.length === 0)
+    return false;
+  if (patterns.some((pattern) => unsupportedWorkflowGlob.test(pattern))) return false;
   const rules = patterns.map((pattern) =>
     pattern.startsWith("!")
       ? { negated: true, match: workflowGlobPattern(pattern.slice(1)) }
@@ -145,17 +148,31 @@ export const allPathsIgnored = (files: ReadonlyArray<string>, patterns: Readonly
   });
 };
 
-const forkCiPathsIgnoredForHead = (baseRef: string, head: string) =>
+const forkCiPathsIgnoredForHead = (baseRef: string | undefined, head: string) =>
   Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const workflow = yield* fs
-      .readFileString(".github/workflows/fork-ci.yml")
-      .pipe(Effect.orElseSucceed(() => ""));
-    const patterns = forkCiPathsIgnore(workflow);
+    const workflow = yield* run(
+      "git",
+      ["cat-file", "-p", `${head}:.github/workflows/fork-ci.yml`],
+      true,
+    ).pipe(Effect.orElseSucceed(() => ({ output: "", exitCode: 1 })));
+    if (workflow.exitCode !== 0) return false;
+    const patterns = forkCiPathsIgnore(workflow.output);
     if (patterns.length === 0) return false;
+    let resolvedBase = baseRef;
+    if (resolvedBase === undefined) {
+      const fetched = yield* run("git", [
+        "fetch",
+        "--quiet",
+        "--refmap=",
+        "origin",
+        "+refs/heads/v2:refs/pr-check/fork-v2",
+      ]).pipe(Effect.orElseSucceed(() => ({ output: "", exitCode: 1 })));
+      if (fetched.exitCode !== 0) return false;
+      resolvedBase = "refs/pr-check/fork-v2";
+    }
     const diff = yield* run(
       "git",
-      ["diff", "--no-renames", "--name-only", "-z", `${baseRef}...${head}`, "--"],
+      ["diff", "--no-renames", "--name-only", "-z", `${resolvedBase}...${head}`, "--"],
       true,
     ).pipe(Effect.orElseSucceed(() => ({ output: "", exitCode: 1 })));
     if (diff.exitCode !== 0) return false;
@@ -179,7 +196,10 @@ export const recentForkCiFilter = (now: DateTime.Utc) => [
   `>=${DateTime.formatIso(DateTime.subtract(now, { days: 7 }))}`,
 ];
 
-const checkForkCi = (pullRequest: typeof PullRequest.Type | undefined, baseRef: string) =>
+const checkForkCi = (
+  pullRequest: typeof PullRequest.Type | undefined,
+  baseRef: string | undefined,
+) =>
   Effect.gen(function* () {
     const openHead =
       pullRequest?.state === "OPEN" && pullRequest.baseRefName === "v2"
@@ -508,7 +528,7 @@ const program = Effect.gen(function* () {
         ? "refs/pr-check/base"
         : trunk === "v2"
           ? "refs/pr-check/trunk"
-          : "refs/remotes/origin/v2";
+          : undefined;
     yield* checkForkCi(pullRequest, forkBase);
   }
   if (failed.length > 0) {

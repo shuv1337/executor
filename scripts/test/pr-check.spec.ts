@@ -32,7 +32,7 @@ import {
 const block = (text: string) => ["```e2e", text, "```"].join("\n");
 const root = resolve(import.meta.dirname, "../..");
 
-const fixture = (onTestFinished: (cleanup: () => void) => void) => {
+const fixture = (onTestFinished: (cleanup: () => void) => void, forkCi = "name: fork-ci\n") => {
   const cwd = mkdtempSync(join(tmpdir(), "executor-preflight-"));
   onTestFinished(() => rmSync(cwd, { recursive: true, force: true }));
   const env = {
@@ -49,7 +49,7 @@ const fixture = (onTestFinished: (cleanup: () => void) => void) => {
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.com");
   mkdirSync(join(cwd, ".github/workflows"), { recursive: true });
-  write(".github/workflows/fork-ci.yml", "name: fork-ci\n");
+  write(".github/workflows/fork-ci.yml", forkCi);
   mkdirSync(join(cwd, "e2e/tests"), { recursive: true });
   symlinkSync(join(root, "e2e/check-description.ts"), join(cwd, "e2e/check-description.ts"));
   git("add", ".github", "e2e");
@@ -546,6 +546,12 @@ it("parses fork-ci paths-ignore patterns and matches changed paths", () => {
   expect(forkCiPathsIgnore("name: fork-ci\n")).toEqual([]);
   expect(forkCiPathsIgnore("on:\n  pull_request:\n")).toEqual([]);
   expect(forkCiPathsIgnore("on: [push, pull_request]\n")).toEqual([]);
+  expect(forkCiPathsIgnore('on:\n  pull_request:\n    paths-ignore: "README.md"\n')).toEqual([]);
+  expect(
+    forkCiPathsIgnore(
+      'on:\n  pull_request:\n    paths-ignore:\n      - "README.md"\n      - 123\n',
+    ),
+  ).toEqual([]);
   expect(forkCiPathsIgnore(":::\n\t[\n")).toEqual([]);
 
   expect(
@@ -564,14 +570,32 @@ it("parses fork-ci paths-ignore patterns and matches changed paths", () => {
   expect(allPathsIgnored(["notes-extra/foo.md"], realPatterns)).toBe(false);
   expect(allPathsIgnored(["notes/foo.md"], ["notes/**", "!notes/foo.md"])).toBe(false);
   expect(allPathsIgnored(["notes/bar.md"], ["notes/**", "!notes/foo.md"])).toBe(true);
+  for (const unsupported of [
+    ["notes/a?.md"],
+    ["notes/a+.md"],
+    ["notes/[a-z].md"],
+    ["README.md", "notes/[a-z].md"],
+  ])
+    expect(allPathsIgnored(["README.md"], unsupported)).toBe(false);
+  expect(
+    allPathsIgnored(
+      Array.from({ length: 300 }, (_, index) => `notes/file-${index}.md`),
+      realPatterns,
+    ),
+  ).toBe(true);
+  expect(
+    allPathsIgnored(
+      Array.from({ length: 301 }, (_, index) => `notes/file-${index}.md`),
+      realPatterns,
+    ),
+  ).toBe(false);
 });
 
 it("does not warn for missing fork-ci head runs when all published PR files match paths-ignore", ({
   onTestFinished,
 }) => {
-  const { cwd, write, commit, git, run } = fixture(onTestFinished);
+  const { cwd, write, commit, git, run } = fixture(onTestFinished, forkCiWithPathsIgnore);
   symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
-  write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
   const baseSha = git("rev-parse", "v2");
   mkdirSync(join(cwd, "notes"), { recursive: true });
   commit("README.md", "Update readme");
@@ -607,6 +631,33 @@ it("does not warn for missing fork-ci head runs when all published PR files matc
   );
 });
 
+it("reads fork-ci paths-ignore from the published PR head rather than the working tree", ({
+  onTestFinished,
+}) => {
+  const { cwd, write, commit, git, run } = fixture(onTestFinished);
+  symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
+  commit("README.md", "Published docs change");
+  const head = git("rev-parse", "HEAD");
+  write(
+    "pr",
+    JSON.stringify({
+      number: 7,
+      title: "Docs without paths-ignore on PR head",
+      baseRefName: "v2",
+      state: "OPEN",
+      headRefOid: head,
+      body: block("none"),
+    }),
+  );
+  write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
+  write("runs", "[]");
+
+  const log = run("scripts/pr-check.ts", ["--only", "release-notes"], 0);
+  const query = readFileSync(join(cwd, "run-query"), "utf8");
+  expect(query).toContain(`--commit ${head}`);
+  expect(log).toContain(`WARNING: fork-ci checks have not started for PR head ${head}`);
+});
+
 for (const [label, files] of [
   ["a product skill file", ["packages/app-templates/executor/skills/executor/SKILL.md"]],
   ["a mix of ignored docs and code", ["README.md", "src/feature.ts"]],
@@ -614,9 +665,8 @@ for (const [label, files] of [
   it(`still warns for missing fork-ci head runs when the PR touches ${label}`, ({
     onTestFinished,
   }) => {
-    const { cwd, write, commit, git, run } = fixture(onTestFinished);
+    const { cwd, write, commit, git, run } = fixture(onTestFinished, forkCiWithPathsIgnore);
     symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
-    write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
     for (const file of files) {
       mkdirSync(join(cwd, file, ".."), { recursive: true });
       commit(file, `Touch ${file}`);
@@ -644,9 +694,8 @@ for (const [label, files] of [
 it("preserves missing-head warning when the published PR head commit is not local", ({
   onTestFinished,
 }) => {
-  const { cwd, write, commit, run } = fixture(onTestFinished);
+  const { cwd, write, commit, run } = fixture(onTestFinished, forkCiWithPathsIgnore);
   symlinkSync(join(root, "scripts"), join(cwd, "scripts"));
-  write(".github/workflows/fork-ci.yml", forkCiWithPathsIgnore);
   commit("README.md", "Local docs change");
   const missingHead = "0123456789abcdef0123456789abcdef01234567";
   write(
