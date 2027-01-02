@@ -3,11 +3,12 @@ import * as BunHttpServer from "@effect/platform-bun/BunHttpServer";
 import * as BunServices from "@effect/platform-bun/BunServices";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigProvider, Effect, Layer, Schema } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Schema } from "effect";
 import { HttpRouter, HttpServerResponse } from "effect/http";
 import type { HostReport } from "../../../contracts/surface.ts";
 import { recordConfigReads } from "../config-recorder.ts";
 import { readDatabaseSchema } from "../database-catalog.ts";
+import { makeSurfaceClock } from "../probe-clock.ts";
 import { recordRoutes } from "../route-recorder.ts";
 import { describeServedHost } from "../served-http.ts";
 import { servedHostArguments } from "./arguments.ts";
@@ -39,6 +40,7 @@ const { selfHostConfiguration } =
 const dashboardDocument = Effect.succeed(HttpServerResponse.empty({ status: 200 }));
 
 const served = Effect.gen(function* () {
+  const clock = makeSurfaceClock(yield* Effect.clockWith(Effect.succeed));
   const configuration = yield* selfHostConfiguration;
   return yield* Effect.gen(function* () {
     const skills = executorSkillFiles({
@@ -60,10 +62,11 @@ const served = Effect.gen(function* () {
         read: Effect.succeedNone,
         write: () => Effect.void,
       },
-    }).pipe(Effect.provideService(ScheduleHostReady, Effect.void));
+    }).pipe(Effect.provideService(ScheduleHostReady, Effect.never));
     const handler = yield* HttpRouter.toHttpEffect(routes);
     return yield* describeServedHost({
       recorder,
+      clock,
       handler,
       longPolls: [],
       hosts: [
@@ -133,6 +136,7 @@ const served = Effect.gen(function* () {
     Effect.provide(Layer.merge(selfHostDatabase, nativeMcpStorage)),
     Effect.provide(BunHttpServer.layerHttpServices),
     Effect.provideService(ConfigProvider.ConfigProvider, configuration),
+    Effect.provideService(Clock.Clock, clock.clock),
   );
 }).pipe(Effect.scoped);
 

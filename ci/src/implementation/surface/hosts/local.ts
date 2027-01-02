@@ -2,11 +2,12 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Redacted } from "effect";
 import { HttpRouter } from "effect/http";
 import type { HostReport } from "../../../contracts/surface.ts";
 import { recordConfigReads } from "../config-recorder.ts";
 import { readDatabaseSchema } from "../database-catalog.ts";
+import { makeSurfaceClock } from "../probe-clock.ts";
 import { recordRoutes } from "../route-recorder.ts";
 import { describeServedHost } from "../served-http.ts";
 import { probeAppId, probePort, servedHostArguments } from "./arguments.ts";
@@ -36,13 +37,14 @@ const { desktopReturnWaitMillis } =
   await import("../../../../../apps/local/server/src/contracts/desktop-return.ts");
 
 const served = Effect.gen(function* () {
+  const clock = makeSurfaceClock(yield* Effect.clockWith(Effect.succeed));
   const services = yield* Layer.build(localServices(directory));
   return yield* Effect.gen(function* () {
     const settings = yield* localConfiguration(process.platform);
     const auth = yield* makeLocalAuth(globalThis.crypto, settings.directory);
     const handler = yield* HttpRouter.toHttpEffect(
       localApi({ ...settings, port: probePort }, globalThis.crypto, auth, { product: "cli" }),
-    ).pipe(Effect.provideService(ScheduleHostReady, Effect.void));
+    ).pipe(Effect.provideService(ScheduleHostReady, Effect.never));
     const dashboardCookie = sessionCookie({ port: probePort, browserOrigin: undefined });
     const app = AppId.make(`app_${probeAppId}`);
     const target = { app, origin: appOrigin(app, probePort) };
@@ -66,6 +68,7 @@ const served = Effect.gen(function* () {
     };
     return yield* describeServedHost({
       recorder,
+      clock,
       handler: handler.pipe(Effect.provideContext(services)),
       longPolls: [desktopReturnWaitMillis],
       hosts: [
@@ -81,7 +84,7 @@ const served = Effect.gen(function* () {
           parameters: {},
         }),
     });
-  }).pipe(Effect.provideContext(services));
+  }).pipe(Effect.provideService(Clock.Clock, clock.clock), Effect.provideContext(services));
 }).pipe(Effect.scoped);
 
 NodeRuntime.runMain(

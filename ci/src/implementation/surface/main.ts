@@ -18,7 +18,7 @@ import { routeKey } from "./http-render.ts";
 import { joinFeatureMap } from "./join.ts";
 import { siteSurface } from "./sites.ts";
 import type { CloudRouteReport } from "./cloud-routes.ts";
-import { compareSurface, textFile, writeSurface } from "./files.ts";
+import { describeSurfaceDifferences, textFile, writeSurface } from "./files.ts";
 import { sortLines } from "./schema-lines.ts";
 import { readStoredRecords, storedFile } from "./stored-render.ts";
 import { startRegistryStandIns } from "./registry-stand-ins.ts";
@@ -369,11 +369,14 @@ const reportJoin = () => {
   process.exitCode = 1;
 };
 if (check) {
-  const stale = compareSurface(root, files);
-  if (stale.length > 0) {
+  const differences = describeSurfaceDifferences(root, files);
+  if (differences.length > 0) {
     console.error(
-      `These surface snapshots differ from what the code serves:\n  ${stale.join("\n  ")}`,
+      `These surface snapshots differ from what the code serves:\n  ${differences.map((difference) => difference.label).join("\n  ")}`,
     );
+    for (const difference of differences)
+      if (difference.lines.length > 0)
+        console.error(`\nDiff for ${difference.label}:\n  ${difference.lines.join("\n  ")}`);
     console.error("Run `bun run surface` to regenerate them, then review and commit the diff.");
     process.exitCode = 1;
   }
