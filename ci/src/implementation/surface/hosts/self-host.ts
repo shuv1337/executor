@@ -157,7 +157,11 @@ const served = Effect.gen(function* () {
         }),
     });
   }).pipe(
-    Effect.onExit((exit) => clock.bound(Scope.close(hostScope, exit), "The self-host shutdown")),
+    Effect.onExit((exit) =>
+      Effect.sync(clock.release).pipe(
+        Effect.andThen(clock.bound(Scope.close(hostScope, exit), "The self-host shutdown")),
+      ),
+    ),
   );
 });
 

@@ -102,13 +102,12 @@ const served = Effect.gen(function* () {
     }).pipe(Effect.provideContext(services));
   }).pipe(
     Effect.onExit((exit) =>
-      clock
-        .bound(Scope.close(hostScope, exit), "The local host shutdown")
-        .pipe(
-          Effect.ensuring(
-            clock.bound(Scope.close(servicesScope, exit), "The local telemetry services shutdown"),
-          ),
+      Effect.sync(clock.release).pipe(
+        Effect.andThen(clock.bound(Scope.close(hostScope, exit), "The local host shutdown")),
+        Effect.ensuring(
+          clock.bound(Scope.close(servicesScope, exit), "The local telemetry services shutdown"),
         ),
+      ),
     ),
   );
 });

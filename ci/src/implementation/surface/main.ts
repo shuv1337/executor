@@ -29,6 +29,9 @@ const started = performance.now();
 
 const registries = await startRegistryStandIns(root);
 
+const readerDeadlineMs = 180_000;
+const readerKillGraceMs = 5_000;
+
 const spawnReader = (command: string, args: ReadonlyArray<string>, label: string) =>
   new Promise<void>((resolve, reject) => {
     const output: Array<Buffer> = [];
@@ -45,17 +48,40 @@ const spawnReader = (command: string, args: ReadonlyArray<string>, label: string
       },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    let settled = false;
+    let timedOut = false;
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    const tail = () => Buffer.concat(output).toString("utf8").slice(-6000);
+    const finish = (outcome: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(deadlineTimer);
+      if (killTimer !== undefined) clearTimeout(killTimer);
+      outcome();
+    };
+    const deadlineTimer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+      killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        finish(() =>
+          reject(new Error(`${label} timed out after ${readerDeadlineMs} ms:\n${tail()}`)),
+        );
+      }, readerKillGraceMs);
+      killTimer.unref();
+    }, readerDeadlineMs);
+    deadlineTimer.unref();
     child.stdout.on("data", (chunk: Buffer) => output.push(chunk));
     child.stderr.on("data", (chunk: Buffer) => output.push(chunk));
-    child.on("error", reject);
-    child.on("exit", (code) =>
-      code === 0
-        ? resolve()
-        : reject(
-            new Error(
-              `${label} exited with ${code}:\n${Buffer.concat(output).toString("utf8").slice(-6000)}`,
-            ),
-          ),
+    child.on("error", (error) => finish(() => reject(error)));
+    child.on("exit", (code, signal) =>
+      finish(() =>
+        timedOut
+          ? reject(new Error(`${label} timed out after ${readerDeadlineMs} ms:\n${tail()}`))
+          : code === 0
+            ? resolve()
+            : reject(new Error(`${label} exited with ${code ?? signal ?? "unknown"}:\n${tail()}`)),
+      ),
     );
   });
 

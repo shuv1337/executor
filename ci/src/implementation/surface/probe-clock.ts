@@ -30,6 +30,7 @@ export interface SurfaceClock {
     label: string,
     limit?: Duration.Duration,
   ) => Effect.Effect<A, E, R>;
+  readonly release: () => void;
   readonly run: <A, E>(
     work: Effect.Effect<A, E>,
     label: string,
@@ -39,6 +40,7 @@ export interface SurfaceClock {
 
 export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
   let active: ActiveProbe | undefined;
+  let closing = false;
   const counters = { seq: 0 };
   const clock: Clock.Clock = {
     currentTimeMillisUnsafe: () => ambient.currentTimeMillisUnsafe(),
@@ -51,6 +53,7 @@ export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
       Effect.withFiber((fiber) => {
         const millis = Duration.toMillis(duration);
         if (!(millis > 0)) return Effect.void;
+        if (closing) return ambient.sleep(duration);
         const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan));
         if (insideAmbientSpan(span)) return ambient.sleep(duration);
         const probe = active;
@@ -153,5 +156,8 @@ export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
         }),
       ),
     );
-  return { clock, bound, run };
+  const release = () => {
+    closing = true;
+  };
+  return { clock, bound, release, run };
 };
