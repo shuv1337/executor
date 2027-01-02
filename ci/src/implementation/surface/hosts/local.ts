@@ -2,12 +2,12 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, ConfigProvider, Effect, Layer, Redacted } from "effect";
+import { Clock, ConfigProvider, Effect, Layer, Redacted, Scope } from "effect";
 import { HttpRouter } from "effect/http";
 import type { HostReport } from "../../../contracts/surface.ts";
 import { recordConfigReads } from "../config-recorder.ts";
 import { readDatabaseSchema } from "../database-catalog.ts";
-import { makeSurfaceClock } from "../probe-clock.ts";
+import { bootHangAfter, makeSurfaceClock } from "../probe-clock.ts";
 import { recordRoutes } from "../route-recorder.ts";
 import { describeServedHost } from "../served-http.ts";
 import { probeAppId, probePort, servedHostArguments } from "./arguments.ts";
@@ -38,34 +38,50 @@ const { desktopReturnWaitMillis } =
 
 const served = Effect.gen(function* () {
   const clock = makeSurfaceClock(yield* Effect.clockWith(Effect.succeed));
-  const services = yield* Layer.build(localServices(directory));
+  const servicesScope = yield* Scope.make();
+  const hostScope = yield* Scope.make();
   return yield* Effect.gen(function* () {
-    const settings = yield* localConfiguration(process.platform);
-    const auth = yield* makeLocalAuth(globalThis.crypto, settings.directory);
-    const handler = yield* HttpRouter.toHttpEffect(
-      localApi({ ...settings, port: probePort }, globalThis.crypto, auth, { product: "cli" }),
-    ).pipe(Effect.provideService(ScheduleHostReady, Effect.never));
-    const dashboardCookie = sessionCookie({ port: probePort, browserOrigin: undefined });
-    const app = AppId.make(`app_${probeAppId}`);
-    const target = { app, origin: appOrigin(app, probePort) };
-    const dashboard = yield* auth.exchange((yield* auth.issue()).token);
-    const parent = yield* auth.identify(Redacted.value(dashboard));
-    if (parent === undefined) return yield* Effect.die("The dashboard session did not verify");
-    const appSession = yield* auth.exchangeApp(
-      target,
-      (yield* auth.issueApp(target, parent)).token,
+    const services = yield* clock.bound(
+      Layer.build(localServices(directory)).pipe(Scope.provide(servicesScope)),
+      "The local telemetry services boot",
     );
-    const callers = {
-      apiKey: { label: "API key", headers: { authorization: `Bearer ${apiKey}` } },
-      dashboard: {
-        label: "dashboard session",
-        headers: { cookie: `${dashboardCookie}=${Redacted.value(dashboard)}` },
-      },
-      app: {
-        label: "app session",
-        headers: { cookie: `${appSessionCookie(probePort)}=${Redacted.value(appSession)}` },
-      },
-    };
+    const { handler, callers } = yield* clock.bound(
+      Effect.gen(function* () {
+        const settings = yield* localConfiguration(process.platform);
+        const auth = yield* makeLocalAuth(globalThis.crypto, settings.directory);
+        const handler = yield* HttpRouter.toHttpEffect(
+          localApi({ ...settings, port: probePort }, globalThis.crypto, auth, { product: "cli" }),
+        ).pipe(Effect.provideService(ScheduleHostReady, Effect.never));
+        const dashboardCookie = sessionCookie({ port: probePort, browserOrigin: undefined });
+        const app = AppId.make(`app_${probeAppId}`);
+        const target = { app, origin: appOrigin(app, probePort) };
+        const dashboard = yield* auth.exchange((yield* auth.issue()).token);
+        const parent = yield* auth.identify(Redacted.value(dashboard));
+        if (parent === undefined) return yield* Effect.die("The dashboard session did not verify");
+        const appSession = yield* auth.exchangeApp(
+          target,
+          (yield* auth.issueApp(target, parent)).token,
+        );
+        const callers = {
+          apiKey: { label: "API key", headers: { authorization: `Bearer ${apiKey}` } },
+          dashboard: {
+            label: "dashboard session",
+            headers: { cookie: `${dashboardCookie}=${Redacted.value(dashboard)}` },
+          },
+          app: {
+            label: "app session",
+            headers: { cookie: `${appSessionCookie(probePort)}=${Redacted.value(appSession)}` },
+          },
+        };
+        return { handler, callers };
+      }).pipe(
+        Scope.provide(hostScope),
+        Effect.provideService(Clock.Clock, clock.clock),
+        Effect.provideContext(services),
+      ),
+      "The local host boot",
+      bootHangAfter,
+    );
     return yield* describeServedHost({
       recorder,
       clock,
@@ -83,9 +99,19 @@ const served = Effect.gen(function* () {
           },
           parameters: {},
         }),
-    });
-  }).pipe(Effect.provideService(Clock.Clock, clock.clock), Effect.provideContext(services));
-}).pipe(Effect.scoped);
+    }).pipe(Effect.provideContext(services));
+  }).pipe(
+    Effect.onExit((exit) =>
+      clock
+        .bound(Scope.close(hostScope, exit), "The local host shutdown")
+        .pipe(
+          Effect.ensuring(
+            clock.bound(Scope.close(servicesScope, exit), "The local telemetry services shutdown"),
+          ),
+        ),
+    ),
+  );
+});
 
 NodeRuntime.runMain(
   Effect.gen(function* () {

@@ -1,4 +1,4 @@
-import { Clock, Context, Duration, Effect, Exit, Fiber, Option } from "effect";
+import { Clock, Context, Duration, Effect, Exit, Fiber, Option, Tracer } from "effect";
 import { HttpServerRequest } from "effect/http";
 
 type Sleeper = { readonly millis: number; readonly seq: number; readonly wake: () => void };
@@ -10,9 +10,26 @@ interface ActiveProbe {
 }
 
 const hangAfter = Duration.seconds(60);
+export const bootHangAfter = Duration.seconds(120);
+
+const ambientSpans = new Set(["Workerd.serve"]);
+
+const insideAmbientSpan = (span: Tracer.AnySpan | undefined): boolean => {
+  let current = span;
+  while (current !== undefined && current._tag === "Span") {
+    if (ambientSpans.has(current.name)) return true;
+    current = Option.getOrUndefined(current.parent);
+  }
+  return false;
+};
 
 export interface SurfaceClock {
   readonly clock: Clock.Clock;
+  readonly bound: <A, E, R>(
+    work: Effect.Effect<A, E, R>,
+    label: string,
+    limit?: Duration.Duration,
+  ) => Effect.Effect<A, E, R>;
   readonly run: <A, E>(
     work: Effect.Effect<A, E>,
     label: string,
@@ -34,6 +51,8 @@ export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
       Effect.withFiber((fiber) => {
         const millis = Duration.toMillis(duration);
         if (!(millis > 0)) return Effect.void;
+        const span = Option.getOrUndefined(Context.getOption(fiber.context, Tracer.ParentSpan));
+        if (insideAmbientSpan(span)) return ambient.sleep(duration);
         const probe = active;
         if (
           probe === undefined ||
@@ -56,6 +75,18 @@ export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
         });
       }),
   };
+  const bound: SurfaceClock["bound"] = (work, label, limit = hangAfter) =>
+    Effect.gen(function* () {
+      const current = yield* Effect.clockWith(Effect.succeed);
+      const done = yield* Effect.provideService(work, Clock.Clock, current).pipe(
+        Effect.timeoutOption(limit),
+        Effect.provideService(Clock.Clock, ambient),
+      );
+      if (Option.isSome(done)) return done.value;
+      return yield* Effect.die(
+        `${label} did not finish within ${Duration.format(limit)} on the ambient clock.`,
+      );
+    });
   const run: SurfaceClock["run"] = (work, label, longPolls) =>
     Effect.gen(function* () {
       const sleepers = new Set<Sleeper>();
@@ -122,5 +153,5 @@ export const makeSurfaceClock = (ambient: Clock.Clock): SurfaceClock => {
         }),
       ),
     );
-  return { clock, run };
+  return { clock, bound, run };
 };
